@@ -10,6 +10,7 @@
 #include "Math/HelaMath.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/Camera.h"
+#include "Editor/EditorLayer.h"
 
 namespace Hela {
 
@@ -122,6 +123,10 @@ namespace Hela {
             glfwGetFramebufferSize(m_Window, &width, &height);
         }
 
+        [[nodiscard]] GLFWwindow* GetNativeWindow() const noexcept {
+            return m_Window;
+        }
+
         void SetTitle(const std::string& title) {
             if (m_Window) {
                 glfwSetWindowTitle(m_Window, title.c_str());
@@ -135,9 +140,11 @@ namespace Hela {
                 glfwSetWindowShouldClose(m_Window, true);
             }
 
-            // Toggle mouse capture with M
+            // Toggle mouse capture with M, Tab, or F1 (Free cursor to interact with Editor!)
             static bool mKeyWasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_M) == GLFW_PRESS) {
+            if (glfwGetKey(m_Window, GLFW_KEY_M) == GLFW_PRESS ||
+                glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS ||
+                glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS) {
                 if (!mKeyWasPressed) {
                     g_CursorCaptured = !g_CursorCaptured;
                     glfwSetInputMode(m_Window, GLFW_CURSOR, g_CursorCaptured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
@@ -232,6 +239,7 @@ namespace Hela {
     private:
         std::unique_ptr<Window> m_Window;
         std::unique_ptr<Renderer3D> m_Renderer;
+        std::unique_ptr<EditorLayer> m_Editor;
         LinearArena m_FrameArena;
         bool m_Running = false;
 
@@ -242,7 +250,7 @@ namespace Hela {
             Logger::Log(LogLevel::Info, "Initializing HELA Engine (HELA-X Next-Gen 3D World)...");
             Logger::Log(LogLevel::Success, "Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
 
-            m_Window = std::make_unique<Window>(1280, 720, "HELA Engine (HELA-X) 3D World - Directed by Risindu");
+            m_Window = std::make_unique<Window>(1280, 720, "HELA Studio v1.0 // Unreal-Style 3D Engine Editor - Directed by Risindu");
             if (!m_Window->Initialize()) {
                 Logger::Log(LogLevel::Error, "Engine Initialization failed!");
                 return;
@@ -254,8 +262,14 @@ namespace Hela {
                 return;
             }
 
+            m_Editor = std::make_unique<EditorLayer>();
+            if (!m_Editor->Initialize(m_Window->GetNativeWindow())) {
+                Logger::Log(LogLevel::Error, "EditorLayer initialization failed!");
+                return;
+            }
+
             m_Running = true;
-            Logger::Log(LogLevel::Success, "HELA Engine 3D Scene fully operational! Walk around in 3D now.");
+            Logger::Log(LogLevel::Success, "HELA Studio Engine Editor & 3D World operational! Press [Tab/M] to free mouse.");
         }
 
         void Run() {
@@ -277,15 +291,23 @@ namespace Hela {
 
                 // Draw the full 3D interactive world, shadows & atmospheric sky
                 m_Renderer->DrawScene(g_Camera, deltaTime > 0.0f ? deltaTime : 0.016f, w, h);
+
+                // Draw Unreal-Style Dark Theme Engine Editor Overlay
+                if (m_Editor && m_Editor->IsVisible()) {
+                    m_Editor->BeginFrame();
+                    m_Editor->RenderUI(*m_Renderer, g_Camera, deltaTime > 0.0f ? deltaTime : 0.016f);
+                    m_Editor->EndFrame();
+                }
+
                 m_Window->SwapBuffers();
 
                 // Live dynamic window title update
                 titleUpdateTimer += deltaTime;
                 if (titleUpdateTimer > 0.20f) {
                     titleUpdateTimer = 0.0f;
-                    std::string modeStr = g_Camera.IsFlyMode() ? "[FLY SPECTATOR]" : (g_Camera.IsGrounded() ? "[GROUNDED]" : "[JUMPING]");
-                    std::string title = "HELA Engine // " + modeStr + " // [Time: " + m_Renderer->GetTimeString() + 
-                                        "] // [Space: Jump, Shift: Sprint, F: Fly Mode, T: Sun] // Directed by Risindu";
+                    std::string viewStr = g_Camera.IsThirdPerson() ? "[3RD PERSON TPS]" : (g_Camera.IsFlyMode() ? "[FLY SPECTATOR]" : "[1ST PERSON FPS]");
+                    std::string cursorStr = g_CursorCaptured ? "[MOUSE: GAMEPLAY]" : "[MOUSE: EDITOR UI]";
+                    std::string title = "HELA Studio v1.0 // " + viewStr + " // " + cursorStr + " // [Tab/M: Cursor, V: View, T: Sun] // Directed by Risindu";
                     m_Window->SetTitle(title);
                 }
             }
@@ -295,6 +317,10 @@ namespace Hela {
 
         void Shutdown() {
             Logger::Log(LogLevel::Info, "Shutting down HELA Engine safely...");
+            if (m_Editor) {
+                m_Editor->Shutdown();
+                m_Editor.reset();
+            }
             m_Renderer.reset();
             m_Window.reset();
             m_FrameArena.Reset();

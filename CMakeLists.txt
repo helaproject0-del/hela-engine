@@ -36,7 +36,19 @@ add_executable(HelaEngine
     src/Renderer/ParticleSystem.cpp
     src/Renderer/Foliage.cpp
     src/Renderer/Character.cpp
+    src/Editor/EditorLayer.cpp
+    src/Vendor/imgui/imgui.cpp
+    src/Vendor/imgui/imgui_draw.cpp
+    src/Vendor/imgui/imgui_tables.cpp
+    src/Vendor/imgui/imgui_widgets.cpp
+    src/Vendor/imgui/backends/imgui_impl_glfw.cpp
+    src/Vendor/imgui/backends/imgui_impl_opengl3.cpp
 )
 
 target_link_libraries(HelaEngine PRIVATE glfw glad)
-target_include_directories(HelaEngine PRIVATE src ${glad_SOURCE_DIR}/include)
+target_include_directories(HelaEngine PRIVATE
+    src
+    src/Vendor/imgui
+    src/Vendor/imgui/backends
+    ${glad_SOURCE_DIR}/include
+)
