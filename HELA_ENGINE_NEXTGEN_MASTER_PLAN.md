@@ -49,14 +49,17 @@ flowchart TD
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Camera.h`, `main.cpp`
 - **What it does:** Full 3D walkaround environment with depth testing (`GL_DEPTH_TEST`), directional sunlight, and 60 FPS WASD First-Person controller.
 
-### Phase 4: AAA Cook-Torrance PBR, Normal Mapping & ACES Tone Mapping (Completed ✅)
+### Phase 4: AAA Cook-Torrance PBR, Architecture, Point Lights & Bloom (Completed ✅)
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Texture.h`, `Texture.cpp`
 - **What it does:**
-  - **Cook-Torrance Microfacet BRDF:** GGX Normal Distribution ($D$), Smith Geometric Shadowing ($G$), and Schlick Fresnel ($F$).
-  - **Metallic-Roughness Physical Pipeline:** Energy-conserving diffuse ($k_D$) and specular ($k_S$) separation. Metals reflect tinted environment light with zero diffuse; non-metals have 0.04 base reflectivity.
-  - **High-Precision Tangent Normal Mapping:** Perturbs surface normals per-pixel with Sobel-filtered tangent space normals. Cobblestone mortar crevices, marble fluting, and gold runic engravings have real physical 3D bump relief!
-  - **ACES Filmic Tone Mapping & Linear sRGB Gamma 2.2:** Hollywood cinema and Unreal Engine 5 standard filmic S-curve roll-off, eliminating washed-out cartoonish highlights and bringing deep, rich cinematic realism.
-  - **Atmospheric Distance Haze / Cinematic Depth Fog:** Far objects blend smoothly into the sky horizon.
+  - **Imperial Greek/Roman Columns:** Replaced primitive box pillars with 24-sided smooth cylindrical fluted marble columns, square plinth bases, decorative capital tops, and overhead connecting architrave beams!
+  - **3-Tier Sanctuary Stepped Dais:** Elevated temple altar where players can physically walk up carved stone steps to the sacred relic.
+  - **4 Ancient Fire Braziers:** Stone pedestals with bronze bowls and high-emissive flickering flame cores.
+  - **5 Dynamic Cook-Torrance Point Lights:** Local physical lights with $1/d^2$ inverse-square attenuation:
+    * 1 Pulsating cyan energy light underneath the central relic.
+    * 4 Warm flickering amber fire lights radiating onto stone floors and columns.
+  - **Cinematic Post-Processing:** Soft HDR Bloom radiance on glowing runes and fire + Cinematic Camera Lens Vignette.
+  - **Perimeter Courtyard Balustrades:** Low stone retaining walls framing the sky with an open entrance facing the sun.
 
 ### Phase 5: 2048x2048 Real-Time Dynamic Shadow Mapping with PCF (Completed ✅)
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `src/Math/HelaMath.h`

@@ -108,7 +108,8 @@ std::unique_ptr<Texture2D> Texture2D::CreateFromHeightmapToNormal(int width, int
             normalData[idx + 0] = static_cast<uint8_t>(std::clamp((nx * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
             normalData[idx + 1] = static_cast<uint8_t>(std::clamp((ny * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
             normalData[idx + 2] = static_cast<uint8_t>(std::clamp((nz * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
-            normalData[idx + 3] = 255;
+            // Store physical height in Alpha channel for Parallax Occlusion & Micro Self-Shadowing!
+            normalData[idx + 3] = static_cast<uint8_t>(std::clamp(heightmap[y * width + x] * 255.0f, 0.0f, 255.0f));
         }
     }
 

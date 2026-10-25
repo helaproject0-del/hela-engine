@@ -164,23 +164,91 @@ vec3 ACESFilm(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-void main() {
-    // 1. Albedo & Emissive Base
-    vec3 albedo = texture(uAlbedoMap, TexCoord).rgb * Color;
+// -----------------------------------------------------------------------------
+// AAA Parallax Occlusion Mapping (Raymarched Physical Surface Displacement)
+// -----------------------------------------------------------------------------
+vec2 ParallaxMapping(vec2 texCoords, vec3 viewDirTS, out float currentHeight) {
+    float numLayers = mix(32.0, 10.0, max(abs(viewDirTS.z), 0.0));
+    float layerDepth = 1.0 / numLayers;
+    float currentLayerDepth = 0.0;
 
-    // 2. High-Precision Tangent-Space Normal Mapping
-    vec3 tangentNormal = texture(uNormalMap, TexCoord).rgb * 2.0 - 1.0;
+    float heightScale = 0.045; // 4.5 cm physical relief depth
+    vec2 P = viewDirTS.xy * heightScale;
+    vec2 deltaTexCoords = P / numLayers;
+
+    vec2 currentTexCoords = texCoords;
+    float currentDepthMapValue = 1.0 - texture(uNormalMap, currentTexCoords).a;
+
+    while (currentLayerDepth < currentDepthMapValue) {
+        currentTexCoords -= deltaTexCoords;
+        currentDepthMapValue = 1.0 - texture(uNormalMap, currentTexCoords).a;
+        currentLayerDepth += layerDepth;
+    }
+
+    vec2 prevTexCoords = currentTexCoords + deltaTexCoords;
+    float afterDepth  = currentDepthMapValue - currentLayerDepth;
+    float beforeDepth = (1.0 - texture(uNormalMap, prevTexCoords).a) - currentLayerDepth + layerDepth;
+
+    float weight = afterDepth / (afterDepth - beforeDepth + 0.00001);
+    vec2 finalTexCoords = prevTexCoords * weight + currentTexCoords * (1.0 - weight);
+    currentHeight = 1.0 - (currentLayerDepth - layerDepth + layerDepth * (1.0 - weight));
+    return finalTexCoords;
+}
+
+// -----------------------------------------------------------------------------
+// Light-Reactive Micro Self-Shadowing (Horizon Occlusion in Heightfield)
+// -----------------------------------------------------------------------------
+float ParallaxSelfShadow(vec2 texCoords, vec3 lightDirTS, float initialHeight) {
+    if (lightDirTS.z <= 0.0) return 0.0;
+
+    float shadow = 1.0;
+    float heightScale = 0.045;
+    
+    int numSamples = 16;
+    float stepHeight = (1.0 - initialHeight) / float(numSamples);
+    vec2 deltaTex = (lightDirTS.xy * heightScale * (1.0 - initialHeight)) / (lightDirTS.z * float(numSamples));
+
+    float rayHeight = initialHeight + stepHeight * 0.5;
+    vec2 rayCoords = texCoords + deltaTex * 0.5;
+
+    for (int i = 0; i < numSamples; ++i) {
+        float sampledHeight = texture(uNormalMap, rayCoords).a;
+        if (sampledHeight > rayHeight) {
+            float occlusion = (sampledHeight - rayHeight) * 3.8;
+            shadow = min(shadow, 1.0 - clamp(occlusion, 0.0, 1.0));
+            if (shadow <= 0.05) break;
+        }
+        rayHeight += stepHeight;
+        rayCoords += deltaTex;
+    }
+    return clamp(shadow, 0.0, 1.0);
+}
+
+void main() {
+    vec3 V = normalize(uViewPos - FragPos);
+    mat3 worldToTangent = transpose(TBN);
+    vec3 viewDirTS = normalize(worldToTangent * V);
+
+    // 1. Raymarched Parallax Occlusion Mapping (POM)
+    float surfaceHeight = 1.0;
+    vec2 texCoords = ParallaxMapping(TexCoord, viewDirTS, surfaceHeight);
+
+    // 2. Albedo & Emissive Base (Displaced UVs)
+    vec3 albedo = texture(uAlbedoMap, texCoords).rgb * Color;
+
+    // 3. High-Precision Tangent-Space Normal Mapping (Displaced UVs)
+    vec4 normalSample = texture(uNormalMap, texCoords);
+    vec3 tangentNormal = normalSample.rgb * 2.0 - 1.0;
     vec3 N = normalize(TBN * tangentNormal);
 
-    vec3 V = normalize(uViewPos - FragPos);
     vec3 L = normalize(uLightDir);
     vec3 H = normalize(V + L);
 
-    // 3. Base Reflectivity F0
+    // 4. Base Reflectivity F0
     vec3 F0 = vec3(0.04);
     F0 = mix(F0, albedo, uMetallic);
 
-    // 4. Directional Sun/Moon Cook-Torrance BRDF
+    // 5. Directional Sun/Moon Cook-Torrance BRDF
     float NDF = DistributionGGX(N, H, uRoughness);
     float G   = GeometrySmith(N, V, L, uRoughness);
     vec3 F    = FresnelSchlick(max(dot(H, V), 0.0), F0);
@@ -193,10 +261,16 @@ void main() {
     vec3 kD = (vec3(1.0) - kS) * (1.0 - uMetallic);
 
     float NdotL = max(dot(N, L), 0.0);
-    float shadow = CalculateShadow(FragPosLightSpace, N, L);
-    vec3 directSun = (kD * albedo / PI + specular) * uLightColor * NdotL * (1.0 - shadow * 0.88);
 
-    // 5. 5 Local Dynamic Cook-Torrance PBR Point Lights (Braziers & Relic Glow)
+    // Dynamic Micro Self-Shadowing for Sunlight
+    vec3 lightDirTS = normalize(worldToTangent * L);
+    float microShadow = ParallaxSelfShadow(texCoords, lightDirTS, surfaceHeight);
+
+    float shadow = CalculateShadow(FragPosLightSpace, N, L);
+    float totalDirectOcclusion = (1.0 - shadow * 0.88) * (0.15 + 0.85 * microShadow);
+    vec3 directSun = (kD * albedo / PI + specular) * uLightColor * NdotL * totalDirectOcclusion;
+
+    // 6. 5 Local Dynamic Cook-Torrance PBR Point Lights with Micro-Shadowing
     vec3 localLights = vec3(0.0);
     for (int i = 0; i < 5; ++i) {
         vec3 pLightDir = uPointLights[i].position - FragPos;
@@ -204,6 +278,10 @@ void main() {
         if (dist < uPointLights[i].radius && dist > 0.001) {
             pLightDir = normalize(pLightDir);
             vec3 pH = normalize(V + pLightDir);
+
+            // Light-Reactive Micro Self-Shadowing from point light source!
+            vec3 pLightDirTS = normalize(worldToTangent * pLightDir);
+            float pMicroShadow = ParallaxSelfShadow(texCoords, pLightDirTS, surfaceHeight);
 
             float attenuation = 1.0 / (1.0 + 0.12 * dist + 0.05 * dist * dist);
             vec3 radiance = uPointLights[i].color * uPointLights[i].intensity * attenuation;
@@ -217,7 +295,7 @@ void main() {
             vec3 pkD = (vec3(1.0) - pkS) * (1.0 - uMetallic);
 
             float pNdotL = max(dot(N, pLightDir), 0.0);
-            localLights += (pkD * albedo / PI + pSpec) * radiance * pNdotL;
+            localLights += (pkD * albedo / PI + pSpec) * radiance * pNdotL * (0.2 + 0.8 * pMicroShadow);
         }
     }
 
