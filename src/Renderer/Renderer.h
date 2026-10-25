@@ -16,6 +16,7 @@ struct Vertex3D {
     Vec3 Normal;
     Vec3 Color;
     Vec2 TexCoord;
+    Vec3 Tangent;
 };
 
 class Renderer3D {
@@ -33,9 +34,13 @@ private:
     int m_LocAmbientColor = -1;
     int m_LocViewPos = -1;
     int m_LocUVScale = -1;
-    int m_LocSpecularStrength = -1;
-    int m_LocShininess = -1;
-    int m_LocTexture = -1;
+
+    // AAA PBR Material Uniforms
+    int m_LocMetallic = -1;
+    int m_LocRoughness = -1;
+    int m_LocAO = -1;
+    int m_LocAlbedoMap = -1;
+    int m_LocNormalMap = -1;
     int m_LocShadowMap = -1;
 
     // Real-Time Dynamic Shadow Mapping Subsystem
@@ -56,11 +61,11 @@ private:
 
     std::unique_ptr<Skybox> m_Skybox;
 
-    // Photorealistic Materials & Procedural Textures
-    std::unique_ptr<Texture2D> m_FloorTexture;
-    std::unique_ptr<Texture2D> m_RelicTexture;
-    std::unique_ptr<Texture2D> m_PillarTexture;
-    std::unique_ptr<Texture2D> m_WoodTexture;
+    // AAA Physically Based Materials with Tangent-Space Normal Maps
+    std::unique_ptr<PBRMaterial> m_FloorMaterial;
+    std::unique_ptr<PBRMaterial> m_RelicMaterial;
+    std::unique_ptr<PBRMaterial> m_PillarMaterial;
+    std::unique_ptr<PBRMaterial> m_WoodMaterial;
 
     void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass);
 

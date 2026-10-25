@@ -6,13 +6,6 @@
 
 namespace Hela {
 
-enum class TextureType {
-    StoneFloor,
-    GoldRelic,
-    MarblePillar,
-    WoodPlank
-};
-
 class Texture2D {
 private:
     unsigned int m_RendererID = 0;
@@ -37,11 +30,21 @@ public:
     [[nodiscard]] int GetWidth() const { return m_Width; }
     [[nodiscard]] int GetHeight() const { return m_Height; }
 
-    // Procedural Material Generators
-    static std::unique_ptr<Texture2D> CreateStoneFloor(int size = 512);
-    static std::unique_ptr<Texture2D> CreateGoldRelic(int size = 512);
-    static std::unique_ptr<Texture2D> CreateMarblePillar(int size = 512);
-    static std::unique_ptr<Texture2D> CreateWoodPlank(int size = 512);
+    static std::unique_ptr<Texture2D> CreateFromHeightmapToNormal(int width, int height, const float* heightmap, float strength = 3.5f);
+};
+
+// AAA Physically Based Rendering Material
+struct PBRMaterial {
+    std::unique_ptr<Texture2D> AlbedoMap;
+    std::unique_ptr<Texture2D> NormalMap;
+    float Metallic = 0.0f;
+    float Roughness = 0.5f;
+    float AO = 1.0f;
+
+    static std::unique_ptr<PBRMaterial> CreateStoneFloor(int size = 512);
+    static std::unique_ptr<PBRMaterial> CreateGoldRelic(int size = 512);
+    static std::unique_ptr<PBRMaterial> CreateMarblePillar(int size = 512);
+    static std::unique_ptr<PBRMaterial> CreateWoodPlank(int size = 512);
 };
 
 } // namespace Hela

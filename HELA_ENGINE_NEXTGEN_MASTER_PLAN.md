@@ -64,7 +64,17 @@ flowchart TD
   - 3x3 Percentage-Closer Filtering (PCF) for photorealistic soft penumbra edges.
   - Shadows dynamically elongate, rotate, and respond to the Sun & Moon's position in real-time as the day-night cycle progresses.
 
-### Phase 6: Player Physics, Gravity & AABB Collisions (Next 🚀)
+### Phase 6: Player Physics, Gravity & AABB Collisions (Completed ✅)
+- **Files:** `src/Renderer/Camera.h`, `src/main.cpp`
+- **What it does:**
+  - **Ground Clamping & Gravity:** Player stands on the stone floor platform with realistic earth gravity (-24 m/s²).
+  - **Jumping & Sprinting:** Press `Space` to jump with snappy vertical impulse (8.6 m/s); hold `Left Shift` to sprint at 9.8 m/s.
+  - **AABB Collision Detection & Wall-Sliding:** Real-time 3D collision boxes for all 8 temple pillars, relic cube, and wooden benches. Player slides smoothly along wall faces without penetrating.
+  - **Subtle Head Bobbing:** Smooth mathematical camera sway while walking/sprinting on the ground.
+  - **Fly/Spectator Toggle:** Press `F` to seamlessly toggle between grounded Walk Mode and 6-DOF free spectator Fly Mode.
+  - **Void Fall Respawn:** If player runs or jumps off the floating courtyard edge, automatically respawns safely on the platform.
+
+### Phase 7: 3D Model Asset Pipeline (OBJ / GLTF) & Audio (Next 🚀)
 - **Features:**
   - Depth buffer testing (`glEnable(GL_DEPTH_TEST)`).
   - Directional sunlight + ambient light model.
