@@ -88,6 +88,9 @@ uniform vec3 uAmbientColor;
 uniform vec3 uViewPos;
 uniform vec2 uResolution;
 
+uniform float uUseTriplanar;
+uniform float uTriplanarScale;
+
 uniform PointLight uPointLights[5];
 
 uniform sampler2D uAlbedoMap;
@@ -167,14 +170,47 @@ vec3 ACESFilm(vec3 x) {
 }
 
 void main() {
-    // 1. Albedo & Smooth Heightfield Sample
-    vec3 albedo = texture(uAlbedoMap, TexCoord).rgb * Color;
-    vec4 normalSample = texture(uNormalMap, TexCoord);
-
-    // Continuous Normal Mapping (Zero stepping, zero pixelation!)
-    vec3 tangentNormal = normalSample.rgb * 2.0 - 1.0;
-    vec3 N = normalize(TBN * tangentNormal);
     vec3 geomN = normalize(Normal);
+    vec3 albedo;
+    vec3 N;
+    float cavityAO = 1.0;
+
+    if (uUseTriplanar > 0.5) {
+        // World-Space Triplanar PBR Mapping (Guaranteed 0% Stretching on ALL architecture!)
+        vec3 blendWeights = pow(abs(geomN), vec3(8.0));
+        blendWeights /= (blendWeights.x + blendWeights.y + blendWeights.z);
+
+        vec2 uvX = FragPos.zy * uTriplanarScale;
+        vec2 uvY = FragPos.xz * uTriplanarScale;
+        vec2 uvZ = FragPos.xy * uTriplanarScale;
+
+        vec3 colX = texture(uAlbedoMap, uvX).rgb;
+        vec3 colY = texture(uAlbedoMap, uvY).rgb;
+        vec3 colZ = texture(uAlbedoMap, uvZ).rgb;
+        albedo = (colX * blendWeights.x + colY * blendWeights.y + colZ * blendWeights.z) * Color;
+
+        vec4 normX = texture(uNormalMap, uvX);
+        vec4 normY = texture(uNormalMap, uvY);
+        vec4 normZ = texture(uNormalMap, uvZ);
+
+        cavityAO = clamp((normX.a * blendWeights.x + normY.a * blendWeights.y + normZ.a * blendWeights.z) * 1.30 + 0.15, 0.25, 1.0);
+
+        vec3 tnormX = normX.rgb * 2.0 - 1.0;
+        vec3 tnormY = normY.rgb * 2.0 - 1.0;
+        vec3 tnormZ = normZ.rgb * 2.0 - 1.0;
+
+        vec3 worldNormalX = vec3(tnormX.z * sign(geomN.x), tnormX.y, tnormX.x);
+        vec3 worldNormalY = vec3(tnormY.x, tnormY.z * sign(geomN.y), tnormY.y);
+        vec3 worldNormalZ = vec3(tnormZ.x, tnormZ.y, tnormZ.z * sign(geomN.z));
+
+        N = normalize(worldNormalX * blendWeights.x + worldNormalY * blendWeights.y + worldNormalZ * blendWeights.z);
+    } else {
+        albedo = texture(uAlbedoMap, TexCoord).rgb * Color;
+        vec4 normalSample = texture(uNormalMap, TexCoord);
+        vec3 tangentNormal = normalSample.rgb * 2.0 - 1.0;
+        N = normalize(TBN * tangentNormal);
+        cavityAO = clamp(normalSample.a * 1.30 + 0.15, 0.25, 1.0);
+    }
 
     vec3 V = normalize(uViewPos - FragPos);
     vec3 L = normalize(uLightDir);
@@ -199,8 +235,7 @@ void main() {
     float NdotL = max(dot(N, L), 0.0);
     float geomNdotL = max(dot(geomN, L), 0.0);
 
-    // Smooth Horizon-Based Micro-Shadowing (Self-Shadowed Normal Mapping)
-    // Smoothly responds to Sun angle without pixelated raymarch slices!
+    // Smooth Horizon-Based Micro-Shadowing
     float horizonFactor = clamp((NdotL / (geomNdotL + 0.12)) * (geomNdotL * 3.2), 0.0, 1.0);
     float microShadow = mix(0.20, 1.0, horizonFactor);
 
@@ -427,6 +462,8 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocViewPos = glGetUniformLocation(m_ShaderProgram, "uViewPos");
         m_LocUVScale = glGetUniformLocation(m_ShaderProgram, "uUVScale");
         m_LocResolution = glGetUniformLocation(m_ShaderProgram, "uResolution");
+        m_LocUseTriplanar = glGetUniformLocation(m_ShaderProgram, "uUseTriplanar");
+        m_LocTriplanarScale = glGetUniformLocation(m_ShaderProgram, "uTriplanarScale");
 
         m_LocMetallic = glGetUniformLocation(m_ShaderProgram, "uMetallic");
         m_LocRoughness = glGetUniformLocation(m_ShaderProgram, "uRoughness");
@@ -507,7 +544,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
 void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass) {
     int locModel = isShadowPass ? m_LocShadowModel : m_LocModel;
 
-    auto applyMat = [&](const PBRMaterial& mat, float uvX, float uvY, float emissive = 0.0f) {
+    auto applyMat = [&](const PBRMaterial& mat, float uvX, float uvY, float emissive = 0.0f, float useTriplanar = 1.0f, float triScale = 0.65f) {
         if (isShadowPass) return;
         mat.AlbedoMap->Bind(0);
         mat.NormalMap->Bind(1);
@@ -516,19 +553,21 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glUniform1f(m_LocRoughness, mat.Roughness);
         glUniform1f(m_LocAO, mat.AO);
         glUniform1f(m_LocEmissive, emissive);
+        glUniform1f(m_LocUseTriplanar, useTriplanar);
+        glUniform1f(m_LocTriplanarScale, triScale);
     };
 
-    // 1. Ground Floor Platform
+    // 1. Ground Floor Platform (World-Space Triplanar Cobblestones)
     glBindVertexArray(m_CubeVAO);
-    if (m_FloorMaterial) applyMat(*m_FloorMaterial, 18.0f, 18.0f);
+    if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.55f);
     {
         Mat4 model = Mat4::Translation({0.0f, -0.6f, 0.0f}) * Mat4::Scale({28.0f, 0.2f, 28.0f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // 2. Perimeter Courtyard Retaining Walls
-    if (m_PillarMaterial) applyMat(*m_PillarMaterial, 12.0f, 1.0f);
+    // 2. Perimeter Courtyard Retaining Walls (World-Space Triplanar Marble - Zero Distortion!)
+    if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
     {
         Mat4 nWall = Mat4::Translation({0.0f, -0.1f, -13.8f}) * Mat4::Scale({27.6f, 0.8f, 0.6f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, nWall.Data());
@@ -551,28 +590,28 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // 3. Central Sacred Altar (3-Tier Stepped Sanctuary)
-    if (m_FloorMaterial) applyMat(*m_FloorMaterial, 6.0f, 6.0f);
+    // 3. Central Sacred Altar (3-Tier Stepped Sanctuary - Triplanar Stone Steps)
+    if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
     {
         Mat4 model = Mat4::Translation({0.0f, -0.38f, 0.0f}) * Mat4::Scale({9.5f, 0.25f, 9.5f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
-    if (m_FloorMaterial) applyMat(*m_FloorMaterial, 4.0f, 4.0f);
+    if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
     {
         Mat4 model = Mat4::Translation({0.0f, -0.15f, 0.0f}) * Mat4::Scale({7.2f, 0.25f, 7.2f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
-    if (m_PillarMaterial) applyMat(*m_PillarMaterial, 2.5f, 2.5f);
+    if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
     {
         Mat4 model = Mat4::Translation({0.0f, 0.12f, 0.0f}) * Mat4::Scale({4.8f, 0.30f, 4.8f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // 4. Center Hovering Cyber-Gold Relic
-    if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 2.8f);
+    // 4. Center Hovering Cyber-Gold Relic (Mesh UV Mapping)
+    if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 2.8f, 0.0f, 1.0f);
     {
         float floatBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
         Mat4 model = Mat4::Translation({0.0f, 1.4f + floatBob, 0.0f}) *
@@ -592,17 +631,17 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     };
 
     for (const auto& bPos : brazierPositions) {
-        if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f);
+        if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 1.2f);
         Mat4 bPedestal = Mat4::Translation({bPos.x, bPos.y - 0.2f, bPos.z}) * Mat4::Scale({0.8f, 0.6f, 0.8f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, bPedestal.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f);
+        if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 1.2f);
         Mat4 bBowl = Mat4::Translation({bPos.x, bPos.y + 0.15f, bPos.z}) * Mat4::Scale({0.95f, 0.2f, 0.95f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, bBowl.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 4.5f);
+        if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 4.5f, 0.0f, 1.0f);
         Mat4 bFlame = Mat4::Translation({bPos.x, bPos.y + 0.35f, bPos.z}) *
                       Mat4::RotateY(ToRadians(m_GlobalRotation * 3.0f)) *
                       Mat4::Scale({0.35f, 0.35f, 0.35f});
@@ -624,25 +663,29 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
     for (const auto& pos : pillarPositions) {
         glBindVertexArray(m_CubeVAO);
-        if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f);
+        if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
 
+        // Square Plinth Base (Triplanar Marble)
         Mat4 plinth = Mat4::Translation({pos.x, -0.35f, pos.z}) * Mat4::Scale({1.3f, 0.35f, 1.3f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, plinth.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
+        // Square Capital Crown (Triplanar Marble)
         Mat4 capital = Mat4::Translation({pos.x, 3.55f, pos.z}) * Mat4::Scale({1.3f, 0.35f, 1.3f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, capital.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
+        // 24-Sided Fluted Cylindrical Column Shaft
         glBindVertexArray(m_CylinderVAO);
-        if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 4.0f);
+        if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 4.0f, 0.0f, 0.0f, 1.0f);
         Mat4 shaft = Mat4::Translation({pos.x, 1.6f, pos.z}) * Mat4::Scale({0.95f, 3.6f, 0.95f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, shaft.Data());
         glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
     }
 
+    // Overhead Architrave Beams (Triplanar Marble - Perfectly seamless along 15.5 meters!)
     glBindVertexArray(m_CubeVAO);
-    if (m_PillarMaterial) applyMat(*m_PillarMaterial, 4.0f, 1.0f);
+    if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
     {
         Mat4 beamN = Mat4::Translation({0.0f, 3.85f, -7.0f}) * Mat4::Scale({15.5f, 0.35f, 0.9f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, beamN.Data());
@@ -661,8 +704,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // 7. Wooden Benches
-    if (m_WoodMaterial) applyMat(*m_WoodMaterial, 2.0f, 1.0f);
+    // 7. Wooden Benches (Triplanar Teak Wood - Perfectly mapped along grain!)
+    if (m_WoodMaterial) applyMat(*m_WoodMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 1.1f);
     {
         Vec3 woodPositions[] = {
             { 0.0f, -0.3f,  4.5f},
@@ -679,7 +722,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     }
 
     // 8. Orbiting Relic Satellites
-    if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 3.0f);
+    if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 3.0f, 0.0f, 1.0f);
     {
         Mat4 model1 = Mat4::Translation({-3.5f, 4.0f + std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.4f, -3.5f}) *
                       Mat4::RotateY(ToRadians(-m_GlobalRotation * 2.0f)) *

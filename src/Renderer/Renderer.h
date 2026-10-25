@@ -50,6 +50,8 @@ private:
     int m_LocViewPos = -1;
     int m_LocUVScale = -1;
     int m_LocResolution = -1;
+    int m_LocUseTriplanar = -1;
+    int m_LocTriplanarScale = -1;
 
     // AAA PBR Material Uniforms
     int m_LocMetallic = -1;
