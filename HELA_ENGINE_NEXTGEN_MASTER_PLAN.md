@@ -60,12 +60,20 @@ flowchart TD
   - **Imperial Greek/Roman Columns:** 24-sided smooth cylindrical fluted marble columns, square plinth bases, decorative capital tops, and overhead connecting architrave beams!
 
 ### Phase 5: Cinematic Volumetric Atmosphere & GPU Particle Engine (Completed ✅)
-- **Files:** `src/Renderer/ParticleSystem.h`, `ParticleSystem.cpp`, `Skybox.h`, `Skybox.cpp`, `Renderer.cpp`
+- **Files:** `src/Renderer/ParticleSystem.h`, `ParticleSystem.cpp`, `Skybox.h`, `Skybox.cpp`, `Renderer.cpp`, `Foliage.h`, `Foliage.cpp`
 - **What it does:**
   - **Real-Time Volumetric God Rays (In-Scattering Sun Shafts):** Raymarches through the 2048x2048 Shadow Map using the Henyey-Greenstein forward-scattering phase function and Bayer dither to cast real-time sunbeams and moonlight beams through the columns, architraves, and courtyard air onto both solid surfaces and the open sky!
   - **High-Performance GPU Particle Engine (1000 Active Particles):**
     - **450 Rising Fire Embers:** Continuously spawned from the 4 stone braziers. Carried by thermal convective updrafts with turbulent swirl noise, shifting from incandescent yellow-white to fiery orange to ruby red and cooling ash.
     - **450 Courtyard Dust Motes:** Gently drifting atmospheric particles hovering throughout the sanctuary with Brownian motion, catching the volumetric sunbeams with luminous additive blending.
+  - **Ultra-Dense Procedural Foliage (21,500+ Triangles):** 3-Blade Star curved meadow grass, 1.4m wild reeds, vibrant ancient wildflowers (marigolds, poppies, star lilies), 3-tier climbing ivy up pillars to 3.2m, and interactive player trample displacement physics!
+
+### Phase 6: AAA Third-Person Over-the-Shoulder Camera & Kinematic Hero Character (Completed ✅)
+- **Files:** `src/Renderer/Camera.h`, `Character.h`, `Character.cpp`, `Renderer.cpp`, `main.cpp`
+- **What it does:**
+  - **Collision-Aware Spring-Arm Camera:** Over-the-shoulder right offset with real-time Raycast-AABB obstacle clamping. Never clips through walls, altar steps, or columns! Smoothly glides in when backing against walls.
+  - **Dynamic View Toggle (`V` Key):** Seamlessly switch between First-Person (FPS) and Third-Person (TPS) on the fly!
+  - **Procedural Kinematic Hero Adventurer:** Articulated dark obsidian/bronze armor, glowing cyan emissive visor, gold pauldrons, counter-phase arm/leg stride walk/sprint animations, vertical step bounce, sprinting lean, and a flowing royal crimson cape billowed by the wind and player velocity!
   - **3-Tier Sanctuary Stepped Dais:** Elevated temple altar where players can physically walk up carved stone steps to the sacred relic.
   - **4 Ancient Fire Braziers & 5 Dynamic Point Lights:** Flickering amber firelight and pulsating cyan altar light radiating inverse-square PBR radiance with horizon micro-shadowing.
   - **Cinematic Lens Vignette & Soft HDR Bloom:** Resolution-independent smooth circular vignette and luminous bloom.
