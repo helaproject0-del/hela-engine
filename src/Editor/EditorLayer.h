@@ -10,6 +10,10 @@ struct GLFWwindow;
 
 namespace Hela {
 
+class Renderer3D;
+class Camera3D;
+class AudioEngine;
+
 enum class SelectedActorType {
     None,
     SkyAtmosphere,
@@ -51,7 +55,7 @@ private:
     void ApplyUnrealEngineTheme();
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera);
     void DrawWorldOutliner();
-    void DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera);
+    void DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
     void DrawConsoleAndProfiler(float deltaTime);
 
 public:
@@ -60,7 +64,7 @@ public:
 
     bool Initialize(GLFWwindow* window);
     void BeginFrame();
-    void RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime);
+    void RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
     void EndFrame();
     void Shutdown();
 

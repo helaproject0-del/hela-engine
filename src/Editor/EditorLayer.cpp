@@ -1,4 +1,5 @@
 #include "EditorLayer.h"
+#include "../Audio/AudioEngine.h"
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_opengl3.h>
@@ -231,7 +232,7 @@ void EditorLayer::DrawWorldOutliner() {
     ImGui::End();
 }
 
-void EditorLayer::DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera) {
+void EditorLayer::DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera, AudioEngine* audio) {
     if (!m_ShowDetails) return;
 
     ImGuiIO& io = ImGui::GetIO();
@@ -371,6 +372,27 @@ void EditorLayer::DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera) {
                 break;
             }
         }
+
+        if (audio && ImGui::CollapsingHeader("🔊 3D Spatial Audio Mixer", ImGuiTreeNodeFlags_DefaultOpen)) {
+            float master = audio->GetMasterVolume();
+            if (ImGui::SliderFloat("Master Volume", &master, 0.0f, 1.0f)) {
+                audio->SetMasterVolume(master);
+            }
+            float sfx = audio->GetSFXVolume();
+            if (ImGui::SliderFloat("SFX Volume (Fire, Footsteps, Relic)", &sfx, 0.0f, 1.0f)) {
+                audio->SetSFXVolume(sfx);
+            }
+            float amb = audio->GetAmbianceVolume();
+            if (ImGui::SliderFloat("Ambient Wind Volume", &amb, 0.0f, 1.0f)) {
+                audio->SetAmbianceVolume(amb);
+            }
+            bool muted = audio->IsMuted();
+            if (ImGui::Checkbox("Mute Master Audio", &muted)) {
+                audio->SetMuted(muted);
+            }
+            ImGui::TextDisabled("Spatial Emitters: 4x Braziers & Cyber Relic");
+            ImGui::TextDisabled("Acoustic Materials: Cobblestone vs Grass");
+        }
     }
     ImGui::End();
 }
@@ -441,12 +463,12 @@ void EditorLayer::DrawConsoleAndProfiler(float deltaTime) {
     ImGui::End();
 }
 
-void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime) {
+void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio) {
     if (!m_Visible) return;
 
     DrawMainMenuBar(renderer, camera);
     DrawWorldOutliner();
-    DrawDetailsPanel(renderer, camera);
+    DrawDetailsPanel(renderer, camera, audio);
     DrawConsoleAndProfiler(deltaTime);
 }
 

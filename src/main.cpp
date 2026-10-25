@@ -11,6 +11,7 @@
 #include "Renderer/Renderer.h"
 #include "Renderer/Camera.h"
 #include "Editor/EditorLayer.h"
+#include "Audio/AudioEngine.h"
 
 namespace Hela {
 
@@ -240,6 +241,7 @@ namespace Hela {
         std::unique_ptr<Window> m_Window;
         std::unique_ptr<Renderer3D> m_Renderer;
         std::unique_ptr<EditorLayer> m_Editor;
+        std::unique_ptr<AudioEngine> m_Audio;
         LinearArena m_FrameArena;
         bool m_Running = false;
 
@@ -260,6 +262,11 @@ namespace Hela {
             if (!m_Renderer->Initialize(m_FrameArena)) {
                 Logger::Log(LogLevel::Error, "Renderer3D initialization failed!");
                 return;
+            }
+
+            m_Audio = std::make_unique<AudioEngine>();
+            if (!m_Audio->Initialize()) {
+                Logger::Log(LogLevel::Warning, "AudioEngine initialization failed (running silently).");
             }
 
             m_Editor = std::make_unique<EditorLayer>();
@@ -284,18 +291,24 @@ namespace Hela {
                 lastTime = currentTime;
 
                 m_Window->PollEvents();
-                m_Window->ProcessInput(deltaTime > 0.0f ? deltaTime : 0.016f, m_Renderer.get());
+                float dt = deltaTime > 0.0f ? deltaTime : 0.016f;
+                m_Window->ProcessInput(dt, m_Renderer.get());
+
+                // Update 3D Spatial Audio (Listener, Footsteps, Fire & Wind)
+                if (m_Audio) {
+                    m_Audio->Update(g_Camera, dt, m_Renderer->GetTimeOfDay());
+                }
 
                 int w = 1280, h = 720;
                 m_Window->GetSize(w, h);
 
                 // Draw the full 3D interactive world, shadows & atmospheric sky
-                m_Renderer->DrawScene(g_Camera, deltaTime > 0.0f ? deltaTime : 0.016f, w, h);
+                m_Renderer->DrawScene(g_Camera, dt, w, h);
 
                 // Draw Unreal-Style Dark Theme Engine Editor Overlay
                 if (m_Editor && m_Editor->IsVisible()) {
                     m_Editor->BeginFrame();
-                    m_Editor->RenderUI(*m_Renderer, g_Camera, deltaTime > 0.0f ? deltaTime : 0.016f);
+                    m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get());
                     m_Editor->EndFrame();
                 }
 
@@ -317,6 +330,10 @@ namespace Hela {
 
         void Shutdown() {
             Logger::Log(LogLevel::Info, "Shutting down HELA Engine safely...");
+            if (m_Audio) {
+                m_Audio->Shutdown();
+                m_Audio.reset();
+            }
             if (m_Editor) {
                 m_Editor->Shutdown();
                 m_Editor.reset();

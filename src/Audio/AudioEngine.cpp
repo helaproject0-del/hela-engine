@@ -1,0 +1,339 @@
+#define MINIAUDIO_IMPLEMENTATION
+#include <miniaudio.h>
+
+#include "AudioEngine.h"
+#include <iostream>
+#include <vector>
+#include <cmath>
+#include <random>
+
+namespace Hela {
+
+struct AudioEngine::Impl {
+    ma_engine engine;
+    bool initialized = false;
+
+    // Audio Buffers
+    std::vector<float> fireSamples;
+    ma_audio_buffer fireBuffer;
+    ma_sound fireSounds[4];
+
+    std::vector<float> relicSamples;
+    ma_audio_buffer relicBuffer;
+    ma_sound relicSound;
+
+    std::vector<float> windSamples;
+    ma_audio_buffer windBuffer;
+    ma_sound windSound;
+
+    std::vector<float> footstepStoneSamples;
+    ma_audio_buffer footstepStoneBuffer;
+    ma_sound footstepStoneSound;
+
+    std::vector<float> footstepGrassSamples;
+    ma_audio_buffer footstepGrassBuffer;
+    ma_sound footstepGrassSound;
+
+    std::mt19937 rng{1337};
+};
+
+AudioEngine::AudioEngine() : m_Impl(std::make_unique<Impl>()) {}
+
+AudioEngine::~AudioEngine() {
+    Shutdown();
+}
+
+static std::vector<float> SynthesizeFireLoop(size_t sampleRate, float durationSeconds) {
+    size_t totalSamples = static_cast<size_t>(sampleRate * durationSeconds);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(42);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    std::uniform_real_distribution<float> popDis(0.0f, 1.0f);
+
+    float b0 = 0.0f, b1 = 0.0f, b2 = 0.0f; // Pink noise filter states
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float white = noiseDis(gen);
+        // Pink noise generator for low rumbling flame body
+        b0 = 0.99765f * b0 + white * 0.0990460f;
+        b1 = 0.96300f * b1 + white * 0.2965164f;
+        b2 = 0.57000f * b2 + white * 1.0526913f;
+        float pink = (b0 + b1 + b2 + white * 0.1848f) * 0.08f;
+
+        // Random burning embers crackle and snap transients
+        float crackle = 0.0f;
+        if (popDis(gen) < 0.00065f) {
+            crackle = noiseDis(gen) * 0.75f;
+        }
+
+        samples[i] = std::clamp(pink + crackle, -1.0f, 1.0f);
+    }
+
+    // Cross-fade boundary (2000 samples) for 100% seamless looping
+    size_t fadeLen = 2000;
+    for (size_t i = 0; i < fadeLen; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(fadeLen);
+        samples[i] = samples[i] * t + samples[totalSamples - fadeLen + i] * (1.0f - t);
+    }
+
+    return samples;
+}
+
+static std::vector<float> SynthesizeRelicHum(size_t sampleRate, float durationSeconds) {
+    size_t totalSamples = static_cast<size_t>(sampleRate * durationSeconds);
+    std::vector<float> samples(totalSamples, 0.0f);
+
+    const float twoPi = 6.2831853f;
+    float f1 = 110.0f; // Fundamental A2
+    float f2 = 220.0f; // Octave A3
+    float f3 = 330.0f; // Fifth E4
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float beat = std::sin(twoPi * 0.45f * t) * 0.15f + 0.85f; // Binaural slow pulse
+
+        float s1 = std::sin(twoPi * f1 * t) * 0.45f;
+        float s2 = std::sin(twoPi * f2 * t) * 0.25f;
+        float s3 = std::sin(twoPi * f3 * t) * 0.12f;
+
+        samples[i] = (s1 + s2 + s3) * beat * 0.65f;
+    }
+
+    // Seamless loop cross-fade
+    size_t fadeLen = 2000;
+    for (size_t i = 0; i < fadeLen; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(fadeLen);
+        samples[i] = samples[i] * t + samples[totalSamples - fadeLen + i] * (1.0f - t);
+    }
+
+    return samples;
+}
+
+static std::vector<float> SynthesizeWindLoop(size_t sampleRate, float durationSeconds) {
+    size_t totalSamples = static_cast<size_t>(sampleRate * durationSeconds);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(101);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+
+    float lowPass = 0.0f;
+    const float twoPi = 6.2831853f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float white = noiseDis(gen);
+
+        // Dynamic band-pass filter cutoffs modulating like howling gusts
+        float swell = (std::sin(twoPi * 0.25f * t) * 0.35f + std::sin(twoPi * 0.65f * t) * 0.20f + 0.65f);
+        lowPass = lowPass * 0.94f + white * 0.06f;
+
+        samples[i] = lowPass * swell * 0.65f;
+    }
+
+    // Seamless loop cross-fade
+    size_t fadeLen = 2500;
+    for (size_t i = 0; i < fadeLen; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(fadeLen);
+        samples[i] = samples[i] * t + samples[totalSamples - fadeLen + i] * (1.0f - t);
+    }
+
+    return samples;
+}
+
+static std::vector<float> SynthesizeFootstep(size_t sampleRate, bool isStone) {
+    float duration = isStone ? 0.11f : 0.14f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(777);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+
+    const float twoPi = 6.2831853f;
+    float thudFreq = isStone ? 115.0f : 85.0f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float env = std::exp(-t * (isStone ? 48.0f : 36.0f));
+
+        float thud = std::sin(twoPi * thudFreq * (1.0f - t * 4.0f) * t) * 0.70f;
+        float crispScuff = noiseDis(gen) * (isStone ? 0.35f : 0.55f);
+
+        samples[i] = (thud + crispScuff) * env * 0.85f;
+    }
+
+    return samples;
+}
+
+bool AudioEngine::Initialize() {
+    ma_result result = ma_engine_init(nullptr, &m_Impl->engine);
+    if (result != MA_SUCCESS) {
+        std::cerr << "[HELA ERROR] Failed to initialize miniaudio engine! Code: " << result << std::endl;
+        return false;
+    }
+
+    const size_t sampleRate = 44100;
+
+    // 1. Synthesize Procedural Waveforms (Zero-dependency, runs anywhere!)
+    m_Impl->fireSamples = SynthesizeFireLoop(sampleRate, 3.5f);
+    m_Impl->relicSamples = SynthesizeRelicHum(sampleRate, 3.0f);
+    m_Impl->windSamples = SynthesizeWindLoop(sampleRate, 4.0f);
+    m_Impl->footstepStoneSamples = SynthesizeFootstep(sampleRate, true);
+    m_Impl->footstepGrassSamples = SynthesizeFootstep(sampleRate, false);
+
+    // Helper to init audio buffer and sound
+    auto initBuffer = [&](std::vector<float>& data, ma_audio_buffer& buf, ma_sound& snd, bool spatial, bool loop) {
+        ma_audio_buffer_config bufConfig = ma_audio_buffer_config_init(
+            ma_format_f32,
+            1, // mono for perfect 3D spatialization
+            data.size(),
+            data.data(),
+            nullptr
+        );
+        ma_audio_buffer_init(&bufConfig, &buf);
+
+        ma_sound_init_from_data_source(&m_Impl->engine, &buf, 0, nullptr, &snd);
+        ma_sound_set_spatialization_enabled(&snd, spatial ? MA_TRUE : MA_FALSE);
+        ma_sound_set_looping(&snd, loop ? MA_TRUE : MA_FALSE);
+        if (spatial) {
+            ma_sound_set_min_distance(&snd, 1.2f);
+            ma_sound_set_max_distance(&snd, 16.0f);
+            ma_sound_set_attenuation_model(&snd, ma_attenuation_model_inverse);
+        }
+    };
+
+    // 2. Initialize 4 3D Spatial Braziers
+    static const Vec3 braziers[4] = {
+        {-3.6f, 0.85f, -3.6f},
+        { 3.6f, 0.85f, -3.6f},
+        {-3.6f, 0.85f,  3.6f},
+        { 3.6f, 0.85f,  3.6f}
+    };
+
+    ma_audio_buffer_config fireConfig = ma_audio_buffer_config_init(
+        ma_format_f32, 1, m_Impl->fireSamples.size(), m_Impl->fireSamples.data(), nullptr
+    );
+    ma_audio_buffer_init(&fireConfig, &m_Impl->fireBuffer);
+
+    for (int i = 0; i < 4; ++i) {
+        ma_sound_init_from_data_source(&m_Impl->engine, &m_Impl->fireBuffer, 0, nullptr, &m_Impl->fireSounds[i]);
+        ma_sound_set_spatialization_enabled(&m_Impl->fireSounds[i], MA_TRUE);
+        ma_sound_set_position(&m_Impl->fireSounds[i], braziers[i].x, braziers[i].y, braziers[i].z);
+        ma_sound_set_min_distance(&m_Impl->fireSounds[i], 1.2f);
+        ma_sound_set_max_distance(&m_Impl->fireSounds[i], 15.0f);
+        ma_sound_set_attenuation_model(&m_Impl->fireSounds[i], ma_attenuation_model_inverse);
+        ma_sound_set_looping(&m_Impl->fireSounds[i], MA_TRUE);
+        ma_sound_set_volume(&m_Impl->fireSounds[i], 0.75f);
+        ma_sound_start(&m_Impl->fireSounds[i]);
+    }
+
+    // 3. Initialize 3D Spatial Cyber Relic Hum
+    initBuffer(m_Impl->relicSamples, m_Impl->relicBuffer, m_Impl->relicSound, true, true);
+    ma_sound_set_position(&m_Impl->relicSound, 0.0f, 1.4f, 0.0f);
+    ma_sound_set_min_distance(&m_Impl->relicSound, 1.0f);
+    ma_sound_set_max_distance(&m_Impl->relicSound, 12.0f);
+    ma_sound_set_volume(&m_Impl->relicSound, 0.65f);
+    ma_sound_start(&m_Impl->relicSound);
+
+    // 4. Initialize Atmospheric Ambient Wind
+    initBuffer(m_Impl->windSamples, m_Impl->windBuffer, m_Impl->windSound, false, true);
+    ma_sound_set_volume(&m_Impl->windSound, m_AmbianceVolume * 0.65f);
+    ma_sound_start(&m_Impl->windSound);
+
+    // 5. Initialize Player Footsteps (Stone & Grass)
+    initBuffer(m_Impl->footstepStoneSamples, m_Impl->footstepStoneBuffer, m_Impl->footstepStoneSound, false, false);
+    initBuffer(m_Impl->footstepGrassSamples, m_Impl->footstepGrassBuffer, m_Impl->footstepGrassSound, false, false);
+
+    m_Impl->initialized = true;
+    std::cout << "[HELA OK] 3D Spatial Audio Engine (miniaudio) Initialized (Footsteps, 4x Fire Braziers, Cyber Relic & Wind)!" << std::endl;
+    return true;
+}
+
+void AudioEngine::Update(const Camera3D& camera, float deltaTime, float timeOfDay) {
+    if (!m_Impl->initialized) return;
+
+    // 1. Update 3D Listener (Camera Ear Position, Look Direction, Up Vector)
+    Vec3 listenerPos = camera.GetPosition();
+    Vec3 listenerFront = camera.GetFront();
+    ma_engine_listener_set_position(&m_Impl->engine, 0, listenerPos.x, listenerPos.y, listenerPos.z);
+    ma_engine_listener_set_direction(&m_Impl->engine, 0, listenerFront.x, listenerFront.y, listenerFront.z);
+    ma_engine_listener_set_world_up(&m_Impl->engine, 0, 0.0f, 1.0f, 0.0f);
+
+    // 2. Modulate Wind Ambiance by Movement Speed & Altitude
+    float speed = camera.GetMovementSpeed();
+    float windPitch = 1.0f + speed * 0.035f;
+    float windVol = m_AmbianceVolume * (0.55f + speed * 0.06f);
+
+    // Night time has hollower whistle
+    if (timeOfDay > 19.5f || timeOfDay < 5.5f) {
+        windVol *= 1.25f;
+        windPitch *= 0.92f;
+    }
+
+    ma_sound_set_pitch(&m_Impl->windSound, windPitch);
+    ma_sound_set_volume(&m_Impl->windSound, m_Muted ? 0.0f : windVol * m_MasterVolume);
+
+    // 3. Cadence-based Footstep Audio Trigger
+    if (camera.IsGrounded() && camera.IsMoving()) {
+        m_StepTimer += deltaTime;
+        float cadence = camera.IsSprinting() ? 0.33f : 0.50f;
+
+        if (m_StepTimer >= cadence) {
+            m_StepTimer = 0.0f;
+
+            Vec3 playerPos = camera.GetPlayerPosition();
+            float distFromCenter = std::sqrt(playerPos.x * playerPos.x + playerPos.z * playerPos.z);
+            bool onStoneAltar = (std::abs(playerPos.x) < 4.8f && std::abs(playerPos.z) < 4.8f);
+
+            // Subtle pitch variation for realistic step feel
+            std::uniform_real_distribution<float> pitchDis(0.92f, 1.08f);
+            float stepPitch = pitchDis(m_Impl->rng);
+            float stepVolume = m_SFXVolume * m_MasterVolume * (camera.IsSprinting() ? 0.85f : 0.60f);
+
+            if (onStoneAltar || distFromCenter > 11.5f) {
+                // Stone Flagstone Step
+                ma_sound_seek_to_pcm_frame(&m_Impl->footstepStoneSound, 0);
+                ma_sound_set_pitch(&m_Impl->footstepStoneSound, stepPitch);
+                ma_sound_set_volume(&m_Impl->footstepStoneSound, m_Muted ? 0.0f : stepVolume);
+                ma_sound_start(&m_Impl->footstepStoneSound);
+            } else {
+                // Courtyard Grass / Vegetation Step
+                ma_sound_seek_to_pcm_frame(&m_Impl->footstepGrassSound, 0);
+                ma_sound_set_pitch(&m_Impl->footstepGrassSound, stepPitch);
+                ma_sound_set_volume(&m_Impl->footstepGrassSound, m_Muted ? 0.0f : stepVolume);
+                ma_sound_start(&m_Impl->footstepGrassSound);
+            }
+        }
+    } else {
+        m_StepTimer = 0.0f;
+    }
+}
+
+void AudioEngine::SetMasterVolume(float volume) {
+    m_MasterVolume = std::clamp(volume, 0.0f, 1.0f);
+    if (m_Impl->initialized) {
+        ma_engine_set_volume(&m_Impl->engine, m_Muted ? 0.0f : m_MasterVolume);
+    }
+}
+
+void AudioEngine::SetSFXVolume(float volume) {
+    m_SFXVolume = std::clamp(volume, 0.0f, 1.0f);
+}
+
+void AudioEngine::SetAmbianceVolume(float volume) {
+    m_AmbianceVolume = std::clamp(volume, 0.0f, 1.0f);
+}
+
+void AudioEngine::SetMuted(bool muted) {
+    m_Muted = muted;
+    if (m_Impl->initialized) {
+        ma_engine_set_volume(&m_Impl->engine, m_Muted ? 0.0f : m_MasterVolume);
+    }
+}
+
+void AudioEngine::Shutdown() {
+    if (m_Impl && m_Impl->initialized) {
+        ma_engine_uninit(&m_Impl->engine);
+        m_Impl->initialized = false;
+        std::cout << "[HELA OK] 3D Spatial Audio Engine safely shutdown." << std::endl;
+    }
+}
+
+} // namespace Hela

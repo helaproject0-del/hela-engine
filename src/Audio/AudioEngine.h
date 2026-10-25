@@ -1,0 +1,50 @@
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+#include "../Math/HelaMath.h"
+#include "../Renderer/Camera.h"
+
+namespace Hela {
+
+class AudioEngine {
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_Impl;
+
+    float m_MasterVolume = 0.85f;
+    float m_SFXVolume = 0.90f;
+    float m_AmbianceVolume = 0.70f;
+    bool m_Muted = false;
+
+    // Footstep cadence timing
+    float m_StepTimer = 0.0f;
+    float m_LastStepTime = 0.0f;
+
+public:
+    AudioEngine();
+    ~AudioEngine();
+
+    AudioEngine(const AudioEngine&) = delete;
+    AudioEngine& operator=(const AudioEngine&) = delete;
+
+    bool Initialize();
+    void Update(const Camera3D& camera, float deltaTime, float timeOfDay);
+    void Shutdown();
+
+    // Volume & Mute Controls (exposed to HELA Studio Editor)
+    void SetMasterVolume(float volume);
+    [[nodiscard]] float GetMasterVolume() const noexcept { return m_MasterVolume; }
+
+    void SetSFXVolume(float volume);
+    [[nodiscard]] float GetSFXVolume() const noexcept { return m_SFXVolume; }
+
+    void SetAmbianceVolume(float volume);
+    [[nodiscard]] float GetAmbianceVolume() const noexcept { return m_AmbianceVolume; }
+
+    void SetMuted(bool muted);
+    [[nodiscard]] bool IsMuted() const noexcept { return m_Muted; }
+};
+
+} // namespace Hela

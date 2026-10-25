@@ -36,6 +36,7 @@ add_executable(HelaEngine
     src/Renderer/ParticleSystem.cpp
     src/Renderer/Foliage.cpp
     src/Renderer/Character.cpp
+    src/Audio/AudioEngine.cpp
     src/Editor/EditorLayer.cpp
     src/Vendor/imgui/imgui.cpp
     src/Vendor/imgui/imgui_draw.cpp
@@ -50,5 +51,6 @@ target_include_directories(HelaEngine PRIVATE
     src
     src/Vendor/imgui
     src/Vendor/imgui/backends
+    src/Vendor/miniaudio
     ${glad_SOURCE_DIR}/include
 )
