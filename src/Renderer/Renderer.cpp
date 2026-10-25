@@ -273,7 +273,6 @@ void main() {
     }
 
     // 4. Contact Cavity Ambient Occlusion from heightmap
-    float cavityAO = clamp(normalSample.a * 1.30 + 0.15, 0.25, 1.0);
     vec3 ambient = uAmbientColor * albedo * uAO * cavityAO;
 
     // 5. Emissive Core
@@ -435,19 +434,42 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     // =========================================================================
     // 3. Compile Shaders
     // =========================================================================
+    auto checkShader = [](GLuint shader, const char* name) {
+        GLint success;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+        if (!success) {
+            char infoLog[1024];
+            glGetShaderInfoLog(shader, sizeof(infoLog), nullptr, infoLog);
+            std::cerr << "[HELA GLSL ERROR] " << name << " compilation failed:\n" << infoLog << std::endl;
+        }
+    };
+
+    auto checkProgram = [](GLuint program, const char* name) {
+        GLint success;
+        glGetProgramiv(program, GL_LINK_STATUS, &success);
+        if (!success) {
+            char infoLog[1024];
+            glGetProgramInfoLog(program, sizeof(infoLog), nullptr, infoLog);
+            std::cerr << "[HELA GLSL ERROR] " << name << " linking failed:\n" << infoLog << std::endl;
+        }
+    };
+
     {
         unsigned int vs = glCreateShader(GL_VERTEX_SHADER);
         glShaderSource(vs, 1, &s_VertexShaderSource, nullptr);
         glCompileShader(vs);
+        checkShader(vs, "VertexShader");
 
         unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER);
         glShaderSource(fs, 1, &s_FragmentShaderSource, nullptr);
         glCompileShader(fs);
+        checkShader(fs, "FragmentShader");
 
         m_ShaderProgram = glCreateProgram();
         glAttachShader(m_ShaderProgram, vs);
         glAttachShader(m_ShaderProgram, fs);
         glLinkProgram(m_ShaderProgram);
+        checkProgram(m_ShaderProgram, "ShaderProgram");
 
         glDeleteShader(vs);
         glDeleteShader(fs);
