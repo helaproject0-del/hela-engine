@@ -76,6 +76,14 @@ build CMakeFiles/HelaEngine.dir/src/Renderer/Texture.cpp.obj: CXX_COMPILER__Hela
   OBJECT_FILE_DIR = CMakeFiles\HelaEngine.dir\src\Renderer
   TARGET_SUPPORT_DIR = CMakeFiles\HelaEngine.dir
 
+build CMakeFiles/HelaEngine.dir/src/Renderer/Skybox.cpp.obj: CXX_COMPILER__HelaEngine_unscanned_ C$:/Users/Risidu/Desktop/hela/src/Renderer/Skybox.cpp || cmake_object_order_depends_target_HelaEngine
+  DEP_FILE = CMakeFiles\HelaEngine.dir\src\Renderer\Skybox.cpp.obj.d
+  FLAGS = -std=gnu++20
+  INCLUDES = -IC:/Users/Risidu/Desktop/hela/src -IC:/Users/Risidu/Desktop/hela/build/_deps/glad-src/include -IC:/Users/Risidu/Desktop/hela/build/_deps/glfw-src/include -IC:/Users/Risidu/Desktop/hela/build/_deps/glad-build/include
+  OBJECT_DIR = CMakeFiles\HelaEngine.dir
+  OBJECT_FILE_DIR = CMakeFiles\HelaEngine.dir\src\Renderer
+  TARGET_SUPPORT_DIR = CMakeFiles\HelaEngine.dir
+
 
 # =============================================================================
 # Link build statements for EXECUTABLE target HelaEngine
@@ -84,7 +92,7 @@ build CMakeFiles/HelaEngine.dir/src/Renderer/Texture.cpp.obj: CXX_COMPILER__Hela
 #############################################
 # Link the executable HelaEngine.exe
 
-build HelaEngine.exe: CXX_EXECUTABLE_LINKER__HelaEngine_ CMakeFiles/HelaEngine.dir/src/main.cpp.obj CMakeFiles/HelaEngine.dir/src/Core/MemoryArena.cpp.obj CMakeFiles/HelaEngine.dir/src/Renderer/Renderer.cpp.obj CMakeFiles/HelaEngine.dir/src/Renderer/Texture.cpp.obj | _deps/glfw-build/src/libglfw3.a _deps/glad-build/libglad.a || _deps/glad-build/libglad.a _deps/glfw-build/src/libglfw3.a
+build HelaEngine.exe: CXX_EXECUTABLE_LINKER__HelaEngine_ CMakeFiles/HelaEngine.dir/src/main.cpp.obj CMakeFiles/HelaEngine.dir/src/Core/MemoryArena.cpp.obj CMakeFiles/HelaEngine.dir/src/Renderer/Renderer.cpp.obj CMakeFiles/HelaEngine.dir/src/Renderer/Texture.cpp.obj CMakeFiles/HelaEngine.dir/src/Renderer/Skybox.cpp.obj | _deps/glfw-build/src/libglfw3.a _deps/glad-build/libglad.a || _deps/glad-build/libglad.a _deps/glfw-build/src/libglfw3.a
   LINK_LIBRARIES = _deps/glfw-build/src/libglfw3.a  _deps/glad-build/libglad.a  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32
   OBJECT_DIR = CMakeFiles\HelaEngine.dir
   POST_BUILD = cd .

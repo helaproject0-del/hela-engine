@@ -190,6 +190,14 @@ struct Mat4 {
         return r;
     }
 
+    [[nodiscard]] Mat4 StripTranslation() const noexcept {
+        Mat4 r = *this;
+        r.m[12] = 0.0f;
+        r.m[13] = 0.0f;
+        r.m[14] = 0.0f;
+        return r;
+    }
+
     const float* Data() const noexcept { return m; }
 };
 

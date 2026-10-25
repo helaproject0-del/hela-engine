@@ -99,8 +99,8 @@ namespace Hela {
 
             Logger::Log(LogLevel::Success, "OpenGL Context initialized successfully!");
             Logger::Log(LogLevel::Success, "Window created: '" + m_Title + "' (" + std::to_string(m_Width) + "x" + std::to_string(m_Height) + ")");
-            Logger::Log(LogLevel::Info, "First-Person Camera Active: Walk with [W, A, S, D], Look with Mouse!");
-            Logger::Log(LogLevel::Info, "Fly Up [SPACE], Fly Down [SHIFT], Release Mouse [M], Exit [ESC].");
+            Logger::Log(LogLevel::Info, "First-Person Camera: Walk [W, A, S, D], Look [Mouse], Fly [Space / Shift].");
+            Logger::Log(LogLevel::Info, "Day-Night Controls: Toggle Progression [T], Rewind/Advance Time [1 / 2], Release Mouse [M], Exit [ESC].");
             return true;
         }
 
@@ -120,7 +120,13 @@ namespace Hela {
             glfwGetFramebufferSize(m_Window, &width, &height);
         }
 
-        void ProcessInput(float deltaTime) {
+        void SetTitle(const std::string& title) {
+            if (m_Window) {
+                glfwSetWindowTitle(m_Window, title.c_str());
+            }
+        }
+
+        void ProcessInput(float deltaTime, Renderer3D* renderer) {
             if (!m_Window) return;
 
             if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
@@ -153,6 +159,27 @@ namespace Hela {
                 g_Camera.ProcessKeyboard(CameraMovement::Up, deltaTime);
             if (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
                 g_Camera.ProcessKeyboard(CameraMovement::Down, deltaTime);
+
+            // Day-Night cycle controls
+            if (renderer) {
+                static bool tKeyWasPressed = false;
+                if (glfwGetKey(m_Window, GLFW_KEY_T) == GLFW_PRESS) {
+                    if (!tKeyWasPressed) {
+                        renderer->ToggleTimeProgression();
+                        tKeyWasPressed = true;
+                    }
+                } else {
+                    tKeyWasPressed = false;
+                }
+
+                // Adjust time manually: 1 (rewind), 2 (advance)
+                if (glfwGetKey(m_Window, GLFW_KEY_2) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_BRACKET) == GLFW_PRESS) {
+                    renderer->AdjustTime(deltaTime * 4.0f);
+                }
+                if (glfwGetKey(m_Window, GLFW_KEY_1) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_LEFT_BRACKET) == GLFW_PRESS) {
+                    renderer->AdjustTime(-deltaTime * 4.0f);
+                }
+            }
         }
 
         ~Window() {
@@ -178,7 +205,7 @@ namespace Hela {
             Logger::Log(LogLevel::Info, "Initializing HELA Engine (HELA-X Next-Gen 3D World)...");
             Logger::Log(LogLevel::Success, "Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
 
-            m_Window = std::make_unique<Window>(1280, 720, "HELA Engine (HELA-X) 3D World - Walkaround // Directed by Risindu");
+            m_Window = std::make_unique<Window>(1280, 720, "HELA Engine (HELA-X) 3D World - Directed by Risindu");
             if (!m_Window->Initialize()) {
                 Logger::Log(LogLevel::Error, "Engine Initialization failed!");
                 return;
@@ -198,6 +225,7 @@ namespace Hela {
             if (!m_Running) return;
 
             auto lastTime = std::chrono::high_resolution_clock::now();
+            float titleUpdateTimer = 0.0f;
 
             while (!m_Window->ShouldClose()) {
                 auto currentTime = std::chrono::high_resolution_clock::now();
@@ -205,14 +233,24 @@ namespace Hela {
                 lastTime = currentTime;
 
                 m_Window->PollEvents();
-                m_Window->ProcessInput(deltaTime > 0.0f ? deltaTime : 0.016f);
+                m_Window->ProcessInput(deltaTime > 0.0f ? deltaTime : 0.016f, m_Renderer.get());
 
                 int w = 1280, h = 720;
                 m_Window->GetSize(w, h);
 
-                // Draw the full 3D interactive world using Camera view matrix!
+                // Draw the full 3D interactive world & atmospheric sky
                 m_Renderer->DrawScene(g_Camera, deltaTime > 0.0f ? deltaTime : 0.016f, w, h);
                 m_Window->SwapBuffers();
+
+                // Live dynamic window title update
+                titleUpdateTimer += deltaTime;
+                if (titleUpdateTimer > 0.25f) {
+                    titleUpdateTimer = 0.0f;
+                    std::string title = "HELA Engine // [Time: " + m_Renderer->GetTimeString() + 
+                                        (m_Renderer->IsTimePaused() ? " [PAUSED]" : " [ACTIVE]") +
+                                        "] // [T: Pause Sun, 1/2: Rewind/Advance, WASD: Walk] // Directed by Risindu";
+                    m_Window->SetTitle(title);
+                }
             }
 
             Logger::Log(LogLevel::Success, "3D Walkaround session concluded with Zero Memory Leaks!");
@@ -232,7 +270,8 @@ namespace Hela {
 int main() {
     std::cout << "================================================================================\n";
     std::cout << "       HELA ENGINE (HELA-X) // 3D INTERACTIVE WORLD\n";
-    std::cout << "       Walkaround Mode Active // Directed by Risindu\n";
+    std::cout << "       Atmospheric Skybox & Day-Night Sun Cycle Active\n";
+    std::cout << "       Directed by Risindu\n";
     std::cout << "================================================================================\n\n";
 
     Hela::Engine engine;

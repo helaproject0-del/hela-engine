@@ -32,6 +32,7 @@ add_executable(HelaEngine
     src/Core/MemoryArena.cpp
     src/Renderer/Renderer.cpp
     src/Renderer/Texture.cpp
+    src/Renderer/Skybox.cpp
 )
 
 target_link_libraries(HelaEngine PRIVATE glfw glad)

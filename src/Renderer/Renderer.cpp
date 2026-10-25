@@ -1,6 +1,8 @@
 #include "Renderer.h"
 #include <iostream>
 #include <vector>
+#include <iomanip>
+#include <sstream>
 
 namespace Hela {
 
@@ -41,6 +43,8 @@ in vec2 TexCoord;
 out vec4 FragColor;
 
 uniform vec3 uLightDir;
+uniform vec3 uLightColor;
+uniform vec3 uAmbientColor;
 uniform vec3 uViewPos;
 uniform sampler2D uTexture;
 uniform float uSpecularStrength;
@@ -51,26 +55,43 @@ void main() {
     vec4 texColor = texture(uTexture, TexCoord);
     vec3 albedo = texColor.rgb * Color;
 
-    // Ambient Lighting
-    float ambientStrength = 0.32;
-    vec3 ambient = ambientStrength * vec3(0.85, 0.90, 1.0) * albedo;
+    // Ambient Lighting from Atmospheric Sky
+    vec3 ambient = uAmbientColor * albedo;
 
-    // Diffuse Directional Lighting
+    // Diffuse Directional Lighting (Sun / Moon)
     vec3 norm = normalize(Normal);
     vec3 lightDir = normalize(uLightDir);
     float diff = max(dot(norm, lightDir), 0.0);
-    vec3 diffuse = diff * vec3(1.0, 0.96, 0.88) * albedo; // Sunlight
+    vec3 diffuse = diff * uLightColor * albedo;
 
     // Specular Highlight (Blinn-Phong microfacet reflection)
     vec3 viewDir = normalize(uViewPos - FragPos);
     vec3 halfwayDir = normalize(lightDir + viewDir);
     float spec = pow(max(dot(norm, halfwayDir), 0.0), uShininess);
-    vec3 specular = uSpecularStrength * spec * vec3(1.0, 0.98, 0.92);
+    vec3 specular = uSpecularStrength * spec * uLightColor;
 
     vec3 result = ambient + diffuse + specular;
     FragColor = vec4(result, 1.0);
 }
 )";
+
+std::string Renderer3D::GetTimeString() const {
+    int totalMinutes = static_cast<int>(m_TimeOfDay * 60.0f) % (24 * 60);
+    int hours = totalMinutes / 60;
+    int mins = totalMinutes % 60;
+
+    std::ostringstream ss;
+    ss << std::setfill('0') << std::setw(2) << hours << ":"
+       << std::setfill('0') << std::setw(2) << mins;
+
+    if (hours >= 6 && hours < 8)       ss << " (Dawn / Sunrise)";
+    else if (hours >= 8 && hours < 16) ss << " (Daylight)";
+    else if (hours >= 16 && hours < 19) ss << " (Golden Hour / Sunset)";
+    else if (hours >= 19 && hours < 21) ss << " (Dusk / Twilight)";
+    else                                ss << " (Starry Night)";
+
+    return ss.str();
+}
 
 bool Renderer3D::Initialize(LinearArena& frameArena) {
     glEnable(GL_DEPTH_TEST);
@@ -115,19 +136,15 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     glBindBuffer(GL_ARRAY_BUFFER, m_VBO);
     glBufferData(GL_ARRAY_BUFFER, 36 * sizeof(Vertex3D), cubeVertices, GL_STATIC_DRAW);
 
-    // Location 0: Position (vec3)
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void*)offsetof(Vertex3D, Position));
     glEnableVertexAttribArray(0);
 
-    // Location 1: Normal (vec3)
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void*)offsetof(Vertex3D, Normal));
     glEnableVertexAttribArray(1);
 
-    // Location 2: Color (vec3)
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void*)offsetof(Vertex3D, Color));
     glEnableVertexAttribArray(2);
 
-    // Location 3: TexCoord (vec2)
     glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex3D), (void*)offsetof(Vertex3D, TexCoord));
     glEnableVertexAttribArray(3);
 
@@ -151,41 +168,91 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     m_LocView = glGetUniformLocation(m_ShaderProgram, "uView");
     m_LocProjection = glGetUniformLocation(m_ShaderProgram, "uProjection");
     m_LocLightDir = glGetUniformLocation(m_ShaderProgram, "uLightDir");
+    m_LocLightColor = glGetUniformLocation(m_ShaderProgram, "uLightColor");
+    m_LocAmbientColor = glGetUniformLocation(m_ShaderProgram, "uAmbientColor");
     m_LocViewPos = glGetUniformLocation(m_ShaderProgram, "uViewPos");
     m_LocUVScale = glGetUniformLocation(m_ShaderProgram, "uUVScale");
     m_LocSpecularStrength = glGetUniformLocation(m_ShaderProgram, "uSpecularStrength");
     m_LocShininess = glGetUniformLocation(m_ShaderProgram, "uShininess");
     m_LocTexture = glGetUniformLocation(m_ShaderProgram, "uTexture");
 
-    // Initialize Procedural High-Definition Textures
+    // Initialize Procedural Materials
     m_FloorTexture = Texture2D::CreateStoneFloor(512);
     m_RelicTexture = Texture2D::CreateGoldRelic(512);
     m_PillarTexture = Texture2D::CreateMarblePillar(512);
     m_WoodTexture = Texture2D::CreateWoodPlank(512);
 
-    std::cout << "[HELA OK] 3D World Scene Renderer & Material System Initialized!" << std::endl;
+    // Initialize Atmospheric Skybox
+    m_Skybox = std::make_unique<Skybox>();
+    if (!m_Skybox->Initialize()) {
+        std::cerr << "[HELA ERROR] Failed to initialize Skybox!" << std::endl;
+        return false;
+    }
+
+    std::cout << "[HELA OK] 3D World Scene Renderer, Materials & Skybox Initialized!" << std::endl;
     return true;
 }
 
 void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight) {
     glViewport(0, 0, windowWidth, windowHeight);
-    glClearColor(0.04f, 0.05f, 0.08f, 1.0f); // Deep Obsidian Sky
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    glUseProgram(m_ShaderProgram);
 
     m_GlobalRotation += deltaTime * 45.0f;
 
-    // View Matrix from Camera
-    Mat4 view = camera.GetViewMatrix();
+    // Time of Day Update
+    if (m_CycleTime) {
+        m_TimeOfDay += deltaTime * m_TimeSpeed;
+        if (m_TimeOfDay >= 24.0f) m_TimeOfDay -= 24.0f;
+        if (m_TimeOfDay < 0.0f)   m_TimeOfDay += 24.0f;
+    }
 
-    // Projection Matrix
+    // Calculate Sun Vector based on current time (6h: sunrise, 12h: noon, 18h: sunset)
+    float sunAngle = ((m_TimeOfDay - 6.0f) / 24.0f) * 2.0f * PI;
+    Vec3 sunDir = Vec3(std::cos(sunAngle), std::sin(sunAngle), 0.35f).Normalized();
+    float sunHeight = sunDir.y;
+
+    // Dynamic Atmosphere Light response
+    Vec3 lightDir;
+    Vec3 lightColor;
+    Vec3 ambientColor;
+
+    if (sunHeight > 0.08f) {
+        // Daylight
+        lightDir = sunDir;
+        float dayT = std::clamp((sunHeight - 0.08f) / 0.40f, 0.0f, 1.0f);
+        lightColor = Vec3(1.0f, 0.96f, 0.88f) * (0.85f + 0.35f * dayT);
+        ambientColor = Vec3(0.26f, 0.32f, 0.42f) * (0.7f + 0.4f * dayT);
+    } else if (sunHeight > -0.15f) {
+        // Sunset / Sunrise Golden Glow
+        lightDir = sunDir;
+        float sunsetT = (sunHeight + 0.15f) / 0.23f;
+        lightColor = Vec3(1.0f, 0.46f, 0.16f) * (0.35f + 0.65f * sunsetT);
+        ambientColor = Vec3(0.35f, 0.20f, 0.16f) * (0.45f + 0.55f * sunsetT);
+    } else {
+        // Starry Night & Lunar Glow
+        lightDir = (sunDir * -1.0f).Normalized();
+        lightColor = Vec3(0.24f, 0.35f, 0.58f) * 0.42f; // Soft cool moonlight
+        ambientColor = Vec3(0.06f, 0.08f, 0.14f);        // Ambient starlight
+    }
+
+    // View & Projection Matrices
+    Mat4 view = camera.GetViewMatrix();
     float aspect = (windowHeight > 0) ? (static_cast<float>(windowWidth) / static_cast<float>(windowHeight)) : 1.777f;
     Mat4 projection = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
 
+    // 1. Render Atmospheric Skybox (Infinite sky, Sun, Moon, Stars)
+    if (m_Skybox) {
+        m_Skybox->Render(view, projection, sunDir, m_TimeOfDay);
+    }
+
+    // 2. Render 3D Lit & Textured Objects
+    glUseProgram(m_ShaderProgram);
+
     glUniformMatrix4fv(m_LocView, 1, GL_FALSE, view.Data());
     glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, projection.Data());
-    glUniform3f(m_LocLightDir, 0.6f, 1.0f, 0.8f);
+    glUniform3f(m_LocLightDir, lightDir.x, lightDir.y, lightDir.z);
+    glUniform3f(m_LocLightColor, lightColor.x, lightColor.y, lightColor.z);
+    glUniform3f(m_LocAmbientColor, ambientColor.x, ambientColor.y, ambientColor.z);
 
     Vec3 camPos = camera.GetPosition();
     glUniform3f(m_LocViewPos, camPos.x, camPos.y, camPos.z);

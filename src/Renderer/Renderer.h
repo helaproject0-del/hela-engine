@@ -2,10 +2,12 @@
 
 #include <glad/glad.h>
 #include <memory>
+#include <string>
 #include "../Math/HelaMath.h"
 #include "../Core/MemoryArena.h"
 #include "Camera.h"
 #include "Texture.h"
+#include "Skybox.h"
 
 namespace Hela {
 
@@ -26,6 +28,8 @@ private:
     int m_LocView = -1;
     int m_LocProjection = -1;
     int m_LocLightDir = -1;
+    int m_LocLightColor = -1;
+    int m_LocAmbientColor = -1;
     int m_LocViewPos = -1;
     int m_LocUVScale = -1;
     int m_LocSpecularStrength = -1;
@@ -33,6 +37,13 @@ private:
     int m_LocTexture = -1;
 
     float m_GlobalRotation = 0.0f;
+
+    // Celestial Day-Night Atmosphere
+    float m_TimeOfDay = 10.5f; // 10:30 AM sunny morning by default
+    bool m_CycleTime = true;
+    float m_TimeSpeed = 0.4f;  // Smooth progression
+
+    std::unique_ptr<Skybox> m_Skybox;
 
     // Photorealistic Materials & Procedural Textures
     std::unique_ptr<Texture2D> m_FloorTexture;
@@ -46,6 +57,16 @@ public:
 
     bool Initialize(LinearArena& frameArena);
     void DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight);
+
+    void ToggleTimeProgression() { m_CycleTime = !m_CycleTime; }
+    void AdjustTime(float deltaHours) {
+        m_TimeOfDay += deltaHours;
+        if (m_TimeOfDay >= 24.0f) m_TimeOfDay -= 24.0f;
+        if (m_TimeOfDay < 0.0f)   m_TimeOfDay += 24.0f;
+    }
+    [[nodiscard]] float GetTimeOfDay() const { return m_TimeOfDay; }
+    [[nodiscard]] bool IsTimePaused() const { return !m_CycleTime; }
+    [[nodiscard]] std::string GetTimeString() const;
 };
 
 } // namespace Hela
