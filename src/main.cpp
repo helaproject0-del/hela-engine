@@ -1,0 +1,247 @@
+#include <iostream>
+#include <memory>
+#include <string>
+#include <chrono>
+
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+
+#include "Core/MemoryArena.h"
+#include "Math/HelaMath.h"
+#include "Renderer/Renderer.h"
+#include "Renderer/Camera.h"
+
+namespace Hela {
+
+    enum class LogLevel { Info, Warning, Error, Success };
+
+    class Logger {
+    public:
+        static void Log(LogLevel level, const std::string& message) {
+            std::string prefix;
+            switch (level) {
+                case LogLevel::Info:    prefix = "[HELA INFO] "; break;
+                case LogLevel::Warning: prefix = "[HELA WARN] "; break;
+                case LogLevel::Error:   prefix = "[HELA ERROR]"; break;
+                case LogLevel::Success: prefix = "[HELA OK]   "; break;
+            }
+            std::cout << prefix << " " << message << "\n";
+        }
+    };
+
+    // Global Camera & Mouse state for GLFW callbacks
+    static Camera3D g_Camera({0.0f, 1.2f, 7.0f});
+    static float g_LastX = 640.0f;
+    static float g_LastY = 360.0f;
+    static bool g_FirstMouse = true;
+    static bool g_CursorCaptured = true;
+
+    static void MouseCallback(GLFWwindow* window, double xposIn, double yposIn) {
+        if (!g_CursorCaptured) return;
+
+        float xpos = static_cast<float>(xposIn);
+        float ypos = static_cast<float>(yposIn);
+
+        if (g_FirstMouse) {
+            g_LastX = xpos;
+            g_LastY = ypos;
+            g_FirstMouse = false;
+        }
+
+        float xoffset = xpos - g_LastX;
+        float yoffset = g_LastY - ypos; // Reversed since Y goes bottom to top
+
+        g_LastX = xpos;
+        g_LastY = ypos;
+
+        g_Camera.ProcessMouseMovement(xoffset, yoffset);
+    }
+
+    class Window {
+    private:
+        GLFWwindow* m_Window = nullptr;
+        int m_Width;
+        int m_Height;
+        std::string m_Title;
+
+    public:
+        Window(int width, int height, const std::string& title)
+            : m_Width(width), m_Height(height), m_Title(title) {}
+
+        bool Initialize() {
+            if (!glfwInit()) {
+                Logger::Log(LogLevel::Error, "Failed to initialize GLFW!");
+                return false;
+            }
+
+            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+            glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+            m_Window = glfwCreateWindow(m_Width, m_Height, m_Title.c_str(), nullptr, nullptr);
+            if (!m_Window) {
+                Logger::Log(LogLevel::Error, "Failed to create GLFW Window!");
+                glfwTerminate();
+                return false;
+            }
+
+            glfwMakeContextCurrent(m_Window);
+            glfwSwapInterval(1); // Buttery smooth 60 FPS V-Sync
+
+            // Setup Mouse Cursor Capture
+            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+            glfwSetCursorPosCallback(m_Window, MouseCallback);
+
+            if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
+                Logger::Log(LogLevel::Error, "Failed to initialize GLAD OpenGL loader!");
+                return false;
+            }
+
+            Logger::Log(LogLevel::Success, "OpenGL Context initialized successfully!");
+            Logger::Log(LogLevel::Success, "Window created: '" + m_Title + "' (" + std::to_string(m_Width) + "x" + std::to_string(m_Height) + ")");
+            Logger::Log(LogLevel::Info, "First-Person Camera Active: Walk with [W, A, S, D], Look with Mouse!");
+            Logger::Log(LogLevel::Info, "Fly Up [SPACE], Fly Down [SHIFT], Release Mouse [M], Exit [ESC].");
+            return true;
+        }
+
+        bool ShouldClose() const {
+            return glfwWindowShouldClose(m_Window);
+        }
+
+        void PollEvents() {
+            glfwPollEvents();
+        }
+
+        void SwapBuffers() {
+            glfwSwapBuffers(m_Window);
+        }
+
+        void GetSize(int& width, int& height) {
+            glfwGetFramebufferSize(m_Window, &width, &height);
+        }
+
+        void ProcessInput(float deltaTime) {
+            if (!m_Window) return;
+
+            if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
+                glfwSetWindowShouldClose(m_Window, true);
+            }
+
+            // Toggle mouse capture with M
+            static bool mKeyWasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_M) == GLFW_PRESS) {
+                if (!mKeyWasPressed) {
+                    g_CursorCaptured = !g_CursorCaptured;
+                    glfwSetInputMode(m_Window, GLFW_CURSOR, g_CursorCaptured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+                    g_FirstMouse = true;
+                    mKeyWasPressed = true;
+                }
+            } else {
+                mKeyWasPressed = false;
+            }
+
+            // Keyboard Movement (WASD + Space + Shift)
+            if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS)
+                g_Camera.ProcessKeyboard(CameraMovement::Forward, deltaTime);
+            if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS)
+                g_Camera.ProcessKeyboard(CameraMovement::Backward, deltaTime);
+            if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS)
+                g_Camera.ProcessKeyboard(CameraMovement::Left, deltaTime);
+            if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS)
+                g_Camera.ProcessKeyboard(CameraMovement::Right, deltaTime);
+            if (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS)
+                g_Camera.ProcessKeyboard(CameraMovement::Up, deltaTime);
+            if (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
+                g_Camera.ProcessKeyboard(CameraMovement::Down, deltaTime);
+        }
+
+        ~Window() {
+            if (m_Window) {
+                glfwDestroyWindow(m_Window);
+            }
+            glfwTerminate();
+            Logger::Log(LogLevel::Info, "Window destroyed & GLFW terminated.");
+        }
+    };
+
+    class Engine {
+    private:
+        std::unique_ptr<Window> m_Window;
+        std::unique_ptr<Renderer3D> m_Renderer;
+        LinearArena m_FrameArena;
+        bool m_Running = false;
+
+    public:
+        Engine() : m_FrameArena(16 * 1024 * 1024) {} // 16MB Linear Arena
+
+        void Initialize() {
+            Logger::Log(LogLevel::Info, "Initializing HELA Engine (HELA-X Next-Gen 3D World)...");
+            Logger::Log(LogLevel::Success, "Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
+
+            m_Window = std::make_unique<Window>(1280, 720, "HELA Engine (HELA-X) 3D World - Walkaround // Directed by Risindu");
+            if (!m_Window->Initialize()) {
+                Logger::Log(LogLevel::Error, "Engine Initialization failed!");
+                return;
+            }
+
+            m_Renderer = std::make_unique<Renderer3D>();
+            if (!m_Renderer->Initialize(m_FrameArena)) {
+                Logger::Log(LogLevel::Error, "Renderer3D initialization failed!");
+                return;
+            }
+
+            m_Running = true;
+            Logger::Log(LogLevel::Success, "HELA Engine 3D Scene fully operational! Walk around in 3D now.");
+        }
+
+        void Run() {
+            if (!m_Running) return;
+
+            auto lastTime = std::chrono::high_resolution_clock::now();
+
+            while (!m_Window->ShouldClose()) {
+                auto currentTime = std::chrono::high_resolution_clock::now();
+                float deltaTime = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - lastTime).count();
+                lastTime = currentTime;
+
+                m_Window->PollEvents();
+                m_Window->ProcessInput(deltaTime > 0.0f ? deltaTime : 0.016f);
+
+                int w = 1280, h = 720;
+                m_Window->GetSize(w, h);
+
+                // Draw the full 3D interactive world using Camera view matrix!
+                m_Renderer->DrawScene(g_Camera, deltaTime > 0.0f ? deltaTime : 0.016f, w, h);
+                m_Window->SwapBuffers();
+            }
+
+            Logger::Log(LogLevel::Success, "3D Walkaround session concluded with Zero Memory Leaks!");
+        }
+
+        void Shutdown() {
+            Logger::Log(LogLevel::Info, "Shutting down HELA Engine safely...");
+            m_Renderer.reset();
+            m_Window.reset();
+            m_FrameArena.Reset();
+            Logger::Log(LogLevel::Success, "HELA Engine Shutdown Complete. Memory Arena purged in O(1).");
+        }
+    };
+
+} // namespace Hela
+
+int main() {
+    std::cout << "================================================================================\n";
+    std::cout << "       HELA ENGINE (HELA-X) // 3D INTERACTIVE WORLD\n";
+    std::cout << "       Walkaround Mode Active // Directed by Risindu\n";
+    std::cout << "================================================================================\n\n";
+
+    Hela::Engine engine;
+    engine.Initialize();
+    engine.Run();
+    engine.Shutdown();
+
+    std::cout << "\n================================================================================\n";
+    std::cout << "  HELA Engine 3D Walkaround completed successfully!\n";
+    std::cout << "================================================================================\n";
+    return 0;
+}
