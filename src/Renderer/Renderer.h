@@ -3,6 +3,7 @@
 #include <glad/glad.h>
 #include <memory>
 #include <string>
+#include <vector>
 #include "../Math/HelaMath.h"
 #include "../Core/MemoryArena.h"
 #include "Camera.h"
@@ -19,12 +20,26 @@ struct Vertex3D {
     Vec3 Tangent;
 };
 
+struct PointLight {
+    Vec3 Position;
+    Vec3 Color;
+    float Intensity = 1.0f;
+    float Radius = 15.0f;
+};
+
 class Renderer3D {
 private:
-    unsigned int m_VAO = 0;
-    unsigned int m_VBO = 0;
+    // Mesh Buffers
+    unsigned int m_CubeVAO = 0;
+    unsigned int m_CubeVBO = 0;
+
+    unsigned int m_CylinderVAO = 0;
+    unsigned int m_CylinderVBO = 0;
+    int m_CylinderVertexCount = 0;
+
     unsigned int m_ShaderProgram = 0;
 
+    // Uniform Locations
     int m_LocModel = -1;
     int m_LocView = -1;
     int m_LocProjection = -1;
@@ -39,9 +54,16 @@ private:
     int m_LocMetallic = -1;
     int m_LocRoughness = -1;
     int m_LocAO = -1;
+    int m_LocEmissive = -1;
     int m_LocAlbedoMap = -1;
     int m_LocNormalMap = -1;
     int m_LocShadowMap = -1;
+
+    // Point Light Uniforms (5 Local Dynamic Lights)
+    int m_LocPointLightPos[5];
+    int m_LocPointLightCol[5];
+    int m_LocPointLightInt[5];
+    int m_LocPointLightRad[5];
 
     // Real-Time Dynamic Shadow Mapping Subsystem
     static constexpr unsigned int SHADOW_WIDTH = 2048;
@@ -53,11 +75,12 @@ private:
     int m_LocShadowModel = -1;
 
     float m_GlobalRotation = 0.0f;
+    float m_FlameFlickerTimer = 0.0f;
 
     // Celestial Day-Night Atmosphere
-    float m_TimeOfDay = 10.5f; // 10:30 AM sunny morning by default
+    float m_TimeOfDay = 17.5f; // Starts at scenic Golden Hour Sunset by default!
     bool m_CycleTime = true;
-    float m_TimeSpeed = 0.4f;  // Smooth progression
+    float m_TimeSpeed = 0.35f;
 
     std::unique_ptr<Skybox> m_Skybox;
 

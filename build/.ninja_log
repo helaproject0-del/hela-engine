@@ -51,3 +51,6 @@
 53	2702	8146446490956262	CMakeFiles/HelaEngine.dir/src/Renderer/Renderer.cpp.obj	6f8df4bacc7f5ff3
 43	2862	8146446490845332	CMakeFiles/HelaEngine.dir/src/main.cpp.obj	e81a2d7b705adcc2
 2862	3265	8146446519048887	HelaEngine.exe	30b74575b804dc33
+53	2736	8146449535121174	CMakeFiles/HelaEngine.dir/src/Renderer/Renderer.cpp.obj	6f8df4bacc7f5ff3
+42	2793	8146449535000943	CMakeFiles/HelaEngine.dir/src/main.cpp.obj	e81a2d7b705adcc2
+2793	3212	8146449562510106	HelaEngine.exe	30b74575b804dc33

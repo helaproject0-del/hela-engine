@@ -49,12 +49,14 @@ flowchart TD
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Camera.h`, `main.cpp`
 - **What it does:** Full 3D walkaround environment with depth testing (`GL_DEPTH_TEST`), directional sunlight, and 60 FPS WASD First-Person controller.
 
-### Phase 4: Photorealistic Materials, Skybox & Dynamic Atmosphere (Completed ✅)
-- **Files:** `src/Renderer/Texture.h`, `Texture.cpp`, `Skybox.h`, `Skybox.cpp`
+### Phase 4: AAA Cook-Torrance PBR, Normal Mapping & ACES Tone Mapping (Completed ✅)
+- **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Texture.h`, `Texture.cpp`
 - **What it does:**
-  - **Procedural PBR Materials:** Stone cobblestone floor with mortar seams, ancient polished gold relic with glowing cyber runes, dark veined marble pillars, and teak wood pedestals.
-  - **Atmospheric Sky Dome:** Infinite sky dome with Rayleigh & Mie scattering, dynamic Sun disk & solar corona, lunar disk with halo, and procedural twinkling stars.
-  - **Dynamic Celestial Day-Night Cycle:** Real-time 24-hour cycle. Sunlight transitions smoothly between Dawn, bright Daylight, fiery Golden Hour / Sunset, and Moonlit Starry Night with corresponding ambient & diffuse color adjustments. Interactive keyboard controls (`T` to pause, `1`/`2` to fast-forward/rewind).
+  - **Cook-Torrance Microfacet BRDF:** GGX Normal Distribution ($D$), Smith Geometric Shadowing ($G$), and Schlick Fresnel ($F$).
+  - **Metallic-Roughness Physical Pipeline:** Energy-conserving diffuse ($k_D$) and specular ($k_S$) separation. Metals reflect tinted environment light with zero diffuse; non-metals have 0.04 base reflectivity.
+  - **High-Precision Tangent Normal Mapping:** Perturbs surface normals per-pixel with Sobel-filtered tangent space normals. Cobblestone mortar crevices, marble fluting, and gold runic engravings have real physical 3D bump relief!
+  - **ACES Filmic Tone Mapping & Linear sRGB Gamma 2.2:** Hollywood cinema and Unreal Engine 5 standard filmic S-curve roll-off, eliminating washed-out cartoonish highlights and bringing deep, rich cinematic realism.
+  - **Atmospheric Distance Haze / Cinematic Depth Fog:** Far objects blend smoothly into the sky horizon.
 
 ### Phase 5: 2048x2048 Real-Time Dynamic Shadow Mapping with PCF (Completed ✅)
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `src/Math/HelaMath.h`

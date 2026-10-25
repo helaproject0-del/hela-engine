@@ -63,38 +63,52 @@ private:
     void BuildSceneColliders() {
         m_SceneColliders.clear();
 
-        // 1. Temple Pillars (8 pillars)
+        // 1. Temple Imperial Columns (8 pillars)
         Vec3 pillarPositions[] = {
-            {-6.0f, 1.5f, -6.0f},
-            { 6.0f, 1.5f, -6.0f},
-            {-6.0f, 1.5f,  6.0f},
-            { 6.0f, 1.5f,  6.0f},
-            {-4.0f, 1.0f,  0.0f},
-            { 4.0f, 1.0f,  0.0f},
-            { 0.0f, 1.0f, -6.0f},
-            { 0.0f, 1.0f,  6.0f},
+            {-7.0f, 1.6f, -7.0f},
+            { 7.0f, 1.6f, -7.0f},
+            {-7.0f, 1.6f,  7.0f},
+            { 7.0f, 1.6f,  7.0f},
+            {-7.0f, 1.6f,  0.0f},
+            { 7.0f, 1.6f,  0.0f},
+            { 0.0f, 1.6f, -7.0f},
+            { 0.0f, 1.6f,  7.0f},
         };
-        Vec3 pillarHalf = {0.48f, 1.8f, 0.48f};
+        Vec3 pillarHalf = {0.65f, 2.2f, 0.65f};
         for (const auto& pos : pillarPositions) {
             m_SceneColliders.push_back({pos - pillarHalf, pos + pillarHalf});
         }
 
-        // 2. Center Relic Pedestal / Cube
-        Vec3 relicCenter = {0.0f, 0.8f, 0.0f};
-        Vec3 relicHalf = {0.68f, 0.7f, 0.68f};
-        m_SceneColliders.push_back({relicCenter - relicHalf, relicCenter + relicHalf});
+        // 2. 4 Fire Braziers at Altar Corners
+        Vec3 brazierPositions[] = {
+            {-3.6f, 0.45f, -3.6f},
+            { 3.6f, 0.45f, -3.6f},
+            {-3.6f, 0.45f,  3.6f},
+            { 3.6f, 0.45f,  3.6f},
+        };
+        Vec3 bHalf = {0.55f, 0.6f, 0.55f};
+        for (const auto& pos : brazierPositions) {
+            m_SceneColliders.push_back({pos - bHalf, pos + bHalf});
+        }
 
         // 3. Wooden Benches
         Vec3 benchPositions[] = {
-            { 0.0f, -0.3f,  3.0f},
-            { 0.0f, -0.3f, -3.0f},
-            { 3.0f, -0.3f,  0.0f},
-            {-3.0f, -0.3f,  0.0f},
+            { 0.0f, -0.3f,  4.5f},
+            { 0.0f, -0.3f, -4.5f},
+            { 4.5f, -0.3f,  0.0f},
+            {-4.5f, -0.3f,  0.0f},
         };
-        Vec3 benchHalf = {0.92f, 0.25f, 0.52f};
+        Vec3 benchHalf = {0.95f, 0.25f, 0.55f};
         for (const auto& pos : benchPositions) {
             m_SceneColliders.push_back({pos - benchHalf, pos + benchHalf});
         }
+
+        // 4. Perimeter Courtyard Walls
+        m_SceneColliders.push_back({{-14.0f, -0.5f, -14.1f}, { 14.0f, 0.8f, -13.5f}}); // North
+        m_SceneColliders.push_back({{ 13.5f, -0.5f, -14.0f}, { 14.1f, 0.8f,  14.0f}}); // East
+        m_SceneColliders.push_back({{-14.1f, -0.5f, -14.0f}, {-13.5f, 0.8f,  14.0f}}); // West
+        m_SceneColliders.push_back({{-14.0f, -0.5f,  13.5f}, { -3.0f, 0.8f,  14.1f}}); // South West
+        m_SceneColliders.push_back({{  3.0f, -0.5f,  13.5f}, { 14.0f, 0.8f,  14.1f}}); // South East
     }
 
     [[nodiscard]] AABB GetPlayerAABB(const Vec3& pos) const noexcept {
@@ -213,11 +227,22 @@ public:
         m_VelocityY += GRAVITY * deltaTime;
         m_Position.y += m_VelocityY * deltaTime;
 
-        // 3. Ground Clamping (Court Platform is 28x28 meters at top y = -0.5f)
+        // 3. Ground Clamping (Courtyard Platform & 3-Tier Stepped Altar)
         float floorY = -0.5f;
-        float standingEyeY = floorY + EYE_HEIGHT; // 1.1f
+        float absX = std::abs(m_Position.x);
+        float absZ = std::abs(m_Position.z);
 
-        bool overCourtyard = (std::abs(m_Position.x) <= 13.8f && std::abs(m_Position.z) <= 13.8f);
+        if (absX <= 2.4f && absZ <= 2.4f) {
+            floorY = 0.27f;  // Top Altar Platform
+        } else if (absX <= 3.6f && absZ <= 3.6f) {
+            floorY = -0.025f; // Middle Step
+        } else if (absX <= 4.75f && absZ <= 4.75f) {
+            floorY = -0.25f;  // Base Step
+        }
+
+        float standingEyeY = floorY + EYE_HEIGHT;
+
+        bool overCourtyard = (absX <= 13.8f && absZ <= 13.8f);
 
         if (overCourtyard && m_Position.y <= standingEyeY) {
             m_Position.y = standingEyeY;
