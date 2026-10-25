@@ -33,13 +33,8 @@ enum class SelectedActorType {
 
 class EditorLayer {
 private:
-    bool m_Visible = true;
-    bool m_ShowProfiler = true;
-    bool m_ShowOutliner = true;
-    bool m_ShowDetails = true;
-    bool m_ShowConsole = true;
+    bool m_Visible = false; // Starts in 100% Pure Fullscreen Cinematic Game Mode!
 
-    SelectedActorType m_SelectedActor = SelectedActorType::CyberRelic;
     uint32_t m_SelectedEntityID = 4; // Defaults to Cyber Relic
     char m_EntitySearchFilter[64] = "";
 
@@ -57,10 +52,9 @@ private:
 
     void ApplyUnrealEngineTheme();
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
-    void DrawToolbar(Scene* scene, Camera3D& camera);
-    void DrawWorldOutliner(Scene* scene = nullptr);
-    void DrawDetailsPanel(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
-    void DrawConsoleAndProfiler(float deltaTime);
+    void DrawLeftSidebar(Scene* scene, float deltaTime);
+    void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
+    void DrawBottomStatusBar(Scene* scene, float deltaTime);
     void DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene = nullptr);
 
 public:
@@ -73,7 +67,8 @@ public:
     void EndFrame();
     void Shutdown();
 
-    void ToggleVisibility() { m_Visible = !m_Visible; }
+    void ToggleVisibility() noexcept { m_Visible = !m_Visible; }
+    void SetVisible(bool vis) noexcept { m_Visible = vis; }
     [[nodiscard]] bool IsVisible() const noexcept { return m_Visible; }
 
     [[nodiscard]] float GetWindStrength() const noexcept { return m_CustomWindStrength; }

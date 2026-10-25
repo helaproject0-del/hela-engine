@@ -5,6 +5,7 @@
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
+#include <imgui.h>
 
 #include "Core/MemoryArena.h"
 #include "Math/HelaMath.h"
@@ -136,11 +137,48 @@ namespace Hela {
             }
         }
 
-        void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr, Scene* scene = nullptr) {
+        void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr, Scene* scene = nullptr, EditorLayer* editor = nullptr) {
             if (!m_Window) return;
 
             if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
                 glfwSetWindowShouldClose(m_Window, true);
+            }
+
+            // Toggle Studio Editor & Mouse Capture with Tab, F1, or M
+            static bool toggleEditorWasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS ||
+                glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS ||
+                glfwGetKey(m_Window, GLFW_KEY_M) == GLFW_PRESS) {
+                if (!toggleEditorWasPressed) {
+                    if (editor) {
+                        editor->ToggleVisibility();
+                        bool editorOpen = editor->IsVisible();
+                        g_CursorCaptured = !editorOpen;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, g_CursorCaptured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+                        g_FirstMouse = true;
+
+                        if (editorOpen) {
+                            if (scene) scene->SetState(SceneState::Edit);
+                            g_Camera.SetFlyMode(true);
+                        } else {
+                            if (scene) scene->SetState(SceneState::Play);
+                            g_Camera.SetFlyMode(false);
+                        }
+                    } else {
+                        g_CursorCaptured = !g_CursorCaptured;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, g_CursorCaptured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+                        g_FirstMouse = true;
+                    }
+                    toggleEditorWasPressed = true;
+                }
+            } else {
+                toggleEditorWasPressed = false;
+            }
+
+            // If user is currently typing in an ImGui text/search box, don't pass movement keys
+            ImGuiIO& io = ImGui::GetIO();
+            if (editor && editor->IsVisible() && (io.WantTextInput || io.WantCaptureKeyboard)) {
+                return;
             }
 
             // Context-Sensitive Gameplay Interaction [E] (Only active during Play mode)
@@ -176,21 +214,6 @@ namespace Hela {
                 } else {
                     eKeyWasPressed = false;
                 }
-            }
-
-            // Toggle mouse capture with M, Tab, or F1 (Free cursor to interact with Editor!)
-            static bool mKeyWasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_M) == GLFW_PRESS ||
-                glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS ||
-                glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS) {
-                if (!mKeyWasPressed) {
-                    g_CursorCaptured = !g_CursorCaptured;
-                    glfwSetInputMode(m_Window, GLFW_CURSOR, g_CursorCaptured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
-                    g_FirstMouse = true;
-                    mKeyWasPressed = true;
-                }
-            } else {
-                mKeyWasPressed = false;
             }
 
             // Toggle Fly Mode / Walk Mode with F
@@ -318,12 +341,17 @@ namespace Hela {
                 return;
             }
 
+            // 100% Pure Fullscreen Viewport by default!
+            m_Editor->SetVisible(false);
+
             // Start in Play Mode by default for immediate immersive walkaround, while retaining instant Stop / Edit toggle!
             m_Scene->SetState(SceneState::Play);
             g_Camera.SetFlyMode(false);
+            g_CursorCaptured = true;
+            glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
             m_Running = true;
-            Logger::Log(LogLevel::Success, "HELA Studio Engine Editor & ECS Scene operational! Press [Tab/M] to free mouse.");
+            Logger::Log(LogLevel::Success, "HELA Studio Engine Editor & ECS Scene operational! Press [Tab] to toggle UE5 Studio.");
         }
 
         void Run() {
@@ -339,7 +367,7 @@ namespace Hela {
 
                 m_Window->PollEvents();
                 float dt = deltaTime > 0.0f ? deltaTime : 0.016f;
-                m_Window->ProcessInput(dt, m_Renderer.get(), m_Audio.get(), m_Scene.get());
+                m_Window->ProcessInput(dt, m_Renderer.get(), m_Audio.get(), m_Scene.get(), m_Editor.get());
 
                 // Update ECS Scene Animations & Dynamics
                 if (m_Scene && m_Scene->IsPlaying()) {
@@ -363,6 +391,13 @@ namespace Hela {
                     m_Editor->BeginFrame();
                     m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get(), m_Scene.get());
                     m_Editor->EndFrame();
+
+                    // If user closed editor from UI (e.g. clicked PLAY or Resume Game button):
+                    if (!m_Editor->IsVisible() && !g_CursorCaptured) {
+                        g_CursorCaptured = true;
+                        glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                        g_FirstMouse = true;
+                    }
                 }
 
                 m_Window->SwapBuffers();

@@ -110,19 +110,12 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::Separator();
 
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New Scene", "Ctrl+N")) {
+            if (ImGui::MenuItem("New Courtyard Scene", "Ctrl+N")) {
                 if (scene) scene->CreateDefaultCourtyardScene();
             }
             if (ImGui::MenuItem("Save Scene", "Ctrl+S")) {}
             ImGui::Separator();
             if (ImGui::MenuItem("Exit Editor", "Alt+F4")) {}
-            ImGui::EndMenu();
-        }
-
-        if (ImGui::BeginMenu("View")) {
-            ImGui::MenuItem("World Outliner", nullptr, &m_ShowOutliner);
-            ImGui::MenuItem("Details Panel", nullptr, &m_ShowDetails);
-            ImGui::MenuItem("Profiler & Console", nullptr, &m_ShowProfiler);
             ImGui::EndMenu();
         }
 
@@ -137,7 +130,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         }
 
         // =====================================================================
-        // Centered Play / Pause / Stop PIE Toolbar (Unreal Engine 5 Style)
+        // Centered Play / Pause / Stop Toolbar (Unreal Engine 5 Style)
         // =====================================================================
         ImGui::Separator();
         if (scene) {
@@ -153,6 +146,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             if (ImGui::Button(isPlaying ? " PLAYING " : " ▶ PLAY ")) {
                 scene->SetState(SceneState::Play);
                 camera.SetFlyMode(false);
+                m_Visible = false; // Launch straight into game mode!
             }
             ImGui::PopStyleColor();
             ImGui::SameLine();
@@ -179,7 +173,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             ImGui::SameLine();
 
             if (isPlaying) {
-                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "[GAMEPLAY RUNNING]");
+                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "[GAMEPLAY ACTIVE]");
             } else if (isPaused) {
                 ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), "[PAUSED]");
             } else {
@@ -189,10 +183,6 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::Separator();
 
         // Quick Top Toolbar Buttons
-        if (ImGui::Button(" 3rd Person [V] ")) camera.ToggleViewMode();
-        ImGui::SameLine();
-        if (ImGui::Button(renderer.IsTimePaused() ? " Play Time [T] " : " Pause Time [T] ")) renderer.ToggleTimeProgression();
-        ImGui::SameLine();
         if (ImGui::Button(" 🌅 Dawn ")) renderer.AdjustTime(6.75f - renderer.GetTimeOfDay());
         ImGui::SameLine();
         if (ImGui::Button(" ☀️ Noon ")) renderer.AdjustTime(12.0f - renderer.GetTimeOfDay());
@@ -201,196 +191,249 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::SameLine();
         if (ImGui::Button(" 🌌 Night ")) renderer.AdjustTime(24.0f - renderer.GetTimeOfDay());
 
-        // Right side info
-        float rightPadding = 260.0f;
+        // Right side info & Close Studio button
+        float rightPadding = 380.0f;
         ImGui::SetCursorPosX(ImGui::GetWindowWidth() - rightPadding);
         ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.28f, 1.0f), "%s", renderer.GetTimeString().c_str());
+
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.48f, 0.85f, 0.90f));
+        if (ImGui::Button(" ✕ Resume Game [Tab] ")) {
+            m_Visible = false;
+            if (scene) scene->SetState(SceneState::Play);
+            camera.SetFlyMode(false);
+        }
+        ImGui::PopStyleColor();
 
         ImGui::EndMainMenuBar();
     }
 }
 
-void EditorLayer::DrawWorldOutliner(Scene* scene) {
-    if (!m_ShowOutliner) return;
+void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
+    ImGuiIO& io = ImGui::GetIO();
+    float topBarH = 26.0f;
+    float botBarH = 26.0f;
+    float width = 310.0f;
 
-    ImGui::SetNextWindowPos(ImVec2(10, 35), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(330, 490), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(0.0f, topBarH));
+    ImGui::SetNextWindowSize(ImVec2(width, io.DisplaySize.y - topBarH - botBarH));
 
-    if (ImGui::Begin("World Outliner", &m_ShowOutliner)) {
-        // Search & Filter
-        ImGui::TextDisabled("Search Entities...");
-        ImGui::InputText("##entitysearch", m_EntitySearchFilter, sizeof(m_EntitySearchFilter));
-        ImGui::Separator();
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar |
+                            ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-        // Entity Action Buttons (Create / Delete Actors)
-        if (scene) {
-            if (ImGui::Button(" + Add Actor ", ImVec2(95, 24))) {
-                Entity newActor = scene->CreateEntity("New Actor " + std::to_string(scene->GetEntities().size() + 1));
-                newActor.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, true, 1.0f));
-                newActor.GetTransform().Position = {0.0f, 1.5f, 0.0f};
-                m_SelectedEntityID = newActor.GetID();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button(" + Add Light ", ImVec2(95, 24))) {
-                Entity newLight = scene->CreateEntity("Point Light " + std::to_string(scene->GetEntities().size() + 1));
-                newLight.AddPointLight(PointLightComponent({1.0f, 0.8f, 0.4f}, 2.5f, 10.0f, false));
-                newLight.GetTransform().Position = {0.0f, 2.0f, 0.0f};
-                m_SelectedEntityID = newLight.GetID();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button(" 🗑 Delete ", ImVec2(80, 24))) {
-                if (m_SelectedEntityID != 0) {
-                    scene->DestroyEntity(Entity(m_SelectedEntityID, scene));
-                    m_SelectedEntityID = 0;
+    if (ImGui::Begin("##LeftSidebar", nullptr, flags)) {
+        if (ImGui::BeginTabBar("LeftTabs")) {
+            if (ImGui::BeginTabItem("📁 Outliner")) {
+                // Search Input
+                ImGui::InputTextWithHint("##entitysearch", "Search Actors...", m_EntitySearchFilter, sizeof(m_EntitySearchFilter));
+                ImGui::Separator();
+
+                // Entity Action Buttons
+                if (scene) {
+                    if (ImGui::Button(" + Actor ", ImVec2(90, 24))) {
+                        Entity newActor = scene->CreateEntity("New Actor " + std::to_string(scene->GetEntities().size() + 1));
+                        newActor.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, true, 1.0f));
+                        newActor.GetTransform().Position = {0.0f, 1.5f, 0.0f};
+                        m_SelectedEntityID = newActor.GetID();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button(" + Light ", ImVec2(90, 24))) {
+                        Entity newLight = scene->CreateEntity("Point Light " + std::to_string(scene->GetEntities().size() + 1));
+                        newLight.AddPointLight(PointLightComponent({1.0f, 0.8f, 0.4f}, 2.5f, 10.0f, false));
+                        newLight.GetTransform().Position = {0.0f, 2.0f, 0.0f};
+                        m_SelectedEntityID = newLight.GetID();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button(" 🗑 Delete ", ImVec2(80, 24))) {
+                        if (m_SelectedEntityID != 0) {
+                            scene->DestroyEntity(Entity(m_SelectedEntityID, scene));
+                            m_SelectedEntityID = 0;
+                        }
+                    }
+                    ImGui::Separator();
+
+                    ImGui::BeginChild("EntityTreeScroll", ImVec2(0, 0), false);
+                    std::string filterLower = m_EntitySearchFilter;
+                    std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
+
+                    for (const auto& entity : scene->GetEntities()) {
+                        if (!filterLower.empty()) {
+                            std::string tagLower = entity.Tag.Tag;
+                            std::transform(tagLower.begin(), tagLower.end(), tagLower.begin(), ::tolower);
+                            if (tagLower.find(filterLower) == std::string::npos) continue;
+                        }
+
+                        const char* icon = "📦 ";
+                        if (entity.HasPointLight && entity.HasMesh) icon = "🔥 ";
+                        else if (entity.HasPointLight) icon = "💡 ";
+                        else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) icon = "🏛️ ";
+                        else if (entity.HasInteractive) icon = "💎 ";
+
+                        std::string label = std::string(icon) + entity.Tag.Tag + "##" + std::to_string(entity.ID);
+                        bool isSelected = (m_SelectedEntityID == entity.ID);
+
+                        if (ImGui::Selectable(label.c_str(), isSelected)) {
+                            m_SelectedEntityID = entity.ID;
+                        }
+                    }
+                    ImGui::EndChild();
                 }
+                ImGui::EndTabItem();
             }
-            ImGui::Separator();
 
-            ImGui::TextColored(ImVec4(0.8f, 0.8f, 0.85f, 1.0f), "Scene Entities (%zu active):", scene->GetEntities().size());
-            ImGui::BeginChild("EntityScrollList", ImVec2(0, 0), true);
+            if (ImGui::BeginTabItem("⚡ Diagnostics")) {
+                m_AverageFPS = (deltaTime > 0.0f) ? (1.0f / deltaTime) : 60.0f;
+                m_FrameTimeHistory[m_FrameTimeIndex] = deltaTime * 1000.0f;
+                m_FrameTimeIndex = (m_FrameTimeIndex + 1) % 60;
 
-            std::string filterLower = m_EntitySearchFilter;
-            std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
+                ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.35f, 1.0f), "Framerate: %.1f FPS", m_AverageFPS);
+                ImGui::Text("Frame Time: %.2f ms", deltaTime * 1000.0f);
+                ImGui::PlotLines("##frametime", m_FrameTimeHistory, 60, m_FrameTimeIndex, nullptr, 0.0f, 33.3f, ImVec2(275, 45));
 
-            for (const auto& entity : scene->GetEntities()) {
-                if (!filterLower.empty()) {
-                    std::string tagLower = entity.Tag.Tag;
-                    std::transform(tagLower.begin(), tagLower.end(), tagLower.begin(), ::tolower);
-                    if (tagLower.find(filterLower) == std::string::npos) continue;
-                }
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(0.3f, 0.75f, 1.0f, 1.0f), "Linear Memory Arena");
+                ImGui::Text("Size: 16.0 MB (SIMD 64B)");
+                ImGui::Text("Deallocation: 0.00 ms (O(1))");
+                ImGui::ProgressBar(0.18f, ImVec2(275, 14), "18% Utilized");
 
-                const char* icon = "📦 ";
-                if (entity.HasPointLight && entity.HasMesh) icon = "🔥 ";
-                else if (entity.HasPointLight) icon = "💡 ";
-                else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) icon = "🏛️ ";
-                else if (entity.HasInteractive) icon = "💎 ";
-
-                std::string label = std::string(icon) + entity.Tag.Tag + "##" + std::to_string(entity.ID);
-                bool isSelected = (m_SelectedEntityID == entity.ID);
-
-                if (ImGui::Selectable(label.c_str(), isSelected)) {
-                    m_SelectedEntityID = entity.ID;
-                }
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "Render Pipeline");
+                ImGui::Text("Active Entities: %zu", scene ? scene->GetEntities().size() : 0);
+                ImGui::Text("Shadow Buffer: 2048x2048 PCF");
+                ImGui::Text("Anti-Aliasing: 4x Hardware MSAA");
+                ImGui::Text("GPU Particles: 1,000 Active");
+                ImGui::EndTabItem();
             }
-            ImGui::EndChild();
-        } else {
-            ImGui::TextDisabled("No active Scene attached.");
+            ImGui::EndTabBar();
         }
     }
     ImGui::End();
 }
 
-void EditorLayer::DrawDetailsPanel(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio) {
-    if (!m_ShowDetails) return;
-
+void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio) {
     ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 370, 35), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(360, 490), ImGuiCond_FirstUseEver);
+    float topBarH = 26.0f;
+    float botBarH = 26.0f;
+    float width = 340.0f;
 
-    if (ImGui::Begin("Details & Inspector", &m_ShowDetails)) {
-        EntityRecord* selectedRecord = nullptr;
-        if (scene && m_SelectedEntityID != 0) {
-            for (auto& rec : scene->GetEntities()) {
-                if (rec.ID == m_SelectedEntityID) {
-                    selectedRecord = &rec;
-                    break;
-                }
-            }
-        }
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - width, topBarH));
+    ImGui::SetNextWindowSize(ImVec2(width, io.DisplaySize.y - topBarH - botBarH));
 
-        if (selectedRecord) {
-            ImGui::TextColored(ImVec4(0.3f, 0.75f, 1.0f, 1.0f), "Actor: %s", selectedRecord->Tag.Tag.c_str());
-            ImGui::TextDisabled("Entity ID: %u", selectedRecord->ID);
-            ImGui::Separator();
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar |
+                            ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-            // Tag & Active State
-            static char nameBuf[128];
-            strncpy(nameBuf, selectedRecord->Tag.Tag.c_str(), sizeof(nameBuf) - 1);
-            nameBuf[sizeof(nameBuf) - 1] = '\0';
-            if (ImGui::InputText("Actor Name", nameBuf, sizeof(nameBuf))) {
-                selectedRecord->Tag.Tag = nameBuf;
-            }
-            ImGui::Checkbox("Actor Active / Visible", &selectedRecord->Tag.Active);
-            ImGui::Separator();
-
-            // Transform Component
-            if (ImGui::CollapsingHeader("Transform Component", ImGuiTreeNodeFlags_DefaultOpen)) {
-                ImGui::DragFloat3("Position (m)", &selectedRecord->Transform.Position.x, 0.05f);
-                ImGui::DragFloat3("Rotation (deg)", &selectedRecord->Transform.Rotation.x, 1.0f);
-                ImGui::DragFloat3("Scale", &selectedRecord->Transform.Scale.x, 0.05f, 0.01f, 100.0f);
-            }
-
-            // Mesh Component
-            if (selectedRecord->HasMesh) {
-                if (ImGui::CollapsingHeader("Mesh & PBR Material", ImGuiTreeNodeFlags_DefaultOpen)) {
-                    const char* shapeNames[] = { "None", "Cube (Box)", "24-Sided Cylinder", "Sphere" };
-                    int currentShape = static_cast<int>(selectedRecord->Mesh.Shape);
-                    if (ImGui::Combo("Mesh Shape", &currentShape, shapeNames, IM_ARRAYSIZE(shapeNames))) {
-                        selectedRecord->Mesh.Shape = static_cast<MeshShape>(currentShape);
-                    }
-
-                    const char* matNames[] = { "Cobblestone Floor", "Cyber-Gold Relic", "Marble Pillar", "Teak Wood" };
-                    int currentMat = static_cast<int>(selectedRecord->Mesh.MaterialType);
-                    if (ImGui::Combo("PBR Material", &currentMat, matNames, IM_ARRAYSIZE(matNames))) {
-                        selectedRecord->Mesh.MaterialType = static_cast<PBRMaterialType>(currentMat);
-                    }
-
-                    ImGui::SliderFloat("Emissive Glow", &selectedRecord->Mesh.Emissive, 0.0f, 10.0f);
-                    ImGui::Checkbox("World-Space Triplanar Mapping", &selectedRecord->Mesh.UseTriplanar);
-                    if (selectedRecord->Mesh.UseTriplanar) {
-                        ImGui::SliderFloat("Triplanar UV Scale", &selectedRecord->Mesh.TriplanarScale, 0.1f, 3.0f);
+    if (ImGui::Begin("##RightSidebar", nullptr, flags)) {
+        if (ImGui::BeginTabBar("RightTabs")) {
+            if (ImGui::BeginTabItem("⚙️ Details")) {
+                EntityRecord* selected = nullptr;
+                if (scene && m_SelectedEntityID != 0) {
+                    for (auto& rec : scene->GetEntities()) {
+                        if (rec.ID == m_SelectedEntityID) {
+                            selected = &rec;
+                            break;
+                        }
                     }
                 }
-            } else {
-                if (ImGui::Button("+ Add Mesh Component", ImVec2(-1, 26))) {
-                    selectedRecord->Mesh = MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold);
-                    selectedRecord->HasMesh = true;
-                }
-            }
 
-            // Point Light Component
-            if (selectedRecord->HasPointLight) {
-                if (ImGui::CollapsingHeader("Point Light Component", ImGuiTreeNodeFlags_DefaultOpen)) {
-                    ImGui::ColorEdit3("Light Color", &selectedRecord->PointLight.Color.x);
-                    ImGui::SliderFloat("Light Intensity", &selectedRecord->PointLight.Intensity, 0.0f, 10.0f);
-                    ImGui::SliderFloat("Attenuation Radius", &selectedRecord->PointLight.Radius, 1.0f, 30.0f);
-                    ImGui::Checkbox("Harmonic Flicker", &selectedRecord->PointLight.Flickers);
-                }
-            } else {
-                if (ImGui::Button("+ Add Point Light Component", ImVec2(-1, 26))) {
-                    selectedRecord->PointLight = PointLightComponent({1.0f, 0.8f, 0.4f}, 2.0f, 10.0f, false);
-                    selectedRecord->HasPointLight = true;
-                }
-            }
+                if (selected) {
+                    ImGui::TextColored(ImVec4(0.35f, 0.8f, 1.0f, 1.0f), "%s", selected->Tag.Tag.c_str());
+                    ImGui::TextDisabled("Entity ID: %u", selected->ID);
+                    ImGui::Separator();
 
-            // Interactive Component
-            if (selectedRecord->HasInteractive) {
-                if (ImGui::CollapsingHeader("Interactive Gameplay Component", ImGuiTreeNodeFlags_DefaultOpen)) {
-                    if (selectedRecord->Interactive.Type == InteractiveType::Brazier) {
-                        bool isLit = renderer.IsBrazierLit(selectedRecord->Interactive.Index);
-                        if (ImGui::Button(isLit ? "Extinguish Brazier Flame (E)" : "Ignite Brazier Flame (E)", ImVec2(-1, 32))) {
-                            renderer.SetBrazierLit(selectedRecord->Interactive.Index, !isLit);
-                            if (audio) {
-                                if (!isLit) audio->PlayBrazierIgnite(Renderer3D::BRAZIER_POSITIONS[selectedRecord->Interactive.Index]);
-                                else        audio->PlayBrazierExtinguish(Renderer3D::BRAZIER_POSITIONS[selectedRecord->Interactive.Index]);
-                                audio->SetBrazierLit(selectedRecord->Interactive.Index, !isLit);
+                    // Tag Name & Active
+                    static char nameBuf[128];
+                    strncpy(nameBuf, selected->Tag.Tag.c_str(), sizeof(nameBuf) - 1);
+                    nameBuf[sizeof(nameBuf) - 1] = '\0';
+                    if (ImGui::InputText("Actor Name", nameBuf, sizeof(nameBuf))) {
+                        selected->Tag.Tag = nameBuf;
+                    }
+                    ImGui::Checkbox("Active / Visible", &selected->Tag.Active);
+                    ImGui::Separator();
+
+                    // Transform
+                    if (ImGui::CollapsingHeader("Transform Component", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::DragFloat3("Position", &selected->Transform.Position.x, 0.05f);
+                        ImGui::DragFloat3("Rotation", &selected->Transform.Rotation.x, 1.0f);
+                        ImGui::DragFloat3("Scale", &selected->Transform.Scale.x, 0.05f, 0.01f, 100.0f);
+                    }
+
+                    // Mesh Component
+                    if (selected->HasMesh) {
+                        if (ImGui::CollapsingHeader("Mesh & PBR Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+                            const char* shapes[] = { "None", "Cube (Box)", "24-Sided Cylinder", "Sphere" };
+                            int curShape = static_cast<int>(selected->Mesh.Shape);
+                            if (ImGui::Combo("Shape", &curShape, shapes, IM_ARRAYSIZE(shapes))) {
+                                selected->Mesh.Shape = static_cast<MeshShape>(curShape);
+                            }
+
+                            const char* mats[] = { "Cobblestone Floor", "Cyber-Gold Relic", "Marble Pillar", "Teak Wood" };
+                            int curMat = static_cast<int>(selected->Mesh.MaterialType);
+                            if (ImGui::Combo("PBR Material", &curMat, mats, IM_ARRAYSIZE(mats))) {
+                                selected->Mesh.MaterialType = static_cast<PBRMaterialType>(curMat);
+                            }
+
+                            ImGui::SliderFloat("Emissive Glow", &selected->Mesh.Emissive, 0.0f, 10.0f);
+                            ImGui::Checkbox("Triplanar Mapping", &selected->Mesh.UseTriplanar);
+                            if (selected->Mesh.UseTriplanar) {
+                                ImGui::SliderFloat("Triplanar UV Scale", &selected->Mesh.TriplanarScale, 0.1f, 3.0f);
                             }
                         }
-                    } else if (selectedRecord->Interactive.Type == InteractiveType::CyberRelic) {
-                        bool carried = renderer.IsRelicCarried();
-                        if (ImGui::Button(carried ? "Return Relic to Altar (E)" : "Levitate Companion Relic (E)", ImVec2(-1, 32))) {
-                            renderer.SetRelicCarried(!carried);
-                            if (audio) audio->PlayRelicCommune();
+                    } else {
+                        if (ImGui::Button("+ Add Mesh Component", ImVec2(-1, 24))) {
+                            selected->Mesh = MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold);
+                            selected->HasMesh = true;
                         }
                     }
-                }
-            }
-        } else {
-            // Level Atmosphere & Environment Settings (Default when no entity is selected)
-            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), "Level Atmosphere & Celestial Cycle");
-            ImGui::Separator();
 
-            if (ImGui::CollapsingHeader("Celestial Day-Night", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    // Point Light Component
+                    if (selected->HasPointLight) {
+                        if (ImGui::CollapsingHeader("Point Light Component", ImGuiTreeNodeFlags_DefaultOpen)) {
+                            ImGui::ColorEdit3("Color", &selected->PointLight.Color.x);
+                            ImGui::SliderFloat("Intensity", &selected->PointLight.Intensity, 0.0f, 10.0f);
+                            ImGui::SliderFloat("Radius", &selected->PointLight.Radius, 1.0f, 30.0f);
+                            ImGui::Checkbox("Harmonic Flicker", &selected->PointLight.Flickers);
+                        }
+                    } else {
+                        if (ImGui::Button("+ Add Point Light Component", ImVec2(-1, 24))) {
+                            selected->PointLight = PointLightComponent({1.0f, 0.8f, 0.4f}, 2.0f, 10.0f, false);
+                            selected->HasPointLight = true;
+                        }
+                    }
+
+                    // Interactive Component
+                    if (selected->HasInteractive) {
+                        if (ImGui::CollapsingHeader("Interactive Gameplay", ImGuiTreeNodeFlags_DefaultOpen)) {
+                            if (selected->Interactive.Type == InteractiveType::Brazier) {
+                                bool isLit = renderer.IsBrazierLit(selected->Interactive.Index);
+                                if (ImGui::Button(isLit ? "Extinguish Brazier Flame (E)" : "Ignite Brazier Flame (E)", ImVec2(-1, 28))) {
+                                    renderer.SetBrazierLit(selected->Interactive.Index, !isLit);
+                                    if (audio) {
+                                        if (!isLit) audio->PlayBrazierIgnite(Renderer3D::BRAZIER_POSITIONS[selected->Interactive.Index]);
+                                        else        audio->PlayBrazierExtinguish(Renderer3D::BRAZIER_POSITIONS[selected->Interactive.Index]);
+                                        audio->SetBrazierLit(selected->Interactive.Index, !isLit);
+                                    }
+                                }
+                            } else if (selected->Interactive.Type == InteractiveType::CyberRelic) {
+                                bool carried = renderer.IsRelicCarried();
+                                if (ImGui::Button(carried ? "Return Relic to Altar (E)" : "Levitate Companion Relic (E)", ImVec2(-1, 28))) {
+                                    renderer.SetRelicCarried(!carried);
+                                    if (audio) audio->PlayRelicCommune();
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ImGui::TextDisabled("Select an Actor in the Outliner to view and edit its components.");
+                }
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("☀️ Atmosphere")) {
+                ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Celestial Atmosphere");
+                ImGui::Separator();
+
                 float tod = renderer.GetTimeOfDay();
                 if (ImGui::SliderFloat("Time of Day", &tod, 0.0f, 24.0f, "%.2f Hours")) {
                     renderer.AdjustTime(tod - renderer.GetTimeOfDay());
@@ -399,188 +442,147 @@ void EditorLayer::DrawDetailsPanel(Scene* scene, Renderer3D& renderer, Camera3D&
                 if (ImGui::Checkbox("Pause Time Progression", &paused)) {
                     renderer.ToggleTimeProgression();
                 }
-            }
 
-            if (ImGui::CollapsingHeader("Wind & Atmospheric Simulation", ImGuiTreeNodeFlags_DefaultOpen)) {
-                ImGui::SliderFloat("Wind Gust Strength", &m_CustomWindStrength, 0.0f, 3.0f);
-                ImGui::SliderFloat("Volumetric God Ray Density", &m_CustomGodRayDensity, 0.01f, 0.20f);
-            }
-
-            if (ImGui::CollapsingHeader("Camera Spring-Arm View", ImGuiTreeNodeFlags_DefaultOpen)) {
-                bool tps = camera.IsThirdPerson();
-                if (ImGui::Checkbox("Third-Person View (Over-the-Shoulder)", &tps)) {
-                    camera.ToggleViewMode();
-                }
-                bool fly = camera.IsFlyMode();
-                if (ImGui::Checkbox("Spectator Fly Mode (F)", &fly)) {
-                    camera.ToggleFlyMode();
-                }
-            }
-        }
-
-        // Live 3D Spatial Audio Mixer
-        if (audio && ImGui::CollapsingHeader("🔊 3D Spatial Audio Mixer", ImGuiTreeNodeFlags_DefaultOpen)) {
-            float master = audio->GetMasterVolume();
-            if (ImGui::SliderFloat("Master Volume", &master, 0.0f, 1.0f)) {
-                audio->SetMasterVolume(master);
-            }
-            float sfx = audio->GetSFXVolume();
-            if (ImGui::SliderFloat("SFX Volume (Fire, Footsteps, Relic)", &sfx, 0.0f, 1.0f)) {
-                audio->SetSFXVolume(sfx);
-            }
-            float amb = audio->GetAmbianceVolume();
-            if (ImGui::SliderFloat("Ambient Wind Volume", &amb, 0.0f, 1.0f)) {
-                audio->SetAmbianceVolume(amb);
-            }
-            bool muted = audio->IsMuted();
-            if (ImGui::Checkbox("Mute Master Audio", &muted)) {
-                audio->SetMuted(muted);
-            }
-        }
-    }
-    ImGui::End();
-}
-
-void EditorLayer::DrawConsoleAndProfiler(float deltaTime) {
-    if (!m_ShowProfiler) return;
-
-    ImGuiIO& io = ImGui::GetIO();
-    float panelHeight = 210.0f;
-    ImGui::SetNextWindowPos(ImVec2(10, io.DisplaySize.y - panelHeight - 10), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x - 20, panelHeight), ImGuiCond_FirstUseEver);
-
-    if (ImGui::Begin("Engine Diagnostics & Content Console", &m_ShowProfiler)) {
-        if (ImGui::BeginTabBar("DiagnosticsTabs")) {
-            if (ImGui::BeginTabItem("⚡ Real-Time Profiler")) {
-                // Update frame time history
-                m_FrameTimeHistory[m_FrameTimeIndex] = deltaTime * 1000.0f;
-                m_FrameTimeIndex = (m_FrameTimeIndex + 1) % 60;
-                m_AverageFPS = (deltaTime > 0.0f) ? (1.0f / deltaTime) : 60.0f;
-
-                ImGui::Columns(4, "ProfilerColumns", false);
-
-                // Column 1: FPS & Frame Time
-                ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.3f, 1.0f), "Framerate: %.1f FPS", m_AverageFPS);
-                ImGui::Text("Frame Time: %.2f ms", deltaTime * 1000.0f);
-                ImGui::PlotLines("##frametime", m_FrameTimeHistory, 60, m_FrameTimeIndex, "Frame Time (ms)", 0.0f, 33.3f, ImVec2(180, 50));
-                ImGui::NextColumn();
-
-                // Column 2: Memory Arena
-                ImGui::TextColored(ImVec4(0.3f, 0.7f, 1.0f, 1.0f), "Linear Memory Arena");
-                ImGui::Text("Allocated: 16.0 MB (SIMD 64B)");
-                ImGui::Text("GC Overhead: 0.00 ms (Zero GC)");
-                ImGui::ProgressBar(0.18f, ImVec2(180, 15), "18% Utilized");
-                ImGui::NextColumn();
-
-                // Column 3: Geometry & Rendering
-                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "Scene Geometry");
-                ImGui::Text("Active Triangles: ~38,420");
-                ImGui::Text("Foliage Triangles: 21,522");
-                ImGui::Text("Draw Calls: 14 Draw Calls");
-                ImGui::Text("Anti-Aliasing: 4x Hardware MSAA");
-                ImGui::NextColumn();
-
-                // Column 4: Atmospheric Subsystems
-                ImGui::TextColored(ImVec4(0.9f, 0.4f, 0.8f, 1.0f), "Active Subsystems");
-                ImGui::Text("Shadow Map: 2048x2048 PCF");
-                ImGui::Text("GPU Particles: 1,000 Active");
-                ImGui::Text("Volumetric Light: Active");
-                ImGui::Text("Horizon Shadows: Active");
-                ImGui::Columns(1);
-
+                ImGui::Separator();
+                ImGui::SliderFloat("Wind Strength", &m_CustomWindStrength, 0.0f, 3.0f);
+                ImGui::SliderFloat("God Ray Density", &m_CustomGodRayDensity, 0.01f, 0.20f);
                 ImGui::EndTabItem();
             }
 
-            if (ImGui::BeginTabItem("📜 Engine Output Log")) {
-                ImGui::TextColored(ImVec4(0.15f, 0.85f, 0.35f, 1.0f), "[HELA OK]    Unreal-Style Dark Theme Engine Editor (HELA Studio v1.0) Initialized!");
-                ImGui::TextColored(ImVec4(0.15f, 0.85f, 0.35f, 1.0f), "[HELA OK]    AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 1000 GPU Particles, Foliage & 3rd-Person Hero Initialized!");
-                ImGui::TextColored(ImVec4(0.25f, 0.75f, 1.0f, 1.0f), "[HELA INFO]  Player Physics Active: Walk [W, A, S, D], Sprint [Shift], Jump [Space], Look [Mouse].");
-                ImGui::TextColored(ImVec4(0.25f, 0.75f, 1.0f, 1.0f), "[HELA INFO]  Toggle 1st/3rd Person [V], Fly/Spectator [F], Day-Night Cycle [T], Adjust Time [1/2], Release Mouse [M], Exit [ESC].");
-                ImGui::TextColored(ImVec4(0.15f, 0.85f, 0.35f, 1.0f), "[HELA OK]    Procedural Foliage System Initialized (21522 triangles: Lush Turf, Tall Reeds, Wildflowers & Ivy)!");
-                ImGui::TextColored(ImVec4(0.15f, 0.85f, 0.35f, 1.0f), "[HELA OK]    Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
+            if (ImGui::BeginTabItem("🔊 Audio")) {
+                if (audio) {
+                    ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), "3D Spatial Audio Mixer");
+                    ImGui::Separator();
+
+                    float master = audio->GetMasterVolume();
+                    if (ImGui::SliderFloat("Master Volume", &master, 0.0f, 1.0f)) audio->SetMasterVolume(master);
+                    float sfx = audio->GetSFXVolume();
+                    if (ImGui::SliderFloat("SFX (Fire, Relic, Steps)", &sfx, 0.0f, 1.0f)) audio->SetSFXVolume(sfx);
+                    float amb = audio->GetAmbianceVolume();
+                    if (ImGui::SliderFloat("Ambient Wind", &amb, 0.0f, 1.0f)) audio->SetAmbianceVolume(amb);
+                    bool muted = audio->IsMuted();
+                    if (ImGui::Checkbox("Mute Master Audio", &muted)) audio->SetMuted(muted);
+                }
                 ImGui::EndTabItem();
             }
-
             ImGui::EndTabBar();
         }
     }
     ImGui::End();
 }
 
+void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
+    ImGuiIO& io = ImGui::GetIO();
+    float botBarH = 26.0f;
+
+    ImGui::SetNextWindowPos(ImVec2(0.0f, io.DisplaySize.y - botBarH));
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x, botBarH));
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar |
+                            ImGuiWindowFlags_NoScrollbar;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 4.0f));
+    if (ImGui::Begin("##BottomStatusBar", nullptr, flags)) {
+        ImGui::TextColored(ImVec4(0.15f, 0.75f, 1.0f, 1.0f), "HELA STUDIO");
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+        ImGui::Text("Actors: %zu", scene ? scene->GetEntities().size() : 0);
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "%.1f FPS", m_AverageFPS);
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+        ImGui::Text("Arena: 16 MB SIMD 64B (Zero GC)");
+
+        float rightPadding = 260.0f;
+        ImGui::SetCursorPosX(io.DisplaySize.x - rightPadding);
+        ImGui::TextDisabled("HELA Engine // Directed by Risindu");
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
 void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene) {
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
-    // In Edit Mode: display a clean UE5-style Viewport flight banner
-    if (scene && scene->IsEditing()) {
-        float pillW = 340.0f;
-        float pillH = 32.0f;
-        float pillX = io.DisplaySize.x - pillW - 20.0f;
-        float pillY = 48.0f;
+    // When In Studio Edit Mode (m_Visible == true):
+    if (m_Visible) {
+        float pillW = 320.0f;
+        float pillH = 28.0f;
+        float pillX = (io.DisplaySize.x - pillW) * 0.5f;
+        float pillY = 36.0f;
 
         drawList->AddRectFilled(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
-                                IM_COL32(16, 20, 26, 220), 6.0f);
+                                IM_COL32(14, 18, 24, 210), 6.0f);
         drawList->AddRect(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
-                          IM_COL32(35, 145, 215, 200), 6.0f, 0, 1.2f);
-        drawList->AddText(ImVec2(pillX + 16.0f, pillY + 8.0f),
-                          IM_COL32(180, 225, 255, 255), "HELA STUDIO // EDIT MODE [FLY CAMERA]");
+                          IM_COL32(40, 160, 220, 180), 6.0f, 0, 1.0f);
+        drawList->AddText(ImVec2(pillX + 18.0f, pillY + 6.0f),
+                          IM_COL32(200, 235, 255, 240), "STUDIO MODE // PRESS [TAB] TO RESUME");
         return;
     }
 
-    // 1. Sleek Centered Reticle / Crosshair (Subtle AAA style)
-    ImVec2 center = ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
-    drawList->AddCircleFilled(center, 2.0f, IM_COL32(255, 255, 255, 175));
-    drawList->AddCircle(center, 9.0f, IM_COL32(255, 255, 255, 75), 16, 1.2f);
+    // When In Pure Game Mode (m_Visible == false):
+    // 1. Subtle, elegant hint at top-left
+    drawList->AddText(ImVec2(16.0f, 14.0f), IM_COL32(255, 255, 255, 130), "[Tab] HELA Studio Editor  *  [V] Camera  *  [T] Sun Cycle");
 
-    // 2. Cyber Relic Companion Status Pill (Top-Left)
+    // 2. Crisp, subtle centered reticle dot
+    ImVec2 center = ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
+    drawList->AddCircleFilled(center, 2.0f, IM_COL32(255, 255, 255, 160));
+    drawList->AddCircle(center, 8.0f, IM_COL32(255, 255, 255, 60), 16, 1.0f);
+
+    // 3. Cyber Relic Companion Status Pill (Top-Left)
     if (renderer.IsRelicCarried()) {
-        float pillX = 22.0f;
-        float pillY = 48.0f;
-        float pillW = 280.0f;
-        float pillH = 34.0f;
+        float pillX = 16.0f;
+        float pillY = 36.0f;
+        float pillW = 270.0f;
+        float pillH = 30.0f;
 
         drawList->AddRectFilled(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
-                                IM_COL32(12, 24, 32, 220), 8.0f);
+                                IM_COL32(10, 22, 30, 210), 6.0f);
         drawList->AddRect(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
-                          IM_COL32(20, 210, 240, 220), 8.0f, 0, 1.5f);
-
-        drawList->AddCircleFilled(ImVec2(pillX + 18.0f, pillY + 17.0f), 5.5f, IM_COL32(0, 235, 255, 255));
-        drawList->AddText(ImVec2(pillX + 32.0f, pillY + 8.0f),
-                          IM_COL32(220, 248, 255, 255), "CYBER RELIC COMPANION ACTIVE");
+                          IM_COL32(20, 210, 240, 200), 6.0f, 0, 1.2f);
+        drawList->AddCircleFilled(ImVec2(pillX + 16.0f, pillY + 15.0f), 4.5f, IM_COL32(0, 235, 255, 255));
+        drawList->AddText(ImVec2(pillX + 28.0f, pillY + 7.0f),
+                          IM_COL32(210, 245, 255, 255), "CYBER RELIC COMPANION ACTIVE");
     }
 
-    // 3. Interactive Context-Sensitive Prompt Badge (Bottom Center)
+    // 4. Interactive Context-Sensitive Prompt Badge (Bottom Center)
     auto info = renderer.CheckPlayerInteraction(camera.GetPlayerPosition(), camera.GetFront());
     if (info.CanInteract) {
-        float badgeW = 390.0f;
-        float badgeH = 64.0f;
+        float badgeW = 380.0f;
+        float badgeH = 58.0f;
         float badgeX = (io.DisplaySize.x - badgeW) * 0.5f;
-        float badgeY = io.DisplaySize.y - 135.0f;
+        float badgeY = io.DisplaySize.y - 120.0f;
 
         // Dark Translucent Background Pill
         drawList->AddRectFilled(ImVec2(badgeX, badgeY), ImVec2(badgeX + badgeW, badgeY + badgeH),
-                                IM_COL32(14, 15, 18, 235), 12.0f);
+                                IM_COL32(14, 15, 18, 235), 10.0f);
         // Glowing Gold Outline
         drawList->AddRect(ImVec2(badgeX, badgeY), ImVec2(badgeX + badgeW, badgeY + badgeH),
-                          IM_COL32(255, 195, 45, 225), 12.0f, 0, 1.8f);
+                          IM_COL32(255, 195, 45, 225), 10.0f, 0, 1.6f);
 
         // Gold Keycap Icon [ E ]
-        float keyX = badgeX + 16.0f;
-        float keyY = badgeY + 14.0f;
-        float keySize = 36.0f;
+        float keyX = badgeX + 14.0f;
+        float keyY = badgeY + 12.0f;
+        float keySize = 34.0f;
         drawList->AddRectFilled(ImVec2(keyX, keyY), ImVec2(keyX + keySize, keyY + keySize),
-                                IM_COL32(255, 195, 45, 245), 6.0f);
+                                IM_COL32(255, 195, 45, 245), 5.0f);
         drawList->AddRect(ImVec2(keyX, keyY), ImVec2(keyX + keySize, keyY + keySize),
-                          IM_COL32(255, 240, 160, 255), 6.0f, 0, 1.2f);
-        drawList->AddText(ImVec2(keyX + 12.0f, keyY + 9.0f),
+                          IM_COL32(255, 240, 160, 255), 5.0f, 0, 1.0f);
+        drawList->AddText(ImVec2(keyX + 11.0f, keyY + 8.0f),
                           IM_COL32(18, 18, 20, 255), "E");
 
         // Action Text & Subtitle
-        drawList->AddText(ImVec2(keyX + keySize + 16.0f, badgeY + 13.0f),
+        drawList->AddText(ImVec2(keyX + keySize + 14.0f, badgeY + 11.0f),
                           IM_COL32(255, 255, 255, 255), info.ActionPrompt.c_str());
 
         std::string sub = "[" + info.TargetName + "]  *  Press [E]";
-        drawList->AddText(ImVec2(keyX + keySize + 16.0f, badgeY + 34.0f),
+        drawList->AddText(ImVec2(keyX + keySize + 14.0f, badgeY + 31.0f),
                           IM_COL32(180, 185, 195, 220), sub.c_str());
     }
 }
@@ -591,9 +593,9 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     if (!m_Visible) return;
 
     DrawMainMenuBar(renderer, camera, scene);
-    DrawWorldOutliner(scene);
-    DrawDetailsPanel(scene, renderer, camera, audio);
-    DrawConsoleAndProfiler(deltaTime);
+    DrawLeftSidebar(scene, deltaTime);
+    DrawRightSidebar(scene, renderer, camera, audio);
+    DrawBottomStatusBar(scene, deltaTime);
 }
 
 void EditorLayer::EndFrame() {
