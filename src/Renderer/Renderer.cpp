@@ -86,6 +86,7 @@ uniform vec3 uLightDir;
 uniform vec3 uLightColor;
 uniform vec3 uAmbientColor;
 uniform vec3 uViewPos;
+uniform vec2 uResolution;
 
 uniform PointLight uPointLights[5];
 
@@ -136,13 +137,14 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+// 2048x2048 Directional Soft Shadows (3x3 PCF)
 float CalculateShadow(vec4 fragPosLightSpace, vec3 normal, vec3 lightDir) {
     vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
     projCoords = projCoords * 0.5 + 0.5;
 
     if (projCoords.z > 1.0) return 0.0;
 
-    float bias = max(0.0032 * (1.0 - dot(normal, lightDir)), 0.0007);
+    float bias = max(0.0030 * (1.0 - dot(normal, lightDir)), 0.0006);
 
     float shadow = 0.0;
     vec2 texelSize = 1.0 / textureSize(uShadowMap, 0);
@@ -164,91 +166,25 @@ vec3 ACESFilm(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-// -----------------------------------------------------------------------------
-// AAA Parallax Occlusion Mapping (Raymarched Physical Surface Displacement)
-// -----------------------------------------------------------------------------
-vec2 ParallaxMapping(vec2 texCoords, vec3 viewDirTS, out float currentHeight) {
-    float numLayers = mix(32.0, 10.0, max(abs(viewDirTS.z), 0.0));
-    float layerDepth = 1.0 / numLayers;
-    float currentLayerDepth = 0.0;
-
-    float heightScale = 0.045; // 4.5 cm physical relief depth
-    vec2 P = viewDirTS.xy * heightScale;
-    vec2 deltaTexCoords = P / numLayers;
-
-    vec2 currentTexCoords = texCoords;
-    float currentDepthMapValue = 1.0 - texture(uNormalMap, currentTexCoords).a;
-
-    while (currentLayerDepth < currentDepthMapValue) {
-        currentTexCoords -= deltaTexCoords;
-        currentDepthMapValue = 1.0 - texture(uNormalMap, currentTexCoords).a;
-        currentLayerDepth += layerDepth;
-    }
-
-    vec2 prevTexCoords = currentTexCoords + deltaTexCoords;
-    float afterDepth  = currentDepthMapValue - currentLayerDepth;
-    float beforeDepth = (1.0 - texture(uNormalMap, prevTexCoords).a) - currentLayerDepth + layerDepth;
-
-    float weight = afterDepth / (afterDepth - beforeDepth + 0.00001);
-    vec2 finalTexCoords = prevTexCoords * weight + currentTexCoords * (1.0 - weight);
-    currentHeight = 1.0 - (currentLayerDepth - layerDepth + layerDepth * (1.0 - weight));
-    return finalTexCoords;
-}
-
-// -----------------------------------------------------------------------------
-// Light-Reactive Micro Self-Shadowing (Horizon Occlusion in Heightfield)
-// -----------------------------------------------------------------------------
-float ParallaxSelfShadow(vec2 texCoords, vec3 lightDirTS, float initialHeight) {
-    if (lightDirTS.z <= 0.0) return 0.0;
-
-    float shadow = 1.0;
-    float heightScale = 0.045;
-    
-    int numSamples = 16;
-    float stepHeight = (1.0 - initialHeight) / float(numSamples);
-    vec2 deltaTex = (lightDirTS.xy * heightScale * (1.0 - initialHeight)) / (lightDirTS.z * float(numSamples));
-
-    float rayHeight = initialHeight + stepHeight * 0.5;
-    vec2 rayCoords = texCoords + deltaTex * 0.5;
-
-    for (int i = 0; i < numSamples; ++i) {
-        float sampledHeight = texture(uNormalMap, rayCoords).a;
-        if (sampledHeight > rayHeight) {
-            float occlusion = (sampledHeight - rayHeight) * 3.8;
-            shadow = min(shadow, 1.0 - clamp(occlusion, 0.0, 1.0));
-            if (shadow <= 0.05) break;
-        }
-        rayHeight += stepHeight;
-        rayCoords += deltaTex;
-    }
-    return clamp(shadow, 0.0, 1.0);
-}
-
 void main() {
-    vec3 V = normalize(uViewPos - FragPos);
-    mat3 worldToTangent = transpose(TBN);
-    vec3 viewDirTS = normalize(worldToTangent * V);
+    // 1. Albedo & Smooth Heightfield Sample
+    vec3 albedo = texture(uAlbedoMap, TexCoord).rgb * Color;
+    vec4 normalSample = texture(uNormalMap, TexCoord);
 
-    // 1. Raymarched Parallax Occlusion Mapping (POM)
-    float surfaceHeight = 1.0;
-    vec2 texCoords = ParallaxMapping(TexCoord, viewDirTS, surfaceHeight);
-
-    // 2. Albedo & Emissive Base (Displaced UVs)
-    vec3 albedo = texture(uAlbedoMap, texCoords).rgb * Color;
-
-    // 3. High-Precision Tangent-Space Normal Mapping (Displaced UVs)
-    vec4 normalSample = texture(uNormalMap, texCoords);
+    // Continuous Normal Mapping (Zero stepping, zero pixelation!)
     vec3 tangentNormal = normalSample.rgb * 2.0 - 1.0;
     vec3 N = normalize(TBN * tangentNormal);
+    vec3 geomN = normalize(Normal);
 
+    vec3 V = normalize(uViewPos - FragPos);
     vec3 L = normalize(uLightDir);
     vec3 H = normalize(V + L);
 
-    // 4. Base Reflectivity F0
+    // Base Reflectivity F0
     vec3 F0 = vec3(0.04);
     F0 = mix(F0, albedo, uMetallic);
 
-    // 5. Directional Sun/Moon Cook-Torrance BRDF
+    // 2. Directional Sun/Moon Cook-Torrance BRDF
     float NDF = DistributionGGX(N, H, uRoughness);
     float G   = GeometrySmith(N, V, L, uRoughness);
     vec3 F    = FresnelSchlick(max(dot(H, V), 0.0), F0);
@@ -261,16 +197,18 @@ void main() {
     vec3 kD = (vec3(1.0) - kS) * (1.0 - uMetallic);
 
     float NdotL = max(dot(N, L), 0.0);
+    float geomNdotL = max(dot(geomN, L), 0.0);
 
-    // Dynamic Micro Self-Shadowing for Sunlight
-    vec3 lightDirTS = normalize(worldToTangent * L);
-    float microShadow = ParallaxSelfShadow(texCoords, lightDirTS, surfaceHeight);
+    // Smooth Horizon-Based Micro-Shadowing (Self-Shadowed Normal Mapping)
+    // Smoothly responds to Sun angle without pixelated raymarch slices!
+    float horizonFactor = clamp((NdotL / (geomNdotL + 0.12)) * (geomNdotL * 3.2), 0.0, 1.0);
+    float microShadow = mix(0.20, 1.0, horizonFactor);
 
     float shadow = CalculateShadow(FragPosLightSpace, N, L);
-    float totalDirectOcclusion = (1.0 - shadow * 0.88) * (0.15 + 0.85 * microShadow);
+    float totalDirectOcclusion = (1.0 - shadow * 0.88) * microShadow;
     vec3 directSun = (kD * albedo / PI + specular) * uLightColor * NdotL * totalDirectOcclusion;
 
-    // 6. 5 Local Dynamic Cook-Torrance PBR Point Lights with Micro-Shadowing
+    // 3. 5 Local Dynamic Cook-Torrance Point Lights with Smooth Horizon Micro-Shadowing
     vec3 localLights = vec3(0.0);
     for (int i = 0; i < 5; ++i) {
         vec3 pLightDir = uPointLights[i].position - FragPos;
@@ -279,9 +217,10 @@ void main() {
             pLightDir = normalize(pLightDir);
             vec3 pH = normalize(V + pLightDir);
 
-            // Light-Reactive Micro Self-Shadowing from point light source!
-            vec3 pLightDirTS = normalize(worldToTangent * pLightDir);
-            float pMicroShadow = ParallaxSelfShadow(texCoords, pLightDirTS, surfaceHeight);
+            float pNdotL = max(dot(N, pLightDir), 0.0);
+            float pGeomNdotL = max(dot(geomN, pLightDir), 0.0);
+            float pHorizon = clamp((pNdotL / (pGeomNdotL + 0.12)) * (pGeomNdotL * 3.2), 0.0, 1.0);
+            float pMicroShadow = mix(0.25, 1.0, pHorizon);
 
             float attenuation = 1.0 / (1.0 + 0.12 * dist + 0.05 * dist * dist);
             vec3 radiance = uPointLights[i].color * uPointLights[i].intensity * attenuation;
@@ -294,43 +233,42 @@ void main() {
             vec3 pkS = pF;
             vec3 pkD = (vec3(1.0) - pkS) * (1.0 - uMetallic);
 
-            float pNdotL = max(dot(N, pLightDir), 0.0);
-            localLights += (pkD * albedo / PI + pSpec) * radiance * pNdotL * (0.2 + 0.8 * pMicroShadow);
+            localLights += (pkD * albedo / PI + pSpec) * radiance * pNdotL * pMicroShadow;
         }
     }
 
-    // 6. Ambient Lighting from Atmospheric Sky with AO
-    vec3 ambient = uAmbientColor * albedo * uAO;
+    // 4. Contact Cavity Ambient Occlusion from heightmap
+    float cavityAO = clamp(normalSample.a * 1.30 + 0.15, 0.25, 1.0);
+    vec3 ambient = uAmbientColor * albedo * uAO * cavityAO;
 
-    // 7. Emissive Radiant Core (Glowing Runes & Fire)
+    // 5. Emissive Core
     vec3 emissive = albedo * uEmissive;
 
-    // 8. Total HDR Radiance
+    // 6. Total HDR Radiance
     vec3 color = ambient + directSun + localLights + emissive;
 
-    // 9. Atmospheric Distance Haze / Cinematic Depth Fog
+    // 7. Atmospheric Distance Fog
     float dist = length(uViewPos - FragPos);
     float fogFactor = clamp((dist - 14.0) / 48.0, 0.0, 0.60);
     vec3 fogColor = uAmbientColor * 1.5;
     color = mix(color, fogColor, fogFactor);
 
-    // 10. Soft HDR Bloom Radiance around high-energy elements
+    // 8. Soft HDR Bloom Radiance
     float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
     if (lum > 1.1) {
         color += (lum - 1.1) * 0.38 * vec3(1.0, 0.95, 0.88);
     }
 
-    // 11. Cinematic Camera Lens Vignette
-    vec2 uv = gl_FragCoord.xy / vec2(1280.0, 720.0);
-    uv *= 1.0 - uv.yx;
-    float vig = uv.x * uv.y * 15.0;
-    vig = clamp(pow(vig, 0.22), 0.0, 1.0);
-    color *= vig;
+    // 9. Smooth Circular Lens Vignette (Resolution-Independent)
+    vec2 screenUV = (gl_FragCoord.xy / uResolution) - 0.5;
+    float vigDist = length(screenUV);
+    float vig = smoothstep(0.78, 0.28, vigDist);
+    color *= mix(0.72, 1.0, vig);
 
-    // 12. ACES Filmic Tone Mapping Curve
+    // 10. ACES Filmic Tone Mapping Curve
     color = ACESFilm(color * 1.18);
 
-    // 13. Linear to sRGB Gamma Correction (2.2)
+    // 11. Linear to sRGB Gamma Correction (2.2)
     color = pow(color, vec3(1.0 / 2.2));
 
     FragColor = vec4(color, 1.0);
@@ -358,6 +296,7 @@ std::string Renderer3D::GetTimeString() const {
 bool Renderer3D::Initialize(LinearArena& frameArena) {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
+    glEnable(GL_MULTISAMPLE); // 4x Hardware MSAA Anti-Aliasing!
 
     // =========================================================================
     // 1. Build Cube Geometry
@@ -439,12 +378,10 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         float u1 = static_cast<float>(i) / segments;
         float u2 = static_cast<float>(i + 1) / segments;
 
-        // Quad Tri 1
         cylinderVertices.push_back({p1, n1, white, {u1, 0.0f}, t1});
         cylinderVertices.push_back({p2, n2, white, {u2, 0.0f}, t2});
         cylinderVertices.push_back({p3, n2, white, {u2, 1.0f}, t2});
 
-        // Quad Tri 2
         cylinderVertices.push_back({p1, n1, white, {u1, 0.0f}, t1});
         cylinderVertices.push_back({p3, n2, white, {u2, 1.0f}, t2});
         cylinderVertices.push_back({p4, n1, white, {u1, 1.0f}, t1});
@@ -489,6 +426,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocAmbientColor = glGetUniformLocation(m_ShaderProgram, "uAmbientColor");
         m_LocViewPos = glGetUniformLocation(m_ShaderProgram, "uViewPos");
         m_LocUVScale = glGetUniformLocation(m_ShaderProgram, "uUVScale");
+        m_LocResolution = glGetUniformLocation(m_ShaderProgram, "uResolution");
 
         m_LocMetallic = glGetUniformLocation(m_ShaderProgram, "uMetallic");
         m_LocRoughness = glGetUniformLocation(m_ShaderProgram, "uRoughness");
@@ -550,11 +488,11 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
-    // Initialize Materials
-    m_FloorMaterial = PBRMaterial::CreateStoneFloor(512);
-    m_RelicMaterial = PBRMaterial::CreateGoldRelic(512);
-    m_PillarMaterial = PBRMaterial::CreateMarblePillar(512);
-    m_WoodMaterial = PBRMaterial::CreateWoodPlank(512);
+    // Initialize 1024x1024 High-Resolution Materials
+    m_FloorMaterial = PBRMaterial::CreateStoneFloor(1024);
+    m_RelicMaterial = PBRMaterial::CreateGoldRelic(1024);
+    m_PillarMaterial = PBRMaterial::CreateMarblePillar(1024);
+    m_WoodMaterial = PBRMaterial::CreateWoodPlank(1024);
 
     m_Skybox = std::make_unique<Skybox>();
     if (!m_Skybox->Initialize()) {
@@ -562,7 +500,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
-    std::cout << "[HELA OK] AAA Architectural Temple, Cook-Torrance PBR & Point Lights Initialized!" << std::endl;
+    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows & 1024 Materials Initialized!" << std::endl;
     return true;
 }
 
@@ -580,9 +518,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glUniform1f(m_LocEmissive, emissive);
     };
 
-    // -------------------------------------------------------------------------
-    // 1. Large Ground Floor Platform (Flagstone Cobblestones)
-    // -------------------------------------------------------------------------
+    // 1. Ground Floor Platform
     glBindVertexArray(m_CubeVAO);
     if (m_FloorMaterial) applyMat(*m_FloorMaterial, 18.0f, 18.0f);
     {
@@ -591,27 +527,21 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Perimeter Balustrades / Low Courtyard Retaining Walls
-    // -------------------------------------------------------------------------
+    // 2. Perimeter Courtyard Retaining Walls
     if (m_PillarMaterial) applyMat(*m_PillarMaterial, 12.0f, 1.0f);
     {
-        // North Wall
         Mat4 nWall = Mat4::Translation({0.0f, -0.1f, -13.8f}) * Mat4::Scale({27.6f, 0.8f, 0.6f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, nWall.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // East Wall
         Mat4 eWall = Mat4::Translation({13.8f, -0.1f, 0.0f}) * Mat4::Scale({0.6f, 0.8f, 27.6f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, eWall.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // West Wall
         Mat4 wWall = Mat4::Translation({-13.8f, -0.1f, 0.0f}) * Mat4::Scale({0.6f, 0.8f, 27.6f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, wWall.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // South Gate Posts (Leaves an open entrance facing the rising sun!)
         Mat4 sWall1 = Mat4::Translation({-8.5f, -0.1f, 13.8f}) * Mat4::Scale({10.5f, 0.8f, 0.6f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, sWall1.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
@@ -621,24 +551,19 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // -------------------------------------------------------------------------
-    // 3. Central Sacred Altar (3-Tier Stepped Sanctuary Dais)
-    // -------------------------------------------------------------------------
-    // Tier 1 (Base stone step)
+    // 3. Central Sacred Altar (3-Tier Stepped Sanctuary)
     if (m_FloorMaterial) applyMat(*m_FloorMaterial, 6.0f, 6.0f);
     {
         Mat4 model = Mat4::Translation({0.0f, -0.38f, 0.0f}) * Mat4::Scale({9.5f, 0.25f, 9.5f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
-    // Tier 2 (Middle step)
     if (m_FloorMaterial) applyMat(*m_FloorMaterial, 4.0f, 4.0f);
     {
         Mat4 model = Mat4::Translation({0.0f, -0.15f, 0.0f}) * Mat4::Scale({7.2f, 0.25f, 7.2f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
-    // Tier 3 (Polished altar slab)
     if (m_PillarMaterial) applyMat(*m_PillarMaterial, 2.5f, 2.5f);
     {
         Mat4 model = Mat4::Translation({0.0f, 0.12f, 0.0f}) * Mat4::Scale({4.8f, 0.30f, 4.8f});
@@ -646,9 +571,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // -------------------------------------------------------------------------
-    // 4. Center Hovering Cyber-Gold Relic (Glowing with Emissive Energy)
-    // -------------------------------------------------------------------------
+    // 4. Center Hovering Cyber-Gold Relic
     if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 2.8f);
     {
         float floatBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
@@ -660,9 +583,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // -------------------------------------------------------------------------
-    // 5. 4 Ancient Stone Fire Braziers (at Altar Corners)
-    // -------------------------------------------------------------------------
+    // 5. 4 Ancient Stone Fire Braziers
     Vec3 brazierPositions[] = {
         {-3.6f, 0.45f, -3.6f},
         { 3.6f, 0.45f, -3.6f},
@@ -671,19 +592,16 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     };
 
     for (const auto& bPos : brazierPositions) {
-        // Brazier Pedestal
         if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f);
         Mat4 bPedestal = Mat4::Translation({bPos.x, bPos.y - 0.2f, bPos.z}) * Mat4::Scale({0.8f, 0.6f, 0.8f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, bPedestal.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // Brazier Bronze Bowl
         if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f);
         Mat4 bBowl = Mat4::Translation({bPos.x, bPos.y + 0.15f, bPos.z}) * Mat4::Scale({0.95f, 0.2f, 0.95f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, bBowl.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // Glowing Fire Flame Core (High Emissive!)
         if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 4.5f);
         Mat4 bFlame = Mat4::Translation({bPos.x, bPos.y + 0.35f, bPos.z}) *
                       Mat4::RotateY(ToRadians(m_GlobalRotation * 3.0f)) *
@@ -692,9 +610,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // -------------------------------------------------------------------------
-    // 6. 8 Imperial Marble Columns (Plinth + 24-Sided Cylinder + Capital + Architraves)
-    // -------------------------------------------------------------------------
+    // 6. 8 Imperial Marble Columns
     Vec3 pillarPositions[] = {
         {-7.0f, 1.6f, -7.0f},
         { 7.0f, 1.6f, -7.0f},
@@ -710,17 +626,14 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glBindVertexArray(m_CubeVAO);
         if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f);
 
-        // 1. Square Plinth Base
         Mat4 plinth = Mat4::Translation({pos.x, -0.35f, pos.z}) * Mat4::Scale({1.3f, 0.35f, 1.3f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, plinth.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // 2. Square Capital Crown (Top)
         Mat4 capital = Mat4::Translation({pos.x, 3.55f, pos.z}) * Mat4::Scale({1.3f, 0.35f, 1.3f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, capital.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // 3. 24-Sided Fluted Cylindrical Column Shaft
         glBindVertexArray(m_CylinderVAO);
         if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 4.0f);
         Mat4 shaft = Mat4::Translation({pos.x, 1.6f, pos.z}) * Mat4::Scale({0.95f, 3.6f, 0.95f});
@@ -728,34 +641,27 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
     }
 
-    // Architrave Stone Beams connecting the pillars overhead
     glBindVertexArray(m_CubeVAO);
     if (m_PillarMaterial) applyMat(*m_PillarMaterial, 4.0f, 1.0f);
     {
-        // North beam
         Mat4 beamN = Mat4::Translation({0.0f, 3.85f, -7.0f}) * Mat4::Scale({15.5f, 0.35f, 0.9f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, beamN.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // South beam
         Mat4 beamS = Mat4::Translation({0.0f, 3.85f,  7.0f}) * Mat4::Scale({15.5f, 0.35f, 0.9f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, beamS.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // West beam
         Mat4 beamW = Mat4::Translation({-7.0f, 3.85f, 0.0f}) * Mat4::Scale({0.9f, 0.35f, 15.5f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, beamW.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        // East beam
         Mat4 beamE = Mat4::Translation({ 7.0f, 3.85f, 0.0f}) * Mat4::Scale({0.9f, 0.35f, 15.5f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, beamE.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
-    // -------------------------------------------------------------------------
     // 7. Wooden Benches
-    // -------------------------------------------------------------------------
     if (m_WoodMaterial) applyMat(*m_WoodMaterial, 2.0f, 1.0f);
     {
         Vec3 woodPositions[] = {
@@ -772,9 +678,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         }
     }
 
-    // -------------------------------------------------------------------------
     // 8. Orbiting Relic Satellites
-    // -------------------------------------------------------------------------
     if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 3.0f);
     {
         Mat4 model1 = Mat4::Translation({-3.5f, 4.0f + std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.4f, -3.5f}) *
@@ -795,7 +699,6 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
 
-    // Time of Day Update
     if (m_CycleTime) {
         m_TimeOfDay += deltaTime * m_TimeSpeed;
         if (m_TimeOfDay >= 24.0f) m_TimeOfDay -= 24.0f;
@@ -806,45 +709,37 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     Vec3 sunDir = Vec3(std::cos(sunAngle), std::sin(sunAngle), 0.35f).Normalized();
     float sunHeight = sunDir.y;
 
-    // Dynamic Physical Sun Radiance
     Vec3 lightDir;
     Vec3 lightColor;
     Vec3 ambientColor;
 
     if (sunHeight > 0.08f) {
-        // Daylight
         lightDir = sunDir;
         float dayT = std::clamp((sunHeight - 0.08f) / 0.40f, 0.0f, 1.0f);
         lightColor = Vec3(1.0f, 0.96f, 0.88f) * (1.3f + 0.4f * dayT);
         ambientColor = Vec3(0.18f, 0.22f, 0.32f) * (0.8f + 0.3f * dayT);
     } else if (sunHeight > -0.15f) {
-        // Sunset / Golden Hour Warm Radiance
         lightDir = sunDir;
         float sunsetT = (sunHeight + 0.15f) / 0.23f;
         lightColor = Vec3(1.0f, 0.46f, 0.16f) * (0.7f + 1.0f * sunsetT);
         ambientColor = Vec3(0.26f, 0.16f, 0.15f) * (0.6f + 0.5f * sunsetT);
     } else {
-        // Starry Night & Lunar Radiance
         lightDir = (sunDir * -1.0f).Normalized();
         lightColor = Vec3(0.24f, 0.35f, 0.58f) * 0.55f;
         ambientColor = Vec3(0.04f, 0.05f, 0.10f);
     }
 
-    // Setup 5 Local Dynamic Cook-Torrance Point Lights
     float relicPulse = std::sin(ToRadians(m_GlobalRotation * 2.5f)) * 0.6f + 2.4f;
     float flameFlicker = std::sin(m_FlameFlickerTimer) * 0.15f + std::cos(m_FlameFlickerTimer * 2.3f) * 0.1f + 1.4f;
 
     PointLight pointLights[5] = {
-        // 0. Pulsing Cyan Altar Light under center Relic
         { {0.0f, 1.4f, 0.0f}, {0.05f, 0.92f, 0.96f}, relicPulse, 10.0f },
-        // 1-4. 4 Flickering Amber Fire Braziers
         { {-3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, flameFlicker, 9.0f },
         { { 3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, flameFlicker * 0.95f, 9.0f },
         { {-3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, flameFlicker * 1.05f, 9.0f },
         { { 3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, flameFlicker * 0.98f, 9.0f },
     };
 
-    // Directional Shadow Matrix
     Vec3 lightPos = lightDir * 32.0f;
     Vec3 lightTarget = {0.0f, 0.0f, 0.0f};
     Vec3 lightUp = (std::abs(lightDir.y) > 0.95f) ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
@@ -872,7 +767,7 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     // -------------------------------------------------------------------------
-    // PASS 2: Render Main Scene with Skybox, PBR, Point Lights & Soft Shadows
+    // PASS 2: Render Main Scene with Skybox, PBR, Horizon Micro-Shadows & Point Lights
     // -------------------------------------------------------------------------
     glViewport(0, 0, windowWidth, windowHeight);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -893,6 +788,7 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     glUniform3f(m_LocLightDir, lightDir.x, lightDir.y, lightDir.z);
     glUniform3f(m_LocLightColor, lightColor.x, lightColor.y, lightColor.z);
     glUniform3f(m_LocAmbientColor, ambientColor.x, ambientColor.y, ambientColor.z);
+    glUniform2f(m_LocResolution, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
 
     Vec3 camPos = camera.GetPosition();
     glUniform3f(m_LocViewPos, camPos.x, camPos.y, camPos.z);

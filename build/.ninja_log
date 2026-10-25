@@ -57,3 +57,7 @@
 52	1949	8146452358241146	CMakeFiles/HelaEngine.dir/src/Renderer/Texture.cpp.obj	f11e37291e0ea8da
 42	2666	8146452358127221	CMakeFiles/HelaEngine.dir/src/Renderer/Renderer.cpp.obj	6f8df4bacc7f5ff3
 2667	3085	8146452384376886	HelaEngine.exe	30b74575b804dc33
+65	2115	8146455818154169	CMakeFiles/HelaEngine.dir/src/Renderer/Texture.cpp.obj	f11e37291e0ea8da
+55	2809	8146455818055141	CMakeFiles/HelaEngine.dir/src/Renderer/Renderer.cpp.obj	6f8df4bacc7f5ff3
+44	2910	8146455817936375	CMakeFiles/HelaEngine.dir/src/main.cpp.obj	e81a2d7b705adcc2
+2910	3336	8146455846605319	HelaEngine.exe	30b74575b804dc33

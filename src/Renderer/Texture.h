@@ -41,10 +41,10 @@ struct PBRMaterial {
     float Roughness = 0.5f;
     float AO = 1.0f;
 
-    static std::unique_ptr<PBRMaterial> CreateStoneFloor(int size = 512);
-    static std::unique_ptr<PBRMaterial> CreateGoldRelic(int size = 512);
-    static std::unique_ptr<PBRMaterial> CreateMarblePillar(int size = 512);
-    static std::unique_ptr<PBRMaterial> CreateWoodPlank(int size = 512);
+    static std::unique_ptr<PBRMaterial> CreateStoneFloor(int size = 1024);
+    static std::unique_ptr<PBRMaterial> CreateGoldRelic(int size = 1024);
+    static std::unique_ptr<PBRMaterial> CreateMarblePillar(int size = 1024);
+    static std::unique_ptr<PBRMaterial> CreateWoodPlank(int size = 1024);
 };
 
 } // namespace Hela

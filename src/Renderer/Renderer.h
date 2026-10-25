@@ -49,6 +49,7 @@ private:
     int m_LocAmbientColor = -1;
     int m_LocViewPos = -1;
     int m_LocUVScale = -1;
+    int m_LocResolution = -1;
 
     // AAA PBR Material Uniforms
     int m_LocMetallic = -1;

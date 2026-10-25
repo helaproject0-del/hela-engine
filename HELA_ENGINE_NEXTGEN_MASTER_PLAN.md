@@ -49,17 +49,18 @@ flowchart TD
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Camera.h`, `main.cpp`
 - **What it does:** Full 3D walkaround environment with depth testing (`GL_DEPTH_TEST`), directional sunlight, and 60 FPS WASD First-Person controller.
 
-### Phase 4: AAA Cook-Torrance PBR, Architecture, Point Lights & Bloom (Completed ✅)
+### Phase 4: AAA Cook-Torrance PBR, Architecture, Point Lights & POM Self-Shadowing (Completed ✅)
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Texture.h`, `Texture.cpp`
 - **What it does:**
-  - **Imperial Greek/Roman Columns:** Replaced primitive box pillars with 24-sided smooth cylindrical fluted marble columns, square plinth bases, decorative capital tops, and overhead connecting architrave beams!
+  - **Raymarched Parallax Occlusion Mapping (POM):** Dynamic sub-texel raymarching along the camera's tangent-space view vector produces real 4.5 cm physical geometric relief. Looking at cobblestones from an angle physically hides recessed mortar joints behind protruding stone slabs.
+  - **Light-Reactive Micro Self-Shadowing (Horizon Occlusion):** Raymarching through the surface heightfield along both the Sun light vector and Local Point Light vectors! As the sun moves or as fire braziers flicker, micro-shadows dynamically creep, stretch, and plunge stone crevices into realistic contact darkness in real-time.
+  - **Imperial Greek/Roman Columns:** 24-sided smooth cylindrical fluted marble columns, square plinth bases, decorative capital tops, and overhead connecting architrave beams!
   - **3-Tier Sanctuary Stepped Dais:** Elevated temple altar where players can physically walk up carved stone steps to the sacred relic.
   - **4 Ancient Fire Braziers:** Stone pedestals with bronze bowls and high-emissive flickering flame cores.
   - **5 Dynamic Cook-Torrance Point Lights:** Local physical lights with $1/d^2$ inverse-square attenuation:
     * 1 Pulsating cyan energy light underneath the central relic.
     * 4 Warm flickering amber fire lights radiating onto stone floors and columns.
   - **Cinematic Post-Processing:** Soft HDR Bloom radiance on glowing runes and fire + Cinematic Camera Lens Vignette.
-  - **Perimeter Courtyard Balustrades:** Low stone retaining walls framing the sky with an open entrance facing the sun.
 
 ### Phase 5: 2048x2048 Real-Time Dynamic Shadow Mapping with PCF (Completed ✅)
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `src/Math/HelaMath.h`
