@@ -74,6 +74,16 @@ flowchart TD
   - **Collision-Aware Spring-Arm Camera:** Over-the-shoulder right offset with real-time Raycast-AABB obstacle clamping. Never clips through walls, altar steps, or columns! Smoothly glides in when backing against walls.
   - **Dynamic View Toggle (`V` Key):** Seamlessly switch between First-Person (FPS) and Third-Person (TPS) on the fly!
   - **Procedural Kinematic Hero Adventurer:** Articulated dark obsidian/bronze armor, glowing cyan emissive visor, gold pauldrons, counter-phase arm/leg stride walk/sprint animations, vertical step bounce, sprinting lean, and a flowing royal crimson cape billowed by the wind and player velocity!
+
+### Phase 7: HELA Studio v1.0 - Unreal Engine 5 Style Dark-Theme Engine Editor (Completed ✅)
+- **Files:** `src/Editor/EditorLayer.h`, `EditorLayer.cpp`, `main.cpp`
+- **What it does:**
+  - **Unreal Engine 5 Dark Charcoal & Electric Blue Theme:** Sleek modern UI with rounded frames, carbon backgrounds, and polished controls docked seamlessly over the 3D viewport.
+  - **Top Main Menu Bar & Toolbar:** `File`, `View`, `Camera`, `Time & Lighting` menus, plus quick action buttons (`3rd Person [V]`, `Play/Pause [T]`, `Dawn`, `Noon`, `Sunset`, `Night`).
+  - **World Outliner (Scene Hierarchy):** Searchable hierarchical tree listing all entities (Sky & Atmosphere, Altar, Columns, Braziers, Cyber Relic, GPU Particles, Foliage, Player Hero).
+  - **Details & Inspector Panel:** Full live component inspection: Transform (Pos/Rot/Scale), PBR Materials (Metallic, Roughness, Emissive), Atmosphere controls, and Brazier flame toggles!
+  - **Real-Time Engine Profiler & Console:** Live FPS graph, frame time in ms, 16MB Linear Arena zero-GC memory gauge, active triangle counter (~38,500), and color-coded log feed.
+  - **Interactive Cursor Toggle (`Tab`, `F1`, `M`):** Press `Tab` or `M` to instantly release the mouse and interact with sliders, colors, and outliner items!
   - **3-Tier Sanctuary Stepped Dais:** Elevated temple altar where players can physically walk up carved stone steps to the sacred relic.
   - **4 Ancient Fire Braziers & 5 Dynamic Point Lights:** Flickering amber firelight and pulsating cyan altar light radiating inverse-square PBR radiance with horizon micro-shadowing.
   - **Cinematic Lens Vignette & Soft HDR Bloom:** Resolution-independent smooth circular vignette and luminous bloom.
