@@ -84,6 +84,16 @@ flowchart TD
   - **Details & Inspector Panel:** Full live component inspection: Transform (Pos/Rot/Scale), PBR Materials (Metallic, Roughness, Emissive), Atmosphere controls, and Brazier flame toggles!
   - **Real-Time Engine Profiler & Console:** Live FPS graph, frame time in ms, 16MB Linear Arena zero-GC memory gauge, active triangle counter (~38,500), and color-coded log feed.
   - **Interactive Cursor Toggle (`Tab`, `F1`, `M`):** Press `Tab` or `M` to instantly release the mouse and interact with sliders, colors, and outliner items!
+
+### Phase 8: 3D Spatial Audio Engine (miniaudio) & Procedural Acoustics (Completed ✅)
+- **Files:** `src/Audio/AudioEngine.h`, `AudioEngine.cpp`, `main.cpp`, `EditorLayer.cpp`
+- **What it does:**
+  - **3D Spatial Inverse-Square Sound:** Real-time 3D listener positioned at camera ear with stereo/surround panning.
+  - **4x Fire Brazier Crackle & Flame Roar:** True 3D spatial emitters at all 4 braziers that naturally swell in volume as the player approaches.
+  - **Cyber Relic Resonance:** 3-harmonic low-frequency chord (110Hz + 220Hz + 330Hz) pulsing with binaural beat frequency.
+  - **Dynamic Wind Ambiance:** Procedural brownian wind whose pitch and volume modulate realistically based on player sprinting speed and nocturnal hours.
+  - **Material-Aware Footsteps:** Cadence-matched steps distinguishing between solid stone flagstones and soft courtyard grass!
+  - **Live Editor Audio Mixer:** Sliders for Master, SFX, and Ambient wind volume directly inside the HELA Studio Details Inspector.
   - **3-Tier Sanctuary Stepped Dais:** Elevated temple altar where players can physically walk up carved stone steps to the sacred relic.
   - **4 Ancient Fire Braziers & 5 Dynamic Point Lights:** Flickering amber firelight and pulsating cyan altar light radiating inverse-square PBR radiance with horizon micro-shadowing.
   - **Cinematic Lens Vignette & Soft HDR Bloom:** Resolution-independent smooth circular vignette and luminous bloom.
