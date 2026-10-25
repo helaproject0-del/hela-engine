@@ -602,7 +602,13 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
-    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays & 1000 GPU Particles Initialized!" << std::endl;
+    m_Foliage = std::make_unique<FoliageSystem>();
+    if (!m_Foliage->Initialize()) {
+        std::cerr << "[HELA ERROR] Failed to initialize FoliageSystem!" << std::endl;
+        return false;
+    }
+
+    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 1000 GPU Particles & Foliage Initialized!" << std::endl;
     return true;
 }
 
@@ -918,7 +924,15 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     RenderSceneGeometry(m_ShaderProgram, false);
 
     // -------------------------------------------------------------------------
-    // PASS 3: Render Luminous GPU Particles (Fire Embers & Shimmering Dust Motes)
+    // PASS 3: Render Wind-Animated Courtyard Foliage (Grass Tufts & Climbing Ivy)
+    // -------------------------------------------------------------------------
+    if (m_Foliage) {
+        m_Foliage->Update(deltaTime);
+        m_Foliage->Render(camera, view, projection, lightSpaceMatrix, m_ShadowMap, lightDir, lightColor, ambientColor);
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 4: Render Luminous GPU Particles (Fire Embers & Shimmering Dust Motes)
     // -------------------------------------------------------------------------
     if (m_ParticleSystem) {
         m_ParticleSystem->Update(deltaTime);

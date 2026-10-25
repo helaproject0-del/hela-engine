@@ -49,14 +49,23 @@ flowchart TD
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Camera.h`, `main.cpp`
 - **What it does:** Full 3D walkaround environment with depth testing (`GL_DEPTH_TEST`), directional sunlight, and 60 FPS WASD First-Person controller.
 
-### Phase 4: AAA Cook-Torrance PBR, Architecture, Point Lights & Smooth Horizon Micro-Shadowing (Completed ✅)
+### Phase 4: AAA Cook-Torrance PBR, Triplanar Mapping, Point Lights & Micro-Shadowing (Completed ✅)
 - **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Texture.h`, `Texture.cpp`
 - **What it does:**
+  - **World-Space Triplanar PBR Mapping:** Completely eliminated texture stretching, blur, and warping on all scaled architecture (walls, steps, beams, plinths, benches). Projects textures seamlessly from X, Y, and Z world axes based on surface normal with normal-blending.
   - **Smooth Horizon-Based Micro-Shadowing (Self-Shadowed Normal Mapping):** Completely eliminated discrete POM raymarch stepping and pixelated staircase artifacts! Computes smooth, continuous micro-shadowing that naturally stretches and deepens when the Sun or Braziers hit at low angles, with zero pixelation or slicing.
   - **4x Hardware MSAA (Multi-Sample Anti-Aliasing):** Enabled hardware-level anti-aliasing to smooth all geometry edges and eliminate jagged pixels.
   - **1024x1024 Ultra-HD Procedural Textures:** Doubled texture density for crisp, non-pixelated stone flagstones, marble veins, teak wood, and cyber gold.
   - **Contact Cavity Ambient Occlusion:** Deep ambient shadowing in mortar channels and stone crevices.
   - **Imperial Greek/Roman Columns:** 24-sided smooth cylindrical fluted marble columns, square plinth bases, decorative capital tops, and overhead connecting architrave beams!
+
+### Phase 5: Cinematic Volumetric Atmosphere & GPU Particle Engine (Completed ✅)
+- **Files:** `src/Renderer/ParticleSystem.h`, `ParticleSystem.cpp`, `Skybox.h`, `Skybox.cpp`, `Renderer.cpp`
+- **What it does:**
+  - **Real-Time Volumetric God Rays (In-Scattering Sun Shafts):** Raymarches through the 2048x2048 Shadow Map using the Henyey-Greenstein forward-scattering phase function and Bayer dither to cast real-time sunbeams and moonlight beams through the columns, architraves, and courtyard air onto both solid surfaces and the open sky!
+  - **High-Performance GPU Particle Engine (1000 Active Particles):**
+    - **450 Rising Fire Embers:** Continuously spawned from the 4 stone braziers. Carried by thermal convective updrafts with turbulent swirl noise, shifting from incandescent yellow-white to fiery orange to ruby red and cooling ash.
+    - **450 Courtyard Dust Motes:** Gently drifting atmospheric particles hovering throughout the sanctuary with Brownian motion, catching the volumetric sunbeams with luminous additive blending.
   - **3-Tier Sanctuary Stepped Dais:** Elevated temple altar where players can physically walk up carved stone steps to the sacred relic.
   - **4 Ancient Fire Braziers & 5 Dynamic Point Lights:** Flickering amber firelight and pulsating cyan altar light radiating inverse-square PBR radiance with horizon micro-shadowing.
   - **Cinematic Lens Vignette & Soft HDR Bloom:** Resolution-independent smooth circular vignette and luminous bloom.
