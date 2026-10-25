@@ -45,9 +45,18 @@ flowchart TD
   - View Matrix: `Mat4::LookAt(eye, target, up)`
   - Translation, Rotation (X, Y, Z), Scale matrices.
 
-### Phase 3: 3D Lit Geometry & Depth Testing (Active 🚀)
-- **Files:** `src/Renderer/Renderer.h` & `Renderer.cpp`
-- **What it does:** Replaces 2D flat triangles with 3D rotating Lit Cubes.
+### Phase 3: 3D Lit Geometry, Depth Testing & Walkaround Camera (Completed ✅)
+- **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `Camera.h`, `main.cpp`
+- **What it does:** Full 3D walkaround environment with depth testing (`GL_DEPTH_TEST`), directional sunlight, and 60 FPS WASD First-Person controller.
+
+### Phase 4: Photorealistic Materials, Skybox & Dynamic Atmosphere (Completed ✅)
+- **Files:** `src/Renderer/Texture.h`, `Texture.cpp`, `Skybox.h`, `Skybox.cpp`
+- **What it does:**
+  - **Procedural PBR Materials:** Stone cobblestone floor with mortar seams, ancient polished gold relic with glowing cyber runes, dark veined marble pillars, and teak wood pedestals.
+  - **Atmospheric Sky Dome:** Infinite sky dome with Rayleigh & Mie scattering, dynamic Sun disk & solar corona, lunar disk with halo, and procedural twinkling stars.
+  - **Dynamic Celestial Day-Night Cycle:** Real-time 24-hour cycle. Sunlight transitions smoothly between Dawn, bright Daylight, fiery Golden Hour / Sunset, and Moonlit Starry Night with corresponding ambient & diffuse color adjustments. Interactive keyboard controls (`T` to pause, `1`/`2` to fast-forward/rewind).
+
+### Phase 5: Dynamic Real-time Shadows & Physics Gravity (Next 🚀)
 - **Features:**
   - Depth buffer testing (`glEnable(GL_DEPTH_TEST)`).
   - Directional sunlight + ambient light model.

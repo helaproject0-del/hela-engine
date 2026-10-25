@@ -140,6 +140,18 @@ struct Mat4 {
         return r;
     }
 
+    static Mat4 Ortho(float left, float right, float bottom, float top, float zNear, float zFar) noexcept {
+        Mat4 r = Identity();
+        r.m[0] = 2.0f / (right - left);
+        r.m[5] = 2.0f / (top - bottom);
+        r.m[10] = -2.0f / (zFar - zNear);
+        r.m[12] = -(right + left) / (right - left);
+        r.m[13] = -(top + bottom) / (top - bottom);
+        r.m[14] = -(zFar + zNear) / (zFar - zNear);
+        r.m[15] = 1.0f;
+        return r;
+    }
+
     static Mat4 Perspective(float fovRadians, float aspect, float zNear, float zFar) noexcept {
         Mat4 r;
         float tanHalfFov = std::tan(fovRadians / 2.0f);

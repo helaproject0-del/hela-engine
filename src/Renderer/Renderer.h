@@ -27,6 +27,7 @@ private:
     int m_LocModel = -1;
     int m_LocView = -1;
     int m_LocProjection = -1;
+    int m_LocLightSpaceMatrix = -1;
     int m_LocLightDir = -1;
     int m_LocLightColor = -1;
     int m_LocAmbientColor = -1;
@@ -35,6 +36,16 @@ private:
     int m_LocSpecularStrength = -1;
     int m_LocShininess = -1;
     int m_LocTexture = -1;
+    int m_LocShadowMap = -1;
+
+    // Real-Time Dynamic Shadow Mapping Subsystem
+    static constexpr unsigned int SHADOW_WIDTH = 2048;
+    static constexpr unsigned int SHADOW_HEIGHT = 2048;
+    unsigned int m_ShadowFBO = 0;
+    unsigned int m_ShadowMap = 0;
+    unsigned int m_ShadowShader = 0;
+    int m_LocShadowLightSpaceMatrix = -1;
+    int m_LocShadowModel = -1;
 
     float m_GlobalRotation = 0.0f;
 
@@ -50,6 +61,8 @@ private:
     std::unique_ptr<Texture2D> m_RelicTexture;
     std::unique_ptr<Texture2D> m_PillarTexture;
     std::unique_ptr<Texture2D> m_WoodTexture;
+
+    void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass);
 
 public:
     Renderer3D() = default;

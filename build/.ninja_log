@@ -40,3 +40,7 @@
 44	2708	8146438854075633	CMakeFiles/HelaEngine.dir/src/Renderer/Renderer.cpp.obj	6f8df4bacc7f5ff3
 35	2822	8146438853994317	CMakeFiles/HelaEngine.dir/src/main.cpp.obj	e81a2d7b705adcc2
 2822	3244	8146438881858752	HelaEngine.exe	30b74575b804dc33
+61	2396	8146440905373338	CMakeFiles/HelaEngine.dir/src/Renderer/Skybox.cpp.obj	1fd9f67a96a3f31b
+51	2547	8146440905271479	CMakeFiles/HelaEngine.dir/src/Renderer/Renderer.cpp.obj	6f8df4bacc7f5ff3
+41	2675	8146440905168109	CMakeFiles/HelaEngine.dir/src/main.cpp.obj	e81a2d7b705adcc2
+2676	3096	8146440931521474	HelaEngine.exe	30b74575b804dc33
