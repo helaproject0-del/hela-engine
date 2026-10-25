@@ -1,5 +1,8 @@
 #pragma once
 
+#include <vector>
+#include <cmath>
+#include <algorithm>
 #include "../Math/HelaMath.h"
 
 namespace Hela {
@@ -13,6 +16,18 @@ enum class CameraMovement {
     Down
 };
 
+// 3D Axis-Aligned Bounding Box for Real-time Collision Detection
+struct AABB {
+    Vec3 min;
+    Vec3 max;
+
+    [[nodiscard]] constexpr bool Intersects(const AABB& o) const noexcept {
+        return (min.x <= o.max.x && max.x >= o.min.x) &&
+               (min.y <= o.max.y && max.y >= o.min.y) &&
+               (min.z <= o.max.z && max.z >= o.min.z);
+    }
+};
+
 class Camera3D {
 private:
     Vec3 m_Position;
@@ -24,8 +39,80 @@ private:
     float m_Yaw = -90.0f;
     float m_Pitch = 0.0f;
 
-    float m_MovementSpeed = 4.5f;
     float m_MouseSensitivity = 0.12f;
+
+    // Player Physics & Kinematics
+    bool m_FlyMode = false;       // Default is Walk Mode with Gravity & Physics!
+    bool m_IsGrounded = true;
+    float m_VelocityY = 0.0f;
+
+    const float GRAVITY = -24.0f;
+    const float JUMP_FORCE = 8.6f;
+    const float WALK_SPEED = 5.2f;
+    const float SPRINT_SPEED = 9.8f;
+    const float EYE_HEIGHT = 1.6f;        // Human eye level
+    const float PLAYER_RADIUS = 0.35f;
+
+    // Subtle realistic head bobbing while walking
+    float m_HeadBobTimer = 0.0f;
+    float m_HeadBobOffset = 0.0f;
+
+    // Obstacle collision boxes (Pillars, Relic, Benches)
+    std::vector<AABB> m_SceneColliders;
+
+    void BuildSceneColliders() {
+        m_SceneColliders.clear();
+
+        // 1. Temple Pillars (8 pillars)
+        Vec3 pillarPositions[] = {
+            {-6.0f, 1.5f, -6.0f},
+            { 6.0f, 1.5f, -6.0f},
+            {-6.0f, 1.5f,  6.0f},
+            { 6.0f, 1.5f,  6.0f},
+            {-4.0f, 1.0f,  0.0f},
+            { 4.0f, 1.0f,  0.0f},
+            { 0.0f, 1.0f, -6.0f},
+            { 0.0f, 1.0f,  6.0f},
+        };
+        Vec3 pillarHalf = {0.48f, 1.8f, 0.48f};
+        for (const auto& pos : pillarPositions) {
+            m_SceneColliders.push_back({pos - pillarHalf, pos + pillarHalf});
+        }
+
+        // 2. Center Relic Pedestal / Cube
+        Vec3 relicCenter = {0.0f, 0.8f, 0.0f};
+        Vec3 relicHalf = {0.68f, 0.7f, 0.68f};
+        m_SceneColliders.push_back({relicCenter - relicHalf, relicCenter + relicHalf});
+
+        // 3. Wooden Benches
+        Vec3 benchPositions[] = {
+            { 0.0f, -0.3f,  3.0f},
+            { 0.0f, -0.3f, -3.0f},
+            { 3.0f, -0.3f,  0.0f},
+            {-3.0f, -0.3f,  0.0f},
+        };
+        Vec3 benchHalf = {0.92f, 0.25f, 0.52f};
+        for (const auto& pos : benchPositions) {
+            m_SceneColliders.push_back({pos - benchHalf, pos + benchHalf});
+        }
+    }
+
+    [[nodiscard]] AABB GetPlayerAABB(const Vec3& pos) const noexcept {
+        return {
+            {pos.x - PLAYER_RADIUS, pos.y - EYE_HEIGHT, pos.z - PLAYER_RADIUS},
+            {pos.x + PLAYER_RADIUS, pos.y + 0.15f,      pos.z + PLAYER_RADIUS}
+        };
+    }
+
+    [[nodiscard]] bool CheckCollision(const Vec3& pos) const noexcept {
+        AABB playerBox = GetPlayerAABB(pos);
+        for (const auto& col : m_SceneColliders) {
+            if (playerBox.Intersects(col)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     void UpdateCameraVectors() {
         Vec3 front;
@@ -42,32 +129,119 @@ private:
     }
 
 public:
-    Camera3D(Vec3 position = {0.0f, 1.2f, 5.0f}, Vec3 up = {0.0f, 1.0f, 0.0f})
+    Camera3D(Vec3 position = {0.0f, 1.1f, 7.0f}, Vec3 up = {0.0f, 1.0f, 0.0f})
         : m_Position(position), m_WorldUp(up), m_Front({0.0f, 0.0f, -1.0f}) {
         UpdateCameraVectors();
+        BuildSceneColliders();
     }
 
     [[nodiscard]] Mat4 GetViewMatrix() const noexcept {
-        return Mat4::LookAt(m_Position, m_Position + m_Front, m_Up);
+        Vec3 eyePos = m_Position + Vec3(0.0f, m_HeadBobOffset, 0.0f);
+        return Mat4::LookAt(eyePos, eyePos + m_Front, m_Up);
     }
 
     [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_Position; }
     [[nodiscard]] const Vec3& GetFront() const noexcept { return m_Front; }
+    [[nodiscard]] bool IsGrounded() const noexcept { return m_IsGrounded; }
+    [[nodiscard]] bool IsFlyMode() const noexcept { return m_FlyMode; }
 
-    void ProcessKeyboard(CameraMovement direction, float deltaTime) {
-        float velocity = m_MovementSpeed * deltaTime;
-        if (direction == CameraMovement::Forward)
-            m_Position = m_Position + m_Front * velocity;
-        if (direction == CameraMovement::Backward)
-            m_Position = m_Position - m_Front * velocity;
-        if (direction == CameraMovement::Left)
-            m_Position = m_Position - m_Right * velocity;
-        if (direction == CameraMovement::Right)
-            m_Position = m_Position + m_Right * velocity;
-        if (direction == CameraMovement::Up)
-            m_Position.y += velocity;
-        if (direction == CameraMovement::Down)
-            m_Position.y -= velocity;
+    void ToggleFlyMode() {
+        m_FlyMode = !m_FlyMode;
+        m_VelocityY = 0.0f;
+        m_HeadBobOffset = 0.0f;
+    }
+
+    void Jump() {
+        if (!m_FlyMode && m_IsGrounded) {
+            m_VelocityY = JUMP_FORCE;
+            m_IsGrounded = false;
+        }
+    }
+
+    // Kinematic Player Update with Gravity, Jumping, and Wall-Sliding Collision
+    void Update(float forwardInput, float rightInput, bool isSprinting, bool flyUp, bool flyDown, float deltaTime) {
+        if (m_FlyMode) {
+            // Free 6-DOF Spectator Flight
+            float speed = isSprinting ? 12.0f : 6.0f;
+            float vel = speed * deltaTime;
+
+            if (forwardInput > 0.0f) m_Position = m_Position + m_Front * vel;
+            if (forwardInput < 0.0f) m_Position = m_Position - m_Front * vel;
+            if (rightInput > 0.0f)   m_Position = m_Position + m_Right * vel;
+            if (rightInput < 0.0f)   m_Position = m_Position - m_Right * vel;
+            if (flyUp)               m_Position.y += vel;
+            if (flyDown)             m_Position.y -= vel;
+            m_HeadBobOffset = 0.0f;
+            return;
+        }
+
+        // ---------------------------------------------------------------------
+        // WALK MODE (PHYSICS, GRAVITY & AABB COLLISION)
+        // ---------------------------------------------------------------------
+        float speed = isSprinting ? SPRINT_SPEED : WALK_SPEED;
+
+        // Flat horizontal movement vectors (no flying when looking up/down)
+        Vec3 flatFront = {m_Front.x, 0.0f, m_Front.z};
+        flatFront = flatFront.Normalized();
+        Vec3 flatRight = {m_Right.x, 0.0f, m_Right.z};
+        flatRight = flatRight.Normalized();
+
+        Vec3 moveDir = flatFront * forwardInput + flatRight * rightInput;
+        bool isMoving = moveDir.Length() > 0.001f;
+        if (isMoving) {
+            moveDir = moveDir.Normalized();
+        }
+
+        Vec3 horizontalVelocity = moveDir * (speed * deltaTime);
+
+        // 1. Horizontal Movement & Wall-Sliding Collision Resolution
+        // Move along X
+        Vec3 newPosX = m_Position;
+        newPosX.x += horizontalVelocity.x;
+        if (!CheckCollision(newPosX)) {
+            m_Position.x = newPosX.x;
+        }
+
+        // Move along Z
+        Vec3 newPosZ = m_Position;
+        newPosZ.z += horizontalVelocity.z;
+        if (!CheckCollision(newPosZ)) {
+            m_Position.z = newPosZ.z;
+        }
+
+        // 2. Vertical Physics & Gravity
+        m_VelocityY += GRAVITY * deltaTime;
+        m_Position.y += m_VelocityY * deltaTime;
+
+        // 3. Ground Clamping (Court Platform is 28x28 meters at top y = -0.5f)
+        float floorY = -0.5f;
+        float standingEyeY = floorY + EYE_HEIGHT; // 1.1f
+
+        bool overCourtyard = (std::abs(m_Position.x) <= 13.8f && std::abs(m_Position.z) <= 13.8f);
+
+        if (overCourtyard && m_Position.y <= standingEyeY) {
+            m_Position.y = standingEyeY;
+            m_VelocityY = 0.0f;
+            m_IsGrounded = true;
+        } else if (!overCourtyard) {
+            m_IsGrounded = false;
+        }
+
+        // 4. Void Fall Respawn (If player jumps off the floating courtyard edge)
+        if (m_Position.y < -15.0f) {
+            m_Position = {0.0f, standingEyeY + 0.2f, 6.0f};
+            m_VelocityY = 0.0f;
+            m_IsGrounded = true;
+        }
+
+        // 5. Subtle Head Bobbing when walking on the ground
+        if (m_IsGrounded && isMoving) {
+            m_HeadBobTimer += deltaTime * (isSprinting ? 14.0f : 10.0f);
+            m_HeadBobOffset = std::sin(m_HeadBobTimer) * (isSprinting ? 0.045f : 0.025f);
+        } else {
+            m_HeadBobTimer = 0.0f;
+            m_HeadBobOffset *= 0.85f; // Smooth return
+        }
     }
 
     void ProcessMouseMovement(float xoffset, float yoffset, bool constrainPitch = true) {

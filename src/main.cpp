@@ -29,8 +29,8 @@ namespace Hela {
         }
     };
 
-    // Global Camera & Mouse state for GLFW callbacks
-    static Camera3D g_Camera({0.0f, 1.2f, 7.0f});
+    // Global Camera & Player Controller
+    static Camera3D g_Camera({0.0f, 1.1f, 7.0f});
     static float g_LastX = 640.0f;
     static float g_LastY = 360.0f;
     static bool g_FirstMouse = true;
@@ -99,8 +99,9 @@ namespace Hela {
 
             Logger::Log(LogLevel::Success, "OpenGL Context initialized successfully!");
             Logger::Log(LogLevel::Success, "Window created: '" + m_Title + "' (" + std::to_string(m_Width) + "x" + std::to_string(m_Height) + ")");
-            Logger::Log(LogLevel::Info, "First-Person Camera: Walk [W, A, S, D], Look [Mouse], Fly [Space / Shift].");
-            Logger::Log(LogLevel::Info, "Day-Night Controls: Toggle Progression [T], Rewind/Advance Time [1 / 2], Release Mouse [M], Exit [ESC].");
+            Logger::Log(LogLevel::Info, "Player Physics Active: Walk [W, A, S, D], Sprint [Shift], Jump [Space], Look [Mouse].");
+            Logger::Log(LogLevel::Info, "AABB Collision Detection active against Pillars & Structures (Wall sliding enabled).");
+            Logger::Log(LogLevel::Info, "Toggle Fly/Spectator [F], Day-Night Cycle [T], Adjust Time [1/2], Release Mouse [M], Exit [ESC].");
             return true;
         }
 
@@ -146,19 +147,43 @@ namespace Hela {
                 mKeyWasPressed = false;
             }
 
-            // Keyboard Movement (WASD + Space + Shift)
-            if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS)
-                g_Camera.ProcessKeyboard(CameraMovement::Forward, deltaTime);
-            if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS)
-                g_Camera.ProcessKeyboard(CameraMovement::Backward, deltaTime);
-            if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS)
-                g_Camera.ProcessKeyboard(CameraMovement::Left, deltaTime);
-            if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS)
-                g_Camera.ProcessKeyboard(CameraMovement::Right, deltaTime);
-            if (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS)
-                g_Camera.ProcessKeyboard(CameraMovement::Up, deltaTime);
-            if (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
-                g_Camera.ProcessKeyboard(CameraMovement::Down, deltaTime);
+            // Toggle Fly Mode / Walk Mode with F
+            static bool fKeyWasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_F) == GLFW_PRESS) {
+                if (!fKeyWasPressed) {
+                    g_Camera.ToggleFlyMode();
+                    fKeyWasPressed = true;
+                }
+            } else {
+                fKeyWasPressed = false;
+            }
+
+            // Directional Input
+            float forwardInput = 0.0f;
+            float rightInput = 0.0f;
+
+            if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
+            if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
+            if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
+            if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+
+            bool isSprinting = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS);
+            bool flyUp = (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS);
+            bool flyDown = (glfwGetKey(m_Window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS);
+
+            // Jump Trigger (Walk Mode)
+            static bool spaceWasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) {
+                if (!spaceWasPressed && !g_Camera.IsFlyMode()) {
+                    g_Camera.Jump();
+                    spaceWasPressed = true;
+                }
+            } else {
+                spaceWasPressed = false;
+            }
+
+            // Update Kinematics, Gravity, and AABB Collision
+            g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime);
 
             // Day-Night cycle controls
             if (renderer) {
@@ -238,17 +263,17 @@ namespace Hela {
                 int w = 1280, h = 720;
                 m_Window->GetSize(w, h);
 
-                // Draw the full 3D interactive world & atmospheric sky
+                // Draw the full 3D interactive world, shadows & atmospheric sky
                 m_Renderer->DrawScene(g_Camera, deltaTime > 0.0f ? deltaTime : 0.016f, w, h);
                 m_Window->SwapBuffers();
 
                 // Live dynamic window title update
                 titleUpdateTimer += deltaTime;
-                if (titleUpdateTimer > 0.25f) {
+                if (titleUpdateTimer > 0.20f) {
                     titleUpdateTimer = 0.0f;
-                    std::string title = "HELA Engine // [Time: " + m_Renderer->GetTimeString() + 
-                                        (m_Renderer->IsTimePaused() ? " [PAUSED]" : " [ACTIVE]") +
-                                        "] // [T: Pause Sun, 1/2: Rewind/Advance, WASD: Walk] // Directed by Risindu";
+                    std::string modeStr = g_Camera.IsFlyMode() ? "[FLY SPECTATOR]" : (g_Camera.IsGrounded() ? "[GROUNDED]" : "[JUMPING]");
+                    std::string title = "HELA Engine // " + modeStr + " // [Time: " + m_Renderer->GetTimeString() + 
+                                        "] // [Space: Jump, Shift: Sprint, F: Fly Mode, T: Sun] // Directed by Risindu";
                     m_Window->SetTitle(title);
                 }
             }
@@ -270,7 +295,7 @@ namespace Hela {
 int main() {
     std::cout << "================================================================================\n";
     std::cout << "       HELA ENGINE (HELA-X) // 3D INTERACTIVE WORLD\n";
-    std::cout << "       Atmospheric Skybox & Day-Night Sun Cycle Active\n";
+    std::cout << "       Player Physics, Gravity & Collision Active\n";
     std::cout << "       Directed by Risindu\n";
     std::cout << "================================================================================\n\n";
 

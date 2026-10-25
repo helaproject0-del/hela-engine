@@ -56,7 +56,15 @@ flowchart TD
   - **Atmospheric Sky Dome:** Infinite sky dome with Rayleigh & Mie scattering, dynamic Sun disk & solar corona, lunar disk with halo, and procedural twinkling stars.
   - **Dynamic Celestial Day-Night Cycle:** Real-time 24-hour cycle. Sunlight transitions smoothly between Dawn, bright Daylight, fiery Golden Hour / Sunset, and Moonlit Starry Night with corresponding ambient & diffuse color adjustments. Interactive keyboard controls (`T` to pause, `1`/`2` to fast-forward/rewind).
 
-### Phase 5: Dynamic Real-time Shadows & Physics Gravity (Next 🚀)
+### Phase 5: 2048x2048 Real-Time Dynamic Shadow Mapping with PCF (Completed ✅)
+- **Files:** `src/Renderer/Renderer.h`, `Renderer.cpp`, `src/Math/HelaMath.h`
+- **What it does:**
+  - High-resolution `2048x2048` depth framebuffer with front-face culling to eliminate Peter Panning.
+  - Slope-scaled dynamic depth bias to eliminate shadow acne.
+  - 3x3 Percentage-Closer Filtering (PCF) for photorealistic soft penumbra edges.
+  - Shadows dynamically elongate, rotate, and respond to the Sun & Moon's position in real-time as the day-night cycle progresses.
+
+### Phase 6: Player Physics, Gravity & AABB Collisions (Next 🚀)
 - **Features:**
   - Depth buffer testing (`glEnable(GL_DEPTH_TEST)`).
   - Directional sunlight + ambient light model.
