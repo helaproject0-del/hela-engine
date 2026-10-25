@@ -82,6 +82,7 @@ struct PointLight {
     float radius;
 };
 
+uniform mat4 uLightSpaceMatrix;
 uniform vec3 uLightDir;
 uniform vec3 uLightColor;
 uniform vec3 uAmbientColor;
@@ -281,7 +282,43 @@ void main() {
     // 6. Total HDR Radiance
     vec3 color = ambient + directSun + localLights + emissive;
 
-    // 7. Atmospheric Distance Fog
+    // 7. Real-Time Volumetric God Rays (Light In-Scattering through Shadow Map)
+    vec3 rayVector = FragPos - uViewPos;
+    float rayDist = length(rayVector);
+    vec3 rayDir = rayVector / max(rayDist, 0.0001);
+
+    float marchDist = min(rayDist, 30.0);
+    float stepSize = marchDist / 16.0;
+    float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+
+    float cosTheta = dot(rayDir, uLightDir);
+    float g = 0.58;
+    float phase = (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5));
+
+    vec3 volumetricLight = vec3(0.0);
+    float currentDist = stepSize * dither;
+
+    for (int s = 0; s < 16; ++s) {
+        vec3 samplePos = uViewPos + rayDir * currentDist;
+        vec4 sampleLightSpace = uLightSpaceMatrix * vec4(samplePos, 1.0);
+        vec3 projCoords = sampleLightSpace.xyz / sampleLightSpace.w * 0.5 + 0.5;
+
+        if (projCoords.x >= 0.01 && projCoords.x <= 0.99 &&
+            projCoords.y >= 0.01 && projCoords.y <= 0.99 &&
+            projCoords.z <= 1.0) {
+            
+            float shadowDepth = texture(uShadowMap, projCoords.xy).r;
+            if (projCoords.z - 0.0025 < shadowDepth) {
+                float heightDensity = exp(-max(samplePos.y + 0.5, 0.0) * 0.22);
+                volumetricLight += uLightColor * (phase * heightDensity * stepSize);
+            }
+        }
+        currentDist += stepSize;
+    }
+
+    color += volumetricLight * 0.055;
+
+    // 8. Atmospheric Distance Fog
     float dist = length(uViewPos - FragPos);
     float fogFactor = clamp((dist - 14.0) / 48.0, 0.0, 0.60);
     vec3 fogColor = uAmbientColor * 1.5;
@@ -559,7 +596,13 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
-    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows & 1024 Materials Initialized!" << std::endl;
+    m_ParticleSystem = std::make_unique<ParticleSystem>();
+    if (!m_ParticleSystem->Initialize()) {
+        std::cerr << "[HELA ERROR] Failed to initialize ParticleSystem!" << std::endl;
+        return false;
+    }
+
+    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays & 1000 GPU Particles Initialized!" << std::endl;
     return true;
 }
 
@@ -840,9 +883,10 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     Mat4 view = camera.GetViewMatrix();
     float aspect = (windowHeight > 0) ? (static_cast<float>(windowWidth) / static_cast<float>(windowHeight)) : 1.777f;
     Mat4 projection = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
+    Vec3 camPos = camera.GetPosition();
 
     if (m_Skybox) {
-        m_Skybox->Render(view, projection, sunDir, m_TimeOfDay);
+        m_Skybox->Render(view, projection, sunDir, m_TimeOfDay, lightSpaceMatrix, m_ShadowMap, lightColor, camPos);
     }
 
     glUseProgram(m_ShaderProgram);
@@ -854,8 +898,6 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     glUniform3f(m_LocLightColor, lightColor.x, lightColor.y, lightColor.z);
     glUniform3f(m_LocAmbientColor, ambientColor.x, ambientColor.y, ambientColor.z);
     glUniform2f(m_LocResolution, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
-
-    Vec3 camPos = camera.GetPosition();
     glUniform3f(m_LocViewPos, camPos.x, camPos.y, camPos.z);
 
     // Upload 5 Point Lights
@@ -874,6 +916,14 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     glUniform1i(m_LocShadowMap, 2);
 
     RenderSceneGeometry(m_ShaderProgram, false);
+
+    // -------------------------------------------------------------------------
+    // PASS 3: Render Luminous GPU Particles (Fire Embers & Shimmering Dust Motes)
+    // -------------------------------------------------------------------------
+    if (m_ParticleSystem) {
+        m_ParticleSystem->Update(deltaTime);
+        m_ParticleSystem->Render(camera, view, projection);
+    }
 }
 
 Renderer3D::~Renderer3D() {

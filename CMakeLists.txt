@@ -33,6 +33,7 @@ add_executable(HelaEngine
     src/Renderer/Renderer.cpp
     src/Renderer/Texture.cpp
     src/Renderer/Skybox.cpp
+    src/Renderer/ParticleSystem.cpp
 )
 
 target_link_libraries(HelaEngine PRIVATE glfw glad)

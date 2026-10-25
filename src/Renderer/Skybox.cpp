@@ -72,6 +72,13 @@ out vec4 FragColor;
 uniform vec3 uSunDir;
 uniform float uTimeOfDay;
 
+uniform mat4 uLightSpaceMatrix;
+uniform sampler2D uShadowMap;
+uniform vec3 uLightColor;
+uniform vec3 uViewPos;
+
+const float PI = 3.14159265359;
+
 // High quality pseudo-random hash for stars
 float StarHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -149,11 +156,53 @@ void main() {
         }
     }
 
+    // 4. Volumetric Sky God Rays (Light In-Scattering through shadow map)
+    vec3 activeLightDir = (sunHeight > -0.15) ? sunDir : moonDir;
+    float cosTheta = dot(dir, activeLightDir);
+    float g = 0.58;
+    float phase = (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5));
+
+    vec3 volumetricSkyRays = vec3(0.0);
+    float marchDist = 28.0;
+    float stepSize = marchDist / 16.0;
+    float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    float currentDist = stepSize * dither;
+
+    for (int s = 0; s < 16; ++s) {
+        vec3 samplePos = uViewPos + dir * currentDist;
+        vec4 sampleLightSpace = uLightSpaceMatrix * vec4(samplePos, 1.0);
+        vec3 projCoords = sampleLightSpace.xyz / sampleLightSpace.w * 0.5 + 0.5;
+
+        if (projCoords.x >= 0.01 && projCoords.x <= 0.99 &&
+            projCoords.y >= 0.01 && projCoords.y <= 0.99 &&
+            projCoords.z <= 1.0) {
+            
+            float shadowDepth = texture(uShadowMap, projCoords.xy).r;
+            if (projCoords.z - 0.0025 < shadowDepth) {
+                float heightDensity = exp(-max(samplePos.y + 0.5, 0.0) * 0.22);
+                volumetricSkyRays += uLightColor * (phase * heightDensity * stepSize);
+            }
+        }
+        currentDist += stepSize;
+    }
+
+    skyColor += volumetricSkyRays * 0.055;
+
     FragColor = vec4(skyColor, 1.0);
 }
 )";
 
 bool Skybox::Initialize() {
+    auto checkShader = [](GLuint shader, const char* name) {
+        GLint success;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+        if (!success) {
+            char log[1024];
+            glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+            std::cerr << "[HELA SKY ERROR] " << name << " compile failed:\n" << log << std::endl;
+        }
+    };
+
     glGenVertexArrays(1, &m_VAO);
     glGenBuffers(1, &m_VBO);
 
@@ -167,10 +216,12 @@ bool Skybox::Initialize() {
     unsigned int vs = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vs, 1, &s_SkyVertexShaderSource, nullptr);
     glCompileShader(vs);
+    checkShader(vs, "SkyVertexShader");
 
     unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(fs, 1, &s_SkyFragmentShaderSource, nullptr);
     glCompileShader(fs);
+    checkShader(fs, "SkyFragmentShader");
 
     m_ShaderProgram = glCreateProgram();
     glAttachShader(m_ShaderProgram, vs);
@@ -184,12 +235,17 @@ bool Skybox::Initialize() {
     m_LocProjection = glGetUniformLocation(m_ShaderProgram, "uProjection");
     m_LocSunDir = glGetUniformLocation(m_ShaderProgram, "uSunDir");
     m_LocTimeOfDay = glGetUniformLocation(m_ShaderProgram, "uTimeOfDay");
+    m_LocLightSpaceMatrix = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrix");
+    m_LocShadowMap = glGetUniformLocation(m_ShaderProgram, "uShadowMap");
+    m_LocLightColor = glGetUniformLocation(m_ShaderProgram, "uLightColor");
+    m_LocViewPos = glGetUniformLocation(m_ShaderProgram, "uViewPos");
 
-    std::cout << "[HELA OK] Atmospheric Sky Dome & Celestial Day-Night Shader Initialized!" << std::endl;
+    std::cout << "[HELA OK] Atmospheric Sky Dome, Horizon God Rays & Celestial Day-Night Shader Initialized!" << std::endl;
     return true;
 }
 
-void Skybox::Render(const Mat4& view, const Mat4& projection, const Vec3& sunDir, float timeOfDay) {
+void Skybox::Render(const Mat4& view, const Mat4& projection, const Vec3& sunDir, float timeOfDay,
+                    const Mat4& lightSpaceMatrix, unsigned int shadowMap, const Vec3& lightColor, const Vec3& viewPos) {
     // Strip camera translation so the sky dome stays at infinite distance
     Mat4 skyView = view.StripTranslation();
 
@@ -201,6 +257,14 @@ void Skybox::Render(const Mat4& view, const Mat4& projection, const Vec3& sunDir
     glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, projection.Data());
     glUniform3f(m_LocSunDir, sunDir.x, sunDir.y, sunDir.z);
     glUniform1f(m_LocTimeOfDay, timeOfDay);
+
+    glUniformMatrix4fv(m_LocLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrix.Data());
+    glUniform3f(m_LocLightColor, lightColor.x, lightColor.y, lightColor.z);
+    glUniform3f(m_LocViewPos, viewPos.x, viewPos.y, viewPos.z);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, shadowMap);
+    glUniform1i(m_LocShadowMap, 0);
 
     glBindVertexArray(m_VAO);
     glDrawArrays(GL_TRIANGLES, 0, 36);

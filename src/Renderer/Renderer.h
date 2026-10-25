@@ -9,6 +9,7 @@
 #include "Camera.h"
 #include "Texture.h"
 #include "Skybox.h"
+#include "ParticleSystem.h"
 
 namespace Hela {
 
@@ -86,6 +87,7 @@ private:
     float m_TimeSpeed = 0.35f;
 
     std::unique_ptr<Skybox> m_Skybox;
+    std::unique_ptr<ParticleSystem> m_ParticleSystem;
 
     // AAA Physically Based Materials with Tangent-Space Normal Maps
     std::unique_ptr<PBRMaterial> m_FloorMaterial;
