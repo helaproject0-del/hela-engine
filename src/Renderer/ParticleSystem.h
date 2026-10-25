@@ -47,7 +47,7 @@ private:
 
     float m_GlobalTimer = 0.0f;
 
-    void SpawnEmber(Particle& p);
+    void SpawnEmber(Particle& p, const bool braziersLit[4] = nullptr);
     void SpawnDust(Particle& p, bool initialSpawn = false);
 
 public:
@@ -58,7 +58,7 @@ public:
     ParticleSystem& operator=(const ParticleSystem&) = delete;
 
     bool Initialize();
-    void Update(float deltaTime);
+    void Update(float deltaTime, const bool braziersLit[4] = nullptr);
     void Render(const Camera3D& camera, const Mat4& view, const Mat4& projection);
 };
 

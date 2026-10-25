@@ -30,6 +30,23 @@ struct PointLight {
     float Radius = 15.0f;
 };
 
+enum class InteractionTarget {
+    None = 0,
+    BrazierNW,
+    BrazierNE,
+    BrazierSW,
+    BrazierSE,
+    CyberRelic
+};
+
+struct InteractionInfo {
+    bool CanInteract = false;
+    InteractionTarget Target = InteractionTarget::None;
+    int TargetIndex = -1; // 0..3 for braziers
+    std::string ActionPrompt;
+    std::string TargetName;
+};
+
 class Renderer3D {
 private:
     // Mesh Buffers
@@ -99,14 +116,43 @@ private:
     std::unique_ptr<PBRMaterial> m_PillarMaterial;
     std::unique_ptr<PBRMaterial> m_WoodMaterial;
 
+    // Interactive Gameplay State (Braziers & Levitating Relic)
+    bool m_BrazierLit[4] = {true, true, true, true};
+    bool m_RelicCarried = false;
+    Vec3 m_RelicCurrentPos = {0.0f, 1.4f, 0.0f};
+    float m_RelicOrbitAngle = 0.0f;
+
     void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass);
 
 public:
+    static inline const Vec3 BRAZIER_POSITIONS[4] = {
+        {-3.6f, 0.45f, -3.6f}, // NW
+        { 3.6f, 0.45f, -3.6f}, // NE
+        {-3.6f, 0.45f,  3.6f}, // SW
+        { 3.6f, 0.45f,  3.6f}  // SE
+    };
+
     Renderer3D() = default;
     ~Renderer3D();
 
     bool Initialize(LinearArena& frameArena);
     void DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight);
+
+    // Interactive Gameplay Queries & Commands
+    [[nodiscard]] InteractionInfo CheckPlayerInteraction(const Vec3& playerPos, const Vec3& playerFront) const;
+    void TriggerPlayerInteraction(const InteractionInfo& info);
+
+    [[nodiscard]] bool IsBrazierLit(int index) const noexcept {
+        return (index >= 0 && index < 4) ? m_BrazierLit[index] : false;
+    }
+    void SetBrazierLit(int index, bool lit) noexcept {
+        if (index >= 0 && index < 4) m_BrazierLit[index] = lit;
+    }
+    const bool* GetBrazierLitArray() const noexcept { return m_BrazierLit; }
+
+    [[nodiscard]] bool IsRelicCarried() const noexcept { return m_RelicCarried; }
+    void SetRelicCarried(bool carried) noexcept { m_RelicCarried = carried; }
+    [[nodiscard]] Vec3 GetRelicPosition() const noexcept { return m_RelicCurrentPos; }
 
     void ToggleTimeProgression() { m_CycleTime = !m_CycleTime; }
     void AdjustTime(float deltaHours) {

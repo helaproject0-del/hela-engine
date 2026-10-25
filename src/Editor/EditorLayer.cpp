@@ -245,6 +245,15 @@ void EditorLayer::DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera, Audio
                 ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), "Actor: Cyber-Gold Levitating Relic");
                 ImGui::Separator();
 
+                if (ImGui::CollapsingHeader("Interactive Gameplay Mechanics", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    bool carried = renderer.IsRelicCarried();
+                    if (ImGui::Button(carried ? "Return Relic to Sacred Altar (E)" : "Commune & Carry Relic Companion (E)", ImVec2(-1, 32))) {
+                        renderer.SetRelicCarried(!carried);
+                        if (audio) audio->PlayRelicCommune();
+                    }
+                    ImGui::TextDisabled(carried ? "Status: Levitating Orbit Companion (Dynamic Lantern)" : "Status: Resting on Sanctuary Altar");
+                }
+
                 if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
                     static float pos[3] = {0.0f, 1.4f, 0.0f};
                     ImGui::DragFloat3("Position", pos, 0.05f);
@@ -350,6 +359,21 @@ void EditorLayer::DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera, Audio
             case SelectedActorType::BrazierSE: {
                 ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "Actor: Sacred Stone Fire Brazier");
                 ImGui::Separator();
+
+                int bIdx = static_cast<int>(m_SelectedActor) - static_cast<int>(SelectedActorType::BrazierNW);
+                if (bIdx >= 0 && bIdx < 4) {
+                    bool isLit = renderer.IsBrazierLit(bIdx);
+                    if (ImGui::Button(isLit ? "Extinguish Sacred Flame (E)" : "Ignite Sacred Flame (E)", ImVec2(-1, 32))) {
+                        renderer.SetBrazierLit(bIdx, !isLit);
+                        if (audio) {
+                            if (!isLit) audio->PlayBrazierIgnite(Renderer3D::BRAZIER_POSITIONS[bIdx]);
+                            else        audio->PlayBrazierExtinguish(Renderer3D::BRAZIER_POSITIONS[bIdx]);
+                            audio->SetBrazierLit(bIdx, !isLit);
+                        }
+                    }
+                    ImGui::Text("Brazier Status: %s", isLit ? "IGNITED & CRACKLING" : "EXTINGUISHED (DARK)");
+                    ImGui::Separator();
+                }
 
                 if (ImGui::CollapsingHeader("Fire Lighting", ImGuiTreeNodeFlags_DefaultOpen)) {
                     ImGui::Checkbox("Enable Brazier Fire", &m_BrazierFiresEnabled);
@@ -463,7 +487,71 @@ void EditorLayer::DrawConsoleAndProfiler(float deltaTime) {
     ImGui::End();
 }
 
+void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+    // 1. Sleek Centered Reticle / Crosshair (Subtle AAA style)
+    ImVec2 center = ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
+    drawList->AddCircleFilled(center, 2.0f, IM_COL32(255, 255, 255, 175));
+    drawList->AddCircle(center, 9.0f, IM_COL32(255, 255, 255, 75), 16, 1.2f);
+
+    // 2. Cyber Relic Companion Status Pill (Top-Left)
+    if (renderer.IsRelicCarried()) {
+        float pillX = 22.0f;
+        float pillY = 48.0f;
+        float pillW = 280.0f;
+        float pillH = 34.0f;
+
+        drawList->AddRectFilled(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
+                                IM_COL32(12, 24, 32, 220), 8.0f);
+        drawList->AddRect(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
+                          IM_COL32(20, 210, 240, 220), 8.0f, 0, 1.5f);
+
+        drawList->AddCircleFilled(ImVec2(pillX + 18.0f, pillY + 17.0f), 5.5f, IM_COL32(0, 235, 255, 255));
+        drawList->AddText(ImVec2(pillX + 32.0f, pillY + 8.0f),
+                          IM_COL32(220, 248, 255, 255), "CYBER RELIC COMPANION ACTIVE");
+    }
+
+    // 3. Interactive Context-Sensitive Prompt Badge (Bottom Center)
+    auto info = renderer.CheckPlayerInteraction(camera.GetPlayerPosition(), camera.GetFront());
+    if (info.CanInteract) {
+        float badgeW = 390.0f;
+        float badgeH = 64.0f;
+        float badgeX = (io.DisplaySize.x - badgeW) * 0.5f;
+        float badgeY = io.DisplaySize.y - 135.0f;
+
+        // Dark Translucent Background Pill
+        drawList->AddRectFilled(ImVec2(badgeX, badgeY), ImVec2(badgeX + badgeW, badgeY + badgeH),
+                                IM_COL32(14, 15, 18, 235), 12.0f);
+        // Glowing Gold Outline
+        drawList->AddRect(ImVec2(badgeX, badgeY), ImVec2(badgeX + badgeW, badgeY + badgeH),
+                          IM_COL32(255, 195, 45, 225), 12.0f, 0, 1.8f);
+
+        // Gold Keycap Icon [ E ]
+        float keyX = badgeX + 16.0f;
+        float keyY = badgeY + 14.0f;
+        float keySize = 36.0f;
+        drawList->AddRectFilled(ImVec2(keyX, keyY), ImVec2(keyX + keySize, keyY + keySize),
+                                IM_COL32(255, 195, 45, 245), 6.0f);
+        drawList->AddRect(ImVec2(keyX, keyY), ImVec2(keyX + keySize, keyY + keySize),
+                          IM_COL32(255, 240, 160, 255), 6.0f, 0, 1.2f);
+        drawList->AddText(ImVec2(keyX + 12.0f, keyY + 9.0f),
+                          IM_COL32(18, 18, 20, 255), "E");
+
+        // Action Text & Subtitle
+        drawList->AddText(ImVec2(keyX + keySize + 16.0f, badgeY + 13.0f),
+                          IM_COL32(255, 255, 255, 255), info.ActionPrompt.c_str());
+
+        std::string sub = "[" + info.TargetName + "]  *  Press [E]";
+        drawList->AddText(ImVec2(keyX + keySize + 16.0f, badgeY + 34.0f),
+                          IM_COL32(180, 185, 195, 220), sub.c_str());
+    }
+}
+
 void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio) {
+    DrawHUD(renderer, camera);
+
     if (!m_Visible) return;
 
     DrawMainMenuBar(renderer, camera);

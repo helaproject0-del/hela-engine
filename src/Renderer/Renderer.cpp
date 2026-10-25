@@ -690,24 +690,18 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     // 4. Center Hovering Cyber-Gold Relic (Mesh UV Mapping)
     if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 2.8f, 0.0f, 1.0f);
     {
-        float floatBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
-        Mat4 model = Mat4::Translation({0.0f, 1.4f + floatBob, 0.0f}) *
-                     Mat4::RotateY(ToRadians(m_GlobalRotation)) *
+        float relicScale = m_RelicCarried ? 0.75f : 1.25f;
+        Mat4 model = Mat4::Translation(m_RelicCurrentPos) *
+                     Mat4::RotateY(ToRadians(m_GlobalRotation * (m_RelicCarried ? 1.8f : 1.0f))) *
                      Mat4::RotateX(ToRadians(m_GlobalRotation * 0.5f)) *
-                     Mat4::Scale({1.25f, 1.25f, 1.25f});
+                     Mat4::Scale({relicScale, relicScale, relicScale});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
     // 5. 4 Ancient Stone Fire Braziers
-    Vec3 brazierPositions[] = {
-        {-3.6f, 0.45f, -3.6f},
-        { 3.6f, 0.45f, -3.6f},
-        {-3.6f, 0.45f,  3.6f},
-        { 3.6f, 0.45f,  3.6f},
-    };
-
-    for (const auto& bPos : brazierPositions) {
+    for (int i = 0; i < 4; ++i) {
+        const auto& bPos = BRAZIER_POSITIONS[i];
         if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 1.2f);
         Mat4 bPedestal = Mat4::Translation({bPos.x, bPos.y - 0.2f, bPos.z}) * Mat4::Scale({0.8f, 0.6f, 0.8f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, bPedestal.Data());
@@ -718,12 +712,15 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glUniformMatrix4fv(locModel, 1, GL_FALSE, bBowl.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 4.5f, 0.0f, 1.0f);
-        Mat4 bFlame = Mat4::Translation({bPos.x, bPos.y + 0.35f, bPos.z}) *
-                      Mat4::RotateY(ToRadians(m_GlobalRotation * 3.0f)) *
-                      Mat4::Scale({0.35f, 0.35f, 0.35f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, bFlame.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+        // Only render luminous active flame mesh if brazier is ignited!
+        if (m_BrazierLit[i]) {
+            if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 4.5f, 0.0f, 1.0f);
+            Mat4 bFlame = Mat4::Translation({bPos.x, bPos.y + 0.35f, bPos.z}) *
+                          Mat4::RotateY(ToRadians(m_GlobalRotation * 3.0f)) *
+                          Mat4::Scale({0.35f, 0.35f, 0.35f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, bFlame.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+        }
     }
 
     // 6. 8 Imperial Marble Columns
@@ -801,15 +798,28 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     // 8. Orbiting Relic Satellites
     if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 3.0f, 0.0f, 1.0f);
     {
-        Mat4 model1 = Mat4::Translation({-3.5f, 4.0f + std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.4f, -3.5f}) *
+        Vec3 satCenter = m_RelicCarried ? m_RelicCurrentPos : Vec3(0.0f, 0.0f, 0.0f);
+        float satRadius = m_RelicCarried ? 0.85f : 3.5f;
+        float satHeight = m_RelicCarried ? 0.25f : 4.0f;
+        float satScale = m_RelicCarried ? 0.28f : 0.55f;
+
+        Mat4 model1 = Mat4::Translation({
+                          satCenter.x + std::cos(ToRadians(-m_GlobalRotation * 2.0f)) * satRadius,
+                          satCenter.y + satHeight + std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.2f,
+                          satCenter.z + std::sin(ToRadians(-m_GlobalRotation * 2.0f)) * satRadius
+                      }) *
                       Mat4::RotateY(ToRadians(-m_GlobalRotation * 2.0f)) *
-                      Mat4::Scale({0.55f, 0.55f, 0.55f});
+                      Mat4::Scale({satScale, satScale, satScale});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model1.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        Mat4 model2 = Mat4::Translation({ 3.5f, 4.0f + std::cos(ToRadians(m_GlobalRotation * 2.0f)) * 0.4f,  3.5f}) *
+        Mat4 model2 = Mat4::Translation({
+                          satCenter.x + std::cos(ToRadians(m_GlobalRotation * 2.0f + 180.0f)) * satRadius,
+                          satCenter.y + satHeight + std::cos(ToRadians(m_GlobalRotation * 2.0f)) * 0.2f,
+                          satCenter.z + std::sin(ToRadians(m_GlobalRotation * 2.0f + 180.0f)) * satRadius
+                      }) *
                       Mat4::RotateY(ToRadians(m_GlobalRotation * 2.0f)) *
-                      Mat4::Scale({0.55f, 0.55f, 0.55f});
+                      Mat4::Scale({satScale, satScale, satScale});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model2.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
@@ -818,6 +828,25 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight) {
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
+
+    // Smoothly animate & interpolate Relic Position
+    if (m_RelicCarried) {
+        m_RelicOrbitAngle += deltaTime * 1.8f;
+        float orbitDist = 1.35f;
+        float bob = std::sin(m_RelicOrbitAngle * 2.5f) * 0.12f;
+        Vec3 playerBase = camera.GetPlayerPosition();
+        Vec3 targetPos = {
+            playerBase.x + std::cos(m_RelicOrbitAngle) * orbitDist,
+            playerBase.y + 1.70f + bob,
+            playerBase.z + std::sin(m_RelicOrbitAngle) * orbitDist
+        };
+        // Glide smoothly towards companion orbit position
+        m_RelicCurrentPos = m_RelicCurrentPos + (targetPos - m_RelicCurrentPos) * std::clamp(deltaTime * 10.0f, 0.0f, 1.0f);
+    } else {
+        float altarBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
+        Vec3 altarPos = {0.0f, 1.4f + altarBob, 0.0f};
+        m_RelicCurrentPos = m_RelicCurrentPos + (altarPos - m_RelicCurrentPos) * std::clamp(deltaTime * 8.0f, 0.0f, 1.0f);
+    }
 
     if (m_CycleTime) {
         m_TimeOfDay += deltaTime * m_TimeSpeed;
@@ -849,15 +878,15 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
         ambientColor = Vec3(0.04f, 0.05f, 0.10f);
     }
 
-    float relicPulse = std::sin(ToRadians(m_GlobalRotation * 2.5f)) * 0.6f + 2.4f;
+    float relicPulse = std::sin(ToRadians(m_GlobalRotation * 2.5f)) * 0.6f + (m_RelicCarried ? 3.4f : 2.4f);
     float flameFlicker = std::sin(m_FlameFlickerTimer) * 0.15f + std::cos(m_FlameFlickerTimer * 2.3f) * 0.1f + 1.4f;
 
     PointLight pointLights[5] = {
-        { {0.0f, 1.4f, 0.0f}, {0.05f, 0.92f, 0.96f}, relicPulse, 10.0f },
-        { {-3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, flameFlicker, 9.0f },
-        { { 3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, flameFlicker * 0.95f, 9.0f },
-        { {-3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, flameFlicker * 1.05f, 9.0f },
-        { { 3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, flameFlicker * 0.98f, 9.0f },
+        { m_RelicCurrentPos, {0.05f, 0.92f, 0.96f}, relicPulse, m_RelicCarried ? 14.0f : 10.0f },
+        { {-3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[0] ? flameFlicker : 0.0f, 9.0f },
+        { { 3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[1] ? (flameFlicker * 0.95f) : 0.0f, 9.0f },
+        { {-3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[2] ? (flameFlicker * 1.05f) : 0.0f, 9.0f },
+        { { 3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[3] ? (flameFlicker * 0.98f) : 0.0f, 9.0f },
     };
 
     Vec3 lightPos = lightDir * 32.0f;
@@ -948,8 +977,106 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     // PASS 4: Render Luminous GPU Particles (Fire Embers & Shimmering Dust Motes)
     // -------------------------------------------------------------------------
     if (m_ParticleSystem) {
-        m_ParticleSystem->Update(deltaTime);
+        m_ParticleSystem->Update(deltaTime, m_BrazierLit);
         m_ParticleSystem->Render(camera, view, projection);
+    }
+}
+
+InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const Vec3& playerFront) const {
+    InteractionInfo info;
+
+    // 1. Check 4 Fire Braziers (interaction distance: 2.6m)
+    static const char* brazierNames[4] = {
+        "North-West Sacred Brazier",
+        "North-East Sacred Brazier",
+        "South-West Sacred Brazier",
+        "South-East Sacred Brazier"
+    };
+
+    static const InteractionTarget bTargets[4] = {
+        InteractionTarget::BrazierNW,
+        InteractionTarget::BrazierNE,
+        InteractionTarget::BrazierSW,
+        InteractionTarget::BrazierSE
+    };
+
+    float closestBrazierDist = 2.6f;
+    int closestBrazierIdx = -1;
+
+    for (int i = 0; i < 4; ++i) {
+        Vec3 bPos = BRAZIER_POSITIONS[i];
+        float dx = bPos.x - playerPos.x;
+        float dz = bPos.z - playerPos.z;
+        float dist = std::sqrt(dx * dx + dz * dz);
+
+        if (dist < closestBrazierDist) {
+            Vec3 toBrazier = Vec3(dx, 0.0f, dz).Normalized();
+            Vec3 frontXZ = Vec3(playerFront.x, 0.0f, playerFront.z).Normalized();
+            float dot = Vec3::Dot(frontXZ, toBrazier);
+
+            if (dot > 0.20f) { // Facing towards brazier
+                closestBrazierDist = dist;
+                closestBrazierIdx = i;
+            }
+        }
+    }
+
+    if (closestBrazierIdx >= 0) {
+        info.CanInteract = true;
+        info.Target = bTargets[closestBrazierIdx];
+        info.TargetIndex = closestBrazierIdx;
+        info.TargetName = brazierNames[closestBrazierIdx];
+        info.ActionPrompt = m_BrazierLit[closestBrazierIdx] ? "EXTINGUISH SACRED FLAME" : "IGNITE SACRED FLAME";
+        return info;
+    }
+
+    // 2. Check Central Sacred Relic / Altar
+    if (m_RelicCarried) {
+        // Can return relic to sacred altar when standing near altar
+        float distToAltar = std::sqrt(playerPos.x * playerPos.x + playerPos.z * playerPos.z);
+        if (distToAltar < 3.2f) {
+            info.CanInteract = true;
+            info.Target = InteractionTarget::CyberRelic;
+            info.TargetIndex = -1;
+            info.TargetName = "Sacred Temple Altar";
+            info.ActionPrompt = "RETURN RELIC TO ALTAR";
+            return info;
+        }
+    } else {
+        // Relic is on the altar: player can commune and carry it as an orbiting companion!
+        float dx = 0.0f - playerPos.x;
+        float dz = 0.0f - playerPos.z;
+        float distToAltar = std::sqrt(dx * dx + dz * dz);
+        if (distToAltar < 3.2f) {
+            Vec3 toCenter = Vec3(dx, 0.0f, dz).Normalized();
+            Vec3 frontXZ = Vec3(playerFront.x, 0.0f, playerFront.z).Normalized();
+            float dot = Vec3::Dot(frontXZ, toCenter);
+            if (dot > 0.15f) {
+                info.CanInteract = true;
+                info.Target = InteractionTarget::CyberRelic;
+                info.TargetIndex = -1;
+                info.TargetName = "Cyber-Gold Relic";
+                info.ActionPrompt = "COMMUNE WITH RELIC (LEVITATE COMPANION)";
+                return info;
+            }
+        }
+    }
+
+    return info;
+}
+
+void Renderer3D::TriggerPlayerInteraction(const InteractionInfo& info) {
+    if (!info.CanInteract) return;
+
+    if (info.Target >= InteractionTarget::BrazierNW && info.Target <= InteractionTarget::BrazierSE) {
+        if (info.TargetIndex >= 0 && info.TargetIndex < 4) {
+            m_BrazierLit[info.TargetIndex] = !m_BrazierLit[info.TargetIndex];
+        }
+    } else if (info.Target == InteractionTarget::CyberRelic) {
+        m_RelicCarried = !m_RelicCarried;
+        if (!m_RelicCarried) {
+            m_RelicCurrentPos = {0.0f, 1.4f, 0.0f};
+        }
     }
 }
 

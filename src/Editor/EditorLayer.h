@@ -57,6 +57,7 @@ private:
     void DrawWorldOutliner();
     void DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
     void DrawConsoleAndProfiler(float deltaTime);
+    void DrawHUD(Renderer3D& renderer, const Camera3D& camera);
 
 public:
     EditorLayer() = default;

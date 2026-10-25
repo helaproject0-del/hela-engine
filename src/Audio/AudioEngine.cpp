@@ -34,6 +34,22 @@ struct AudioEngine::Impl {
     ma_audio_buffer footstepGrassBuffer;
     ma_sound footstepGrassSound;
 
+    // Interactive Gameplay SFX
+    std::vector<float> igniteSamples;
+    ma_audio_buffer igniteBuffer;
+    ma_sound igniteSound;
+
+    std::vector<float> extinguishSamples;
+    ma_audio_buffer extinguishBuffer;
+    ma_sound extinguishSound;
+
+    std::vector<float> relicChimeSamples;
+    ma_audio_buffer relicChimeBuffer;
+    ma_sound relicChimeSound;
+
+    bool brazierLitState[4] = {true, true, true, true};
+    Vec3 relicPos = {0.0f, 1.4f, 0.0f};
+
     std::mt19937 rng{1337};
 };
 
@@ -162,6 +178,69 @@ static std::vector<float> SynthesizeFootstep(size_t sampleRate, bool isStone) {
     return samples;
 }
 
+static std::vector<float> SynthesizeIgniteWhoosh(size_t sampleRate) {
+    float duration = 0.70f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(888);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    const float twoPi = 6.2831853f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float env = (t < 0.05f) ? (t / 0.05f) : std::exp(-(t - 0.05f) * 6.5f);
+        float freq = 60.0f + 160.0f * std::exp(-t * 9.0f);
+        float whoosh = std::sin(twoPi * freq * t);
+        float crackle = noiseDis(gen) * 0.45f;
+        samples[i] = std::clamp((whoosh * 0.65f + crackle) * env * 0.90f, -1.0f, 1.0f);
+    }
+    return samples;
+}
+
+static std::vector<float> SynthesizeExtinguishHiss(size_t sampleRate) {
+    float duration = 0.60f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(999);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+
+    float lowPass = 0.0f;
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float env = std::exp(-t * 7.5f);
+        float white = noiseDis(gen);
+        float filterCoeff = std::max(0.08f * (1.0f - t * 1.2f), 0.015f);
+        lowPass = lowPass * (1.0f - filterCoeff) + white * filterCoeff;
+        samples[i] = std::clamp(lowPass * env * 2.8f, -1.0f, 1.0f);
+    }
+    return samples;
+}
+
+static std::vector<float> SynthesizeRelicChime(size_t sampleRate) {
+    float duration = 2.4f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    const float twoPi = 6.2831853f;
+
+    float freqs[5] = { 293.66f, 369.99f, 440.00f, 587.33f, 659.25f };
+    float weights[5] = { 0.35f, 0.25f, 0.22f, 0.18f, 0.10f };
+    float decayRates[5] = { 2.2f, 2.5f, 2.8f, 3.2f, 4.0f };
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float shimmer = 1.0f + 0.08f * std::sin(twoPi * 6.0f * t);
+
+        float sum = 0.0f;
+        for (int k = 0; k < 5; ++k) {
+            float env = std::exp(-t * decayRates[k]);
+            sum += std::sin(twoPi * freqs[k] * t) * weights[k] * env;
+        }
+
+        samples[i] = std::clamp(sum * shimmer * 0.90f, -1.0f, 1.0f);
+    }
+    return samples;
+}
+
 bool AudioEngine::Initialize() {
     ma_result result = ma_engine_init(nullptr, &m_Impl->engine);
     if (result != MA_SUCCESS) {
@@ -177,6 +256,9 @@ bool AudioEngine::Initialize() {
     m_Impl->windSamples = SynthesizeWindLoop(sampleRate, 4.0f);
     m_Impl->footstepStoneSamples = SynthesizeFootstep(sampleRate, true);
     m_Impl->footstepGrassSamples = SynthesizeFootstep(sampleRate, false);
+    m_Impl->igniteSamples = SynthesizeIgniteWhoosh(sampleRate);
+    m_Impl->extinguishSamples = SynthesizeExtinguishHiss(sampleRate);
+    m_Impl->relicChimeSamples = SynthesizeRelicChime(sampleRate);
 
     // Helper to init audio buffer and sound
     auto initBuffer = [&](std::vector<float>& data, ma_audio_buffer& buf, ma_sound& snd, bool spatial, bool loop) {
@@ -241,6 +323,20 @@ bool AudioEngine::Initialize() {
     initBuffer(m_Impl->footstepStoneSamples, m_Impl->footstepStoneBuffer, m_Impl->footstepStoneSound, false, false);
     initBuffer(m_Impl->footstepGrassSamples, m_Impl->footstepGrassBuffer, m_Impl->footstepGrassSound, false, false);
 
+    // 6. Initialize Gameplay Interaction Sound FX
+    initBuffer(m_Impl->igniteSamples, m_Impl->igniteBuffer, m_Impl->igniteSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->igniteSound, 1.5f);
+    ma_sound_set_max_distance(&m_Impl->igniteSound, 18.0f);
+    ma_sound_set_volume(&m_Impl->igniteSound, 0.95f);
+
+    initBuffer(m_Impl->extinguishSamples, m_Impl->extinguishBuffer, m_Impl->extinguishSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->extinguishSound, 1.5f);
+    ma_sound_set_max_distance(&m_Impl->extinguishSound, 18.0f);
+    ma_sound_set_volume(&m_Impl->extinguishSound, 0.90f);
+
+    initBuffer(m_Impl->relicChimeSamples, m_Impl->relicChimeBuffer, m_Impl->relicChimeSound, false, false);
+    ma_sound_set_volume(&m_Impl->relicChimeSound, 0.88f);
+
     m_Impl->initialized = true;
     std::cout << "[HELA OK] 3D Spatial Audio Engine (miniaudio) Initialized (Footsteps, 4x Fire Braziers, Cyber Relic & Wind)!" << std::endl;
     return true;
@@ -303,6 +399,46 @@ void AudioEngine::Update(const Camera3D& camera, float deltaTime, float timeOfDa
         }
     } else {
         m_StepTimer = 0.0f;
+    }
+}
+
+void AudioEngine::PlayBrazierIgnite(const Vec3& pos) {
+    if (!m_Impl->initialized) return;
+    ma_sound_set_position(&m_Impl->igniteSound, pos.x, pos.y, pos.z);
+    ma_sound_seek_to_pcm_frame(&m_Impl->igniteSound, 0);
+    ma_sound_set_volume(&m_Impl->igniteSound, m_Muted ? 0.0f : 0.95f * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&m_Impl->igniteSound);
+}
+
+void AudioEngine::PlayBrazierExtinguish(const Vec3& pos) {
+    if (!m_Impl->initialized) return;
+    ma_sound_set_position(&m_Impl->extinguishSound, pos.x, pos.y, pos.z);
+    ma_sound_seek_to_pcm_frame(&m_Impl->extinguishSound, 0);
+    ma_sound_set_volume(&m_Impl->extinguishSound, m_Muted ? 0.0f : 0.90f * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&m_Impl->extinguishSound);
+}
+
+void AudioEngine::PlayRelicCommune() {
+    if (!m_Impl->initialized) return;
+    ma_sound_seek_to_pcm_frame(&m_Impl->relicChimeSound, 0);
+    ma_sound_set_volume(&m_Impl->relicChimeSound, m_Muted ? 0.0f : 0.90f * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&m_Impl->relicChimeSound);
+}
+
+void AudioEngine::SetBrazierLit(int index, bool lit) {
+    if (index >= 0 && index < 4) {
+        m_Impl->brazierLitState[index] = lit;
+        if (m_Impl->initialized) {
+            float vol = (lit && !m_Muted) ? (0.75f * m_SFXVolume * m_MasterVolume) : 0.0f;
+            ma_sound_set_volume(&m_Impl->fireSounds[index], vol);
+        }
+    }
+}
+
+void AudioEngine::SetRelicPosition(const Vec3& pos) {
+    m_Impl->relicPos = pos;
+    if (m_Impl->initialized) {
+        ma_sound_set_position(&m_Impl->relicSound, pos.x, pos.y, pos.z);
     }
 }
 

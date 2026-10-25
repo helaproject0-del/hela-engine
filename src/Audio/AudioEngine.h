@@ -33,6 +33,13 @@ public:
     void Update(const Camera3D& camera, float deltaTime, float timeOfDay);
     void Shutdown();
 
+    // Interactive Gameplay Sound Triggers
+    void PlayBrazierIgnite(const Vec3& pos);
+    void PlayBrazierExtinguish(const Vec3& pos);
+    void PlayRelicCommune();
+    void SetBrazierLit(int index, bool lit);
+    void SetRelicPosition(const Vec3& pos);
+
     // Volume & Mute Controls (exposed to HELA Studio Editor)
     void SetMasterVolume(float volume);
     [[nodiscard]] float GetMasterVolume() const noexcept { return m_MasterVolume; }

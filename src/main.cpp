@@ -103,6 +103,7 @@ namespace Hela {
             Logger::Log(LogLevel::Success, "OpenGL Context initialized successfully!");
             Logger::Log(LogLevel::Success, "Window created: '" + m_Title + "' (" + std::to_string(m_Width) + "x" + std::to_string(m_Height) + ")");
             Logger::Log(LogLevel::Info, "Player Physics Active: Walk [W, A, S, D], Sprint [Shift], Jump [Space], Look [Mouse].");
+            Logger::Log(LogLevel::Info, "Interactive Gameplay: Press [E] to Ignite/Extinguish Braziers & Commune with Cyber Relic.");
             Logger::Log(LogLevel::Info, "AABB Collision Detection active against Pillars & Structures (Wall sliding enabled).");
             Logger::Log(LogLevel::Info, "Toggle 1st/3rd Person [V], Fly/Spectator [F], Day-Night Cycle [T], Adjust Time [1/2], Release Mouse [M], Exit [ESC].");
             return true;
@@ -134,11 +135,44 @@ namespace Hela {
             }
         }
 
-        void ProcessInput(float deltaTime, Renderer3D* renderer) {
+        void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr) {
             if (!m_Window) return;
 
             if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
                 glfwSetWindowShouldClose(m_Window, true);
+            }
+
+            // Context-Sensitive Gameplay Interaction [E]
+            static bool eKeyWasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) {
+                if (!eKeyWasPressed && renderer) {
+                    auto interaction = renderer->CheckPlayerInteraction(g_Camera.GetPlayerPosition(), g_Camera.GetFront());
+                    if (interaction.CanInteract) {
+                        bool wasBrazier = (interaction.Target >= InteractionTarget::BrazierNW &&
+                                           interaction.Target <= InteractionTarget::BrazierSE);
+                        int bIdx = interaction.TargetIndex;
+                        bool willIgnite = wasBrazier ? !renderer->IsBrazierLit(bIdx) : false;
+
+                        renderer->TriggerPlayerInteraction(interaction);
+
+                        if (audio) {
+                            if (wasBrazier) {
+                                if (willIgnite) {
+                                    audio->PlayBrazierIgnite(Renderer3D::BRAZIER_POSITIONS[bIdx]);
+                                    audio->SetBrazierLit(bIdx, true);
+                                } else {
+                                    audio->PlayBrazierExtinguish(Renderer3D::BRAZIER_POSITIONS[bIdx]);
+                                    audio->SetBrazierLit(bIdx, false);
+                                }
+                            } else if (interaction.Target == InteractionTarget::CyberRelic) {
+                                audio->PlayRelicCommune();
+                            }
+                        }
+                    }
+                    eKeyWasPressed = true;
+                }
+            } else {
+                eKeyWasPressed = false;
             }
 
             // Toggle mouse capture with M, Tab, or F1 (Free cursor to interact with Editor!)
@@ -292,11 +326,12 @@ namespace Hela {
 
                 m_Window->PollEvents();
                 float dt = deltaTime > 0.0f ? deltaTime : 0.016f;
-                m_Window->ProcessInput(dt, m_Renderer.get());
+                m_Window->ProcessInput(dt, m_Renderer.get(), m_Audio.get());
 
                 // Update 3D Spatial Audio (Listener, Footsteps, Fire & Wind)
                 if (m_Audio) {
                     m_Audio->Update(g_Camera, dt, m_Renderer->GetTimeOfDay());
+                    m_Audio->SetRelicPosition(m_Renderer->GetRelicPosition());
                 }
 
                 int w = 1280, h = 720;
@@ -305,8 +340,8 @@ namespace Hela {
                 // Draw the full 3D interactive world, shadows & atmospheric sky
                 m_Renderer->DrawScene(g_Camera, dt, w, h);
 
-                // Draw Unreal-Style Dark Theme Engine Editor Overlay
-                if (m_Editor && m_Editor->IsVisible()) {
+                // Draw Unreal-Style Dark Theme Engine Editor Overlay & Gameplay HUD
+                if (m_Editor) {
                     m_Editor->BeginFrame();
                     m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get());
                     m_Editor->EndFrame();
@@ -320,7 +355,7 @@ namespace Hela {
                     titleUpdateTimer = 0.0f;
                     std::string viewStr = g_Camera.IsThirdPerson() ? "[3RD PERSON TPS]" : (g_Camera.IsFlyMode() ? "[FLY SPECTATOR]" : "[1ST PERSON FPS]");
                     std::string cursorStr = g_CursorCaptured ? "[MOUSE: GAMEPLAY]" : "[MOUSE: EDITOR UI]";
-                    std::string title = "HELA Studio v1.0 // " + viewStr + " // " + cursorStr + " // [Tab/M: Cursor, V: View, T: Sun] // Directed by Risindu";
+                    std::string title = "HELA Studio v1.0 // " + viewStr + " // " + cursorStr + " // [E: Interact, Tab/M: Mouse, V: View] // Directed by Risindu";
                     m_Window->SetTitle(title);
                 }
             }

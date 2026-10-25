@@ -49,7 +49,7 @@ static float RandomFloat(float min, float max) {
     return dis(gen);
 }
 
-void ParticleSystem::SpawnEmber(Particle& p) {
+void ParticleSystem::SpawnEmber(Particle& p, const bool braziersLit[4]) {
     p.Type = ParticleType::FireEmber;
 
     // 4 Brazier centers
@@ -60,8 +60,25 @@ void ParticleSystem::SpawnEmber(Particle& p) {
         { 3.6f, 0.85f,  3.6f}
     };
 
-    int brazierIdx = static_cast<int>(RandomFloat(0.0f, 3.99f));
-    Vec3 bPos = braziers[brazierIdx];
+    // Filter which braziers are currently active/lit
+    int litIndices[4];
+    int litCount = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (!braziersLit || braziersLit[i]) {
+            litIndices[litCount++] = i;
+        }
+    }
+
+    if (litCount == 0) {
+        // If all braziers are extinguished, don't spawn active embers
+        p.Life = 0.0f;
+        p.MaxLife = 1.0f;
+        p.Position = {0.0f, -50.0f, 0.0f};
+        return;
+    }
+
+    int pick = litIndices[static_cast<int>(RandomFloat(0.0f, static_cast<float>(litCount) - 0.001f))];
+    Vec3 bPos = braziers[pick];
 
     float jitterAngle = RandomFloat(0.0f, 6.28318f);
     float jitterRadius = RandomFloat(0.0f, 0.35f);
@@ -181,14 +198,14 @@ bool ParticleSystem::Initialize() {
     return true;
 }
 
-void ParticleSystem::Update(float deltaTime) {
+void ParticleSystem::Update(float deltaTime, const bool braziersLit[4]) {
     m_GlobalTimer += deltaTime;
 
     for (auto& p : m_Particles) {
         p.Life -= deltaTime;
         if (p.Life <= 0.0f) {
             if (p.Type == ParticleType::FireEmber) {
-                SpawnEmber(p);
+                SpawnEmber(p, braziersLit);
             } else {
                 SpawnDust(p, false);
             }
