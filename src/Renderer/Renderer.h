@@ -11,6 +11,7 @@
 #include "Skybox.h"
 #include "ParticleSystem.h"
 #include "Foliage.h"
+#include "Character.h"
 
 namespace Hela {
 
@@ -90,6 +91,7 @@ private:
     std::unique_ptr<Skybox> m_Skybox;
     std::unique_ptr<ParticleSystem> m_ParticleSystem;
     std::unique_ptr<FoliageSystem> m_Foliage;
+    std::unique_ptr<CharacterModel> m_Character;
 
     // AAA Physically Based Materials with Tangent-Space Normal Maps
     std::unique_ptr<PBRMaterial> m_FloorMaterial;

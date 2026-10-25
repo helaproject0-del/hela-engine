@@ -57,8 +57,46 @@ private:
     float m_HeadBobTimer = 0.0f;
     float m_HeadBobOffset = 0.0f;
 
+    // 3rd Person Over-the-Shoulder Spring-Arm System
+    bool m_ThirdPerson = true; // Default is AAA 3rd-Person Over-the-Shoulder!
+    float m_TargetArmLength = 2.85f;
+    float m_CurrentArmLength = 2.85f;
+    Vec3 m_ShoulderOffset = {0.45f, 0.20f, 0.0f}; // Over the right shoulder
+    Vec3 m_CameraEyePos = {0.0f, 1.1f, 7.0f};
+    bool m_IsMoving = false;
+    bool m_IsSprinting = false;
+    float m_CurrentSpeed = 0.0f;
+
     // Obstacle collision boxes (Pillars, Relic, Benches)
     std::vector<AABB> m_SceneColliders;
+
+    float RaycastAABB(const Vec3& rayOrigin, const Vec3& rayDir, float maxDist, const AABB& box) const noexcept {
+        float tmin = 0.0f;
+        float tmax = maxDist;
+
+        Vec3 bMin = box.min - Vec3(0.25f, 0.25f, 0.25f);
+        Vec3 bMax = box.max + Vec3(0.25f, 0.25f, 0.25f);
+
+        for (int i = 0; i < 3; ++i) {
+            float o = (i == 0) ? rayOrigin.x : ((i == 1) ? rayOrigin.y : rayOrigin.z);
+            float d = (i == 0) ? rayDir.x    : ((i == 1) ? rayDir.y    : rayDir.z);
+            float mn = (i == 0) ? bMin.x     : ((i == 1) ? bMin.y     : bMin.z);
+            float mx = (i == 0) ? bMax.x     : ((i == 1) ? bMax.y     : bMax.z);
+
+            if (std::abs(d) < 1e-6f) {
+                if (o < mn || o > mx) return maxDist;
+            } else {
+                float invD = 1.0f / d;
+                float t1 = (mn - o) * invD;
+                float t2 = (mx - o) * invD;
+                if (t1 > t2) std::swap(t1, t2);
+                tmin = std::max(tmin, t1);
+                tmax = std::min(tmax, t2);
+                if (tmin > tmax) return maxDist;
+            }
+        }
+        return (tmin >= 0.0f && tmin < maxDist) ? tmin : maxDist;
+    }
 
     void BuildSceneColliders() {
         m_SceneColliders.clear();
@@ -147,17 +185,32 @@ public:
         : m_Position(position), m_WorldUp(up), m_Front({0.0f, 0.0f, -1.0f}) {
         UpdateCameraVectors();
         BuildSceneColliders();
+        m_CameraEyePos = m_Position;
     }
 
     [[nodiscard]] Mat4 GetViewMatrix() const noexcept {
-        Vec3 eyePos = m_Position + Vec3(0.0f, m_HeadBobOffset, 0.0f);
-        return Mat4::LookAt(eyePos, eyePos + m_Front, m_Up);
+        return Mat4::LookAt(m_CameraEyePos, m_CameraEyePos + m_Front, m_Up);
     }
 
-    [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_Position; }
+    [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_CameraEyePos; }
+    [[nodiscard]] Vec3 GetPlayerPosition() const noexcept {
+        return {m_Position.x, m_Position.y - EYE_HEIGHT, m_Position.z};
+    }
+    [[nodiscard]] const Vec3& GetPlayerHeadPosition() const noexcept { return m_Position; }
     [[nodiscard]] const Vec3& GetFront() const noexcept { return m_Front; }
+    [[nodiscard]] float GetYaw() const noexcept { return m_Yaw; }
+    [[nodiscard]] float GetPitch() const noexcept { return m_Pitch; }
     [[nodiscard]] bool IsGrounded() const noexcept { return m_IsGrounded; }
     [[nodiscard]] bool IsFlyMode() const noexcept { return m_FlyMode; }
+    [[nodiscard]] bool IsThirdPerson() const noexcept { return m_ThirdPerson; }
+    [[nodiscard]] bool IsMoving() const noexcept { return m_IsMoving; }
+    [[nodiscard]] bool IsSprinting() const noexcept { return m_IsSprinting; }
+    [[nodiscard]] float GetMovementSpeed() const noexcept { return m_CurrentSpeed; }
+
+    void ToggleViewMode() {
+        m_ThirdPerson = !m_ThirdPerson;
+        m_HeadBobOffset = 0.0f;
+    }
 
     void ToggleFlyMode() {
         m_FlyMode = !m_FlyMode;
@@ -266,6 +319,30 @@ public:
         } else {
             m_HeadBobTimer = 0.0f;
             m_HeadBobOffset *= 0.85f; // Smooth return
+        }
+
+        m_IsMoving = isMoving;
+        m_IsSprinting = isSprinting;
+        m_CurrentSpeed = isMoving ? speed : 0.0f;
+
+        // 6. Spring-Arm Position Calculation & Obstacle Collision Clamping
+        if (m_ThirdPerson && !m_FlyMode) {
+            Vec3 socketPos = m_Position + m_Right * m_ShoulderOffset.x + m_WorldUp * m_ShoulderOffset.y;
+            Vec3 rayDir = (m_Front * -1.0f).Normalized();
+            float minHitDist = m_TargetArmLength;
+
+            for (const auto& col : m_SceneColliders) {
+                float hit = RaycastAABB(socketPos, rayDir, minHitDist, col);
+                if (hit < minHitDist) {
+                    minHitDist = hit;
+                }
+            }
+
+            float safeTargetLength = std::max(minHitDist - 0.25f, 0.40f);
+            m_CurrentArmLength += (safeTargetLength - m_CurrentArmLength) * std::min(deltaTime * 14.0f, 1.0f);
+            m_CameraEyePos = socketPos + rayDir * m_CurrentArmLength;
+        } else {
+            m_CameraEyePos = m_Position + Vec3(0.0f, m_HeadBobOffset, 0.0f);
         }
     }
 

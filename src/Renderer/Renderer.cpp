@@ -608,7 +608,13 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
-    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 1000 GPU Particles & Foliage Initialized!" << std::endl;
+    m_Character = std::make_unique<CharacterModel>();
+    if (!m_Character->Initialize()) {
+        std::cerr << "[HELA ERROR] Failed to initialize CharacterModel!" << std::endl;
+        return false;
+    }
+
+    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 1000 GPU Particles, Foliage & 3rd-Person Hero Initialized!" << std::endl;
     return true;
 }
 
@@ -875,6 +881,9 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrix.Data());
 
     RenderSceneGeometry(m_ShadowShader, true);
+    if (m_Character) {
+        m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
+    }
 
     glCullFace(GL_BACK);
     glDisable(GL_CULL_FACE);
@@ -922,6 +931,10 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     glUniform1i(m_LocShadowMap, 2);
 
     RenderSceneGeometry(m_ShaderProgram, false);
+    if (m_Character) {
+        m_Character->Update(deltaTime, camera.IsMoving(), camera.IsSprinting());
+        m_Character->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera);
+    }
 
     // -------------------------------------------------------------------------
     // PASS 3: Render Wind-Animated Courtyard Foliage (Grass Tufts & Climbing Ivy)

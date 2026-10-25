@@ -102,7 +102,7 @@ namespace Hela {
             Logger::Log(LogLevel::Success, "Window created: '" + m_Title + "' (" + std::to_string(m_Width) + "x" + std::to_string(m_Height) + ")");
             Logger::Log(LogLevel::Info, "Player Physics Active: Walk [W, A, S, D], Sprint [Shift], Jump [Space], Look [Mouse].");
             Logger::Log(LogLevel::Info, "AABB Collision Detection active against Pillars & Structures (Wall sliding enabled).");
-            Logger::Log(LogLevel::Info, "Toggle Fly/Spectator [F], Day-Night Cycle [T], Adjust Time [1/2], Release Mouse [M], Exit [ESC].");
+            Logger::Log(LogLevel::Info, "Toggle 1st/3rd Person [V], Fly/Spectator [F], Day-Night Cycle [T], Adjust Time [1/2], Release Mouse [M], Exit [ESC].");
             return true;
         }
 
@@ -157,6 +157,17 @@ namespace Hela {
                 }
             } else {
                 fKeyWasPressed = false;
+            }
+
+            // Toggle 1st / 3rd Person View with V
+            static bool vKeyWasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_V) == GLFW_PRESS) {
+                if (!vKeyWasPressed) {
+                    g_Camera.ToggleViewMode();
+                    vKeyWasPressed = true;
+                }
+            } else {
+                vKeyWasPressed = false;
             }
 
             // Directional Input
