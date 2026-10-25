@@ -12,6 +12,7 @@
 #include "Renderer/Camera.h"
 #include "Editor/EditorLayer.h"
 #include "Audio/AudioEngine.h"
+#include "Scene/Scene.h"
 
 namespace Hela {
 
@@ -135,44 +136,46 @@ namespace Hela {
             }
         }
 
-        void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr) {
+        void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr, Scene* scene = nullptr) {
             if (!m_Window) return;
 
             if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
                 glfwSetWindowShouldClose(m_Window, true);
             }
 
-            // Context-Sensitive Gameplay Interaction [E]
-            static bool eKeyWasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) {
-                if (!eKeyWasPressed && renderer) {
-                    auto interaction = renderer->CheckPlayerInteraction(g_Camera.GetPlayerPosition(), g_Camera.GetFront());
-                    if (interaction.CanInteract) {
-                        bool wasBrazier = (interaction.Target >= InteractionTarget::BrazierNW &&
-                                           interaction.Target <= InteractionTarget::BrazierSE);
-                        int bIdx = interaction.TargetIndex;
-                        bool willIgnite = wasBrazier ? !renderer->IsBrazierLit(bIdx) : false;
+            // Context-Sensitive Gameplay Interaction [E] (Only active during Play mode)
+            if (!scene || scene->IsPlaying()) {
+                static bool eKeyWasPressed = false;
+                if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) {
+                    if (!eKeyWasPressed && renderer) {
+                        auto interaction = renderer->CheckPlayerInteraction(g_Camera.GetPlayerPosition(), g_Camera.GetFront());
+                        if (interaction.CanInteract) {
+                            bool wasBrazier = (interaction.Target >= InteractionTarget::BrazierNW &&
+                                               interaction.Target <= InteractionTarget::BrazierSE);
+                            int bIdx = interaction.TargetIndex;
+                            bool willIgnite = wasBrazier ? !renderer->IsBrazierLit(bIdx) : false;
 
-                        renderer->TriggerPlayerInteraction(interaction);
+                            renderer->TriggerPlayerInteraction(interaction);
 
-                        if (audio) {
-                            if (wasBrazier) {
-                                if (willIgnite) {
-                                    audio->PlayBrazierIgnite(Renderer3D::BRAZIER_POSITIONS[bIdx]);
-                                    audio->SetBrazierLit(bIdx, true);
-                                } else {
-                                    audio->PlayBrazierExtinguish(Renderer3D::BRAZIER_POSITIONS[bIdx]);
-                                    audio->SetBrazierLit(bIdx, false);
+                            if (audio) {
+                                if (wasBrazier) {
+                                    if (willIgnite) {
+                                        audio->PlayBrazierIgnite(Renderer3D::BRAZIER_POSITIONS[bIdx]);
+                                        audio->SetBrazierLit(bIdx, true);
+                                    } else {
+                                        audio->PlayBrazierExtinguish(Renderer3D::BRAZIER_POSITIONS[bIdx]);
+                                        audio->SetBrazierLit(bIdx, false);
+                                    }
+                                } else if (interaction.Target == InteractionTarget::CyberRelic) {
+                                    audio->PlayRelicCommune();
                                 }
-                            } else if (interaction.Target == InteractionTarget::CyberRelic) {
-                                audio->PlayRelicCommune();
                             }
                         }
+                        eKeyWasPressed = true;
                     }
-                    eKeyWasPressed = true;
+                } else {
+                    eKeyWasPressed = false;
                 }
-            } else {
-                eKeyWasPressed = false;
             }
 
             // Toggle mouse capture with M, Tab, or F1 (Free cursor to interact with Editor!)
@@ -276,6 +279,7 @@ namespace Hela {
         std::unique_ptr<Renderer3D> m_Renderer;
         std::unique_ptr<EditorLayer> m_Editor;
         std::unique_ptr<AudioEngine> m_Audio;
+        std::shared_ptr<Scene> m_Scene;
         LinearArena m_FrameArena;
         bool m_Running = false;
 
@@ -298,6 +302,11 @@ namespace Hela {
                 return;
             }
 
+            // Initialize ECS Scene and Populate Default Entities
+            m_Scene = std::make_shared<Scene>();
+            m_Scene->CreateDefaultCourtyardScene();
+            m_Renderer->SetScene(m_Scene);
+
             m_Audio = std::make_unique<AudioEngine>();
             if (!m_Audio->Initialize()) {
                 Logger::Log(LogLevel::Warning, "AudioEngine initialization failed (running silently).");
@@ -309,8 +318,12 @@ namespace Hela {
                 return;
             }
 
+            // Start in Play Mode by default for immediate immersive walkaround, while retaining instant Stop / Edit toggle!
+            m_Scene->SetState(SceneState::Play);
+            g_Camera.SetFlyMode(false);
+
             m_Running = true;
-            Logger::Log(LogLevel::Success, "HELA Studio Engine Editor & 3D World operational! Press [Tab/M] to free mouse.");
+            Logger::Log(LogLevel::Success, "HELA Studio Engine Editor & ECS Scene operational! Press [Tab/M] to free mouse.");
         }
 
         void Run() {
@@ -326,7 +339,12 @@ namespace Hela {
 
                 m_Window->PollEvents();
                 float dt = deltaTime > 0.0f ? deltaTime : 0.016f;
-                m_Window->ProcessInput(dt, m_Renderer.get(), m_Audio.get());
+                m_Window->ProcessInput(dt, m_Renderer.get(), m_Audio.get(), m_Scene.get());
+
+                // Update ECS Scene Animations & Dynamics
+                if (m_Scene && m_Scene->IsPlaying()) {
+                    m_Scene->OnUpdate(dt, g_Camera);
+                }
 
                 // Update 3D Spatial Audio (Listener, Footsteps, Fire & Wind)
                 if (m_Audio) {
@@ -343,7 +361,7 @@ namespace Hela {
                 // Draw Unreal-Style Dark Theme Engine Editor Overlay & Gameplay HUD
                 if (m_Editor) {
                     m_Editor->BeginFrame();
-                    m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get());
+                    m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get(), m_Scene.get());
                     m_Editor->EndFrame();
                 }
 
@@ -353,9 +371,10 @@ namespace Hela {
                 titleUpdateTimer += deltaTime;
                 if (titleUpdateTimer > 0.20f) {
                     titleUpdateTimer = 0.0f;
+                    std::string modeStr = (m_Scene && m_Scene->IsPlaying()) ? "[PLAY IN EDITOR]" : (m_Scene && m_Scene->GetState() == SceneState::Pause ? "[PAUSED]" : "[EDIT MODE]");
                     std::string viewStr = g_Camera.IsThirdPerson() ? "[3RD PERSON TPS]" : (g_Camera.IsFlyMode() ? "[FLY SPECTATOR]" : "[1ST PERSON FPS]");
                     std::string cursorStr = g_CursorCaptured ? "[MOUSE: GAMEPLAY]" : "[MOUSE: EDITOR UI]";
-                    std::string title = "HELA Studio v1.0 // " + viewStr + " // " + cursorStr + " // [E: Interact, Tab/M: Mouse, V: View] // Directed by Risindu";
+                    std::string title = "HELA Studio v1.0 // " + modeStr + " // " + viewStr + " // " + cursorStr + " // Directed by Risindu";
                     m_Window->SetTitle(title);
                 }
             }

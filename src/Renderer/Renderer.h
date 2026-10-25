@@ -15,6 +15,8 @@
 
 namespace Hela {
 
+class Scene;
+
 struct Vertex3D {
     Vec3 Position;
     Vec3 Normal;
@@ -116,6 +118,9 @@ private:
     std::unique_ptr<PBRMaterial> m_PillarMaterial;
     std::unique_ptr<PBRMaterial> m_WoodMaterial;
 
+    // Active ECS Scene
+    std::shared_ptr<Scene> m_Scene = nullptr;
+
     // Interactive Gameplay State (Braziers & Levitating Relic)
     bool m_BrazierLit[4] = {true, true, true, true};
     bool m_RelicCarried = false;
@@ -137,6 +142,10 @@ public:
 
     bool Initialize(LinearArena& frameArena);
     void DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight);
+
+    // Scene & ECS Management
+    void SetScene(std::shared_ptr<Scene> scene) noexcept { m_Scene = scene; }
+    [[nodiscard]] Scene* GetScene() const noexcept { return m_Scene.get(); }
 
     // Interactive Gameplay Queries & Commands
     [[nodiscard]] InteractionInfo CheckPlayerInteraction(const Vec3& playerPos, const Vec3& playerFront) const;

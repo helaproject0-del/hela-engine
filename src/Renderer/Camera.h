@@ -218,6 +218,12 @@ public:
         m_HeadBobOffset = 0.0f;
     }
 
+    void SetFlyMode(bool fly) {
+        m_FlyMode = fly;
+        m_VelocityY = 0.0f;
+        m_HeadBobOffset = 0.0f;
+    }
+
     void Jump() {
         if (!m_FlyMode && m_IsGrounded) {
             m_VelocityY = JUMP_FORCE;

@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "../Scene/Scene.h"
 #include <iostream>
 #include <vector>
 #include <iomanip>
@@ -633,6 +634,48 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glUniform1f(m_LocUseTriplanar, useTriplanar);
         glUniform1f(m_LocTriplanarScale, triScale);
     };
+
+    // If an ECS Scene is attached, render all entities dynamically from the Scene Graph!
+    if (m_Scene) {
+        for (const auto& entity : m_Scene->GetEntities()) {
+            if (!entity.Tag.Active || !entity.HasMesh) continue;
+
+            if (entity.Mesh.Shape == MeshShape::Cylinder) {
+                glBindVertexArray(m_CylinderVAO);
+            } else {
+                glBindVertexArray(m_CubeVAO);
+            }
+
+            PBRMaterial* mat = nullptr;
+            switch (entity.Mesh.MaterialType) {
+                case PBRMaterialType::FloorCobblestone: mat = m_FloorMaterial.get(); break;
+                case PBRMaterialType::RelicCyberGold:   mat = m_RelicMaterial.get(); break;
+                case PBRMaterialType::PillarMarble:     mat = m_PillarMaterial.get(); break;
+                case PBRMaterialType::TeakWood:         mat = m_WoodMaterial.get(); break;
+            }
+
+            if (mat && !isShadowPass) {
+                applyMat(*mat, 1.0f, 1.0f, entity.Mesh.Emissive, entity.Mesh.UseTriplanar ? 1.0f : 0.0f, entity.Mesh.TriplanarScale);
+            }
+
+            // Only draw lit flames
+            if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::Brazier) {
+                if (!m_BrazierLit[entity.Interactive.Index]) {
+                    continue;
+                }
+            }
+
+            Mat4 model = entity.Transform.GetTransform();
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
+
+            if (entity.Mesh.Shape == MeshShape::Cylinder) {
+                glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
+            } else {
+                glDrawArrays(GL_TRIANGLES, 0, 36);
+            }
+        }
+        return;
+    }
 
     // 1. Ground Floor Platform (World-Space Triplanar Cobblestones)
     glBindVertexArray(m_CubeVAO);

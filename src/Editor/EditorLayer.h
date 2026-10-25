@@ -13,6 +13,7 @@ namespace Hela {
 class Renderer3D;
 class Camera3D;
 class AudioEngine;
+class Scene;
 
 enum class SelectedActorType {
     None,
@@ -39,6 +40,8 @@ private:
     bool m_ShowConsole = true;
 
     SelectedActorType m_SelectedActor = SelectedActorType::CyberRelic;
+    uint32_t m_SelectedEntityID = 4; // Defaults to Cyber Relic
+    char m_EntitySearchFilter[64] = "";
 
     // Editable Environment Properties
     float m_CustomTimeOfDay = 17.5f;
@@ -53,11 +56,12 @@ private:
     float m_AverageFPS = 60.0f;
 
     void ApplyUnrealEngineTheme();
-    void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera);
-    void DrawWorldOutliner();
-    void DrawDetailsPanel(Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
+    void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
+    void DrawToolbar(Scene* scene, Camera3D& camera);
+    void DrawWorldOutliner(Scene* scene = nullptr);
+    void DrawDetailsPanel(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
     void DrawConsoleAndProfiler(float deltaTime);
-    void DrawHUD(Renderer3D& renderer, const Camera3D& camera);
+    void DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene = nullptr);
 
 public:
     EditorLayer() = default;
@@ -65,7 +69,7 @@ public:
 
     bool Initialize(GLFWwindow* window);
     void BeginFrame();
-    void RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
+    void RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr, Scene* scene = nullptr);
     void EndFrame();
     void Shutdown();
 
