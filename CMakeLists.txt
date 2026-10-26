@@ -41,6 +41,7 @@ add_executable(HelaEngine
     src/Renderer/PostProcessing.cpp
     src/Audio/AudioEngine.cpp
     src/Combat/CombatSystem.cpp
+    src/Combat/RogueGuardian.cpp
     src/Scene/Scene.cpp
     src/Scene/SceneSerializer.cpp
     src/Editor/EditorLayer.cpp

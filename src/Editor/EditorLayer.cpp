@@ -1029,6 +1029,114 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
         drawList->AddText(ImVec2(keyX + keySize + 14.0f, badgeY + 31.0f),
                           IM_COL32(180, 185, 195, 220), sub.c_str());
     }
+
+    // 6. Dynamic Red Damage Screen Vignette Overlay
+    CombatSystem* combat = renderer.GetCombatSystem();
+    if (combat && combat->GetPlayerDamageVignette() > 0.01f) {
+        float alpha = combat->GetPlayerDamageVignette() * 150.0f;
+        drawList->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(195, 15, 20, static_cast<int>(alpha)));
+    }
+
+    // 7. Hero Player Health Bar (Bottom-Left)
+    if (combat) {
+        float pHpW = 230.0f;
+        float pHpH = 48.0f;
+        float pHpX = 18.0f;
+        float pHpY = io.DisplaySize.y - pHpH - 18.0f;
+
+        drawList->AddRectFilled(ImVec2(pHpX, pHpY), ImVec2(pHpX + pHpW, pHpY + pHpH), IM_COL32(14, 16, 20, 225), 8.0f);
+        drawList->AddRect(ImVec2(pHpX, pHpY), ImVec2(pHpX + pHpW, pHpY + pHpH), IM_COL32(40, 205, 140, 190), 8.0f, 0, 1.2f);
+
+        float curHp = combat->GetPlayerHealth();
+        float maxHp = combat->GetPlayerMaxHealth();
+        float fill = std::clamp(curHp / maxHp, 0.0f, 1.0f);
+
+        std::string hpStr = "HERO HEALTH: " + std::to_string(static_cast<int>(curHp)) + " / " + std::to_string(static_cast<int>(maxHp));
+        drawList->AddText(ImVec2(pHpX + 12.0f, pHpY + 6.0f), IM_COL32(230, 255, 240, 255), hpStr.c_str());
+
+        float bX = pHpX + 12.0f;
+        float bY = pHpY + 26.0f;
+        float bW = pHpW - 24.0f;
+        float bH = 10.0f;
+
+        drawList->AddRectFilled(ImVec2(bX, bY), ImVec2(bX + bW, bY + bH), IM_COL32(28, 32, 38, 255), 4.0f);
+        ImU32 hpCol = (fill > 0.35f) ? IM_COL32(40, 220, 130, 255) : IM_COL32(235, 45, 55, 255);
+        drawList->AddRectFilled(ImVec2(bX, bY), ImVec2(bX + bW * fill, bY + bH), hpCol, 4.0f);
+
+        if (combat->IsPlayerDead()) {
+            drawList->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(110, 0, 0, 190));
+            const char* deathText = "YOU HAVE FALLEN // RECONSTITUTING AT SACRED ALTAR...";
+            ImVec2 tSize = ImGui::CalcTextSize(deathText);
+            drawList->AddText(ImVec2((io.DisplaySize.x - tSize.x) * 0.5f, io.DisplaySize.y * 0.45f), IM_COL32(255, 220, 220, 255), deathText);
+        }
+    }
+
+    // 8. Cinematic Boss Health Bar (Top-Center)
+    RogueGuardian* guardian = renderer.GetRogueGuardian();
+    if (guardian && guardian->GetState() != GuardianAIState::Dormant && guardian->GetState() != GuardianAIState::Dead) {
+        float bBarW = 540.0f;
+        float bBarH = 34.0f;
+        float bBarX = (io.DisplaySize.x - bBarW) * 0.5f;
+        float bBarY = 28.0f;
+
+        // Outer Frame
+        drawList->AddRectFilled(ImVec2(bBarX - 6.0f, bBarY - 22.0f), ImVec2(bBarX + bBarW + 6.0f, bBarY + bBarH + 16.0f),
+                                IM_COL32(10, 12, 16, 235), 8.0f);
+        drawList->AddRect(ImVec2(bBarX - 6.0f, bBarY - 22.0f), ImVec2(bBarX + bBarW + 6.0f, bBarY + bBarH + 16.0f),
+                          IM_COL32(235, 60, 45, 225), 8.0f, 0, 1.4f);
+
+        // Boss Name Title
+        drawList->AddText(ImVec2(bBarX + 4.0f, bBarY - 18.0f), IM_COL32(255, 220, 215, 255), "ANCIENT ROGUE GUARDIAN // VOID SENTINEL");
+
+        // State & Distance info
+        Vec3 plrPos = camera.GetPlayerPosition();
+        float gDist = (guardian->GetPosition() - plrPos).Length();
+        std::string statusText = "[" + std::string(guardian->GetStateName()) + "]  *  DIST: " + std::to_string(static_cast<int>(gDist)) + "m";
+        ImVec2 stSize = ImGui::CalcTextSize(statusText.c_str());
+        drawList->AddText(ImVec2(bBarX + bBarW - stSize.x - 4.0f, bBarY - 18.0f), IM_COL32(255, 175, 165, 220), statusText.c_str());
+
+        // Ghost Catch-Up Bar + Current Health Bar
+        float gHp = guardian->GetHealth();
+        float gMaxHp = guardian->GetMaxHealth();
+        float gGhostHp = guardian->GetGhostHealth();
+        float fillHp = std::clamp(gHp / gMaxHp, 0.0f, 1.0f);
+        float fillGhost = std::clamp(gGhostHp / gMaxHp, 0.0f, 1.0f);
+
+        // Background slot
+        drawList->AddRectFilled(ImVec2(bBarX, bBarY + 4.0f), ImVec2(bBarX + bBarW, bBarY + bBarH - 4.0f), IM_COL32(25, 28, 35, 255), 4.0f);
+        // White Ghost Catch-up Bar
+        drawList->AddRectFilled(ImVec2(bBarX, bBarY + 4.0f), ImVec2(bBarX + bBarW * fillGhost, bBarY + bBarH - 4.0f), IM_COL32(240, 240, 250, 210), 4.0f);
+        // Crimson Red HP Fill Bar
+        drawList->AddRectFilled(ImVec2(bBarX, bBarY + 4.0f), ImVec2(bBarX + bBarW * fillHp, bBarY + bBarH - 4.0f), IM_COL32(225, 35, 45, 255), 4.0f);
+
+        // HP exact text inside bar
+        std::string hpStr = std::to_string(static_cast<int>(gHp)) + " / " + std::to_string(static_cast<int>(gMaxHp)) + " HP";
+        ImVec2 hpTextSize = ImGui::CalcTextSize(hpStr.c_str());
+        drawList->AddText(ImVec2(bBarX + (bBarW - hpTextSize.x) * 0.5f, bBarY + 7.0f), IM_COL32(255, 255, 255, 255), hpStr.c_str());
+    }
+
+    // 9. Grand Victory Banner
+    if (guardian && guardian->GetVictoryTimer() > 0.0f) {
+        float bannerW = 620.0f;
+        float bannerH = 75.0f;
+        float bannerX = (io.DisplaySize.x - bannerW) * 0.5f;
+        float bannerY = io.DisplaySize.y * 0.28f;
+
+        float alpha = std::min(guardian->GetVictoryTimer(), 1.0f);
+        ImU32 bgCol = IM_COL32(14, 18, 24, static_cast<int>(alpha * 240.0f));
+        ImU32 goldCol = IM_COL32(255, 205, 50, static_cast<int>(alpha * 255.0f));
+
+        drawList->AddRectFilled(ImVec2(bannerX, bannerY), ImVec2(bannerX + bannerW, bannerY + bannerH), bgCol, 10.0f);
+        drawList->AddRect(ImVec2(bannerX, bannerY), ImVec2(bannerX + bannerW, bannerY + bannerH), goldCol, 10.0f, 0, 1.8f);
+
+        const char* vicTitle = "ROGUE GUARDIAN DEFEATED";
+        ImVec2 vtSize = ImGui::CalcTextSize(vicTitle);
+        drawList->AddText(ImVec2(bannerX + (bannerW - vtSize.x) * 0.5f, bannerY + 14.0f), goldCol, vicTitle);
+
+        const char* vicSub = "SANCTUARY COURTYARD LIBERATED // SACRED ALTAR SECURED";
+        ImVec2 vsSize = ImGui::CalcTextSize(vicSub);
+        drawList->AddText(ImVec2(bannerX + (bannerW - vsSize.x) * 0.5f, bannerY + 42.0f), IM_COL32(220, 240, 255, static_cast<int>(alpha * 240.0f)), vicSub);
+    }
 }
 
 void EditorLayer::DrawSceneDialog(Scene* scene) {

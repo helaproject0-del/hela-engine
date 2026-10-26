@@ -331,6 +331,16 @@ public:
         m_HeadBobOffset = 0.0f;
     }
 
+    void SetPosition(const Vec3& pos) noexcept {
+        m_Position = pos;
+        m_CameraEyePos = pos;
+        m_VelocityY = 0.0f;
+    }
+
+    void ApplyKnockback(const Vec3& impulse) noexcept {
+        m_Position = m_Position + impulse;
+    }
+
     void Jump() {
         if (!m_FlyMode && m_IsGrounded) {
             m_VelocityY = JUMP_FORCE;

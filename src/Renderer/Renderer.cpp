@@ -678,6 +678,12 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
 
     m_CombatSystem = std::make_unique<CombatSystem>();
 
+    m_RogueGuardian = std::make_unique<RogueGuardian>();
+    if (!m_RogueGuardian->Initialize()) {
+        std::cerr << "[HELA ERROR] Failed to initialize RogueGuardian!" << std::endl;
+        return false;
+    }
+
     m_PostProcessing = std::make_unique<PostProcessing>();
     if (!m_PostProcessing->Initialize(1280, 720)) {
         std::cerr << "[HELA ERROR] Failed to initialize PostProcessing Pipeline!" << std::endl;
@@ -1053,9 +1059,12 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
 
-    // 0. Update Combat System & Spell System
+    // 0. Update Combat System, Rogue Guardian AI Boss & Spell System
     if (m_CombatSystem) {
-        m_CombatSystem->Update(deltaTime, m_Scene.get());
+        m_CombatSystem->Update(deltaTime, m_Scene.get(), &camera);
+    }
+    if (m_RogueGuardian) {
+        m_RogueGuardian->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio);
     }
     if (m_SpellSystem) {
         m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get(), m_CombatSystem.get(), &camera);
@@ -1178,6 +1187,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
+    if (m_RogueGuardian) {
+        m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
+    }
 
     // -------------------------------------------------------------------------
     // PASS 1B: Render Far Shadow Depth Map (Cascade 1, 2048x2048)
@@ -1190,6 +1202,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     RenderSceneGeometry(m_ShadowShader, true);
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
+    }
+    if (m_RogueGuardian) {
+        m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
 
     glCullFace(GL_BACK);
@@ -1257,6 +1272,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         SpellElement elem = m_SpellSystem ? m_SpellSystem->GetElement() : SpellElement::CyberArcane;
         m_Character->Update(deltaTime, camera, recoil, elem, audio, m_ParticleSystem.get());
         m_Character->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera);
+    }
+    if (m_RogueGuardian) {
+        m_RogueGuardian->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
     }
 
     // -------------------------------------------------------------------------

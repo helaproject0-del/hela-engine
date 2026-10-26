@@ -483,7 +483,40 @@ void SpellSystem::Update(float deltaTime, Renderer3D& renderer, ParticleSystem* 
             particles->SpawnSpellTrail(p.Position, p.Velocity, p.Color, 0.085f, 0.32f);
         }
 
-        // Swept Collision Detection
+        // Swept Collision Detection with Rogue Guardian AI Boss!
+        RogueGuardian* guardian = renderer.GetRogueGuardian();
+        Vec3 guardHitPoint, guardHitNormal;
+        float guardDist = 0.0f;
+        if (guardian && guardian->IsActive() && guardian->CheckHit(p.PrevPosition, p.Position, guardHitPoint, guardHitNormal, guardDist)) {
+            p.Active = false; // Projectile detonates on Guardian!
+
+            // Trigger Dynamic Flash Light
+            auto& flash = m_Flashes[m_NextFlashIndex];
+            m_NextFlashIndex = (m_NextFlashIndex + 1) % MAX_FLASHES;
+            flash.Active = true;
+            flash.Position = guardHitPoint + guardHitNormal * 0.25f;
+            flash.Color = {p.Color.x, p.Color.y, p.Color.z};
+            flash.Intensity = 7.5f;
+            flash.Life = 0.0f;
+            flash.MaxLife = 0.28f;
+
+            // Roll damage based on element
+            float baseDmg = (p.Element == SpellElement::SolarGold) ? 380.0f :
+                            (p.Element == SpellElement::VoidCrimson) ? 290.0f :
+                            (p.Element == SpellElement::EmeraldPulse) ? 160.0f : 210.0f;
+            bool isCrit = (p.Element == SpellElement::SolarGold) || ((std::rand() % 100) < 25);
+            if (isCrit) baseDmg *= 1.6f;
+
+            guardian->TakeDamage(baseDmg, isCrit, p.Element, guardHitPoint, p.Velocity.Normalized(), combat, particles, audio, camera);
+
+            // Healing bonus: Emerald Pulse restores player health on contact!
+            if (p.Element == SpellElement::EmeraldPulse && combat) {
+                combat->HealPlayer(25.0f);
+            }
+            continue;
+        }
+
+        // Swept Collision Detection with Environment & Scene
         Vec3 hitPoint, hitNormal;
         int hitBrazier = -1;
         bool hitRelic = false;

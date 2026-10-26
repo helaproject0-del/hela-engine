@@ -61,13 +61,27 @@ private:
     float m_DummyYawVel = 0.0f;
     float m_DummyFlashTimer = 0.0f;   // White-hot hit reaction glow timer
 
+    // Player Health & Dynamic Combat State
+    float m_PlayerHealth = 100.0f;
+    float m_PlayerMaxHealth = 100.0f;
+    float m_PlayerDamageVignette = 0.0f; // Red damage screen flash (0 to 1)
+    bool m_PlayerIsDead = false;
+    float m_RespawnTimer = 0.0f;
+
     std::mt19937 m_Rng{4242};
 
 public:
     CombatSystem();
     ~CombatSystem() = default;
 
-    void Update(float deltaTime, Scene* scene);
+    void Update(float deltaTime, Scene* scene, Camera3D* camera = nullptr);
+
+    void DamagePlayer(float amount, const Vec3& knockbackDir, Camera3D& camera);
+    void HealPlayer(float amount);
+    [[nodiscard]] float GetPlayerHealth() const noexcept { return m_PlayerHealth; }
+    [[nodiscard]] float GetPlayerMaxHealth() const noexcept { return m_PlayerMaxHealth; }
+    [[nodiscard]] float GetPlayerDamageVignette() const noexcept { return m_PlayerDamageVignette; }
+    [[nodiscard]] bool IsPlayerDead() const noexcept { return m_PlayerIsDead; }
 
     void SpawnUrnShatter(const Vec3& origin, const Vec3& hitDir, PBRMaterialType material = PBRMaterialType::RelicCyberGold,
                          ParticleSystem* particles = nullptr, AudioEngine* audio = nullptr, Camera3D* camera = nullptr);

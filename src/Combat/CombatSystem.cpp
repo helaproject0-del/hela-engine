@@ -23,6 +23,36 @@ void CombatSystem::Reset() {
     m_DummyYaw = 0.0f;
     m_DummyYawVel = 0.0f;
     m_DummyFlashTimer = 0.0f;
+    m_PlayerHealth = 100.0f;
+    m_PlayerMaxHealth = 100.0f;
+    m_PlayerDamageVignette = 0.0f;
+    m_PlayerIsDead = false;
+    m_RespawnTimer = 0.0f;
+}
+
+void CombatSystem::DamagePlayer(float amount, const Vec3& knockbackDir, Camera3D& camera) {
+    if (m_PlayerIsDead) return;
+
+    m_PlayerHealth = std::max(0.0f, m_PlayerHealth - amount);
+    m_PlayerDamageVignette = 1.0f;
+
+    // Apply trauma screen shake
+    camera.AddScreenShake(0.55f);
+
+    // Apply knockback impulse to player camera position
+    Vec3 knockback = knockbackDir.Normalized() * 0.45f;
+    knockback.y = 0.15f; // Slight lift
+    camera.SetPosition(camera.GetPlayerPosition() + knockback + Vec3(0.0f, 1.6f, 0.0f));
+
+    if (m_PlayerHealth <= 0.0f) {
+        m_PlayerIsDead = true;
+        m_RespawnTimer = 2.8f;
+    }
+}
+
+void CombatSystem::HealPlayer(float amount) {
+    if (m_PlayerIsDead) return;
+    m_PlayerHealth = std::min(m_PlayerMaxHealth, m_PlayerHealth + amount);
 }
 
 size_t CombatSystem::GetActiveDebrisCount() const {
@@ -220,7 +250,7 @@ void CombatSystem::OnEntityHit(EntityRecord& entity, const Vec3& hitPoint, const
     }
 }
 
-void CombatSystem::Update(float deltaTime, Scene* scene) {
+void CombatSystem::Update(float deltaTime, Scene* scene, Camera3D* camera) {
     // 1. Update Physical Debris Shards
     for (auto& shard : m_Debris) {
         if (!shard.Active) continue;
@@ -285,6 +315,19 @@ void CombatSystem::Update(float deltaTime, Scene* scene) {
             if (!entity.Tag.Active) continue;
             if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::TargetDummy) {
                 entity.Transform.Rotation.x = m_DummyPitch;
+            }
+        }
+    }
+
+    // 4. Update Player Combat State (Damage Vignette & Respawn)
+    m_PlayerDamageVignette = std::max(0.0f, m_PlayerDamageVignette - deltaTime * 2.2f);
+    if (m_PlayerIsDead) {
+        m_RespawnTimer -= deltaTime;
+        if (m_RespawnTimer <= 0.0f) {
+            m_PlayerHealth = m_PlayerMaxHealth;
+            m_PlayerIsDead = false;
+            if (camera) {
+                camera->SetPosition({0.0f, 1.85f, 0.0f});
             }
         }
     }

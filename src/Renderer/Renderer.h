@@ -16,6 +16,7 @@
 #include "Model.h"
 #include "PostProcessing.h"
 #include "../Combat/CombatSystem.h"
+#include "../Combat/RogueGuardian.h"
 
 namespace Hela {
 
@@ -128,6 +129,7 @@ private:
     std::unique_ptr<CharacterModel> m_Character;
     std::unique_ptr<SpellSystem> m_SpellSystem;
     std::unique_ptr<CombatSystem> m_CombatSystem;
+    std::unique_ptr<RogueGuardian> m_RogueGuardian;
     std::unique_ptr<PostProcessing> m_PostProcessing;
 
     // AAA Physically Based Materials with Tangent-Space Normal Maps
@@ -165,6 +167,7 @@ public:
     void CastSpell(Camera3D& camera, AudioEngine* audio = nullptr);
     [[nodiscard]] SpellSystem* GetSpellSystem() const noexcept { return m_SpellSystem.get(); }
     [[nodiscard]] CombatSystem* GetCombatSystem() const noexcept { return m_CombatSystem.get(); }
+    [[nodiscard]] RogueGuardian* GetRogueGuardian() const noexcept { return m_RogueGuardian.get(); }
     [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
