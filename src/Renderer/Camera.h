@@ -57,8 +57,8 @@ private:
 
     const float GRAVITY = -24.0f;
     const float JUMP_FORCE = 8.6f;
-    const float WALK_SPEED = 5.2f;
-    const float SPRINT_SPEED = 9.8f;
+    const float WALK_SPEED = 2.8f;
+    const float SPRINT_SPEED = 6.4f;
     const float EYE_HEIGHT = 1.6f;        // Human eye level
     const float PLAYER_RADIUS = 0.35f;
 
@@ -75,6 +75,7 @@ private:
     bool m_IsMoving = false;
     bool m_IsSprinting = false;
     float m_CurrentSpeed = 0.0f;
+    Vec3 m_MoveDirection = {0.0f, 0.0f, 0.0f};
 
     // Cinematic Trauma-based Camera Screen Shake
     float m_Trauma = 0.0f;
@@ -311,6 +312,7 @@ public:
     [[nodiscard]] bool IsMoving() const noexcept { return m_IsMoving; }
     [[nodiscard]] bool IsSprinting() const noexcept { return m_IsSprinting; }
     [[nodiscard]] float GetMovementSpeed() const noexcept { return m_CurrentSpeed; }
+    [[nodiscard]] const Vec3& GetMoveDirection() const noexcept { return m_MoveDirection; }
 
     void ToggleViewMode() {
         m_ThirdPerson = !m_ThirdPerson;
@@ -445,6 +447,7 @@ public:
         m_IsMoving = isMoving;
         m_IsSprinting = isSprinting;
         m_CurrentSpeed = isMoving ? speed : 0.0f;
+        m_MoveDirection = isMoving ? moveDir : Vec3(0.0f, 0.0f, 0.0f);
 
         // 6. Spring-Arm Position Calculation & Obstacle Collision Clamping
         if (m_ThirdPerson && !m_FlyMode) {

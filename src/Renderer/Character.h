@@ -126,6 +126,8 @@ private:
     HeroAnimState m_CurrentState = HeroAnimState::Idle;
     CharacterMeshMode m_MeshMode = CharacterMeshMode::ArticulatedMoCapRig;
     std::shared_ptr<Model> m_ImportedMannequin;
+    float m_CharacterYaw = 180.0f; // Smooth movement heading yaw (180 = North / -Z)
+    float m_TargetYaw = 180.0f;
 
     // Authentic High-Poly Unreal Engine 4 SK_Mannequin Anatomical Meshes
     std::shared_ptr<Model> m_MeshHead;

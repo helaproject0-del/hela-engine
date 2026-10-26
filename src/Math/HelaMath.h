@@ -11,6 +11,10 @@ inline float ToRadians(float degrees) noexcept {
     return degrees * (PI / 180.0f);
 }
 
+inline float ToDegrees(float radians) noexcept {
+    return radians * (180.0f / PI);
+}
+
 // =============================================================================
 // Vector 2D (Texture UV Coordinates)
 // =============================================================================
