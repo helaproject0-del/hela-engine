@@ -2543,106 +2543,137 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     std::string filterLower = m_PolyHaven->GetSearchFilter();
                     std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
 
-                    int displayedCount = 0;
+                    // Collect filtered asset pointers
+                    std::vector<PolyHavenAsset*> visibleAssets;
+                    visibleAssets.reserve(m_PolyHaven->GetCatalog().size());
+
                     for (auto& asset : const_cast<std::vector<PolyHavenAsset>&>(m_PolyHaven->GetCatalog())) {
                         if (cat != 0 && static_cast<int>(asset.Category) != cat) continue;
 
                         if (!filterLower.empty()) {
-                            std::string nameLower = asset.Name;
-                            std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
-                            std::string idLower = asset.ID;
-                            std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
-                            if (nameLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
-                                continue;
-                            }
-                        }
-
-                        displayedCount++;
-                        float cardW = 185.0f;
-                        float cardH = 225.0f;
-                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
-                        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
-                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
-                        ImGui::BeginChild(asset.ID.c_str(), ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
-
-                        // 3D Model Preview Thumbnail (from api.polyhaven.com / local cache)
-                        if (!asset.ThumbnailTexture) {
-                            std::string thumbLocal = "assets/models/polyhaven/thumbs/" + asset.ID + ".png";
-                            if (std::filesystem::exists(thumbLocal)) {
-                                asset.ThumbnailTexture = Texture2D::GetOrLoad(thumbLocal);
-                            } else if (!asset.IsThumbnailLoading) {
-                                m_PolyHaven->LoadThumbnailAsync(asset);
-                            }
-                        }
-
-                        float boxW = cardW - 16.0f;
-                        float boxH = 120.0f;
-
-                        if (asset.ThumbnailTexture && asset.ThumbnailTexture->GetRendererID() != 0) {
-                            int tw = asset.ThumbnailTexture->GetWidth();
-                            int th = asset.ThumbnailTexture->GetHeight();
-                            if (tw <= 0) tw = 1;
-                            if (th <= 0) th = 1;
-                            float scale = std::min(boxW / static_cast<float>(tw), boxH / static_cast<float>(th));
-                            float drawW = std::round(tw * scale);
-                            float drawH = std::round(th * scale);
-                            float padX = (boxW - drawW) * 0.5f;
-                            float padY = (boxH - drawH) * 0.5f;
-
-                            if (padY > 0.0f) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + padY);
-                            if (padX > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + padX);
-                            ImGui::Image((ImTextureID)(intptr_t)asset.ThumbnailTexture->GetRendererID(), ImVec2(drawW, drawH));
-                            if (padY > 0.0f) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + padY);
-                        } else {
-                            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.09f, 0.11f, 1.0f));
-                            ImGui::BeginChild(("thumb_box_" + asset.ID).c_str(), ImVec2(boxW, boxH), true, ImGuiWindowFlags_NoScrollbar);
-                            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 45.0f);
-                            if (asset.IsThumbnailLoading) {
-                                ImGui::TextColored(ImVec4(0.4f, 0.6f, 0.9f, 0.8f), "  ⏳ Loading 3D...");
-                            } else {
-                                ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 0.8f), "  🖼️ Preview Image");
-                            }
-                            ImGui::EndChild();
-                            ImGui::PopStyleColor();
-                        }
-
-                        ImGui::Spacing();
-                        std::string shortName = asset.Name;
-                        if (shortName.length() > 20) shortName = shortName.substr(0, 18) + "..";
-                        ImGui::TextColored(ImVec4(0.92f, 0.95f, 1.0f, 1.0f), "%s %s", asset.Icon.c_str(), shortName.c_str());
-                        ImGui::TextDisabled("%s | CC0", asset.CategoryStr.c_str());
-                        ImGui::Spacing();
-
-                        if (asset.IsDownloading) {
-                            ImGui::Button("⏳ Downloading...", ImVec2(-1, 24.0f));
-                        } else {
-                            ImGui::PushStyleColor(ImGuiCol_Button, asset.IsDownloaded ? ImVec4(0.18f, 0.45f, 0.88f, 0.90f) : ImVec4(0.15f, 0.55f, 0.35f, 0.90f));
-                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, asset.IsDownloaded ? ImVec4(0.24f, 0.55f, 0.98f, 1.0f) : ImVec4(0.20f, 0.70f, 0.45f, 1.0f));
-                            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-                            if (ImGui::Button(asset.IsDownloaded ? "🚀 Spawn in Scene" : "📥 Download & Add", ImVec2(-1, 24.0f))) {
-                                if (scene) {
-                                    m_PolyHaven->DownloadAndInstantiateAsset(asset, *scene, spawnPos, [this, &asset](bool success, Entity) {
-                                        if (success) {
-                                            AddLog("OK", "Downloaded & Added Poly Haven PBR model: " + asset.Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
-                                            ShowStatusMessage("Added from Poly Haven: " + asset.Name);
-                                        } else {
-                                            AddLog("INFO", "Spawned Poly Haven Actor: " + asset.Name, ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
-                                            ShowStatusMessage("Added from Poly Haven: " + asset.Name);
-                                        }
-                                    });
+                            if (asset.Name.find(filterLower) == std::string::npos && asset.ID.find(filterLower) == std::string::npos) {
+                                std::string nameLower = asset.Name;
+                                std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+                                std::string idLower = asset.ID;
+                                std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                                if (nameLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                                    continue;
                                 }
                             }
-                            ImGui::PopStyleVar();
-                            ImGui::PopStyleColor(2);
                         }
-
-                        ImGui::EndChild();
-                        ImGui::PopStyleVar();
-                        ImGui::PopStyleColor(2);
-                        ImGui::SameLine();
+                        visibleAssets.push_back(&asset);
                     }
 
-                    if (displayedCount == 0) {
+                    float availW = ImGui::GetContentRegionAvail().x;
+                    float cardW = 185.0f;
+                    float cardH = 225.0f;
+                    float spacingX = ImGui::GetStyle().ItemSpacing.x;
+                    float spacingY = ImGui::GetStyle().ItemSpacing.y;
+                    int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
+                    int totalItems = static_cast<int>(visibleAssets.size());
+                    int totalRows = (totalItems + numCols - 1) / numCols;
+                    float rowHeight = cardH + spacingY;
+
+                    ImGuiListClipper clipper;
+                    clipper.Begin(totalRows, rowHeight);
+
+                    while (clipper.Step()) {
+                        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                            for (int col = 0; col < numCols; ++col) {
+                                int idx = row * numCols + col;
+                                if (idx >= totalItems) break;
+                                if (col > 0) ImGui::SameLine();
+
+                                PolyHavenAsset* asset = visibleAssets[idx];
+                                ImGui::PushID(asset->ID.c_str());
+
+                                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
+                                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
+                                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                                ImGui::BeginChild("card", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+
+                                // Thumbnail: Only load for visible clipped items!
+                                if (!asset->ThumbnailTexture) {
+                                    std::string thumbLocal = "assets/models/polyhaven/thumbs/" + asset->ID + ".png";
+                                    if (!asset->LocalThumbChecked) {
+                                        asset->LocalThumbExists = std::filesystem::exists(thumbLocal);
+                                        asset->LocalThumbChecked = true;
+                                    }
+                                    if (asset->LocalThumbExists) {
+                                        asset->ThumbnailTexture = Texture2D::GetOrLoad(thumbLocal);
+                                    } else if (!asset->IsThumbnailLoading) {
+                                        m_PolyHaven->LoadThumbnailAsync(*asset);
+                                    }
+                                }
+
+                                float boxW = cardW - 16.0f;
+                                float boxH = 120.0f;
+                                ImVec2 p0 = ImGui::GetCursorScreenPos();
+                                ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
+                                ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                                if (asset->ThumbnailTexture && asset->ThumbnailTexture->GetRendererID() != 0) {
+                                    int tw = asset->ThumbnailTexture->GetWidth();
+                                    int th = asset->ThumbnailTexture->GetHeight();
+                                    if (tw <= 0) tw = 1;
+                                    if (th <= 0) th = 1;
+                                    float scale = std::min(boxW / static_cast<float>(tw), boxH / static_cast<float>(th));
+                                    float drawW = std::round(tw * scale);
+                                    float drawH = std::round(th * scale);
+                                    float padX = (boxW - drawW) * 0.5f;
+                                    float padY = (boxH - drawH) * 0.5f;
+
+                                    drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
+                                    drawList->AddImage((ImTextureID)(intptr_t)asset->ThumbnailTexture->GetRendererID(),
+                                                       ImVec2(p0.x + padX, p0.y + padY),
+                                                       ImVec2(p0.x + padX + drawW, p0.y + padY + drawH));
+                                } else {
+                                    drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
+                                    const char* msg = asset->IsThumbnailLoading ? "  Loading..." : "  Preview";
+                                    drawList->AddText(ImVec2(p0.x + boxW * 0.28f, p0.y + boxH * 0.42f), IM_COL32(140, 155, 180, 200), msg);
+                                }
+                                ImGui::Dummy(ImVec2(boxW, boxH));
+
+                                ImGui::Spacing();
+                                std::string shortName = asset->Name;
+                                if (shortName.length() > 20) shortName = shortName.substr(0, 18) + "..";
+                                ImGui::TextColored(ImVec4(0.92f, 0.95f, 1.0f, 1.0f), "%s %s", asset->Icon.c_str(), shortName.c_str());
+                                ImGui::TextDisabled("%s | CC0", asset->CategoryStr.c_str());
+                                ImGui::Spacing();
+
+                                if (asset->IsDownloading) {
+                                    ImGui::Button("⏳ Downloading...", ImVec2(-1, 24.0f));
+                                } else {
+                                    ImGui::PushStyleColor(ImGuiCol_Button, asset->IsDownloaded ? ImVec4(0.18f, 0.45f, 0.88f, 0.90f) : ImVec4(0.15f, 0.55f, 0.35f, 0.90f));
+                                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, asset->IsDownloaded ? ImVec4(0.24f, 0.55f, 0.98f, 1.0f) : ImVec4(0.20f, 0.70f, 0.45f, 1.0f));
+                                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                                    if (ImGui::Button(asset->IsDownloaded ? "🚀 Spawn in Scene" : "📥 Download & Add", ImVec2(-1, 24.0f))) {
+                                        if (scene) {
+                                            m_PolyHaven->DownloadAndInstantiateAsset(*asset, *scene, spawnPos, [this, asset](bool success, Entity) {
+                                                if (success) {
+                                                    AddLog("OK", "Downloaded & Added Poly Haven PBR model: " + asset->Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                                    ShowStatusMessage("Added from Poly Haven: " + asset->Name);
+                                                } else {
+                                                    AddLog("INFO", "Spawned Poly Haven Actor: " + asset->Name, ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                                                    ShowStatusMessage("Added from Poly Haven: " + asset->Name);
+                                                }
+                                            });
+                                        }
+                                    }
+                                    ImGui::PopStyleVar();
+                                    ImGui::PopStyleColor(2);
+                                }
+
+                                ImGui::EndChild();
+                                ImGui::PopStyleVar();
+                                ImGui::PopStyleColor(2);
+                                ImGui::PopID();
+                            }
+                        }
+                    }
+                    clipper.End();
+
+                    if (visibleAssets.empty()) {
                         ImGui::TextDisabled("No models matching filter '%s'. Try searching 'barrel', 'chair', 'table' or 'lamp'.", filterLower.c_str());
                     }
                     ImGui::EndChild();

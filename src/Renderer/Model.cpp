@@ -353,14 +353,14 @@ void Model::AutoDetectTextures() {
 }
 
 void Model::BindCustomTextures() const {
-    if (m_AlbedoMap) {
+    if (m_AlbedoMap && m_AlbedoMap->GetRendererID() != 0) {
         m_AlbedoMap->Bind(0);
     } else {
         auto defWhite = Texture2D::GetDefaultWhite();
         if (defWhite) defWhite->Bind(0);
     }
 
-    if (m_NormalMap) {
+    if (m_NormalMap && m_NormalMap->GetRendererID() != 0) {
         m_NormalMap->Bind(1);
     } else {
         auto defNormal = Texture2D::GetDefaultFlatNormal();
@@ -545,12 +545,59 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
         }
     }
 
+    // Direct glTF Material Texture Extraction
+    std::filesystem::path modelDir = std::filesystem::path(filepath).parent_path();
+    for (cgltf_size mIdx = 0; mIdx < data->materials_count; ++mIdx) {
+        const cgltf_material& mat = data->materials[mIdx];
+        if (mat.has_pbr_metallic_roughness) {
+            const auto& pbr = mat.pbr_metallic_roughness;
+            if (!m_AlbedoMap && pbr.base_color_texture.texture && pbr.base_color_texture.texture->image && pbr.base_color_texture.texture->image->uri) {
+                std::filesystem::path p = modelDir / pbr.base_color_texture.texture->image->uri;
+                if (std::filesystem::exists(p)) {
+                    m_AlbedoMap = Texture2D::GetOrLoad(p.string());
+                }
+            }
+            if (!m_RoughnessMap && pbr.metallic_roughness_texture.texture && pbr.metallic_roughness_texture.texture->image && pbr.metallic_roughness_texture.texture->image->uri) {
+                std::filesystem::path p = modelDir / pbr.metallic_roughness_texture.texture->image->uri;
+                if (std::filesystem::exists(p)) {
+                    m_RoughnessMap = Texture2D::GetOrLoad(p.string());
+                }
+            }
+        }
+        if (!m_NormalMap && mat.normal_texture.texture && mat.normal_texture.texture->image && mat.normal_texture.texture->image->uri) {
+            std::filesystem::path p = modelDir / mat.normal_texture.texture->image->uri;
+            if (std::filesystem::exists(p)) {
+                m_NormalMap = Texture2D::GetOrLoad(p.string());
+            }
+        }
+    }
+
+    // Also check raw images list in glTF
+    for (cgltf_size iIdx = 0; iIdx < data->images_count; ++iIdx) {
+        if (!data->images[iIdx].uri) continue;
+        std::filesystem::path p = modelDir / data->images[iIdx].uri;
+        if (!std::filesystem::exists(p)) continue;
+        std::string s = data->images[iIdx].uri;
+        std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+        if (!m_AlbedoMap && (s.find("diff") != std::string::npos || s.find("albedo") != std::string::npos || s.find("basecolor") != std::string::npos || s.find("col") != std::string::npos)) {
+            m_AlbedoMap = Texture2D::GetOrLoad(p.string());
+        } else if (!m_NormalMap && (s.find("nor") != std::string::npos || s.find("normal") != std::string::npos)) {
+            m_NormalMap = Texture2D::GetOrLoad(p.string());
+        } else if (!m_RoughnessMap && (s.find("arm") != std::string::npos || s.find("rough") != std::string::npos || s.find("metal") != std::string::npos)) {
+            m_RoughnessMap = Texture2D::GetOrLoad(p.string());
+        }
+    }
+
     cgltf_free(data);
     m_BoundingBox.min = minPos;
     m_BoundingBox.max = maxPos;
     m_Loaded = !m_Submeshes.empty();
     if (m_Loaded) {
-        AutoDetectTextures();
+        if (!m_AlbedoMap || !m_NormalMap || !m_RoughnessMap) {
+            AutoDetectTextures();
+        } else {
+            m_HasCustomTextures = true;
+        }
     }
     std::cout << "[HELA OK] glTF 3D Model Loaded: '" << m_Name << "' (" << m_TotalTriangles << " Tris, " << m_TotalVertices << " Verts) from " << filepath << std::endl;
     return m_Loaded;

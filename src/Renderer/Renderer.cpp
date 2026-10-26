@@ -120,6 +120,8 @@ uniform PointLight uPointLights[8];
 
 uniform sampler2D uAlbedoMap;
 uniform sampler2D uNormalMap;
+uniform sampler2D uMetallicRoughnessMap;
+uniform float uUseMetallicRoughnessMap;
 uniform sampler2D uShadowMapNear;
 uniform sampler2D uShadowMapMid;
 uniform sampler2D uShadowMapFar;
@@ -358,10 +360,18 @@ void main() {
 
     // Clamped Roughness against specular aliasing/fireflies
     float rough = (mapRoughness > 0.01) ? clamp(mapRoughness, 0.04, 1.0) : max(uRoughness, 0.04);
+    float metallic = uMetallic;
+
+    if (uUseMetallicRoughnessMap > 0.5) {
+        vec4 arm = texture(uMetallicRoughnessMap, TexCoord);
+        cavityAO = clamp(arm.r, 0.20, 1.0);
+        rough = clamp(arm.g, 0.04, 1.0);
+        metallic = clamp(arm.b, 0.0, 1.0);
+    }
 
     // Base Reflectivity F0
     vec3 F0 = vec3(0.04);
-    F0 = mix(F0, albedo, uMetallic);
+    F0 = mix(F0, albedo, metallic);
 
     // 2. Directional Sun/Moon Cook-Torrance BRDF
     float NDF = DistributionGGX(N, H, rough);
@@ -373,7 +383,7 @@ void main() {
     vec3 specular     = numerator / denominator;
 
     vec3 kS = F;
-    vec3 kD = (vec3(1.0) - kS) * (1.0 - uMetallic);
+    vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
 
     float NdotL = max(dot(N, L), 0.0);
     float geomNdotL = max(dot(geomN, L), 0.0);
@@ -413,7 +423,7 @@ void main() {
 
             vec3 pSpec = (pNDF * pG * pF) / (4.0 * max(dot(N, V), 0.0) * max(dot(N, pLightDir), 0.0) + 0.0001);
             vec3 pkS = pF;
-            vec3 pkD = (vec3(1.0) - pkS) * (1.0 - uMetallic);
+            vec3 pkD = (vec3(1.0) - pkS) * (1.0 - metallic);
 
             localLights += (pkD * albedo / PI + pSpec) * radiance * pNdotL * pMicroShadow;
         }
@@ -720,6 +730,8 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
 
         m_LocAlbedoMap = glGetUniformLocation(m_ShaderProgram, "uAlbedoMap");
         m_LocNormalMap = glGetUniformLocation(m_ShaderProgram, "uNormalMap");
+        m_LocMetallicRoughnessMap = glGetUniformLocation(m_ShaderProgram, "uMetallicRoughnessMap");
+        m_LocUseMetallicRoughnessMap = glGetUniformLocation(m_ShaderProgram, "uUseMetallicRoughnessMap");
         m_LocShadowMapNear = glGetUniformLocation(m_ShaderProgram, "uShadowMapNear");
         m_LocShadowMapMid  = glGetUniformLocation(m_ShaderProgram, "uShadowMapMid");
         m_LocShadowMapFar  = glGetUniformLocation(m_ShaderProgram, "uShadowMapFar");
@@ -880,16 +892,28 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 glBindVertexArray(m_CubeVAO);
             }
 
-            if (customModel && customModel->HasCustomTextures() && !isShadowPass) {
-                customModel->BindCustomTextures();
-                glUniform1f(m_LocMetallic, 0.15f);
-                glUniform1f(m_LocRoughness, 0.45f);
-                glUniform1f(m_LocAO, 1.0f);
-                glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
-                glUniform1f(m_LocUVScale, 1.0f);
-                glUniform1f(m_LocUseTriplanar, 0.0f); // Real UV mapping for model textures
-                glUniform1f(m_LocTriplanarScale, 1.0f);
+            if (entity.Mesh.Shape == MeshShape::CustomModel && customModel) {
+                if (!isShadowPass) {
+                    customModel->BindCustomTextures();
+                    glUniform2f(m_LocUVScale, 1.0f, 1.0f);
+                    glUniform1f(m_LocMetallic, 0.15f);
+                    glUniform1f(m_LocRoughness, 0.50f);
+                    glUniform1f(m_LocAO, 1.0f);
+                    glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
+                    glUniform1f(m_LocUseTriplanar, 0.0f); // Real UV mapping for model textures
+                    glUniform1f(m_LocTriplanarScale, 1.0f);
+
+                    if (customModel->GetRoughnessMap() && customModel->GetRoughnessMap()->GetRendererID() != 0) {
+                        customModel->GetRoughnessMap()->Bind(5);
+                        glUniform1f(m_LocUseMetallicRoughnessMap, 1.0f);
+                    } else {
+                        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                    }
+                }
             } else {
+                if (!isShadowPass) {
+                    glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                }
                 PBRMaterial* mat = nullptr;
                 switch (entity.Mesh.MaterialType) {
                     case PBRMaterialType::FloorCobblestone: mat = m_FloorMaterial.get(); break;
@@ -1460,6 +1484,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
     glUniform1i(m_LocAlbedoMap, 0);
     glUniform1i(m_LocNormalMap, 1);
+    glUniform1i(m_LocMetallicRoughnessMap, 5);
 
     // Texture Unit 2: Near Cascade Shadow Map (Contact)
     glActiveTexture(GL_TEXTURE2);

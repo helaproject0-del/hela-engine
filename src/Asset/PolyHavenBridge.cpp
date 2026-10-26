@@ -2,6 +2,7 @@
 #include "../Network/HttpUtility.h"
 #include "../Renderer/Model.h"
 #include <iostream>
+#include <fstream>
 #include <filesystem>
 #include <algorithm>
 #include <sstream>
@@ -231,6 +232,24 @@ Entity PolyHavenBridge::InstantiateInScene(const PolyHavenAsset& asset, Scene& s
     return e;
 }
 
+static std::vector<std::string> ExtractJsonUris(const std::string& json) {
+    std::vector<std::string> results;
+    const std::string key = "\"uri\":";
+    size_t pos = 0;
+    while ((pos = json.find(key, pos)) != std::string::npos) {
+        size_t quoteStart = json.find("\"", pos + key.length());
+        if (quoteStart == std::string::npos) break;
+        size_t quoteEnd = json.find("\"", quoteStart + 1);
+        if (quoteEnd == std::string::npos) break;
+        std::string uri = json.substr(quoteStart + 1, quoteEnd - quoteStart - 1);
+        if (!uri.empty() && std::find(results.begin(), results.end(), uri) == results.end()) {
+            results.push_back(uri);
+        }
+        pos = quoteEnd + 1;
+    }
+    return results;
+}
+
 void PolyHavenBridge::DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& scene, const Vec3& spawnPosition,
                                                 std::function<void(bool success, Entity spawned)> onComplete) {
     asset.IsDownloading = true;
@@ -242,54 +261,75 @@ void PolyHavenBridge::DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& 
     std::filesystem::create_directories(texDir);
 
     std::string gltfUrl = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + asset.ID + "/" + asset.ID + "_1k.gltf";
-    std::string binUrl  = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + asset.ID + "/" + asset.ID + ".bin";
-
     std::string localGltf = dirPath + "/" + asset.ID + "_1k.gltf";
-    std::string localBin  = dirPath + "/" + asset.ID + ".bin";
 
     // Download in background thread
-    std::thread([this, &asset, &scene, spawnPosition, gltfUrl, binUrl, localGltf, localBin, texDir, onComplete]() {
+    std::thread([this, &asset, &scene, spawnPosition, gltfUrl, localGltf, dirPath, onComplete]() {
         bool dlGltf = HttpUtility::HttpDownloadFile(gltfUrl, localGltf);
-        bool dlBin  = HttpUtility::HttpDownloadFile(binUrl, localBin);
 
-        // Download real PBR textures (Poly Haven stores maps in Models/jpg/1k/ and Models/png/1k/)
-        // 1. Diffuse / Albedo map
-        std::string diffJpg = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + asset.ID + "_diff_1k.jpg";
-        std::string localDiff = texDir + "/" + asset.ID + "_diff_1k.jpg";
-        if (!HttpUtility::HttpDownloadFile(diffJpg, localDiff)) {
-            std::string diffPng = "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/" + asset.ID + "/" + asset.ID + "_diff_1k.png";
-            localDiff = texDir + "/" + asset.ID + "_diff_1k.png";
-            HttpUtility::HttpDownloadFile(diffPng, localDiff);
-        }
+        if (dlGltf && std::filesystem::exists(localGltf)) {
+            // Read downloaded glTF JSON to extract exact buffers and images
+            std::ifstream inFile(localGltf);
+            std::string gltfContent((std::istreambuf_iterator<char>(inFile)), std::istreambuf_iterator<char>());
+            inFile.close();
 
-        // 2. Normal map (OpenGL format preferred)
-        std::string norJpg = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + asset.ID + "_nor_gl_1k.jpg";
-        std::string localNor = texDir + "/" + asset.ID + "_nor_gl_1k.jpg";
-        if (!HttpUtility::HttpDownloadFile(norJpg, localNor)) {
-            std::string norDx = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + asset.ID + "_nor_dx_1k.jpg";
-            localNor = texDir + "/" + asset.ID + "_nor_dx_1k.jpg";
-            if (!HttpUtility::HttpDownloadFile(norDx, localNor)) {
-                std::string norPng = "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/" + asset.ID + "/" + asset.ID + "_nor_gl_1k.png";
-                localNor = texDir + "/" + asset.ID + "_nor_gl_1k.png";
-                HttpUtility::HttpDownloadFile(norPng, localNor);
+            std::vector<std::string> uris = ExtractJsonUris(gltfContent);
+
+            for (const auto& uri : uris) {
+                if (uri.empty()) continue;
+                std::filesystem::path localPath = std::filesystem::path(dirPath) / uri;
+                std::filesystem::create_directories(localPath.parent_path());
+
+                // Skip if already downloaded and not empty
+                std::error_code ec;
+                if (std::filesystem::exists(localPath) && std::filesystem::file_size(localPath, ec) > 512) {
+                    continue;
+                }
+
+                if (uri.find(".bin") != std::string::npos) {
+                    // Geometry buffer
+                    std::string bin1k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + asset.ID + "/" + uri;
+                    if (!HttpUtility::HttpDownloadFile(bin1k, localPath.string())) {
+                        std::string bin8k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/" + asset.ID + "/" + uri;
+                        if (!HttpUtility::HttpDownloadFile(bin8k, localPath.string())) {
+                            std::string bin4k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/" + asset.ID + "/" + uri;
+                            HttpUtility::HttpDownloadFile(bin4k, localPath.string());
+                        }
+                    }
+                } else {
+                    // Texture image
+                    std::string filename = std::filesystem::path(uri).filename().string();
+                    std::string ext = std::filesystem::path(uri).extension().string();
+                    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+                    bool downloaded = false;
+                    // 1. Try JPG resolution folder
+                    std::string urlJpg = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + filename;
+                    downloaded = HttpUtility::HttpDownloadFile(urlJpg, localPath.string());
+
+                    // 2. Try PNG resolution folder if not found or if png extension
+                    if (!downloaded || ext == ".png") {
+                        std::string urlPng = "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/" + asset.ID + "/" + filename;
+                        downloaded = HttpUtility::HttpDownloadFile(urlPng, localPath.string());
+                    }
+
+                    // 3. Fallback to direct glTF relative URI
+                    if (!downloaded) {
+                        std::string urlDirect = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + asset.ID + "/" + uri;
+                        HttpUtility::HttpDownloadFile(urlDirect, localPath.string());
+                    }
+                }
             }
-        }
 
-        // 3. Roughness / ARM map
-        std::string roughJpg = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + asset.ID + "_rough_1k.jpg";
-        std::string localRough = texDir + "/" + asset.ID + "_rough_1k.jpg";
-        if (!HttpUtility::HttpDownloadFile(roughJpg, localRough)) {
-            std::string armJpg = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + asset.ID + "_arm_1k.jpg";
-            localRough = texDir + "/" + asset.ID + "_arm_1k.jpg";
-            HttpUtility::HttpDownloadFile(armJpg, localRough);
-        }
-
-        asset.IsDownloading = false;
-        if (dlGltf && dlBin) {
             asset.IsDownloaded = true;
             asset.LocalGltfPath = localGltf;
             std::cout << "[HELA FAB] Downloaded official Poly Haven 3D assets & PBR Textures for: " << asset.ID << std::endl;
         }
+
+        asset.IsDownloading = false;
+
+        // Invalidate cached model so newly downloaded textures bind immediately
+        ModelManager::UnloadModel(localGltf);
 
         Entity ent = InstantiateInScene(asset, scene, spawnPosition);
         if (onComplete) onComplete(asset.IsDownloaded, ent);
@@ -299,15 +339,20 @@ void PolyHavenBridge::DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& 
 void PolyHavenBridge::LoadThumbnailAsync(PolyHavenAsset& asset) {
     if (asset.ThumbnailTexture || asset.IsThumbnailLoading) return;
 
-    std::filesystem::create_directories("assets/models/polyhaven/thumbs");
     std::string thumbLocal = "assets/models/polyhaven/thumbs/" + asset.ID + ".png";
 
-    if (std::filesystem::exists(thumbLocal)) {
+    if (!asset.LocalThumbChecked) {
+        asset.LocalThumbExists = std::filesystem::exists(thumbLocal);
+        asset.LocalThumbChecked = true;
+    }
+
+    if (asset.LocalThumbExists) {
         asset.ThumbnailTexture = Texture2D::GetOrLoad(thumbLocal);
         asset.IsThumbnailLoading = false;
         return;
     }
 
+    std::filesystem::create_directories("assets/models/polyhaven/thumbs");
     asset.IsThumbnailLoading = true;
     std::string thumbUrl = "https://cdn.polyhaven.com/asset_img/thumbs/" + asset.ID + ".png?width=256&height=256";
     HttpUtility::HttpGetAsync(thumbUrl, [&asset, thumbLocal](bool success, std::string data) {
@@ -316,6 +361,8 @@ void PolyHavenBridge::LoadThumbnailAsync(PolyHavenAsset& asset) {
             if (out.is_open()) {
                 out.write(data.data(), data.size());
                 out.close();
+                asset.LocalThumbExists = true;
+                asset.LocalThumbChecked = true;
             }
         }
         asset.IsThumbnailLoading = false;

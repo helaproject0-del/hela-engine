@@ -43,6 +43,8 @@ struct PolyHavenAsset {
     std::shared_ptr<Texture2D> ThumbnailTexture;
     std::string ThumbnailUrl;
     bool IsThumbnailLoading = false;
+    bool LocalThumbChecked = false;
+    bool LocalThumbExists = false;
 };
 
 class PolyHavenBridge {

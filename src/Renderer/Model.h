@@ -86,6 +86,7 @@ public:
     static std::shared_ptr<Model> GetOrLoadModel(const std::string& filepath);
     static void PreloadBuiltinModels();
     static const std::unordered_map<std::string, std::shared_ptr<Model>>& GetLoadedModels() { return s_ModelCache; }
+    static void UnloadModel(const std::string& filepath) { s_ModelCache.erase(filepath); }
     static void Clear();
 };
 

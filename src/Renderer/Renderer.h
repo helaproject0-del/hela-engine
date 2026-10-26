@@ -88,6 +88,8 @@ private:
     int m_LocEmissive = -1;
     int m_LocAlbedoMap = -1;
     int m_LocNormalMap = -1;
+    int m_LocMetallicRoughnessMap = -1;
+    int m_LocUseMetallicRoughnessMap = -1;
     int m_LocShadowMap = -1;
 
     // Point Light Uniforms (Up to 8 Local Dynamic Lights: Relic, 4 Braziers, 3 Spell/Impact Lights)
