@@ -5,6 +5,7 @@
 #include "../Math/HelaMath.h"
 #include "Camera.h"
 #include "SpellSystem.h"
+#include "Model.h"
 
 namespace Hela {
 
@@ -14,6 +15,11 @@ enum class HeroAnimState {
     Sprint,
     Jump,
     Cast
+};
+
+enum class CharacterMeshMode {
+    ArticulatedMoCapRig,
+    PhotorealImportedMannequin
 };
 
 // =============================================================================
@@ -97,6 +103,8 @@ private:
     // Settings & State
     bool m_EnableFootIK = true;
     HeroAnimState m_CurrentState = HeroAnimState::Idle;
+    CharacterMeshMode m_MeshMode = CharacterMeshMode::ArticulatedMoCapRig;
+    std::shared_ptr<Model> m_ImportedMannequin;
     MoCapPose m_CurrentPose;
 
     void BuildMannequinMeshes();
@@ -134,6 +142,8 @@ public:
     // Inspector Accessors
     [[nodiscard]] HeroAnimState GetCurrentState() const noexcept { return m_CurrentState; }
     [[nodiscard]] const char* GetStateName() const noexcept;
+    [[nodiscard]] CharacterMeshMode GetMeshMode() const noexcept { return m_MeshMode; }
+    void SetMeshMode(CharacterMeshMode mode) noexcept { m_MeshMode = mode; }
     [[nodiscard]] bool IsFootIKEnabled() const noexcept { return m_EnableFootIK; }
     void SetFootIKEnabled(bool enabled) noexcept { m_EnableFootIK = enabled; }
     [[nodiscard]] float GetWalkWeight() const noexcept { return m_WalkWeight; }

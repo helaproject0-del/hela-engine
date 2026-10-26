@@ -317,6 +317,7 @@ void CharacterModel::BuildMannequinMeshes() {
 bool CharacterModel::Initialize() {
     BuildMannequinMeshes();
     m_CurrentPose = MoCapPose::Identity();
+    m_ImportedMannequin = ModelManager::GetOrLoadModel("assets/models/mannequin.obj");
     std::cout << "[HELA OK] Realistic Mannequin & MoCap Animation Engine Initialized! (Cylinders: "
               << m_CylinderVertexCount << ", Spheres: " << m_SphereVertexCount << ")" << std::endl;
     return true;
@@ -700,6 +701,25 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     const float jointMetal = 0.88f, jointRough = 0.20f;
     // 3. Glowing Cyan Cyber Visor & Accents
     const float neonEmissive = 4.5f;
+
+    // Check if user selected the Real Photoreal Imported 3D Mannequin (.OBJ)
+    if (m_MeshMode == CharacterMeshMode::PhotorealImportedMannequin) {
+        if (!m_ImportedMannequin) {
+            m_ImportedMannequin = ModelManager::GetOrLoadModel("assets/models/mannequin.obj");
+        }
+        if (m_ImportedMannequin && m_ImportedMannequin->IsLoaded()) {
+            if (locMetallic >= 0)  glUniform1f(locMetallic, shellMetal);
+            if (locRoughness >= 0) glUniform1f(locRoughness, shellRough);
+            if (locAO >= 0)        glUniform1f(locAO, 1.0f);
+            if (locEmissive >= 0)  glUniform1f(locEmissive, 0.0f);
+
+            // Natural height alignment and scale for standing mannequin mesh
+            Mat4 modelMat = root * Mat4::Translation({0.0f, -0.02f, 0.0f}) * Mat4::Scale({1.0f, 1.0f, 1.0f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, modelMat.Data());
+            m_ImportedMannequin->Draw();
+            return;
+        }
+    }
 
     // -------------------------------------------------------------------------
     // 1. Pelvis Core & Hip Ball Joints

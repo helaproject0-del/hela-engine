@@ -527,13 +527,15 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                                 }
 
                                 ImGui::TextDisabled("Quick 3D Presets:");
-                                if (ImGui::Button("🗡️ Blade", ImVec2(65, 22))) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
+                                if (ImGui::Button("🧍 Mannequin", ImVec2(92, 22))) selected->Mesh.ModelPath = "assets/models/mannequin.obj";
                                 ImGui::SameLine();
-                                if (ImGui::Button("🏛️ Obelisk", ImVec2(75, 22))) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
+                                if (ImGui::Button("🗡️ Blade", ImVec2(60, 22))) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
                                 ImGui::SameLine();
-                                if (ImGui::Button("🏺 Urn", ImVec2(65, 22))) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
+                                if (ImGui::Button("🏛️ Obelisk", ImVec2(70, 22))) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
                                 ImGui::SameLine();
-                                if (ImGui::Button("🎯 Dummy", ImVec2(75, 22))) selected->Mesh.ModelPath = "assets/models/target_dummy.obj";
+                                if (ImGui::Button("🏺 Urn", ImVec2(55, 22))) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
+                                ImGui::SameLine();
+                                if (ImGui::Button("🎯 Dummy", ImVec2(65, 22))) selected->Mesh.ModelPath = "assets/models/target_dummy.obj";
 
                                 auto model = ModelManager::GetOrLoadModel(selected->Mesh.ModelPath);
                                 if (model && model->IsLoaded()) {
@@ -770,6 +772,18 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 CharacterModel* hero = renderer.GetCharacter();
                 if (hero) {
                     ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.5f, 1.0f), "🤖 Realistic Mannequin & MoCap Engine");
+                    ImGui::Separator();
+
+                    // Hero 3D Mesh Mode Toggle
+                    ImGui::TextDisabled("Hero 3D Mesh Mode:");
+                    int curMeshMode = (hero->GetMeshMode() == CharacterMeshMode::ArticulatedMoCapRig) ? 0 : 1;
+                    const char* meshModes[] = {
+                        "🤖 Articulated MoCap Skeletal Rig",
+                        "🧍 Real Imported 3D Mannequin (.OBJ)"
+                    };
+                    if (ImGui::Combo("Mesh Representation", &curMeshMode, meshModes, IM_ARRAYSIZE(meshModes))) {
+                        hero->SetMeshMode(curMeshMode == 0 ? CharacterMeshMode::ArticulatedMoCapRig : CharacterMeshMode::PhotorealImportedMannequin);
+                    }
                     ImGui::Separator();
 
                     // Current MoCap Animation State

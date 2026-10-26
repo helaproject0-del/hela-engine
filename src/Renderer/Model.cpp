@@ -327,9 +327,11 @@ std::shared_ptr<Model> ModelManager::GetOrLoadModel(const std::string& filepath)
 }
 
 void ModelManager::PreloadBuiltinModels() {
+    GetOrLoadModel("assets/models/mannequin.obj");
     GetOrLoadModel("assets/models/arcane_blade.obj");
     GetOrLoadModel("assets/models/crystal_obelisk.obj");
     GetOrLoadModel("assets/models/ancient_urn.obj");
+    GetOrLoadModel("assets/models/target_dummy.obj");
 }
 
 void ModelManager::Clear() {
