@@ -34,16 +34,15 @@ namespace Hela {
         }
     };
 
-    // Global Camera & Player Controller (Spawn Majestically Centered on Sacred Altar Dais)
-    static Camera3D g_Camera({0.0f, 1.85f, 0.0f});
+    // Global Camera & Player Controller (Spawn in Viewport Vantage Point)
+    static Camera3D g_Camera({0.0f, 3.2f, 9.5f});
     static float g_LastX = 640.0f;
     static float g_LastY = 360.0f;
     static bool g_FirstMouse = true;
-    static bool g_CursorCaptured = true;
+    static bool g_CursorCaptured = false;
+    static bool g_RightMouseDown = false;
 
     static void MouseCallback(GLFWwindow* window, double xposIn, double yposIn) {
-        if (!g_CursorCaptured) return;
-
         float xpos = static_cast<float>(xposIn);
         float ypos = static_cast<float>(yposIn);
 
@@ -59,7 +58,10 @@ namespace Hela {
         g_LastX = xpos;
         g_LastY = ypos;
 
-        g_Camera.ProcessMouseMovement(xoffset, yoffset);
+        // Mouse look active when cursor is captured (gameplay) OR holding RMB in editor (UE5 flycam)
+        if (g_CursorCaptured || g_RightMouseDown) {
+            g_Camera.ProcessMouseMovement(xoffset, yoffset);
+        }
     }
 
     class Window {
@@ -94,8 +96,8 @@ namespace Hela {
             glfwMakeContextCurrent(m_Window);
             glfwSwapInterval(1); // Buttery smooth 60 FPS V-Sync
 
-            // Setup Mouse Cursor Capture
-            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+            // Setup Mouse Cursor Mode (Normal on boot for Pro Editor)
+            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
             glfwSetCursorPosCallback(m_Window, MouseCallback);
 
             if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
@@ -141,39 +143,90 @@ namespace Hela {
         void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr, Scene* scene = nullptr, EditorLayer* editor = nullptr) {
             if (!m_Window) return;
 
+            // ESC: Stop gameplay test if playing; quit application if in Edit mode
+            static bool escKeyWasPressed = false;
             if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
-                glfwSetWindowShouldClose(m_Window, true);
+                if (!escKeyWasPressed) {
+                    if (scene && scene->IsPlaying()) {
+                        scene->SetState(SceneState::Edit);
+                        g_Camera.SetFlyMode(true);
+                        g_CursorCaptured = false;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                        g_FirstMouse = true;
+                        if (editor) editor->AddLog("INFO", "Stopped Gameplay Test (Edit Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                    } else {
+                        glfwSetWindowShouldClose(m_Window, true);
+                    }
+                    escKeyWasPressed = true;
+                }
+            } else {
+                escKeyWasPressed = false;
             }
 
-            // Toggle Studio Editor & Mouse Capture with Tab, F1, or M
+            // Quick Play / Stop PIE Shortcut [Alt+P or F5]
+            bool altPressed = (glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
+            static bool playKeyWasPressed = false;
+            if ((altPressed && glfwGetKey(m_Window, GLFW_KEY_P) == GLFW_PRESS) || glfwGetKey(m_Window, GLFW_KEY_F5) == GLFW_PRESS) {
+                if (!playKeyWasPressed && scene) {
+                    if (scene->IsPlaying()) {
+                        scene->SetState(SceneState::Edit);
+                        g_Camera.SetFlyMode(true);
+                        g_CursorCaptured = false;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                        g_FirstMouse = true;
+                        if (editor) editor->AddLog("INFO", "Stopped Gameplay Test (Edit Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                    } else {
+                        scene->SetState(SceneState::Play);
+                        g_Camera.SetFlyMode(false);
+                        g_CursorCaptured = true;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                        g_FirstMouse = true;
+                        if (editor) editor->AddLog("INFO", "Started Gameplay Test (PIE Session Active)", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                    }
+                    playKeyWasPressed = true;
+                }
+            } else {
+                playKeyWasPressed = false;
+            }
+
+            // Toggle Fullscreen Standalone View vs Docked Pro Studio [Tab, F11, or F1]
             static bool toggleEditorWasPressed = false;
             if (glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS ||
-                glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS ||
-                glfwGetKey(m_Window, GLFW_KEY_M) == GLFW_PRESS) {
+                glfwGetKey(m_Window, GLFW_KEY_F11) == GLFW_PRESS ||
+                glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS) {
                 if (!toggleEditorWasPressed) {
                     if (editor) {
                         editor->ToggleVisibility();
-                        bool editorOpen = editor->IsVisible();
-                        g_CursorCaptured = !editorOpen;
-                        glfwSetInputMode(m_Window, GLFW_CURSOR, g_CursorCaptured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
-                        g_FirstMouse = true;
-
-                        if (editorOpen) {
+                        if (editor->IsVisible()) {
                             if (scene) scene->SetState(SceneState::Edit);
                             g_Camera.SetFlyMode(true);
-                        } else {
-                            if (scene) scene->SetState(SceneState::Play);
-                            g_Camera.SetFlyMode(false);
+                            g_CursorCaptured = false;
+                            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                            g_FirstMouse = true;
                         }
-                    } else {
-                        g_CursorCaptured = !g_CursorCaptured;
-                        glfwSetInputMode(m_Window, GLFW_CURSOR, g_CursorCaptured ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
-                        g_FirstMouse = true;
                     }
                     toggleEditorWasPressed = true;
                 }
             } else {
                 toggleEditorWasPressed = false;
+            }
+
+            // Unreal Engine 5 Viewport Navigation: Hold Right Mouse Button (RMB) to Fly Camera
+            if (scene && scene->GetState() == SceneState::Edit) {
+                bool rmbPressed = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
+                if (rmbPressed) {
+                    if (!g_RightMouseDown) {
+                        g_RightMouseDown = true;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                        g_FirstMouse = true;
+                    }
+                } else {
+                    if (g_RightMouseDown) {
+                        g_RightMouseDown = false;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                        g_FirstMouse = true;
+                    }
+                }
             }
 
             // If user is currently typing in an ImGui text/search box, don't pass movement keys
@@ -248,15 +301,17 @@ namespace Hela {
                 }
             }
 
-            // Toggle Fly Mode / Walk Mode with F
-            static bool fKeyWasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_F) == GLFW_PRESS) {
-                if (!fKeyWasPressed) {
-                    g_Camera.ToggleFlyMode();
-                    fKeyWasPressed = true;
+            // Toggle Fly Mode / Walk Mode with F (Only in Play mode; in Edit mode F focuses actor)
+            if (scene && scene->IsPlaying()) {
+                static bool fKeyWasPressed = false;
+                if (glfwGetKey(m_Window, GLFW_KEY_F) == GLFW_PRESS) {
+                    if (!fKeyWasPressed) {
+                        g_Camera.ToggleFlyMode();
+                        fKeyWasPressed = true;
+                    }
+                } else {
+                    fKeyWasPressed = false;
                 }
-            } else {
-                fKeyWasPressed = false;
             }
 
             // Toggle 1st / 3rd Person View with V
@@ -270,32 +325,42 @@ namespace Hela {
                 vKeyWasPressed = false;
             }
 
-            // Directional Input
+            // Directional Input Routing
             float forwardInput = 0.0f;
             float rightInput = 0.0f;
-
-            if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
-            if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
-            if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
-            if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
-
             bool isSprinting = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS);
-            bool flyUp = (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS);
-            bool flyDown = (glfwGetKey(m_Window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS);
+            bool flyUp = false;
+            bool flyDown = false;
 
-            // Jump Trigger (Walk Mode)
-            static bool spaceWasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) {
-                if (!spaceWasPressed && !g_Camera.IsFlyMode()) {
-                    g_Camera.Jump();
-                    spaceWasPressed = true;
+            if (scene && scene->IsPlaying()) {
+                // Live Player Gameplay Movement
+                if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+
+                static bool spaceWasPressed = false;
+                if (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) {
+                    if (!spaceWasPressed && !g_Camera.IsFlyMode()) {
+                        g_Camera.Jump();
+                        spaceWasPressed = true;
+                    }
+                } else {
+                    spaceWasPressed = false;
                 }
-            } else {
-                spaceWasPressed = false;
-            }
 
-            // Update Kinematics, Gravity, and AABB Collision
-            g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime);
+                g_Camera.Update(forwardInput, rightInput, isSprinting, false, false, deltaTime);
+            } else if (g_RightMouseDown) {
+                // Unreal-Style Editor Fly Navigation (Hold RMB + WASD)
+                if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) flyUp = true;
+                if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
+
+                g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime);
+            }
 
             // Day-Night cycle controls
             if (renderer) {
@@ -385,17 +450,16 @@ namespace Hela {
                 return;
             }
 
-            // 100% Pure Fullscreen Viewport by default!
-            m_Editor->SetVisible(false);
-
-            // Start in Play Mode by default for immediate immersive walkaround, while retaining instant Stop / Edit toggle!
-            m_Scene->SetState(SceneState::Play);
-            g_Camera.SetFlyMode(false);
-            g_CursorCaptured = true;
-            glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+            // Launch directly into Pro Unreal Engine 5 Style Editor Workspace!
+            m_Editor->SetVisible(true);
+            m_Scene->SetState(SceneState::Edit);
+            g_Camera.SetFlyMode(true);
+            g_Camera.SetPosition({0.0f, 3.2f, 9.5f});
+            g_CursorCaptured = false;
+            glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 
             m_Running = true;
-            Logger::Log(LogLevel::Success, "HELA Studio Engine Editor & ECS Scene operational! Press [Tab] to toggle UE5 Studio.");
+            Logger::Log(LogLevel::Success, "HELA Studio Engine Pro Workspace operational! Press [▶ PLAY] or Alt+P to test.");
         }
 
         void Run() {
@@ -436,11 +500,17 @@ namespace Hela {
                     m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get(), m_Scene.get());
                     m_Editor->EndFrame();
 
-                    // If user closed editor from UI (e.g. clicked PLAY or Resume Game button):
-                    if (!m_Editor->IsVisible() && !g_CursorCaptured) {
-                        g_CursorCaptured = true;
-                        glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                        g_FirstMouse = true;
+                    // Synchronize mouse cursor capture with scene state & editor visibility
+                    if (m_Scene) {
+                        if (m_Scene->IsPlaying() && !g_CursorCaptured) {
+                            g_CursorCaptured = true;
+                            glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                            g_FirstMouse = true;
+                        } else if (!m_Scene->IsPlaying() && g_CursorCaptured && !g_RightMouseDown) {
+                            g_CursorCaptured = false;
+                            glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                            g_FirstMouse = true;
+                        }
                     }
                 }
 

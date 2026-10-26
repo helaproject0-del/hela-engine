@@ -52,6 +52,20 @@ private:
     int m_FrameTimeIndex = 0;
     float m_AverageFPS = 60.0f;
 
+    // Content Drawer & Console Output Log (Unreal Engine 5 Style)
+    bool m_ShowContentDrawer = true;
+    float m_ContentDrawerHeight = 220.0f;
+    std::string m_ContentBrowserPath = "assets/models";
+
+    struct LogMessage {
+        std::string Level;
+        std::string Text;
+        ImVec4 Color;
+        std::string Time;
+    };
+    std::vector<LogMessage> m_LogMessages;
+    bool m_LogAutoScroll = true;
+
     // Scene Level Serialization & Management
     bool m_ShowSceneDialog = false;
     char m_SceneSaveNameBuf[64] = "my_custom_level.hela";
@@ -63,6 +77,8 @@ private:
     void DrawLeftSidebar(Scene* scene, float deltaTime);
     void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
     void DrawBottomStatusBar(Scene* scene, float deltaTime);
+    void DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime);
+    void DrawViewportToolbar(float vx, float vy, float vw, Camera3D& camera, Scene* scene);
     void DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
 
@@ -76,9 +92,15 @@ public:
     void EndFrame();
     void Shutdown();
 
+    void AddLog(const std::string& level, const std::string& text, const ImVec4& color = ImVec4(0.9f, 0.95f, 1.0f, 1.0f));
+
     void ToggleVisibility() noexcept { m_Visible = !m_Visible; }
     void SetVisible(bool vis) noexcept { m_Visible = vis; }
     [[nodiscard]] bool IsVisible() const noexcept { return m_Visible; }
+
+    [[nodiscard]] bool IsContentDrawerOpen() const noexcept { return m_ShowContentDrawer; }
+    void ToggleContentDrawer() noexcept { m_ShowContentDrawer = !m_ShowContentDrawer; }
+    void SetContentDrawerOpen(bool open) noexcept { m_ShowContentDrawer = open; }
 
     [[nodiscard]] float GetWindStrength() const noexcept { return m_CustomWindStrength; }
     [[nodiscard]] bool AreBraziersLit() const noexcept { return m_BrazierFiresEnabled; }
@@ -87,6 +109,9 @@ public:
     [[nodiscard]] const Gizmo& GetGizmo() const noexcept { return m_Gizmo; }
     [[nodiscard]] uint32_t GetSelectedEntityID() const noexcept { return m_SelectedEntityID; }
     void SetSelectedEntityID(uint32_t id) noexcept { m_SelectedEntityID = id; }
+
+    void DuplicateEntity(Scene* scene);
+    void FocusOnEntity(Scene* scene, Camera3D& camera);
 
     void ShowStatusMessage(const std::string& msg) { m_StatusMessage = msg; m_StatusMessageTimer = 3.5f; }
 };
