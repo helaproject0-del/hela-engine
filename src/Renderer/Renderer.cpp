@@ -450,41 +450,41 @@ void main() {
     // 6. Total HDR Radiance
     vec3 color = iblDiffuse + iblSpecular + directSun + localLights + emissive;
 
-    // 7. Real-Time Volumetric God Rays (Light In-Scattering through Shadow Map Far)
+    // 7. Unreal Engine Cinematic Volumetric God Rays (Light Shafts through Mid Cascade Shadow Map)
     vec3 rayVector = FragPos - uViewPos;
     float rayDist = length(rayVector);
     vec3 rayDir = rayVector / max(rayDist, 0.0001);
 
-    float marchDist = min(rayDist, 30.0);
-    float stepSize = marchDist / 16.0;
+    float marchDist = min(rayDist, 26.0);
+    float stepSize = marchDist / 20.0;
     float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
 
     float cosTheta = dot(rayDir, uLightDir);
-    float g = 0.60;
+    float g = 0.72; // Forward Mie scattering for blinding cinematic sun shafts
     float phase = (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5));
 
     vec3 volumetricLight = vec3(0.0);
     float currentDist = stepSize * dither;
 
-    for (int s = 0; s < 16; ++s) {
+    for (int s = 0; s < 20; ++s) {
         vec3 samplePos = uViewPos + rayDir * currentDist;
-        vec4 sampleLightSpace = uLightSpaceMatrixFar * vec4(samplePos, 1.0);
+        vec4 sampleLightSpace = uLightSpaceMatrixMid * vec4(samplePos, 1.0);
         vec3 projCoords = sampleLightSpace.xyz / sampleLightSpace.w * 0.5 + 0.5;
 
         if (projCoords.x >= 0.01 && projCoords.x <= 0.99 &&
             projCoords.y >= 0.01 && projCoords.y <= 0.99 &&
             projCoords.z <= 1.0) {
             
-            float shadowDepth = texture(uShadowMapFar, projCoords.xy).r;
-            if (projCoords.z - 0.0025 < shadowDepth) {
-                float heightDens = exp(-max(samplePos.y + 0.5, 0.0) * 0.22);
+            float shadowDepth = texture(uShadowMapMid, projCoords.xy).r;
+            if (projCoords.z - 0.003 < shadowDepth) {
+                float heightDens = exp(-max(samplePos.y + 0.5, 0.0) * 0.18);
                 volumetricLight += uLightColor * (phase * heightDens * stepSize);
             }
         }
         currentDist += stepSize;
     }
 
-    color += volumetricLight * 0.058;
+    color += volumetricLight * 0.32;
 
     // 8. Unreal Engine Exponential Atmospheric Fog (Crystal-Clear Courtyard with Horizon Falloff)
     float camDist = length(uViewPos - FragPos);

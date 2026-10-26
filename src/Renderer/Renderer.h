@@ -133,9 +133,9 @@ private:
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
 
-    // Celestial Day-Night Atmosphere
-    float m_TimeOfDay = 17.5f; // Starts at scenic Golden Hour Sunset by default!
-    bool m_CycleTime = true;
+    // Celestial Day-Night Atmosphere (Preset at Dramatic Golden Sunset by default)
+    float m_TimeOfDay = 17.2f; // Starts at scenic Golden Hour Sunset with long shadows
+    bool m_CycleTime = false;
     float m_TimeSpeed = 0.35f;
 
     std::unique_ptr<Skybox> m_Skybox;
