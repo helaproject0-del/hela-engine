@@ -13,7 +13,7 @@ struct FoliageVertex {
     Vec3 Position;
     Vec3 Normal;
     Vec3 Color;
-    Vec2 TexCoord; // Y = 0.0 (anchor/root), Y = 1.0 (swaying tip)
+    Vec3 TexCoord; // x: U, y: V (0=root, 1=tip), z: FoliageType (0=Grass, 1=Ivy, 2=Flower, 3=Moss)
 };
 
 class FoliageSystem {

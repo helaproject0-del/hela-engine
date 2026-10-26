@@ -10,7 +10,7 @@ static const char* s_FoliageVertexShader = R"(
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in vec3 aNormal;
 layout (location = 2) in vec3 aColor;
-layout (location = 3) in vec2 aTexCoord;
+layout (location = 3) in vec3 aTexCoord;
 
 uniform mat4 uView;
 uniform mat4 uProjection;
@@ -23,31 +23,53 @@ uniform float uWindStrength;
 out vec3 FragPos;
 out vec3 Normal;
 out vec3 Color;
-out vec2 TexCoord;
+out vec3 TexCoord;
 out vec4 FragPosLightSpace;
 
 void main() {
-    float stiffness = pow(aTexCoord.y, 1.7); // 0.0 at root/anchor, 1.0 at blade tip
+    float type = aTexCoord.z;
+    float stiffness = pow(aTexCoord.y, 1.6); // 0.0 at root/anchor, 1.0 at blade/leaf tip
+    vec3 windOffset = vec3(0.0);
 
-    // Multi-harmonic layered wind waves
-    vec3 windDir = normalize(vec3(0.85, 0.05, 0.52));
-    float wave1 = sin(uTime * 2.2 + aPos.x * 0.42 + aPos.z * 0.38);
-    float wave2 = sin(uTime * 4.6 + aPos.x * 1.65 + aPos.z * 1.85) * 0.35;
-    float wave3 = sin(uTime * 7.8 + aPos.x * 3.80 + aPos.z * 4.10) * 0.15; // High-frequency flutter
-    float gust = (wave1 + wave2 + wave3) * uWindStrength * 0.28 * stiffness;
-    vec3 windOffset = windDir * gust;
+    if (type < 0.5) {
+        // -------------------------------------------------------------
+        // 0: GRASS BLADES (Multi-harmonic wind waves + player interaction)
+        // -------------------------------------------------------------
+        vec3 windDir = normalize(vec3(0.85, 0.05, 0.52));
+        float wave1 = sin(uTime * 2.2 + aPos.x * 0.42 + aPos.z * 0.38);
+        float wave2 = sin(uTime * 4.6 + aPos.x * 1.65 + aPos.z * 1.85) * 0.35;
+        float wave3 = sin(uTime * 7.8 + aPos.x * 3.80 + aPos.z * 4.10) * 0.15;
+        float gust = (wave1 + wave2 + wave3) * uWindStrength * 0.26 * stiffness;
+        windOffset = windDir * gust + aNormal * (stiffness * 0.12);
 
-    // Natural blade arching curvature
-    windOffset += aNormal * (stiffness * 0.14);
-
-    // Interactive Player Bending (Grass bends smoothly away from player's feet)
-    vec2 toPlayer = aPos.xz - uPlayerPos.xz;
-    float distToPlayer = length(toPlayer);
-    float pushRadius = 1.40;
-    if (distToPlayer < pushRadius && distToPlayer > 0.001) {
-        float pushFactor = (1.0 - distToPlayer / pushRadius) * stiffness * 0.70;
-        windOffset.xz += normalize(toPlayer) * pushFactor;
-        windOffset.y -= pushFactor * 0.40; // trampled grass compresses downward
+        // Interactive Player Bending (Grass bends smoothly away from camera/player)
+        vec2 toPlayer = aPos.xz - uPlayerPos.xz;
+        float distToPlayer = length(toPlayer);
+        float pushRadius = 1.35;
+        if (distToPlayer < pushRadius && distToPlayer > 0.001) {
+            float pushFactor = (1.0 - distToPlayer / pushRadius) * stiffness * 0.65;
+            windOffset.xz += normalize(toPlayer) * pushFactor;
+            windOffset.y -= pushFactor * 0.35;
+        }
+    } else if (type < 1.5) {
+        // -------------------------------------------------------------
+        // 1: CLIMBING IVY LEAVES (High-frequency organic flutter on stone)
+        // -------------------------------------------------------------
+        float leafFlutter = sin(uTime * 3.8 + dot(aPos, vec3(5.2, 8.4, 6.1))) * 0.038 * uWindStrength * stiffness;
+        float vineSway = sin(uTime * 1.6 + aPos.y * 1.2) * 0.016 * uWindStrength * stiffness;
+        windOffset = aNormal * leafFlutter + vec3(vineSway, -abs(leafFlutter) * 0.25, vineSway * 0.35);
+    } else if (type < 2.5) {
+        // -------------------------------------------------------------
+        // 2: WILDFLOWER BLOSSOMS (Gentle nodding in the wind)
+        // -------------------------------------------------------------
+        vec3 windDir = normalize(vec3(0.85, 0.05, 0.52));
+        float wave = sin(uTime * 2.4 + aPos.x * 0.8 + aPos.z * 0.8) * 0.10 * uWindStrength * stiffness;
+        windOffset = windDir * wave;
+    } else {
+        // -------------------------------------------------------------
+        // 3: VELVET MOSS PATCHES (Static, clinging to damp stone crevices)
+        // -------------------------------------------------------------
+        windOffset = vec3(0.0);
     }
 
     vec3 animatedPos = aPos + windOffset;
@@ -66,7 +88,7 @@ static const char* s_FoliageFragmentShader = R"(
 in vec3 FragPos;
 in vec3 Normal;
 in vec3 Color;
-in vec2 TexCoord;
+in vec3 TexCoord;
 in vec4 FragPosLightSpace;
 
 layout (location = 0) out vec4 FragColor;
@@ -94,43 +116,93 @@ float CalculateFoliageShadow(vec4 fragPosLightSpace) {
 }
 
 void main() {
-    // Procedural blade taper silhouette (narrows towards blade tip)
-    float bladeHalfWidth = 0.48 * (1.0 - TexCoord.y * 0.88);
-    float distFromCenter = abs(TexCoord.x - 0.5);
-    if (distFromCenter > bladeHalfWidth) discard;
+    float type = TexCoord.z;
+    vec3 baseColor = Color;
+
+    if (type < 0.5) {
+        // -------------------------------------------------------------
+        // 0: GRASS BLADE SILHOUETTE & GRADIENT
+        // -------------------------------------------------------------
+        float bladeHalfWidth = 0.48 * (1.0 - TexCoord.y * 0.88);
+        float distFromCenter = abs(TexCoord.x - 0.5);
+        if (distFromCenter > bladeHalfWidth) discard;
+
+        float contactAO = clamp(TexCoord.y * 1.5 + 0.18, 0.18, 1.0);
+        vec3 rootColor = Color * vec3(0.32, 0.50, 0.22);
+        vec3 tipColor  = Color * vec3(1.25, 1.35, 0.90);
+        baseColor = mix(rootColor, tipColor, TexCoord.y) * contactAO;
+    } else if (type < 1.5) {
+        // -------------------------------------------------------------
+        // 1: CLIMBING IVY LEAF (3-Lobed Hedera Helix leaf silhouette & venation)
+        // -------------------------------------------------------------
+        vec2 p = (TexCoord.xy - vec2(0.5, 0.42)) * 2.0;
+        float r = length(p);
+        float theta = atan(p.y, p.x);
+
+        // 3-lobed classic English Ivy leaf polar equation
+        float lobe = 0.78 + 0.28 * sin(theta * 3.0 + 1.57) - 0.18 * cos(theta * 6.0) - 0.35 * p.y;
+        if (r > lobe || p.y < -0.85) discard;
+
+        // Leaf venation (central rib and lateral veins)
+        float centerVein = 1.0 - smoothstep(0.0, 0.06, abs(p.x));
+        float sideVeins = 1.0 - smoothstep(0.0, 0.05, abs(abs(p.x) - p.y * 0.65));
+        float veins = clamp(centerVein * 0.35 + sideVeins * 0.22, 0.0, 0.5);
+
+        // Rich English Ivy color gradient (Dark forest green center to spring-green margins)
+        vec3 leafCenter = Color * vec3(0.70, 0.85, 0.60);
+        vec3 leafMargin = Color * vec3(1.15, 1.25, 0.85);
+        vec3 veinColor  = vec3(0.85, 0.95, 0.60);
+
+        baseColor = mix(leafCenter, leafMargin, smoothstep(0.3, 0.8, r));
+        baseColor = mix(baseColor, veinColor, veins);
+
+        // Contact shadow against stone wall/column
+        baseColor *= clamp(TexCoord.y * 0.4 + 0.65, 0.65, 1.0);
+    } else if (type < 2.5) {
+        // -------------------------------------------------------------
+        // 2: WILDFLOWER BLOSSOM (5-Petal Star with golden center)
+        // -------------------------------------------------------------
+        vec2 p = (TexCoord.xy - vec2(0.5, 0.5)) * 2.0;
+        float r = length(p);
+        float theta = atan(p.y, p.x);
+
+        float petalR = 0.72 + 0.26 * sin(theta * 5.0);
+        if (r > petalR) discard;
+
+        if (r < 0.28) {
+            baseColor = vec3(1.0, 0.82, 0.12); // Golden pollen center
+        } else {
+            baseColor = Color * mix(vec3(0.85), vec3(1.2), TexCoord.y);
+        }
+    } else {
+        // -------------------------------------------------------------
+        // 3: VELVET MOSS PATCH
+        // -------------------------------------------------------------
+        vec2 p = (TexCoord.xy - vec2(0.5, 0.5)) * 2.0;
+        float r = length(p);
+        float noise = sin(p.x * 12.0) * cos(p.y * 12.0) * 0.15;
+        if (r + noise > 0.90) discard;
+
+        baseColor = Color * vec3(0.75, 1.15, 0.65);
+    }
 
     vec3 N = normalize(Normal);
     vec3 L = normalize(uLightDir);
     vec3 V = normalize(uViewPos - FragPos);
 
-    // Deep Contact Cavity AO near stone ground
-    float contactAO = clamp(TexCoord.y * 1.5 + 0.18, 0.18, 1.0);
-
-    // Two-sided thin foliage lighting
+    // Two-sided thin foliage lighting with back-scattering
     float NdotL = max(dot(N, L), dot(-N, L)) * 0.88 + 0.12;
 
-    // Subsurface Scattering (Backlight Translucency through leaf)
-    float backLight = pow(max(dot(-L, V), 0.0), 3.0) * 0.72;
-    vec3 subsurfaceColor = vec3(0.65, 0.95, 0.28) * uLightColor * backLight;
-
-    // Multi-Tone Color Gradient
-    vec3 rootColor = Color * vec3(0.32, 0.50, 0.22); // Deep rich forest base
-    vec3 tipColor  = Color * vec3(1.25, 1.35, 0.90); // Vibrant sunlit tip
-    vec3 baseColor = mix(rootColor, tipColor, TexCoord.y) * contactAO;
-
-    // If flower blossom (high red or blue channel relative to green), boost vibrant petal radiance
-    if (Color.r > Color.g * 0.85 || Color.b > Color.g * 0.85) {
-        baseColor = Color * mix(vec3(0.6), vec3(1.2), TexCoord.y);
-    }
+    // Subsurface Scattering (Backlight Translucency through leaf chlorophyll)
+    float backLight = pow(max(dot(-L, V), 0.0), 3.0) * 0.65;
+    vec3 subsurfaceColor = vec3(0.60, 0.92, 0.25) * uLightColor * backLight;
 
     float shadow = CalculateFoliageShadow(FragPosLightSpace);
     vec3 direct = baseColor * uLightColor * NdotL * (1.0 - shadow);
-    vec3 ambient = uAmbientColor * baseColor * 1.50;
+    vec3 ambient = uAmbientColor * baseColor * 1.40;
 
-    // Foliage Subsurface Backlight Translucency
-    vec3 finalColor = ambient + direct + subsurfaceColor * (1.0 - shadow * 0.85);
+    vec3 finalColor = ambient + direct + subsurfaceColor * (1.0 - shadow * 0.80);
 
-    // Output pure Linear High-Dynamic Range (HDR) Color and World Normal for SSAO & Post-Processing Composite
     FragColor = vec4(finalColor, 1.0);
     FragNormal = vec4(N * 0.5 + 0.5, 1.0);
 }
@@ -145,65 +217,231 @@ void FoliageSystem::BuildCourtyardFoliage() {
     std::uniform_real_distribution<float> randGreen(0.80f, 1.25f);
     std::uniform_real_distribution<float> rand01(0.0f, 1.0f);
 
-    auto isInsideAltarSteps = [](float x, float z) {
-        // Leave the very upper altar shrine clear, but allow dense growth on the perimeter courtyard
-        return (std::abs(x) < 3.8f && std::abs(z) < 3.8f);
+    // Helper to add a quad
+    auto addQuad = [&](Vec3 p1, Vec3 p2, Vec3 p3, Vec3 p4, Vec3 normal, Vec3 color, float type) {
+        vertices.push_back({p1, normal, color, {0.0f, 0.0f, type}});
+        vertices.push_back({p2, normal, color, {1.0f, 0.0f, type}});
+        vertices.push_back({p3, normal, color, {1.0f, 1.0f, type}});
+
+        vertices.push_back({p1, normal, color, {0.0f, 0.0f, type}});
+        vertices.push_back({p3, normal, color, {1.0f, 1.0f, type}});
+        vertices.push_back({p4, normal, color, {0.0f, 1.0f, type}});
+    };
+
+    // Helper to add an oriented ivy leaf quad clinging to stone
+    auto addIvyLeaf = [&](Vec3 centerPos, Vec3 outwardNormal, float size, Vec3 color, float angleRoll = 0.0f) {
+        Vec3 up = std::abs(outwardNormal.y) < 0.95f ? Vec3(0.0f, 1.0f, 0.0f) : Vec3(1.0f, 0.0f, 0.0f);
+        Vec3 tangent = Vec3::Cross(up, outwardNormal).Normalized();
+        Vec3 bitangent = Vec3::Cross(outwardNormal, tangent).Normalized();
+
+        float c = std::cos(angleRoll);
+        float s = std::sin(angleRoll);
+        Vec3 right = (tangent * c + bitangent * s) * (size * 0.5f);
+        Vec3 forward = (bitangent * c - tangent * s) * (size * 0.5f);
+
+        Vec3 p1 = centerPos - right;
+        Vec3 p2 = centerPos + right;
+        Vec3 p3 = centerPos + right + forward * 2.0f;
+        Vec3 p4 = centerPos - right + forward * 2.0f;
+
+        addQuad(p1, p2, p3, p4, outwardNormal, color, 1.0f);
+    };
+
+    // -------------------------------------------------------------------------
+    // 1. PROCEDURAL CLIMBING IVY (10 COLUMNS, RUINS, ARCHES & WALLS)
+    // -------------------------------------------------------------------------
+
+    // 1a. Classical Columns Ivy (All 10 Columns: 8 Intact Fluted + 2 Ruined Columns!)
+    struct ColumnFoliageDef {
+        Vec3 pos;
+        bool isRuined;
+    };
+    static const ColumnFoliageDef columns[] = {
+        {{-7.0f, -0.5f, -7.0f}, false},
+        {{ 7.0f, -0.5f, -7.0f}, false},
+        {{-7.0f, -0.5f,  7.0f}, false},
+        {{ 7.0f, -0.5f,  7.0f}, false},
+        {{-7.0f, -0.5f,  0.0f}, false},
+        {{ 7.0f, -0.5f,  0.0f}, true }, // Ruined column with fallen drums
+        {{-3.5f, -0.5f, -7.0f}, false},
+        {{ 3.5f, -0.5f, -7.0f}, false},
+        {{-3.5f, -0.5f,  7.0f}, false},
+        {{ 3.5f, -0.5f,  7.0f}, true }  // Ruined column with fallen drums
+    };
+
+    for (const auto& col : columns) {
+        float colRadius = 0.36f; // Column shaft radius
+        float maxY = col.isRuined ? 2.1f : 3.6f;
+
+        // 2-3 spiraling ivy vines per column
+        int vineCount = col.isRuined ? 4 : 3;
+        for (int v = 0; v < vineCount; ++v) {
+            float startAngle = v * (6.28318f / vineCount) + randAngle(rng);
+            float spiralSpeed = 1.8f + rand01(rng) * 0.8f;
+            int leafSteps = col.isRuined ? 28 : 36;
+
+            for (int s = 0; s < leafSteps; ++s) {
+                float t = static_cast<float>(s) / static_cast<float>(leafSteps);
+                float y = col.pos.y + 0.15f + t * (maxY - col.pos.y);
+                float angle = startAngle + t * spiralSpeed * 3.14159f;
+
+                Vec3 norm = {std::cos(angle), 0.0f, std::sin(angle)};
+                Vec3 leafPos = {col.pos.x + norm.x * colRadius, y, col.pos.z + norm.z * colRadius};
+
+                float leafSize = 0.28f + rand01(rng) * 0.12f;
+                float g = randGreen(rng);
+                Vec3 ivyCol = {0.18f * g, 0.58f * g, 0.14f * g};
+                float roll = (rand01(rng) - 0.5f) * 0.8f;
+
+                addIvyLeaf(leafPos, norm, leafSize, ivyCol, roll);
+
+                // Secondary cluster leaf
+                if (rand01(rng) > 0.45f) {
+                    Vec3 offPos = leafPos + Vec3(norm.z * 0.12f, (rand01(rng) - 0.5f) * 0.12f, -norm.x * 0.12f);
+                    addIvyLeaf(offPos, norm, leafSize * 0.85f, ivyCol * 0.95f, roll + 0.5f);
+                }
+            }
+        }
+
+        // Ruined columns get dense cascading ivy cap covering fractured tops & fallen drums
+        if (col.isRuined) {
+            // Overhanging ivy draped over the fractured break
+            for (int k = 0; k < 22; ++k) {
+                float ang = k * (6.28318f / 22.0f);
+                float r = colRadius * (0.85f + rand01(rng) * 0.35f);
+                Vec3 topPos = {col.pos.x + std::cos(ang) * r, maxY - 0.05f + (rand01(rng) - 0.5f) * 0.15f, col.pos.z + std::sin(ang) * r};
+                Vec3 norm = {std::cos(ang) * 0.7f, 0.7f, std::sin(ang) * 0.7f};
+                Vec3 ivyCol = {0.15f, 0.52f, 0.12f};
+                addIvyLeaf(topPos, norm.Normalized(), 0.35f, ivyCol, randAngle(rng));
+            }
+
+            // Ivy creeping over fallen stone drums on ground
+            static const Vec2 drumOffsets[] = {
+                {0.95f, 0.45f},
+                {-0.85f, 0.75f}
+            };
+            for (const auto& dOff : drumOffsets) {
+                Vec3 drumCenter = {col.pos.x + dOff.x, -0.25f, col.pos.z + dOff.y};
+                for (int d = 0; d < 12; ++d) {
+                    float dAng = d * (6.28318f / 12.0f);
+                    Vec3 dNorm = {std::cos(dAng), 0.4f, std::sin(dAng)};
+                    Vec3 dPos = drumCenter + Vec3(std::cos(dAng) * 0.45f, 0.15f + (rand01(rng) - 0.5f) * 0.12f, std::sin(dAng) * 0.45f);
+                    addIvyLeaf(dPos, dNorm.Normalized(), 0.32f, {0.16f, 0.50f, 0.13f}, randAngle(rng));
+                }
+            }
+        }
+    }
+
+    // 1b. Monumental Roman Triumphal Archways Ivy
+    // South Grand Entrance Arch (Z = 11.5m, Left Pier x = -2.45, Right Pier x = +2.45)
+    static const Vec3 archPierPositions[] = {
+        {-2.45f, -0.45f, 11.5f}, // South Arch Left Pier
+        { 2.45f, -0.45f, 11.5f}, // South Arch Right Pier
+        {-2.08f, -0.45f, -7.0f}, // North Arch Left Pier
+        { 2.08f, -0.45f, -7.0f}  // North Arch Right Pier
+    };
+
+    for (const auto& pier : archPierPositions) {
+        // Climbing ivy scaling pier corners
+        for (int side = 0; side < 2; ++side) {
+            Vec3 faceNorm = (side == 0) ? Vec3(0.0f, 0.0f, pier.z > 0 ? -1.0f : 1.0f) : Vec3(pier.x > 0 ? -1.0f : 1.0f, 0.0f, 0.0f);
+            for (int step = 0; step < 26; ++step) {
+                float y = pier.y + 0.2f + (step / 26.0f) * 4.2f;
+                float offsetSide = (rand01(rng) - 0.5f) * 0.65f;
+                Vec3 leafPos = pier + faceNorm * 0.75f + Vec3(0.0f, y - pier.y, 0.0f);
+                if (std::abs(faceNorm.x) > 0.5f) leafPos.z += offsetSide;
+                else leafPos.x += offsetSide;
+
+                float leafSize = 0.32f + rand01(rng) * 0.10f;
+                Vec3 ivyCol = {0.15f, 0.54f, 0.12f};
+                addIvyLeaf(leafPos, faceNorm, leafSize, ivyCol, randAngle(rng));
+            }
+        }
+    }
+
+    // 1c. Weathered Ancient Ruined Perimeter Walls Ivy
+    // East wall (x = 13.5m) and West wall (x = -13.5m)
+    for (float z = -12.0f; z <= 12.0f; z += 0.85f) {
+        if (std::abs(z) < 1.0f) continue;
+        float wallH = 1.2f + std::abs(std::sin(z * 0.5f)) * 1.5f;
+
+        // East wall inward-facing ivy
+        for (float y = -0.35f; y < wallH; y += 0.40f) {
+            if (rand01(rng) > 0.40f) {
+                Vec3 p = {13.45f, y, z + (rand01(rng) - 0.5f) * 0.35f};
+                addIvyLeaf(p, {-1.0f, 0.0f, 0.0f}, 0.35f, {0.14f, 0.48f, 0.11f}, randAngle(rng));
+            }
+        }
+        // West wall inward-facing ivy
+        for (float y = -0.35f; y < wallH; y += 0.40f) {
+            if (rand01(rng) > 0.40f) {
+                Vec3 p = {-13.45f, y, z + (rand01(rng) - 0.5f) * 0.35f};
+                addIvyLeaf(p, {1.0f, 0.0f, 0.0f}, 0.35f, {0.14f, 0.48f, 0.11f}, randAngle(rng));
+            }
+        }
+    }
+
+    // North ruined wall (z = -13.5m)
+    for (float x = -10.0f; x <= 10.0f; x += 0.85f) {
+        float wallH = 1.0f + std::abs(std::cos(x * 0.45f)) * 1.6f;
+        for (float y = -0.35f; y < wallH; y += 0.40f) {
+            if (rand01(rng) > 0.40f) {
+                Vec3 p = {x + (rand01(rng) - 0.5f) * 0.35f, y, -13.45f};
+                addIvyLeaf(p, {0.0f, 0.0f, 1.0f}, 0.35f, {0.14f, 0.48f, 0.11f}, randAngle(rng));
+            }
+        }
+    }
+
+    // 1d. Statue Pedestals & Altar Step Ivy & Moss
+    static const Vec3 pedestalPositions[] = {
+        {-4.8f, -0.5f, 3.5f},
+        { 4.8f, -0.5f, 3.5f}
+    };
+    for (const auto& ped : pedestalPositions) {
+        for (int p = 0; p < 18; ++p) {
+            float ang = p * (6.28318f / 18.0f);
+            float y = ped.y + 0.15f + rand01(rng) * 0.85f;
+            Vec3 norm = {std::cos(ang), 0.0f, std::sin(ang)};
+            Vec3 pos = ped + norm * 0.72f + Vec3(0.0f, y - ped.y, 0.0f);
+            addIvyLeaf(pos, norm, 0.28f, {0.17f, 0.55f, 0.13f}, randAngle(rng));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. DENSE COURTYARD MEADOW TURF (3,200 3-Blade Star Tufts)
+    // -------------------------------------------------------------------------
+    auto isInsideAltarShrine = [](float x, float z) {
+        return (std::abs(x) < 2.2f && std::abs(z) < 2.2f);
     };
 
     auto isInsideColumnShaft = [](float x, float z) {
-        static const Vec3 pillars[] = {
+        static const Vec3 cols[] = {
             {-7.0f, 0, -7.0f}, { 7.0f, 0, -7.0f}, {-7.0f, 0,  7.0f}, { 7.0f, 0,  7.0f},
-            {-7.0f, 0,  0.0f}, { 7.0f, 0,  0.0f}, { 0.0f, 0, -7.0f}, { 0.0f, 0,  7.0f}
+            {-7.0f, 0,  0.0f}, { 7.0f, 0,  0.0f}, {-3.5f, 0, -7.0f}, { 3.5f, 0, -7.0f},
+            {-3.5f, 0,  7.0f}, { 3.5f, 0,  7.0f}
         };
-        for (const auto& p : pillars) {
-            if (std::abs(x - p.x) < 0.50f && std::abs(z - p.z) < 0.50f) return true;
+        for (const auto& c : cols) {
+            if (std::abs(x - c.x) < 0.45f && std::abs(z - c.z) < 0.45f) return true;
         }
         return false;
     };
 
-    auto isInsideBrazier = [](float x, float z) {
-        static const Vec3 braziers[] = {
-            {-3.6f, 0, -3.6f}, { 3.6f, 0, -3.6f}, {-3.6f, 0,  3.6f}, { 3.6f, 0,  3.6f}
-        };
-        for (const auto& b : braziers) {
-            if (std::abs(x - b.x) < 0.45f && std::abs(z - b.z) < 0.45f) return true;
-        }
-        return false;
-    };
-
-    // Helper to add a vertical grass blade quad
-    auto addQuad = [&](Vec3 p1, Vec3 p2, Vec3 p3, Vec3 p4, Vec3 normal, Vec3 color) {
-        vertices.push_back({p1, normal, color, {0.0f, 0.0f}});
-        vertices.push_back({p2, normal, color, {1.0f, 0.0f}});
-        vertices.push_back({p3, normal, color, {1.0f, 1.0f}});
-
-        vertices.push_back({p1, normal, color, {0.0f, 0.0f}});
-        vertices.push_back({p3, normal, color, {1.0f, 1.0f}});
-        vertices.push_back({p4, normal, color, {0.0f, 1.0f}});
-    };
-
-    // -------------------------------------------------------------------------
-    // 1. DENSE COURTYARD MEADOW TURF (2,800 3-Blade Star Tufts)
-    // -------------------------------------------------------------------------
     int tuftCount = 0;
-    while (tuftCount < 2800) {
+    while (tuftCount < 3200) {
         float x = randCoord(rng);
         float z = randCoord(rng);
 
-        if (isInsideAltarSteps(x, z) || isInsideColumnShaft(x, z) || isInsideBrazier(x, z)) continue;
+        if (isInsideAltarShrine(x, z) || isInsideColumnShaft(x, z)) continue;
 
-        // Natural Organic Clustering Noise (Grass grows in thick meadows & carpets)
+        // Natural organic clustering noise (meadows, paths, stone margins)
         float clusterVal = std::sin(x * 0.38f) * std::cos(z * 0.38f) +
                            std::sin(x * 0.85f + z * 0.65f) * 0.40f;
-        // Bias towards courtyard edges, plinths, and altar base
         float distFromCenter = std::sqrt(x * x + z * z);
-        float edgeBias = (distFromCenter > 4.5f) ? 0.35f : -0.15f;
+        float edgeBias = (distFromCenter > 4.2f) ? 0.35f : -0.15f;
 
-        if ((clusterVal + edgeBias) < -0.35f && rand01(rng) > 0.20f) {
-            continue; // Leave occasional natural footpaths
-        }
+        if ((clusterVal + edgeBias) < -0.32f && rand01(rng) > 0.22f) continue;
 
-        float groundY = -0.49f; // Flagstone surface
+        float groundY = -0.49f;
         float h = randScale(rng);
         float w = h * 0.80f;
         float baseAngle = randAngle(rng);
@@ -211,46 +449,44 @@ void FoliageSystem::BuildCourtyardFoliage() {
         float gVar = randGreen(rng);
         Vec3 grassColor = {0.24f * gVar, 0.72f * gVar, 0.16f * gVar};
 
-        // 3-Blade Star: 3 intersecting vertical planes at 0, 60, and 120 degrees for true 360-degree lush volume!
+        // 3-Blade Star: 3 intersecting vertical planes at 0, 60, and 120 degrees
         for (int q = 0; q < 3; ++q) {
             float angle = baseAngle + q * (3.14159f / 3.0f);
             float dx = std::cos(angle) * (w * 0.5f);
             float dz = std::sin(angle) * (w * 0.5f);
             Vec3 normal = {-std::sin(angle), 0.0f, std::cos(angle)};
 
-            // Outward blade arching
             float curveDx = dx * 1.35f;
             float curveDz = dz * 1.35f;
 
-            Vec3 p1 = {x - dx, groundY,     z - dz};       // Bottom-Left (Anchor)
-            Vec3 p2 = {x + dx, groundY,     z + dz};       // Bottom-Right (Anchor)
-            Vec3 p3 = {x + curveDx, groundY + h, z + curveDz}; // Top-Right (Swaying Arch)
-            Vec3 p4 = {x - curveDx, groundY + h, z - curveDz}; // Top-Left (Swaying Arch)
+            Vec3 p1 = {x - dx, groundY,     z - dz};
+            Vec3 p2 = {x + dx, groundY,     z + dz};
+            Vec3 p3 = {x + curveDx, groundY + h, z + curveDz};
+            Vec3 p4 = {x - curveDx, groundY + h, z - curveDz};
 
-            addQuad(p1, p2, p3, p4, normal, grassColor);
+            addQuad(p1, p2, p3, p4, normal, grassColor, 0.0f);
         }
         tuftCount++;
     }
 
     // -------------------------------------------------------------------------
-    // 2. TALL OVERGROWN WILD REEDS / HIGH STALKS (600 Tufts)
+    // 3. TALL WILD REEDS & ALCOVE STALKS (700 Tufts)
     // -------------------------------------------------------------------------
-    // Hugging retaining walls, column plinths, and outer corners
     int reedCount = 0;
-    while (reedCount < 600) {
+    while (reedCount < 700) {
         float x = randCoord(rng);
         float z = randCoord(rng);
 
-        if (isInsideAltarSteps(x, z) || isInsideColumnShaft(x, z)) continue;
+        if (isInsideAltarShrine(x, z) || isInsideColumnShaft(x, z)) continue;
 
         float distFromCenter = std::sqrt(x * x + z * z);
-        bool nearWall = (std::abs(x) > 9.5f || std::abs(z) > 9.5f);
-        bool nearAltarEdge = (distFromCenter >= 4.6f && distFromCenter <= 6.5f);
+        bool nearWall = (std::abs(x) > 9.0f || std::abs(z) > 9.0f);
+        bool nearAltarEdge = (distFromCenter >= 4.2f && distFromCenter <= 6.5f);
 
-        if (!nearWall && !nearAltarEdge && rand01(rng) > 0.12f) continue;
+        if (!nearWall && !nearAltarEdge && rand01(rng) > 0.15f) continue;
 
         float groundY = -0.49f;
-        float h = randScale(rng) * 1.45f + 0.35f; // 0.95m - 1.45m tall reeds!
+        float h = randScale(rng) * 1.45f + 0.35f;
         float w = h * 0.45f;
         float baseAngle = randAngle(rng);
 
@@ -268,13 +504,13 @@ void FoliageSystem::BuildCourtyardFoliage() {
             Vec3 p3 = {x + dx * 1.25f, groundY + h, z + dz * 1.25f};
             Vec3 p4 = {x - dx * 1.25f, groundY + h, z - dz * 1.25f};
 
-            addQuad(p1, p2, p3, p4, normal, reedColor);
+            addQuad(p1, p2, p3, p4, normal, reedColor, 0.0f);
         }
         reedCount++;
     }
 
     // -------------------------------------------------------------------------
-    // 3. ANCIENT WILDFLOWERS (450 Blossom Clusters)
+    // 4. ANCIENT WILDFLOWERS (550 Blossoms)
     // -------------------------------------------------------------------------
     static const Vec3 flowerPalette[] = {
         {1.0f,  0.82f, 0.12f}, // Golden Temple Marigold
@@ -285,11 +521,11 @@ void FoliageSystem::BuildCourtyardFoliage() {
     };
 
     int flowerCount = 0;
-    while (flowerCount < 450) {
+    while (flowerCount < 550) {
         float x = randCoord(rng);
         float z = randCoord(rng);
 
-        if (isInsideAltarSteps(x, z) || isInsideColumnShaft(x, z) || isInsideBrazier(x, z)) continue;
+        if (isInsideAltarShrine(x, z) || isInsideColumnShaft(x, z)) continue;
 
         float groundY = -0.49f;
         float h = randScale(rng) * 0.70f + 0.20f;
@@ -299,7 +535,6 @@ void FoliageSystem::BuildCourtyardFoliage() {
         int paletteIdx = static_cast<int>(rand01(rng) * 4.99f);
         Vec3 petalColor = flowerPalette[paletteIdx];
 
-        // 2-quad cross with vibrant blossom color
         for (int q = 0; q < 2; ++q) {
             float angle = baseAngle + q * (3.14159f * 0.5f);
             float dx = std::cos(angle) * (w * 0.5f);
@@ -311,72 +546,34 @@ void FoliageSystem::BuildCourtyardFoliage() {
             Vec3 p3 = {x + dx, groundY + h, z + dz};
             Vec3 p4 = {x - dx, groundY + h, z - dz};
 
-            addQuad(p1, p2, p3, p4, normal, petalColor);
+            addQuad(p1, p2, p3, p4, normal, petalColor, 2.0f);
         }
         flowerCount++;
     }
 
     // -------------------------------------------------------------------------
-    // 4. DENSE CREEPING IVY ON WALLS & MARBLE COLUMNS (750 Ivy Leaf Sheets)
+    // 5. VELVET MOSS PATCHES IN CRACKS & STONE CREVICES (400 Patches)
     // -------------------------------------------------------------------------
-    // Ivy on Perimeter Walls (Cascading from top of walls to ground)
-    for (float wx = -13.0f; wx <= 13.0f; wx += 0.55f) {
-        if (std::abs(wx) < 2.5f) continue; // Entrance opening
+    for (int m = 0; m < 400; ++m) {
+        float x = randCoord(rng);
+        float z = randCoord(rng);
+        if (isInsideAltarShrine(x, z)) continue;
 
-        float ivyHeight = randScale(rng) * 0.85f + 0.35f;
-        Vec3 ivyCol = {0.16f, 0.52f, 0.12f};
+        float groundY = -0.485f;
+        float size = 0.40f + rand01(rng) * 0.35f;
+        float angle = randAngle(rng);
 
-        // North wall
-        Vec3 n1 = {wx - 0.30f, -0.48f, -13.48f};
-        Vec3 n2 = {wx + 0.30f, -0.48f, -13.48f};
-        Vec3 n3 = {wx + 0.30f, -0.48f + ivyHeight, -13.48f};
-        Vec3 n4 = {wx - 0.30f, -0.48f + ivyHeight, -13.48f};
-        addQuad(n1, n2, n3, n4, {0.0f, 0.0f, 1.0f}, ivyCol);
+        float dx = std::cos(angle) * size;
+        float dz = std::sin(angle) * size;
+        Vec3 normal = {0.0f, 1.0f, 0.0f};
+        Vec3 mossColor = {0.18f, 0.65f, 0.12f};
 
-        // East wall
-        Vec3 e1 = {13.48f, -0.48f, wx - 0.30f};
-        Vec3 e2 = {13.48f, -0.48f, wx + 0.30f};
-        Vec3 e3 = {13.48f, -0.48f + ivyHeight, wx + 0.30f};
-        Vec3 e4 = {13.48f, -0.48f + ivyHeight, wx - 0.30f};
-        addQuad(e1, e2, e3, e4, {-1.0f, 0.0f, 0.0f}, ivyCol);
+        Vec3 p1 = {x - dx, groundY, z - dz};
+        Vec3 p2 = {x + dz, groundY, z - dx};
+        Vec3 p3 = {x + dx, groundY, z + dz};
+        Vec3 p4 = {x - dz, groundY, z + dx};
 
-        // West wall
-        Vec3 w1 = {-13.48f, -0.48f, wx + 0.30f};
-        Vec3 w2 = {-13.48f, -0.48f, wx - 0.30f};
-        Vec3 w3 = {-13.48f, -0.48f + ivyHeight, wx - 0.30f};
-        Vec3 w4 = {-13.48f, -0.48f + ivyHeight, wx + 0.30f};
-        addQuad(w1, w2, w3, w4, {1.0f, 0.0f, 0.0f}, ivyCol);
-    }
-
-    // Dense Ivy Climbing HIGH up the 8 Imperial Marble Columns (Up to 3.2 meters!)
-    static const Vec3 pillars[] = {
-        {-7.0f, 0, -7.0f}, { 7.0f, 0, -7.0f}, {-7.0f, 0,  7.0f}, { 7.0f, 0,  7.0f},
-        {-7.0f, 0,  0.0f}, { 7.0f, 0,  0.0f}, { 0.0f, 0, -7.0f}, { 0.0f, 0,  7.0f}
-    };
-
-    for (const auto& pil : pillars) {
-        // Multi-tier climbing ivy
-        for (int tier = 0; tier < 3; ++tier) {
-            float baseY = -0.45f + tier * 0.95f;
-            for (int a = 0; a < 6; ++a) {
-                float ang = a * (3.14159f / 3.0f) + tier * 0.45f;
-                float px = pil.x + std::cos(ang) * 0.52f;
-                float pz = pil.z + std::sin(ang) * 0.52f;
-                float ivyH = 0.85f;
-                Vec3 colNormal = {std::cos(ang), 0.0f, std::sin(ang)};
-                Vec3 ivyCol = {0.18f + tier * 0.04f, 0.56f + tier * 0.03f, 0.14f};
-
-                float w = 0.45f;
-                float dx = -std::sin(ang) * (w * 0.5f);
-                float dz =  std::cos(ang) * (w * 0.5f);
-
-                Vec3 c1 = {px - dx, baseY,        pz - dz};
-                Vec3 c2 = {px + dx, baseY,        pz + dz};
-                Vec3 c3 = {px + dx, baseY + ivyH, pz + dz};
-                Vec3 c4 = {px - dx, baseY + ivyH, pz - dz};
-                addQuad(c1, c2, c3, c4, colNormal, ivyCol);
-            }
-        }
+        addQuad(p1, p2, p3, p4, normal, mossColor, 3.0f);
     }
 
     m_VertexCount = static_cast<int>(vertices.size());
@@ -400,9 +597,9 @@ void FoliageSystem::BuildCourtyardFoliage() {
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(FoliageVertex), (void*)offsetof(FoliageVertex, Color));
 
-    // TexCoord (location = 3)
+    // TexCoord (location = 3: x=U, y=V, z=Type)
     glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(FoliageVertex), (void*)offsetof(FoliageVertex, TexCoord));
+    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(FoliageVertex), (void*)offsetof(FoliageVertex, TexCoord));
 
     glBindVertexArray(0);
 }
@@ -450,7 +647,8 @@ bool FoliageSystem::Initialize() {
 
     BuildCourtyardFoliage();
 
-    std::cout << "[HELA OK] Ultra-Dense Foliage System Initialized (" << m_VertexCount / 3 << " triangles: Lush Turf, Tall Reeds, Wildflowers & Ivy)!" << std::endl;
+    std::cout << "[HELA OK] Ultra-Dense Procedural Ivy & Foliage Initialized ("
+              << m_VertexCount / 3 << " Triangles: Climbing Ivy, Meadow Turf, Reeds, Wildflowers & Velvet Moss)!" << std::endl;
     return true;
 }
 
@@ -463,7 +661,6 @@ void FoliageSystem::Render(const Camera3D& camera, const Mat4& view, const Mat4&
                            const Vec3& lightDir, const Vec3& lightColor, const Vec3& ambientColor) {
     if (m_VertexCount == 0) return;
 
-    // Foliage is double-sided
     glDisable(GL_CULL_FACE);
 
     glUseProgram(m_ShaderProgram);
