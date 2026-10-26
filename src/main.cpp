@@ -21,6 +21,7 @@
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
 #include "RHI/RHIManager.h"
+#include "Vendor/stb_image.h"
 
 namespace Hela {
 
@@ -128,6 +129,18 @@ namespace Hela {
             // Setup Mouse Cursor Mode (Normal on boot for Pro Editor)
             glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
             glfwSetCursorPosCallback(m_Window, MouseCallback);
+
+            // Set Window & Taskbar Icon to Official Hela Lion Logo
+            int iconW = 0, iconH = 0, iconChannels = 0;
+            unsigned char* iconPixels = stbi_load("assets/branding/hela_icon_64.png", &iconW, &iconH, &iconChannels, 4);
+            if (iconPixels) {
+                GLFWimage iconImage;
+                iconImage.width = iconW;
+                iconImage.height = iconH;
+                iconImage.pixels = iconPixels;
+                glfwSetWindowIcon(m_Window, 1, &iconImage);
+                stbi_image_free(iconPixels);
+            }
 
             if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
                 Logger::Log(LogLevel::Error, "Failed to initialize GLAD OpenGL loader!");

@@ -5,6 +5,7 @@
 #include <memory>
 #include "../Renderer/Renderer.h"
 #include "../Renderer/Camera.h"
+#include "../Renderer/Texture.h"
 #include "Gizmo.h"
 #include "../Asset/PolyHavenBridge.h"
 #include "../AI/GeminiBlueprintSystem.h"
@@ -103,6 +104,9 @@ private:
     char m_SceneSaveNameBuf[64] = "my_custom_level.hela";
     std::string m_StatusMessage = "";
     float m_StatusMessageTimer = 0.0f;
+
+    // Engine Branding & Logo
+    std::shared_ptr<Texture2D> m_LogoTexture;
 
     // Modern High-DPI Fonts (Godot & Unreal Studio Standard)
     ImFont* m_FontRegular = nullptr;

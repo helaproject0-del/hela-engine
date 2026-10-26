@@ -22,32 +22,32 @@ void EditorLayer::ApplyGodotStudioTheme() {
     ImVec4* colors = style.Colors;
 
     // -------------------------------------------------------------------------
-    // UNREAL ENGINE 5.5 STUDIO PRO OBSIDIAN CHARCOAL PALETTE
+    // HELA STUDIO MONOCHROME OBSIDIAN PALETTE (Dark Black, Charcoal Gray, Crisp Pure White)
     // -------------------------------------------------------------------------
-    const ImVec4 c_CanvasBg        = ImVec4(0.065f, 0.070f, 0.082f, 1.00f); // #101114 (UE5 Deep Canvas Void)
-    const ImVec4 c_SurfaceBg       = ImVec4(0.095f, 0.100f, 0.115f, 1.00f); // #181A1D (UE5 Docked Panels)
-    const ImVec4 c_ElevatedBg      = ImVec4(0.125f, 0.132f, 0.150f, 1.00f); // #202226 (UE5 Details Cards)
-    const ImVec4 c_HeaderBg        = ImVec4(0.080f, 0.085f, 0.098f, 1.00f); // #141619 (UE5 Toolbar Strip)
-    const ImVec4 c_InputBg         = ImVec4(0.075f, 0.080f, 0.092f, 1.00f); // #131417 (UE5 Inset Input Well)
-    const ImVec4 c_InputHovered    = ImVec4(0.110f, 0.118f, 0.135f, 1.00f); // #1C1E22
-    const ImVec4 c_InputActive     = ImVec4(0.140f, 0.150f, 0.175f, 1.00f); // #24262D
+    const ImVec4 c_CanvasBg        = ImVec4(0.038f, 0.040f, 0.046f, 1.00f); // #0A0A0C (Pure Deep Obsidian Void)
+    const ImVec4 c_SurfaceBg       = ImVec4(0.065f, 0.068f, 0.076f, 1.00f); // #111113 (Matte Docked Surface Charcoal)
+    const ImVec4 c_ElevatedBg      = ImVec4(0.092f, 0.096f, 0.108f, 1.00f); // #17181B (Card & Panel Surface)
+    const ImVec4 c_HeaderBg        = ImVec4(0.048f, 0.050f, 0.058f, 1.00f); // #0C0D0F (Header & Menu Bar)
+    const ImVec4 c_InputBg         = ImVec4(0.042f, 0.044f, 0.050f, 1.00f); // #0B0B0D (Deep Inset Input Well)
+    const ImVec4 c_InputHovered    = ImVec4(0.120f, 0.125f, 0.138f, 1.00f); // #1F2023 (Input Hover)
+    const ImVec4 c_InputActive     = ImVec4(0.160f, 0.168f, 0.185f, 1.00f); // #292B2F (Input Active)
 
-    // Unreal Engine 5 Iconic Electric Blue Accent (#0E86E0)
-    const ImVec4 c_AccentBlue      = ImVec4(0.055f, 0.525f, 0.880f, 1.00f); // #0E86E0 (UE5 Accent)
-    const ImVec4 c_AccentHovered   = ImVec4(0.150f, 0.620f, 0.980f, 1.00f); // #269EFA (Hover)
-    const ImVec4 c_AccentActive    = ImVec4(0.035f, 0.420f, 0.780f, 1.00f); // #096BC7 (Active Press)
-    const ImVec4 c_AccentMuted     = ImVec4(0.055f, 0.525f, 0.880f, 0.20f); // Selection Wash
+    // Monochrome Titanium / Platinum White Accents
+    const ImVec4 c_AccentWhite     = ImVec4(0.970f, 0.975f, 0.985f, 1.00f); // #F7F8FB (Titanium Pure White)
+    const ImVec4 c_AccentHovered   = ImVec4(0.820f, 0.835f, 0.865f, 1.00f); // #D1D5DC (Silver Gray Hover)
+    const ImVec4 c_AccentActive    = ImVec4(1.000f, 1.000f, 1.000f, 1.00f); // #FFFFFF (Crisp White Active)
+    const ImVec4 c_AccentMuted     = ImVec4(0.960f, 0.970f, 0.985f, 0.10f); // Subtle White Frosted Glass Wash
 
-    // Crisp Architectural 1px Borders & Typography
-    const ImVec4 c_TextPrimary     = ImVec4(0.920f, 0.935f, 0.955f, 1.00f); // #EBEFF4 (Crisp High-Contrast White)
-    const ImVec4 c_TextSecondary   = ImVec4(0.530f, 0.560f, 0.620f, 1.00f); // #878F9E (Slate Labels)
-    const ImVec4 c_BorderSubtle    = ImVec4(0.165f, 0.175f, 0.200f, 0.90f); // #2A2C33 (Razor-sharp 1px border)
+    // Crisp Architectural 1px Borders & High-Contrast Typography
+    const ImVec4 c_TextPrimary     = ImVec4(0.985f, 0.990f, 1.000f, 1.00f); // #FCFCFF (Ultra-Crisp Pure White)
+    const ImVec4 c_TextSecondary   = ImVec4(0.640f, 0.670f, 0.720f, 1.00f); // #A3ABB8 (High-Legibility Cool Gray)
+    const ImVec4 c_BorderSubtle    = ImVec4(0.155f, 0.165f, 0.185f, 0.95f); // #272A2F (Razor-sharp 1px dark gray border)
 
     colors[ImGuiCol_Text]                  = c_TextPrimary;
     colors[ImGuiCol_TextDisabled]          = c_TextSecondary;
     colors[ImGuiCol_WindowBg]              = c_SurfaceBg;
     colors[ImGuiCol_ChildBg]               = c_ElevatedBg;
-    colors[ImGuiCol_PopupBg]               = ImVec4(0.085f, 0.090f, 0.105f, 0.98f);
+    colors[ImGuiCol_PopupBg]               = ImVec4(0.060f, 0.063f, 0.072f, 0.98f);
     colors[ImGuiCol_Border]                = c_BorderSubtle;
     colors[ImGuiCol_BorderShadow]          = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
 
@@ -58,51 +58,51 @@ void EditorLayer::ApplyGodotStudioTheme() {
 
     // Title & Header Bars
     colors[ImGuiCol_TitleBg]               = c_HeaderBg;
-    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.095f, 0.100f, 0.115f, 1.00f);
-    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.065f, 0.070f, 0.082f, 0.80f);
+    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.070f, 0.074f, 0.084f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.048f, 0.050f, 0.058f, 0.85f);
     colors[ImGuiCol_MenuBarBg]             = c_HeaderBg;
 
     // Scrollbar (Slim modern rounded pill)
     colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.22f, 0.24f, 0.28f, 0.65f);
-    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.32f, 0.35f, 0.40f, 0.85f);
-    colors[ImGuiCol_ScrollbarGrabActive]   = c_AccentBlue;
+    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.20f, 0.21f, 0.24f, 0.70f);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.32f, 0.34f, 0.38f, 0.90f);
+    colors[ImGuiCol_ScrollbarGrabActive]   = c_AccentWhite;
 
     // CheckMarks & Sliders
-    colors[ImGuiCol_CheckMark]             = c_AccentBlue;
-    colors[ImGuiCol_SliderGrab]            = c_AccentBlue;
-    colors[ImGuiCol_SliderGrabActive]      = c_AccentHovered;
+    colors[ImGuiCol_CheckMark]             = c_AccentWhite;
+    colors[ImGuiCol_SliderGrab]            = ImVec4(0.68f, 0.71f, 0.76f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive]      = c_AccentWhite;
 
-    // Buttons
-    colors[ImGuiCol_Button]                = ImVec4(0.135f, 0.145f, 0.170f, 1.00f);
-    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.175f, 0.190f, 0.225f, 1.00f);
-    colors[ImGuiCol_ButtonActive]          = c_AccentBlue;
+    // Buttons (Matte Dark Graphite with Crisp 1px border and Silver/White hover)
+    colors[ImGuiCol_Button]                = ImVec4(0.115f, 0.120f, 0.134f, 1.00f); // #1D1E22
+    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.180f, 0.190f, 0.210f, 1.00f); // #2E3036
+    colors[ImGuiCol_ButtonActive]          = ImVec4(0.270f, 0.285f, 0.315f, 1.00f); // #454950
 
     // Headers & Tree Selectables
-    colors[ImGuiCol_Header]                = ImVec4(0.135f, 0.150f, 0.180f, 0.80f);
-    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.175f, 0.195f, 0.235f, 0.90f);
+    colors[ImGuiCol_Header]                = ImVec4(0.120f, 0.128f, 0.144f, 0.80f);
+    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.175f, 0.185f, 0.208f, 0.90f);
     colors[ImGuiCol_HeaderActive]          = c_AccentMuted;
 
     // Separators
     colors[ImGuiCol_Separator]             = c_BorderSubtle;
     colors[ImGuiCol_SeparatorHovered]      = c_AccentHovered;
-    colors[ImGuiCol_SeparatorActive]       = c_AccentBlue;
+    colors[ImGuiCol_SeparatorActive]       = c_AccentWhite;
 
-    // Tabs (Unreal Engine 5 docked tab style)
-    colors[ImGuiCol_Tab]                   = ImVec4(0.080f, 0.085f, 0.100f, 1.00f);
-    colors[ImGuiCol_TabHovered]            = ImVec4(0.145f, 0.160f, 0.190f, 0.95f);
+    // Tabs (Sleek docked tab style with crisp active white indicator)
+    colors[ImGuiCol_Tab]                   = ImVec4(0.052f, 0.055f, 0.062f, 1.00f);
+    colors[ImGuiCol_TabHovered]            = ImVec4(0.125f, 0.132f, 0.148f, 0.95f);
     colors[ImGuiCol_TabActive]             = c_SurfaceBg;
-    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.070f, 0.075f, 0.090f, 1.00f);
-    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.095f, 0.100f, 0.115f, 1.00f);
+    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.045f, 0.048f, 0.054f, 1.00f);
+    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.065f, 0.068f, 0.076f, 1.00f);
 
     // Navigation & Tables
-    colors[ImGuiCol_NavHighlight]          = c_AccentHovered;
-    colors[ImGuiCol_TableHeaderBg]         = ImVec4(0.085f, 0.090f, 0.105f, 1.00f);
+    colors[ImGuiCol_NavHighlight]          = c_AccentWhite;
+    colors[ImGuiCol_TableHeaderBg]         = ImVec4(0.060f, 0.064f, 0.072f, 1.00f);
     colors[ImGuiCol_TableBorderStrong]     = c_BorderSubtle;
-    colors[ImGuiCol_TableBorderLight]      = ImVec4(0.140f, 0.150f, 0.175f, 0.50f);
+    colors[ImGuiCol_TableBorderLight]      = ImVec4(0.125f, 0.132f, 0.148f, 0.50f);
 
     // -------------------------------------------------------------------------
-    // UNREAL ENGINE 5 GEOMETRY: FLUSH DOCKED EDGES, 4px CRISP SQUIRCLES
+    // ARCHITECTURAL GEOMETRY: FLUSH DOCKED EDGES, 4px CRISP SQUIRCLES
     // -------------------------------------------------------------------------
     style.WindowRounding    = 0.0f;  // Docked sidebars fit flush against window edges!
     style.ChildRounding     = 4.0f;
@@ -132,11 +132,12 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-    // Load High-DPI Crisp Font Engine (Segoe UI - One UI's typographic standard)
+    // Load High-DPI Crisp Font Engine (Segoe UI & Consolas - Razor Sharp Typography)
     ImFontConfig fontConfig;
-    fontConfig.OversampleH = 3;
-    fontConfig.OversampleV = 2;
+    fontConfig.OversampleH = 2;
+    fontConfig.OversampleV = 1;
     fontConfig.PixelSnapH = true;
+    fontConfig.RasterizerMultiply = 1.15f; // Bolds glyph stems for punchy high-contrast readability!
 
     static const ImWchar glyphRanges[] = {
         0x0020, 0x00FF, // Basic Latin + Latin Supplement
@@ -158,7 +159,7 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         regularPath = "C:\\Windows\\Fonts\\segoeui.ttf";
     }
     if (std::filesystem::exists(regularPath)) {
-        m_FontRegular = io.Fonts->AddFontFromFileTTF(regularPath, 15.5f, &fontConfig, glyphRanges);
+        m_FontRegular = io.Fonts->AddFontFromFileTTF(regularPath, 16.0f, &fontConfig, glyphRanges);
     }
 
     const char* boldPath = "assets/fonts/segoeuib.ttf";
@@ -166,12 +167,12 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         boldPath = "C:\\Windows\\Fonts\\segoeuib.ttf";
     }
     if (std::filesystem::exists(boldPath)) {
-        m_FontBold = io.Fonts->AddFontFromFileTTF(boldPath, 16.0f, &fontConfig, glyphRanges);
-        m_FontHeader = io.Fonts->AddFontFromFileTTF(boldPath, 18.5f, &fontConfig, glyphRanges);
+        m_FontBold = io.Fonts->AddFontFromFileTTF(boldPath, 16.5f, &fontConfig, glyphRanges);
+        m_FontHeader = io.Fonts->AddFontFromFileTTF(boldPath, 19.0f, &fontConfig, glyphRanges);
     }
 
     if (std::filesystem::exists("C:\\Windows\\Fonts\\consola.ttf")) {
-        m_FontMono = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 14.0f, &fontConfig, glyphRanges);
+        m_FontMono = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 14.5f, &fontConfig, glyphRanges);
     }
 
     if (!m_FontRegular) {
@@ -184,6 +185,9 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     io.FontDefault = m_FontRegular;
 
     ApplyOneUITheme();
+
+    // Load Hela Lion Logo Texture
+    m_LogoTexture = Texture2D::GetOrLoad("assets/branding/hela_logo_white.png");
 
     if (!ImGui_ImplGlfw_InitForOpenGL(window, true)) {
         std::cerr << "[HELA ERROR] Failed to initialize ImGui GLFW backend!" << std::endl;
@@ -378,18 +382,23 @@ void EditorLayer::BeginFrame() {
 void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene) {
     if (ImGui::BeginMainMenuBar()) {
         // ---------------------------------------------------------------------
-        // 1. UNREAL ENGINE 5 MAIN TOOLBAR BRANDING
+        // 1. HELA MONOCHROME BRANDING & LION LOGO
         // ---------------------------------------------------------------------
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.055f, 0.420f, 0.780f, 0.95f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.080f, 0.520f, 0.900f, 1.00f));
+        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0) {
+            ImGui::Image((ImTextureID)(intptr_t)m_LogoTexture->GetRendererID(), ImVec2(20.0f, 20.0f));
+            ImGui::SameLine(0.0f, 6.0f);
+        }
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.13f, 0.15f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.22f, 0.26f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 2.5f));
-        if (ImGui::SmallButton(" 🎮 HELA 5.5 PRO ")) {
+        if (ImGui::SmallButton(" HELA STUDIO ")) {
             m_ShowSceneDialog = true;
         }
         ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor(2);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("HELA Studio Engine // Unreal 5.5 Architecture\nPure C++20 | 16 MB SIMD Linear Arena | Zero GC Stutters");
+        ImGui::PopStyleColor(3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("HELA Studio // Architect: Risindu\nDirectX 12 & Vulkan C++20 Real-Time Engine");
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
@@ -522,19 +531,20 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::SameLine();
 
         // ---------------------------------------------------------------------
-        // 3. UNREAL ENGINE 5 ICONIC GREEN "+ QUICK ADD" BUTTON
+        // 3. MONOCHROME PRO "+ QUICK ADD" BUTTON
         // ---------------------------------------------------------------------
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.06f, 0.48f, 0.25f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.08f, 0.60f, 0.32f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.05f, 0.40f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.13f, 0.15f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.22f, 0.25f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.28f, 0.30f, 0.35f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 2.5f));
 
-        if (ImGui::SmallButton(" 🟩 + Quick Add ▼ ")) {
+        if (ImGui::SmallButton(" ➕ + Quick Add ▼ ")) {
             ImGui::OpenPopup("UE5QuickAddMenu");
         }
         ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor(3);
+        ImGui::PopStyleColor(4);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Quickly add Actors, Shapes, Lights and Characters to the Project");
 
         Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
@@ -1855,9 +1865,9 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
     // -------------------------------------------------------------------------
     float ribbonH = 32.0f;
     drawList->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + vw, vy + ribbonH),
-                            IM_COL32(22, 25, 31, 245)); // #16191F Studio Viewport Ribbon
+                            IM_COL32(13, 14, 16, 252)); // #0D0E10 Deep Monochrome Viewport Ribbon
     drawList->AddLine(ImVec2(vx, vy + ribbonH), ImVec2(vx + vw, vy + ribbonH),
-                      IM_COL32(44, 49, 60, 255), 1.0f); // 1px Architectural Edge
+                      IM_COL32(32, 35, 42, 255), 1.0f); // 1px Architectural Edge
 
     ImGui::SetNextWindowPos(ImVec2(vx + 6.0f, vy + 3.0f));
     ImGui::SetNextWindowSize(ImVec2(vw - 12.0f, ribbonH));
@@ -1872,11 +1882,11 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
 
         auto pushActiveTool = [](bool active) {
             if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.200f, 0.450f, 0.880f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.96f, 0.98f, 1.0f)); // Active pure white pill
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.06f, 0.07f, 0.08f, 1.0f));   // Inverted black text
             } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.140f, 0.155f, 0.185f, 0.85f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.80f, 0.88f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.13f, 0.15f, 0.85f)); // Dark Charcoal
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.92f, 1.0f));    // Clear Silver White
             }
         };
 
@@ -3282,9 +3292,20 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
     ImGui::SetNextWindowSize(ImVec2(500.0f, 410.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - 500.0f) * 0.5f, (io.DisplaySize.y - 410.0f) * 0.5f), ImGuiCond_FirstUseEver);
 
-    if (ImGui::Begin("📁 HELA Studio // Scene Level Manager", &m_ShowSceneDialog, ImGuiWindowFlags_NoCollapse)) {
-        ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Level & Scene File System (.hela)");
-        ImGui::TextDisabled("Save, Load, and Manage General-Purpose 3D Environments on Disk");
+    if (ImGui::Begin("HELA Studio // Project & Level Manager", &m_ShowSceneDialog, ImGuiWindowFlags_NoCollapse)) {
+        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0) {
+            float logoDim = 64.0f;
+            ImGui::SetCursorPosX((ImGui::GetWindowWidth() - logoDim) * 0.5f);
+            ImGui::Image((ImTextureID)(intptr_t)m_LogoTexture->GetRendererID(), ImVec2(logoDim, logoDim));
+            ImGui::Spacing();
+        }
+        const char* titleStr = "HELA ENGINE 5.5 PRO";
+        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(titleStr).x) * 0.5f);
+        ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", titleStr);
+
+        const char* authorStr = "Lead Architect: Risindu // C++20 DirectX 12 & Vulkan";
+        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(authorStr).x) * 0.5f);
+        ImGui::TextDisabled("%s", authorStr);
         ImGui::Separator();
 
         // Save Current Scene Section
