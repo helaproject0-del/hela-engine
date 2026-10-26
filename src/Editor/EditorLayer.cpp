@@ -20,63 +20,63 @@ void EditorLayer::ApplyUnrealEngineTheme() {
     ImGuiStyle& style = ImGui::GetStyle();
     ImVec4* colors = style.Colors;
 
-    // Modern High-End Pro Studio Theme (Slate Charcoal & Electric Blue)
-    colors[ImGuiCol_Text]                  = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);
-    colors[ImGuiCol_TextDisabled]          = ImVec4(0.50f, 0.55f, 0.62f, 1.00f);
-    colors[ImGuiCol_WindowBg]              = ImVec4(0.10f, 0.11f, 0.13f, 0.96f);
-    colors[ImGuiCol_ChildBg]               = ImVec4(0.08f, 0.09f, 0.11f, 1.00f);
-    colors[ImGuiCol_PopupBg]               = ImVec4(0.12f, 0.13f, 0.16f, 0.98f);
-    colors[ImGuiCol_Border]                = ImVec4(0.20f, 0.22f, 0.27f, 0.90f);
+    // Authentic Unreal Engine 5.4 Dark Slate Studio Palette
+    colors[ImGuiCol_Text]                  = ImVec4(0.93f, 0.95f, 0.98f, 1.00f);
+    colors[ImGuiCol_TextDisabled]          = ImVec4(0.48f, 0.52f, 0.58f, 1.00f);
+    colors[ImGuiCol_WindowBg]              = ImVec4(0.09f, 0.10f, 0.12f, 0.98f);
+    colors[ImGuiCol_ChildBg]               = ImVec4(0.07f, 0.08f, 0.10f, 1.00f);
+    colors[ImGuiCol_PopupBg]               = ImVec4(0.10f, 0.11f, 0.14f, 0.98f);
+    colors[ImGuiCol_Border]                = ImVec4(0.18f, 0.20f, 0.25f, 0.85f);
     colors[ImGuiCol_BorderShadow]          = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    colors[ImGuiCol_FrameBg]               = ImVec4(0.14f, 0.16f, 0.19f, 1.00f);
-    colors[ImGuiCol_FrameBgHovered]        = ImVec4(0.18f, 0.22f, 0.28f, 1.00f);
-    colors[ImGuiCol_FrameBgActive]         = ImVec4(0.22f, 0.26f, 0.33f, 1.00f);
-    colors[ImGuiCol_TitleBg]               = ImVec4(0.09f, 0.10f, 0.12f, 1.00f);
-    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.11f, 0.13f, 0.16f, 1.00f);
-    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.07f, 0.08f, 0.10f, 0.75f);
-    colors[ImGuiCol_MenuBarBg]             = ImVec4(0.11f, 0.12f, 0.15f, 1.00f);
-    colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.08f, 0.09f, 0.11f, 0.50f);
-    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.24f, 0.27f, 0.33f, 1.00f);
-    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.30f, 0.35f, 0.42f, 1.00f);
-    colors[ImGuiCol_ScrollbarGrabActive]   = ImVec4(0.38f, 0.44f, 0.52f, 1.00f);
-    colors[ImGuiCol_CheckMark]             = ImVec4(0.14f, 0.65f, 1.00f, 1.00f);
-    colors[ImGuiCol_SliderGrab]            = ImVec4(0.12f, 0.58f, 0.95f, 1.00f);
-    colors[ImGuiCol_SliderGrabActive]      = ImVec4(0.20f, 0.70f, 1.00f, 1.00f);
-    colors[ImGuiCol_Button]                = ImVec4(0.16f, 0.18f, 0.22f, 1.00f);
-    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.14f, 0.55f, 0.92f, 0.90f);
-    colors[ImGuiCol_ButtonActive]          = ImVec4(0.10f, 0.45f, 0.80f, 1.00f);
-    colors[ImGuiCol_Header]                = ImVec4(0.15f, 0.18f, 0.22f, 1.00f);
-    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.14f, 0.52f, 0.88f, 0.80f);
-    colors[ImGuiCol_HeaderActive]          = ImVec4(0.10f, 0.45f, 0.80f, 1.00f);
-    colors[ImGuiCol_Separator]             = ImVec4(0.20f, 0.22f, 0.27f, 0.90f);
-    colors[ImGuiCol_SeparatorHovered]      = ImVec4(0.16f, 0.55f, 0.92f, 0.78f);
-    colors[ImGuiCol_SeparatorActive]       = ImVec4(0.18f, 0.60f, 0.98f, 1.00f);
-    colors[ImGuiCol_ResizeGrip]            = ImVec4(0.20f, 0.20f, 0.22f, 0.25f);
-    colors[ImGuiCol_ResizeGripHovered]     = ImVec4(0.14f, 0.56f, 0.92f, 0.67f);
-    colors[ImGuiCol_ResizeGripActive]      = ImVec4(0.18f, 0.62f, 1.00f, 0.95f);
-    colors[ImGuiCol_Tab]                   = ImVec4(0.12f, 0.14f, 0.17f, 1.00f);
-    colors[ImGuiCol_TabHovered]            = ImVec4(0.16f, 0.52f, 0.88f, 0.80f);
-    colors[ImGuiCol_TabActive]             = ImVec4(0.10f, 0.44f, 0.78f, 1.00f);
-    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.09f, 0.10f, 0.12f, 1.00f);
-    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.13f, 0.15f, 0.19f, 1.00f);
+    colors[ImGuiCol_FrameBg]               = ImVec4(0.12f, 0.14f, 0.17f, 1.00f);
+    colors[ImGuiCol_FrameBgHovered]        = ImVec4(0.16f, 0.20f, 0.26f, 1.00f);
+    colors[ImGuiCol_FrameBgActive]         = ImVec4(0.20f, 0.26f, 0.34f, 1.00f);
+    colors[ImGuiCol_TitleBg]               = ImVec4(0.07f, 0.08f, 0.10f, 1.00f);
+    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.09f, 0.11f, 0.14f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.06f, 0.07f, 0.09f, 0.80f);
+    colors[ImGuiCol_MenuBarBg]             = ImVec4(0.08f, 0.09f, 0.11f, 1.00f);
+    colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.06f, 0.07f, 0.09f, 0.50f);
+    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.20f, 0.24f, 0.30f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.28f, 0.34f, 0.42f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive]   = ImVec4(0.35f, 0.44f, 0.55f, 1.00f);
+    colors[ImGuiCol_CheckMark]             = ImVec4(0.08f, 0.65f, 0.98f, 1.00f);
+    colors[ImGuiCol_SliderGrab]            = ImVec4(0.08f, 0.58f, 0.92f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive]      = ImVec4(0.16f, 0.70f, 1.00f, 1.00f);
+    colors[ImGuiCol_Button]                = ImVec4(0.13f, 0.15f, 0.19f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.16f, 0.24f, 0.34f, 1.00f);
+    colors[ImGuiCol_ButtonActive]          = ImVec4(0.08f, 0.48f, 0.82f, 1.00f);
+    colors[ImGuiCol_Header]                = ImVec4(0.13f, 0.16f, 0.21f, 1.00f);
+    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.16f, 0.24f, 0.34f, 0.85f);
+    colors[ImGuiCol_HeaderActive]          = ImVec4(0.08f, 0.45f, 0.78f, 1.00f);
+    colors[ImGuiCol_Separator]             = ImVec4(0.17f, 0.19f, 0.24f, 0.85f);
+    colors[ImGuiCol_SeparatorHovered]      = ImVec4(0.08f, 0.55f, 0.92f, 0.80f);
+    colors[ImGuiCol_SeparatorActive]       = ImVec4(0.12f, 0.65f, 1.00f, 1.00f);
+    colors[ImGuiCol_ResizeGrip]            = ImVec4(0.18f, 0.20f, 0.24f, 0.25f);
+    colors[ImGuiCol_ResizeGripHovered]     = ImVec4(0.08f, 0.55f, 0.92f, 0.70f);
+    colors[ImGuiCol_ResizeGripActive]      = ImVec4(0.12f, 0.65f, 1.00f, 0.95f);
+    colors[ImGuiCol_Tab]                   = ImVec4(0.10f, 0.11f, 0.14f, 1.00f);
+    colors[ImGuiCol_TabHovered]            = ImVec4(0.15f, 0.22f, 0.32f, 0.85f);
+    colors[ImGuiCol_TabActive]             = ImVec4(0.08f, 0.42f, 0.74f, 1.00f);
+    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.08f, 0.09f, 0.11f, 1.00f);
+    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.11f, 0.13f, 0.17f, 1.00f);
 
     // Modern Sleek Geometry & Padded Controls
-    style.WindowRounding    = 8.0f;
-    style.ChildRounding     = 6.0f;
-    style.FrameRounding     = 5.0f;
-    style.PopupRounding     = 6.0f;
-    style.ScrollbarRounding = 6.0f;
-    style.GrabRounding      = 5.0f;
-    style.TabRounding       = 5.0f;
+    style.WindowRounding    = 6.0f;
+    style.ChildRounding     = 5.0f;
+    style.FrameRounding     = 4.0f;
+    style.PopupRounding     = 5.0f;
+    style.ScrollbarRounding = 5.0f;
+    style.GrabRounding      = 4.0f;
+    style.TabRounding       = 4.0f;
 
     style.WindowBorderSize  = 1.0f;
     style.FrameBorderSize   = 1.0f;
     style.PopupBorderSize   = 1.0f;
 
-    style.WindowPadding     = ImVec2(10.0f, 10.0f);
-    style.FramePadding      = ImVec2(8.0f, 5.0f);
-    style.ItemSpacing       = ImVec2(8.0f, 6.0f);
-    style.ItemInnerSpacing  = ImVec2(6.0f, 4.0f);
+    style.WindowPadding     = ImVec2(9.0f, 9.0f);
+    style.FramePadding      = ImVec2(7.0f, 4.0f);
+    style.ItemSpacing       = ImVec2(7.0f, 5.0f);
+    style.ItemInnerSpacing  = ImVec2(5.0f, 4.0f);
 }
 
 bool EditorLayer::Initialize(GLFWwindow* window) {
@@ -176,6 +176,87 @@ void EditorLayer::FocusOnEntity(Scene* scene, Camera3D& camera) {
     }
 }
 
+void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
+    if (ImGui::BeginMenu("➕ Quick Add")) {
+        Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+        if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+
+        if (ImGui::MenuItem("🗡️ Arcane Blade (Weapon)")) {
+            if (scene) {
+                Entity e = scene->CreateEntity("Arcane Blade " + std::to_string(scene->GetEntities().size() + 1));
+                e.AddMesh(MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold));
+                e.GetTransform().Position = spawnPos;
+                m_SelectedEntityID = e.GetID();
+                AddLog("SUCCESS", "Spawned 'Arcane Blade' via Quick Add", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                ShowStatusMessage("Spawned: Arcane Blade");
+            }
+        }
+        if (ImGui::MenuItem("🎯 Combat Dummy (Training)")) {
+            if (scene) {
+                Entity e = scene->CreateEntity("Combat Dummy " + std::to_string(scene->GetEntities().size() + 1));
+                e.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::PillarMarble));
+                e.GetTransform().Position = spawnPos;
+                m_SelectedEntityID = e.GetID();
+                AddLog("SUCCESS", "Spawned 'Combat Dummy' via Quick Add", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                ShowStatusMessage("Spawned: Combat Dummy");
+            }
+        }
+        if (ImGui::MenuItem("🏺 Ancient Urn (Prop)")) {
+            if (scene) {
+                Entity e = scene->CreateEntity("Ancient Urn " + std::to_string(scene->GetEntities().size() + 1));
+                e.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::PillarMarble));
+                e.GetTransform().Position = spawnPos;
+                m_SelectedEntityID = e.GetID();
+                AddLog("SUCCESS", "Spawned 'Ancient Urn' via Quick Add", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                ShowStatusMessage("Spawned: Ancient Urn");
+            }
+        }
+        if (ImGui::MenuItem("💎 Crystal Obelisk (Conduit)")) {
+            if (scene) {
+                Entity e = scene->CreateEntity("Crystal Obelisk " + std::to_string(scene->GetEntities().size() + 1));
+                e.AddMesh(MeshComponent("assets/models/crystal_obelisk.obj", PBRMaterialType::RelicCyberGold));
+                e.AddPointLight(PointLightComponent({0.15f, 0.85f, 1.0f}, 3.0f, 8.0f, true));
+                e.GetTransform().Position = spawnPos;
+                m_SelectedEntityID = e.GetID();
+                AddLog("SUCCESS", "Spawned 'Crystal Obelisk' via Quick Add", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                ShowStatusMessage("Spawned: Crystal Obelisk");
+            }
+        }
+        if (ImGui::MenuItem("🤖 Mannequin Clone (SK_Rig)")) {
+            if (scene) {
+                Entity e = scene->CreateEntity("Mannequin Clone " + std::to_string(scene->GetEntities().size() + 1));
+                e.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::RelicCyberGold));
+                e.GetTransform().Position = spawnPos;
+                m_SelectedEntityID = e.GetID();
+                AddLog("SUCCESS", "Spawned 'Mannequin Clone' via Quick Add", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                ShowStatusMessage("Spawned: Mannequin Clone");
+            }
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("💡 Point Light")) {
+            if (scene) {
+                Entity e = scene->CreateEntity("Point Light " + std::to_string(scene->GetEntities().size() + 1));
+                e.AddPointLight(PointLightComponent({1.0f, 0.85f, 0.4f}, 3.5f, 12.0f, false));
+                e.GetTransform().Position = spawnPos + Vec3(0.0f, 1.0f, 0.0f);
+                m_SelectedEntityID = e.GetID();
+                AddLog("SUCCESS", "Spawned 'Point Light' via Quick Add", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                ShowStatusMessage("Spawned: Point Light");
+            }
+        }
+        if (ImGui::MenuItem("📦 Basic Box Actor")) {
+            if (scene) {
+                Entity e = scene->CreateEntity("Cube Actor " + std::to_string(scene->GetEntities().size() + 1));
+                e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, true, 1.0f));
+                e.GetTransform().Position = spawnPos;
+                m_SelectedEntityID = e.GetID();
+                AddLog("SUCCESS", "Spawned 'Cube Actor' via Quick Add", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                ShowStatusMessage("Spawned: Cube Actor");
+            }
+        }
+        ImGui::EndMenu();
+    }
+}
+
 void EditorLayer::BeginFrame() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
@@ -184,17 +265,24 @@ void EditorLayer::BeginFrame() {
 
 void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene) {
     if (ImGui::BeginMainMenuBar()) {
-        // Engine Branding
-        ImGui::TextColored(ImVec4(0.15f, 0.75f, 1.0f, 1.0f), " HELA STUDIO ");
-        ImGui::TextDisabled("v1.0");
+        // Engine Branding & Version Badge
+        ImGui::TextColored(ImVec4(0.15f, 0.82f, 1.0f, 1.0f), " HELA STUDIO ");
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.08f, 0.38f, 0.72f, 0.85f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+        ImGui::SmallButton("v2.0 PRO");
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
         ImGui::Separator();
 
+        // 1. File Menu
         if (ImGui::BeginMenu("File")) {
             if (ImGui::MenuItem("📄 New Empty Scene (Sandbox Grid)", "Ctrl+N")) {
                 if (scene) {
                     scene->CreateEmptySandboxScene();
                     m_SelectedEntityID = 3;
                     ShowStatusMessage("Created New Empty Sandbox Scene!");
+                    AddLog("INFO", "Created New Empty Sandbox Scene", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
             if (ImGui::MenuItem("🏛️ Load Benchmark Courtyard")) {
@@ -202,6 +290,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     scene->CreateDefaultCourtyardScene();
                     m_SelectedEntityID = 4;
                     ShowStatusMessage("Loaded Benchmark Courtyard Scene!");
+                    AddLog("INFO", "Loaded Benchmark Courtyard Scene", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
             if (ImGui::MenuItem("🗿 Load Monolith Sanctuary")) {
@@ -209,38 +298,79 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     scene->CreateMonolithSanctuaryScene();
                     m_SelectedEntityID = 6;
                     ShowStatusMessage("Loaded Monolith Sanctuary Scene!");
+                    AddLog("INFO", "Loaded Monolith Sanctuary Scene", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("💾 Save Scene", "Ctrl+S")) {
+            if (ImGui::MenuItem("💾 Save Level", "Ctrl+S")) {
                 if (scene) {
                     SceneSerializer::Save(scene->GetCurrentScenePath(), *scene);
                     ShowStatusMessage("Saved Level: " + scene->GetCurrentScenePath());
+                    AddLog("INFO", "Saved Level: " + scene->GetCurrentScenePath(), ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
-            if (ImGui::MenuItem("📁 Save Scene As...")) {
+            if (ImGui::MenuItem("📁 Save Level As...")) {
                 m_ShowSceneDialog = true;
             }
             if (ImGui::MenuItem("📂 Open Scene Browser...", "Ctrl+O")) {
                 m_ShowSceneDialog = true;
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("Exit Editor", "Alt+F4")) {}
+            if (ImGui::MenuItem("Exit Application", "Alt+F4")) {}
             ImGui::EndMenu();
         }
 
-        if (ImGui::BeginMenu("Camera")) {
+        // 2. Edit Menu
+        if (ImGui::BeginMenu("Edit")) {
+            if (ImGui::MenuItem("📋 Duplicate Selected Actor", "Ctrl+D")) {
+                DuplicateEntity(scene);
+            }
+            if (ImGui::MenuItem("🎯 Focus Camera on Selected", "F")) {
+                FocusOnEntity(scene, camera);
+            }
+            if (ImGui::MenuItem("🗑 Delete Selected Actor", "Del")) {
+                if (scene && m_SelectedEntityID != 0) {
+                    scene->DestroyEntity(Entity(m_SelectedEntityID, scene));
+                    AddLog("WARN", "Destroyed Actor (ID: " + std::to_string(m_SelectedEntityID) + ")", ImVec4(1.0f, 0.5f, 0.2f, 1.0f));
+                    m_SelectedEntityID = 0;
+                }
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("✥ Translate Mode", "W")) m_Gizmo.SetOperation(GizmoOperation::Translate);
+            if (ImGui::MenuItem("↻ Rotate Mode", "E")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
+            if (ImGui::MenuItem("⤢ Scale Mode", "R")) m_Gizmo.SetOperation(GizmoOperation::Scale);
+            ImGui::EndMenu();
+        }
+
+        // 3. View Menu
+        if (ImGui::BeginMenu("View")) {
+            if (ImGui::MenuItem("3D Ground Reference Grid", "G", m_ShowEditorGrid)) {
+                m_ShowEditorGrid = !m_ShowEditorGrid;
+            }
+            if (ImGui::MenuItem("3D Orientation Compass", nullptr, m_ShowOrientationCompass)) {
+                m_ShowOrientationCompass = !m_ShowOrientationCompass;
+            }
+            if (ImGui::MenuItem("Viewport Diagnostics Overlay", nullptr, m_ShowViewportStats)) {
+                m_ShowViewportStats = !m_ShowViewportStats;
+            }
+            if (ImGui::MenuItem("Content Drawer", "Ctrl+Space", m_ShowContentDrawer)) {
+                m_ShowContentDrawer = !m_ShowContentDrawer;
+            }
+            ImGui::Separator();
             if (ImGui::MenuItem("Third-Person Over-the-Shoulder", "V", camera.IsThirdPerson())) {
                 if (!camera.IsThirdPerson()) camera.ToggleViewMode();
             }
-            if (ImGui::MenuItem("Spectator Fly Mode", "F", camera.IsFlyMode())) {
+            if (ImGui::MenuItem("Spectator Fly Mode", nullptr, camera.IsFlyMode())) {
                 camera.ToggleFlyMode();
             }
             ImGui::EndMenu();
         }
 
+        // 4. Quick Add Actor Dropdown (Unreal Engine 5 Style "+ Add" Button)
+        DrawQuickAddMenu(scene, camera);
+
         // =====================================================================
-        // Centered Play / Pause / Stop Toolbar (Unreal Engine 5 Style)
+        // Centered Play / Pause / Stop Toolbar Capsule (Unreal Engine 5 Style)
         // =====================================================================
         ImGui::Separator();
         if (scene) {
@@ -249,23 +379,22 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
 
             // Green Play Button
             if (isPlaying) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.40f, 0.20f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.42f, 0.22f, 1.0f));
             } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.72f, 0.35f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.68f, 0.32f, 1.0f));
             }
-            if (ImGui::Button(isPlaying ? " PLAYING " : " ▶ PLAY ")) {
+            if (ImGui::Button(isPlaying ? " ▶ PLAYING " : " ▶ PLAY (Alt+P) ")) {
                 scene->SetState(SceneState::Play);
                 camera.SetFlyMode(false);
-                m_Visible = false; // Launch straight into game mode!
             }
             ImGui::PopStyleColor();
             ImGui::SameLine();
 
             // Amber Pause Button
             if (isPaused) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.52f, 0.10f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.68f, 0.54f, 0.12f, 1.0f));
             } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.35f, 0.32f, 0.15f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.28f, 0.14f, 1.0f));
             }
             if (ImGui::Button(" ⏸ PAUSE ")) {
                 scene->SetState(isPaused ? SceneState::Play : SceneState::Pause);
@@ -275,7 +404,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
 
             // Red Stop Button
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.72f, 0.20f, 0.20f, 1.0f));
-            if (ImGui::Button(" ⏹ STOP ")) {
+            if (ImGui::Button(" ⏹ STOP (Esc) ")) {
                 scene->SetState(SceneState::Edit);
                 camera.SetFlyMode(true);
             }
@@ -283,16 +412,16 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             ImGui::SameLine();
 
             if (isPlaying) {
-                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "[GAMEPLAY ACTIVE]");
+                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "● [PIE ACTIVE]");
             } else if (isPaused) {
-                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), "[PAUSED]");
+                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), "● [PAUSED]");
             } else {
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "[EDIT MODE]");
+                ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "● [EDIT MODE]");
             }
         }
         ImGui::Separator();
 
-        // Quick Top Toolbar Buttons
+        // Quick Top Time Presets Capsule
         if (ImGui::Button(" 🌅 Dawn ")) renderer.AdjustTime(6.75f - renderer.GetTimeOfDay());
         ImGui::SameLine();
         if (ImGui::Button(" ☀️ Noon ")) renderer.AdjustTime(12.0f - renderer.GetTimeOfDay());
@@ -301,25 +430,31 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::SameLine();
         if (ImGui::Button(" 🌌 Night ")) renderer.AdjustTime(24.0f - renderer.GetTimeOfDay());
 
-        // Right side info & Close Studio button
-        float rightPadding = 380.0f;
+        // Right side info & Standalone View button
+        float rightPadding = 420.0f;
         ImGui::SetCursorPosX(ImGui::GetWindowWidth() - rightPadding);
-        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.28f, 1.0f), "%s", renderer.GetTimeString().c_str());
+
+        std::string curLvl = scene ? scene->GetCurrentScenePath() : "courtyard.hela";
+        std::filesystem::path lvlP(curLvl);
+        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "🏛️ %s", lvlP.filename().string().c_str());
 
         ImGui::SameLine();
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.48f, 0.85f, 0.90f));
-        if (ImGui::Button(" ✕ Resume Game [Tab] ")) {
+        ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.28f, 1.0f), "🕒 %s", renderer.GetTimeString().c_str());
+
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.22f, 0.28f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.52f, 0.92f, 1.0f));
+        if (ImGui::Button(" 🗖 Game View (Tab) ")) {
             m_Visible = false;
-            if (scene) scene->SetState(SceneState::Play);
-            camera.SetFlyMode(false);
         }
-        ImGui::PopStyleColor();
+        ImGui::PopStyleColor(2);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Immersive Standalone View without Editor UI (Tab)");
 
         ImGui::EndMainMenuBar();
     }
 }
 
-void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
+void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime) {
     ImGuiIO& io = ImGui::GetIO();
     float topBarH = 26.0f;
     float botBarH = 26.0f;
@@ -346,8 +481,30 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
                 }
                 ImGui::Separator();
 
-                // Search Input
-                ImGui::InputTextWithHint("##entitysearch", "Search Actors...", m_EntitySearchFilter, sizeof(m_EntitySearchFilter));
+                // Search Input with Filter Pills
+                ImGui::InputTextWithHint("##entitysearch", "🔍 Filter Actors...", m_EntitySearchFilter, sizeof(m_EntitySearchFilter));
+
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 0.0f));
+                auto pushFilterPill = [&](int filterId, const char* name) {
+                    if (m_OutlinerFilterType == filterId) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.08f, 0.48f, 0.82f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                    } else {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.14f, 0.17f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.65f, 0.72f, 1.0f));
+                    }
+                    if (ImGui::Button(name)) m_OutlinerFilterType = filterId;
+                    ImGui::PopStyleColor(2);
+                };
+                pushFilterPill(0, " All ");
+                ImGui::SameLine();
+                pushFilterPill(1, " 🗿 Mesh ");
+                ImGui::SameLine();
+                pushFilterPill(2, " 💡 Light ");
+                ImGui::SameLine();
+                pushFilterPill(3, " 💎 Relic ");
+                ImGui::PopStyleVar(2);
                 ImGui::Separator();
 
                 // Entity Action Buttons
@@ -385,7 +542,12 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
                     std::string filterLower = m_EntitySearchFilter;
                     std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
 
-                    for (const auto& entity : scene->GetEntities()) {
+                    for (auto& entity : scene->GetEntities()) {
+                        // Type filter
+                        if (m_OutlinerFilterType == 1 && (!entity.HasMesh || entity.Mesh.Shape != MeshShape::CustomModel)) continue;
+                        if (m_OutlinerFilterType == 2 && !entity.HasPointLight) continue;
+                        if (m_OutlinerFilterType == 3 && !entity.HasInteractive) continue;
+
                         if (!filterLower.empty()) {
                             std::string tagLower = entity.Tag.Tag;
                             std::transform(tagLower.begin(), tagLower.end(), tagLower.begin(), ::tolower);
@@ -393,18 +555,53 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
                         }
 
                         const char* icon = "📦 ";
-                        if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) icon = "🗿 ";
-                        else if (entity.HasPointLight && entity.HasMesh) icon = "🔥 ";
-                        else if (entity.HasPointLight) icon = "💡 ";
-                        else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) icon = "🏛️ ";
-                        else if (entity.HasInteractive) icon = "💎 ";
+                        const char* typeChip = "Actor";
+                        if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) { icon = "🗿 "; typeChip = "StaticMesh"; }
+                        else if (entity.HasPointLight && entity.HasMesh) { icon = "🔥 "; typeChip = "Brazier"; }
+                        else if (entity.HasPointLight) { icon = "💡 "; typeChip = "PointLight"; }
+                        else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) { icon = "🏛️ "; typeChip = "Column"; }
+                        else if (entity.HasInteractive) { icon = "💎 "; typeChip = "Relic"; }
 
-                        std::string label = std::string(icon) + entity.Tag.Tag + "##" + std::to_string(entity.ID);
+                        ImGui::PushID(static_cast<int>(entity.ID));
+
+                        // Visibility toggle icon
+                        const char* eye = entity.Tag.Active ? "👁️" : "🕶️";
+                        if (ImGui::SmallButton(eye)) {
+                            entity.Tag.Active = !entity.Tag.Active;
+                        }
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Actor Visibility in World");
+                        ImGui::SameLine();
+
+                        std::string label = std::string(icon) + entity.Tag.Tag;
                         bool isSelected = (m_SelectedEntityID == entity.ID);
 
                         if (ImGui::Selectable(label.c_str(), isSelected)) {
                             m_SelectedEntityID = entity.ID;
                         }
+
+                        // Double click focuses camera on entity
+                        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+                            m_SelectedEntityID = entity.ID;
+                            FocusOnEntity(scene, camera);
+                        }
+
+                        // Right click context menu
+                        if (ImGui::BeginPopupContextItem()) {
+                            m_SelectedEntityID = entity.ID;
+                            if (ImGui::MenuItem("🎯 Focus Camera", "F")) {
+                                FocusOnEntity(scene, camera);
+                            }
+                            if (ImGui::MenuItem("📋 Duplicate Actor", "Ctrl+D")) {
+                                DuplicateEntity(scene);
+                            }
+                            if (ImGui::MenuItem("🗑 Delete Actor", "Del")) {
+                                scene->DestroyEntity(Entity(entity.ID, scene));
+                                m_SelectedEntityID = 0;
+                            }
+                            ImGui::EndPopup();
+                        }
+
+                        ImGui::PopID();
                     }
                     ImGui::EndChild();
                 }
@@ -530,9 +727,66 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 }
 
                 if (selected) {
-                    ImGui::TextColored(ImVec4(0.35f, 0.8f, 1.0f, 1.0f), "● %s", selected->Tag.Tag.c_str());
-                    ImGui::TextDisabled("Entity ID: #%u", selected->ID);
-                    ImGui::Separator();
+                    // Modern Unreal Engine 5 Actor Title Card
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.10f, 0.12f, 0.15f, 1.0f));
+                    ImGui::BeginChild("ActorHeaderCard", ImVec2(0, 72), true, ImGuiWindowFlags_NoScrollbar);
+                    const char* typeIcon = "📦";
+                    if (selected->HasMesh && selected->Mesh.Shape == MeshShape::CustomModel) typeIcon = "🗿";
+                    else if (selected->HasPointLight) typeIcon = "💡";
+                    else if (selected->HasInteractive) typeIcon = "💎";
+
+                    ImGui::TextColored(ImVec4(0.25f, 0.88f, 1.0f, 1.0f), "%s %s", typeIcon, selected->Tag.Tag.c_str());
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 72.0f);
+                    ImGui::TextDisabled("#%u", selected->ID);
+
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
+
+                    if (ImGui::Button(" 🎯 Focus (F) ")) {
+                        FocusOnEntity(scene, camera);
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button(" 📋 Duplicate ")) {
+                        DuplicateEntity(scene);
+                    }
+                    ImGui::SameLine();
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.18f, 0.20f, 0.9f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.25f, 0.28f, 1.0f));
+                    if (ImGui::Button(" 🗑 Delete ")) {
+                        scene->DestroyEntity(Entity(selected->ID, scene));
+                        m_SelectedEntityID = 0;
+                        selected = nullptr;
+                    }
+                    ImGui::PopStyleColor(2);
+                    ImGui::PopStyleVar(2);
+                    ImGui::EndChild();
+                    ImGui::PopStyleColor();
+
+                    if (!selected) {
+                        ImGui::EndTabItem();
+                        ImGui::EndTabBar();
+                        ImGui::End();
+                        return;
+                    }
+
+                    // Component Hierarchy Mini-Tree
+                    if (ImGui::CollapsingHeader("Component Hierarchy", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::Indent(6.0f);
+                        ImGui::TextColored(ImVec4(0.35f, 0.82f, 1.0f, 1.0f), "▼ %s %s", typeIcon, selected->Tag.Tag.c_str());
+                        ImGui::TextDisabled("    ├── ✥ TransformComponent");
+                        if (selected->HasMesh) {
+                            const char* mName = (selected->Mesh.Shape == MeshShape::CustomModel) ? "StaticMesh (OBJ)" : "MeshComponent";
+                            ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.30f, 1.0f), "    ├── 🗿 %s", mName);
+                        }
+                        if (selected->HasPointLight) {
+                            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "    ├── 💡 PointLightComponent");
+                        }
+                        if (selected->HasInteractive) {
+                            ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.65f, 1.0f), "    └── 💎 InteractiveComponent");
+                        }
+                        ImGui::Unindent(6.0f);
+                        ImGui::Separator();
+                    }
 
                     // Tag Name & Active
                     static char nameBuf[128];
@@ -541,7 +795,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     if (ImGui::InputText("Actor Name", nameBuf, sizeof(nameBuf))) {
                         selected->Tag.Tag = nameBuf;
                     }
-                    ImGui::Checkbox("Active / Visible", &selected->Tag.Active);
+                    ImGui::Checkbox("Active / Visible in World", &selected->Tag.Active);
                     ImGui::Separator();
 
                     // Transform
@@ -638,6 +892,18 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                                 ImVec4(0.65f, 0.42f, 0.22f, 1.0f)  // Teak Wood
                             };
                             ImGui::ColorButton("##matpreview", matColors[curMat], ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoTooltip, ImVec2(28, 20));
+
+                            // Quick 1-Click PBR Swatches
+                            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+                            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 0.0f));
+                            if (ImGui::Button(" 🪨 Cobble ")) selected->Mesh.MaterialType = PBRMaterialType::FloorCobblestone;
+                            ImGui::SameLine();
+                            if (ImGui::Button(" 🟡 Gold ")) selected->Mesh.MaterialType = PBRMaterialType::RelicCyberGold;
+                            ImGui::SameLine();
+                            if (ImGui::Button(" 🏛️ Marble ")) selected->Mesh.MaterialType = PBRMaterialType::PillarMarble;
+                            ImGui::SameLine();
+                            if (ImGui::Button(" 🪵 Wood ")) selected->Mesh.MaterialType = PBRMaterialType::TeakWood;
+                            ImGui::PopStyleVar(2);
 
                             ImGui::SliderFloat("Emissive Glow", &selected->Mesh.Emissive, 0.0f, 10.0f);
                             ImGui::Checkbox("Triplanar Mapping", &selected->Mesh.UseTriplanar);
@@ -989,16 +1255,16 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
 void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, Camera3D& camera, Scene* scene) {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
-    // Top-Left Viewport Pill: Mode & Quick Tools
-    float pillW = 280.0f;
+    // 1. Top-Left Viewport Pill: Mode & Quick Tools (Unreal Engine 5.4 Style)
+    float pillW = 460.0f;
     float pillH = 32.0f;
     float pillX = vx + 10.0f;
     float pillY = vy + 10.0f;
 
     drawList->AddRectFilled(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
-                            IM_COL32(18, 20, 25, 225), 6.0f);
+                            IM_COL32(16, 18, 22, 230), 6.0f);
     drawList->AddRect(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
-                      IM_COL32(45, 50, 60, 200), 6.0f, 0, 1.0f);
+                      IM_COL32(40, 48, 60, 200), 6.0f, 0, 1.0f);
 
     ImGui::SetNextWindowPos(ImVec2(pillX + 4.0f, pillY + 3.0f));
     ImGui::SetNextWindowSize(ImVec2(pillW - 8.0f, pillH));
@@ -1009,21 +1275,71 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, Camera3D& ca
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
 
-        if (ImGui::Button(" 🎥 Persp ")) {
-            // Perspective Mode
+        // Perspective / Ortho views dropdown
+        if (ImGui::Button(" 🎥 Persp ▼ ")) {
+            ImGui::OpenPopup("PerspMenu");
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Viewport Camera: Perspective 3D");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Viewport Camera: Perspective & Ortho Views");
+        if (ImGui::BeginPopup("PerspMenu")) {
+            if (ImGui::MenuItem("Perspective (3D Default)", nullptr, true)) {}
+            ImGui::Separator();
+            if (ImGui::MenuItem("Top View (X-Z)")) {
+                Vec3 p = camera.GetPosition();
+                camera.SetPosition(Vec3(p.x, 22.0f, p.z));
+            }
+            if (ImGui::MenuItem("Front View (X-Y)")) {
+                Vec3 p = camera.GetPosition();
+                camera.SetPosition(Vec3(p.x, 2.0f, -14.0f));
+            }
+            ImGui::EndPopup();
+        }
         ImGui::SameLine();
 
-        if (ImGui::Button(" 💡 Lit ")) {
-            // Lit PBR Mode
+        // Lit / Unlit / Wireframe dropdown
+        if (ImGui::Button(" 💡 Lit ▼ ")) {
+            ImGui::OpenPopup("LitMenu");
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rendering Mode: Full PBR Lit Shading");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rendering Shading Mode");
+        if (ImGui::BeginPopup("LitMenu")) {
+            if (ImGui::MenuItem("Lit (Full PBR + Dynamic Shadows)", nullptr, true)) {}
+            if (ImGui::MenuItem("Unlit (Base Color / Albedo)", nullptr, false)) {}
+            if (ImGui::MenuItem("Detail Lighting", nullptr, false)) {}
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine();
+
+        // Show dropdown
+        if (ImGui::Button(" 👁️ Show ▼ ")) {
+            ImGui::OpenPopup("ShowMenu");
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Viewport Elements & Overlays");
+        if (ImGui::BeginPopup("ShowMenu")) {
+            ImGui::MenuItem("3D Floor Grid [G]", nullptr, &m_ShowEditorGrid);
+            ImGui::MenuItem("Orientation Compass", nullptr, &m_ShowOrientationCompass);
+            ImGui::MenuItem("Live Diagnostics HUD", nullptr, &m_ShowViewportStats);
+            ImGui::EndPopup();
+        }
         ImGui::SameLine();
 
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
+        // Grid toggle button
+        if (m_ShowEditorGrid) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.48f, 0.85f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.20f, 0.8f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.60f, 0.70f, 1.0f));
+        }
+        if (ImGui::Button(" ▦ Grid ")) {
+            m_ShowEditorGrid = !m_ShowEditorGrid;
+        }
+        ImGui::PopStyleColor(2);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle 3D Reference Floor Grid (G)");
+        ImGui::SameLine();
+
+        // Focus & Duplicate shortcuts
         if (ImGui::Button(" 🎯 F ")) {
             FocusOnEntity(scene, camera);
         }
@@ -1034,10 +1350,228 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, Camera3D& ca
             DuplicateEntity(scene);
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Duplicate Selected Actor (Ctrl+D)");
+        ImGui::SameLine();
+
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        // Camera Speed button
+        char speedStr[32];
+        snprintf(speedStr, sizeof(speedStr), " 🚀 %.1fx ▼ ", m_CameraFlySpeed);
+        if (ImGui::Button(speedStr)) {
+            ImGui::OpenPopup("SpeedMenu");
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Camera Fly Speed (Hold RMB + Mouse Wheel to change)");
+        if (ImGui::BeginPopup("SpeedMenu")) {
+            if (ImGui::MenuItem("0.5x (Precision)", nullptr, std::abs(m_CameraFlySpeed - 0.5f) < 0.05f)) m_CameraFlySpeed = 0.5f;
+            if (ImGui::MenuItem("1.0x (Standard)", nullptr, std::abs(m_CameraFlySpeed - 1.0f) < 0.05f)) m_CameraFlySpeed = 1.0f;
+            if (ImGui::MenuItem("2.0x (Swift)", nullptr, std::abs(m_CameraFlySpeed - 2.0f) < 0.05f)) m_CameraFlySpeed = 2.0f;
+            if (ImGui::MenuItem("4.0x (Sprint)", nullptr, std::abs(m_CameraFlySpeed - 4.0f) < 0.05f)) m_CameraFlySpeed = 4.0f;
+            ImGui::Separator();
+            ImGui::SliderFloat("Fly Speed", &m_CameraFlySpeed, 0.2f, 8.0f, "%.1fx");
+            ImGui::EndPopup();
+        }
 
         ImGui::PopStyleVar(2);
     }
     ImGui::End();
+
+    // 2. Top-Right Viewport Live Diagnostics HUD Pill
+    if (m_ShowViewportStats) {
+        float statW = 340.0f;
+        float statH = 30.0f;
+        float statX = vx + vw - statW - 95.0f; // Leave space for compass on far right
+        float statY = vy + 10.0f;
+
+        drawList->AddRectFilled(ImVec2(statX, statY), ImVec2(statX + statW, statY + statH),
+                                IM_COL32(16, 18, 22, 215), 6.0f);
+        drawList->AddRect(ImVec2(statX, statY), ImVec2(statX + statW, statY + statH),
+                          IM_COL32(38, 44, 56, 180), 6.0f, 0, 1.0f);
+
+        // Green glowing live status dot
+        drawList->AddCircleFilled(ImVec2(statX + 12.0f, statY + 15.0f), 3.5f, IM_COL32(40, 230, 120, 255));
+
+        char statsBuf[128];
+        float frameMs = (m_AverageFPS > 0.0f) ? (1000.0f / m_AverageFPS) : 16.6f;
+        size_t actorCount = scene ? scene->GetEntities().size() : 0;
+        snprintf(statsBuf, sizeof(statsBuf), "VIEWPORT | %.1f FPS (%.1f ms) | 4x MSAA | %zu Actors",
+                 m_AverageFPS, frameMs, actorCount);
+        drawList->AddText(ImVec2(statX + 22.0f, statY + 7.0f), IM_COL32(200, 215, 235, 240), statsBuf);
+    }
+}
+
+void EditorLayer::DrawViewportOrientationCompass(float vx, float vy, float vw, float vh, const Camera3D& camera) {
+    if (!m_ShowOrientationCompass) return;
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+    float radius = 34.0f;
+    float cx = vx + vw - radius - 16.0f;
+    float cy = vy + radius + 14.0f;
+
+    // Translucent dark circular backdrop
+    drawList->AddCircleFilled(ImVec2(cx, cy), radius + 6.0f, IM_COL32(14, 16, 20, 220));
+    drawList->AddCircle(ImVec2(cx, cy), radius + 6.0f, IM_COL32(40, 48, 62, 230), 32, 1.2f);
+
+    Vec3 camFront = camera.GetFront();
+    Vec3 camRight = camera.GetRight();
+    Vec3 camUp = camera.GetUp();
+
+    struct AxisInfo {
+        Vec3 dir;
+        const char* label;
+        ImU32 color;
+        bool isPositive;
+        float depth;
+        ImVec2 screenOffset;
+    };
+
+    AxisInfo axes[6] = {
+        { Vec3(1, 0, 0),  "X",  IM_COL32(235, 60, 65, 255),  true,  0.0f, {0, 0} },
+        { Vec3(-1, 0, 0), "-X", IM_COL32(150, 45, 50, 160), false, 0.0f, {0, 0} },
+        { Vec3(0, 1, 0),  "Y",  IM_COL32(55, 215, 90, 255),  true,  0.0f, {0, 0} },
+        { Vec3(0, -1, 0), "-Y", IM_COL32(35, 130, 55, 160), false, 0.0f, {0, 0} },
+        { Vec3(0, 0, 1),  "Z",  IM_COL32(55, 135, 245, 255), true,  0.0f, {0, 0} },
+        { Vec3(0, 0, -1), "-Z", IM_COL32(35, 80, 160, 160), false, 0.0f, {0, 0} }
+    };
+
+    for (int i = 0; i < 6; ++i) {
+        float sx = (axes[i].dir.x * camRight.x + axes[i].dir.y * camRight.y + axes[i].dir.z * camRight.z) * radius;
+        float sy = -(axes[i].dir.x * camUp.x + axes[i].dir.y * camUp.y + axes[i].dir.z * camUp.z) * radius;
+        float depth = (axes[i].dir.x * camFront.x + axes[i].dir.y * camFront.y + axes[i].dir.z * camFront.z);
+        axes[i].screenOffset = ImVec2(sx, sy);
+        axes[i].depth = depth;
+    }
+
+    // Sort back-to-front by depth
+    std::sort(std::begin(axes), std::end(axes), [](const AxisInfo& a, const AxisInfo& b) {
+        return a.depth > b.depth;
+    });
+
+    ImVec2 center(cx, cy);
+
+    // Draw axes
+    for (int i = 0; i < 6; ++i) {
+        const auto& axis = axes[i];
+        ImVec2 tip(cx + axis.screenOffset.x, cy + axis.screenOffset.y);
+
+        if (axis.isPositive) {
+            drawList->AddLine(center, tip, axis.color, 2.0f);
+
+            float capR = 7.5f;
+            drawList->AddCircleFilled(tip, capR, axis.color);
+            drawList->AddCircle(tip, capR, IM_COL32(255, 255, 255, 200), 16, 1.0f);
+
+            ImVec2 txtSz = ImGui::CalcTextSize(axis.label);
+            drawList->AddText(ImVec2(tip.x - txtSz.x * 0.5f, tip.y - txtSz.y * 0.5f),
+                              IM_COL32(255, 255, 255, 255), axis.label);
+        } else {
+            drawList->AddCircleFilled(tip, 3.0f, axis.color);
+        }
+    }
+
+    // Center pivot point
+    drawList->AddCircleFilled(center, 3.0f, IM_COL32(200, 210, 230, 240));
+}
+
+void EditorLayer::DrawEditorGrid(float vx, float vy, float vw, float vh, const Camera3D& camera) {
+    if (!m_ShowEditorGrid) return;
+
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    ImGuiIO& io = ImGui::GetIO();
+
+    // Clip strictly within the viewport bounds
+    drawList->PushClipRect(ImVec2(vx, vy), ImVec2(vx + vw, vy + vh), true);
+
+    Mat4 view = camera.GetViewMatrix();
+    float aspect = (io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f) ? (io.DisplaySize.x / io.DisplaySize.y) : (16.0f / 9.0f);
+    Mat4 proj = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
+    Mat4 viewProj = proj * view;
+
+    const float gridY = -0.49f; // Just above ground plane to prevent z-fighting
+    const float extent = 18.0f;
+    const float step = 1.0f;
+    const Vec3 camPos = camera.GetPosition();
+
+    // Draw lines parallel to Z axis (varying X)
+    for (float x = -extent; x <= extent + 0.01f; x += step) {
+        bool isCenter = (std::abs(x) < 0.05f);
+        bool isMajor = (std::abs(std::fmod(x + 100.0f, 5.0f)) < 0.05f);
+
+        const float segLen = 2.0f;
+        for (float z = -extent; z < extent; z += segLen) {
+            Vec3 p0(x, gridY, z);
+            Vec3 p1(x, gridY, z + segLen);
+
+            Vec3 mid = (p0 + p1) * 0.5f;
+            float dist = (mid - camPos).Length();
+            if (dist > 28.0f) continue;
+
+            float alphaFade = std::clamp(1.0f - (dist - 10.0f) / 18.0f, 0.0f, 1.0f);
+            if (alphaFade <= 0.02f) continue;
+
+            ImVec2 s0, s1;
+            if (Gizmo::WorldToScreen(p0, viewProj, io.DisplaySize.x, io.DisplaySize.y, s0) &&
+                Gizmo::WorldToScreen(p1, viewProj, io.DisplaySize.x, io.DisplaySize.y, s1)) {
+
+                ImU32 col;
+                float thick = 1.0f;
+                if (isCenter) {
+                    col = IM_COL32(65, 145, 245, static_cast<int>(180 * alphaFade)); // Blue Z axis
+                    thick = 1.8f;
+                } else if (isMajor) {
+                    col = IM_COL32(110, 125, 150, static_cast<int>(110 * alphaFade));
+                    thick = 1.2f;
+                } else {
+                    col = IM_COL32(60, 70, 85, static_cast<int>(60 * alphaFade));
+                    thick = 0.8f;
+                }
+
+                drawList->AddLine(s0, s1, col, thick);
+            }
+        }
+    }
+
+    // Draw lines parallel to X axis (varying Z)
+    for (float z = -extent; z <= extent + 0.01f; z += step) {
+        bool isCenter = (std::abs(z) < 0.05f);
+        bool isMajor = (std::abs(std::fmod(z + 100.0f, 5.0f)) < 0.05f);
+
+        const float segLen = 2.0f;
+        for (float x = -extent; x < extent; x += segLen) {
+            Vec3 p0(x, gridY, z);
+            Vec3 p1(x + segLen, gridY, z);
+
+            Vec3 mid = (p0 + p1) * 0.5f;
+            float dist = (mid - camPos).Length();
+            if (dist > 28.0f) continue;
+
+            float alphaFade = std::clamp(1.0f - (dist - 10.0f) / 18.0f, 0.0f, 1.0f);
+            if (alphaFade <= 0.02f) continue;
+
+            ImVec2 s0, s1;
+            if (Gizmo::WorldToScreen(p0, viewProj, io.DisplaySize.x, io.DisplaySize.y, s0) &&
+                Gizmo::WorldToScreen(p1, viewProj, io.DisplaySize.x, io.DisplaySize.y, s1)) {
+
+                ImU32 col;
+                float thick = 1.0f;
+                if (isCenter) {
+                    col = IM_COL32(245, 65, 75, static_cast<int>(180 * alphaFade)); // Red X axis
+                    thick = 1.8f;
+                } else if (isMajor) {
+                    col = IM_COL32(110, 125, 150, static_cast<int>(110 * alphaFade));
+                    thick = 1.2f;
+                } else {
+                    col = IM_COL32(60, 70, 85, static_cast<int>(60 * alphaFade));
+                    thick = 0.8f;
+                }
+
+                drawList->AddLine(s0, s1, col, thick);
+            }
+        }
+    }
+
+    drawList->PopClipRect();
 }
 
 void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime) {
@@ -1796,18 +2330,30 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
         }
     }
 
-    // Render & Update 3D Transform Gizmo and Entity Bounding Box
+    // Hotkey [G] for toggling 3D Editor Floor Grid
+    if (!io.WantTextInput && !io.WantCaptureKeyboard && ImGui::IsKeyPressed(ImGuiKey_G)) {
+        ToggleEditorGrid();
+        ShowStatusMessage(m_ShowEditorGrid ? "Editor Grid Enabled" : "Editor Grid Hidden");
+    }
+
+    // 1. Draw 3D Infinite Editor Floor Grid (drawn behind Gizmo & UI)
+    DrawEditorGrid(viewportX, viewportY, viewportW, viewportH, camera);
+
+    // 2. Render & Update 3D Transform Gizmo and Entity Bounding Box
     m_Gizmo.UpdateAndRender(scene, m_SelectedEntityID, camera, io.DisplaySize.x, io.DisplaySize.y);
 
     DrawMainMenuBar(renderer, camera, scene);
-    DrawLeftSidebar(scene, deltaTime);
+    DrawLeftSidebar(scene, camera, deltaTime);
     DrawRightSidebar(scene, renderer, camera, audio);
     DrawBottomStatusBar(scene, deltaTime);
 
-    // Draw Top-Left Viewport Mode Pills
+    // 3. Draw Top-Left Viewport Mode Pills & Live Diagnostics HUD
     DrawViewportToolbar(viewportX, viewportY, viewportW, camera, scene);
 
-    // Draw Viewport Gizmo Toolbar (Translate, Rotate, Scale, Snap)
+    // 4. Draw 3D Dynamic Orientation Compass in Top-Right
+    DrawViewportOrientationCompass(viewportX, viewportY, viewportW, viewportH, camera);
+
+    // 5. Draw Viewport Gizmo Toolbar (Translate, Rotate, Scale, Snap)
     m_Gizmo.DrawToolbar(viewportX, viewportY, viewportW);
 
     // Draw Unreal-Style Content Drawer

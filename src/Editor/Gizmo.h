@@ -51,13 +51,13 @@ private:
     float m_RotateSnap = 45.0f;   // degrees
     float m_ScaleSnap = 0.25f;
 
+public:
     // Helper math functions for projection & geometric tests
     static bool WorldToScreen(const Vec3& worldPos, const Mat4& viewProj, float screenWidth, float screenHeight, ImVec2& outScreenPos);
     static Ray ScreenToWorldRay(float mouseX, float mouseY, const Mat4& invViewProj, const Vec3& camPos, float screenWidth, float screenHeight);
     static float DistanceToLineSegment(const ImVec2& p, const ImVec2& a, const ImVec2& b);
     static float SnapValue(float val, float step);
 
-public:
     Gizmo() = default;
     ~Gizmo() = default;
 

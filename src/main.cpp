@@ -359,7 +359,13 @@ namespace Hela {
                 if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) flyUp = true;
                 if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
 
-                g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime);
+                // Mouse wheel fly speed adjustment while holding RMB
+                if (editor && io.MouseWheel != 0.0f) {
+                    editor->AdjustCameraFlySpeed(io.MouseWheel * 0.25f);
+                }
+
+                float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
+                g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed);
             }
 
             // Day-Night cycle controls

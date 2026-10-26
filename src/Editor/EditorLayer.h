@@ -57,6 +57,15 @@ private:
     float m_ContentDrawerHeight = 220.0f;
     std::string m_ContentBrowserPath = "assets/models";
 
+    // Pro Viewport & Studio Settings
+    bool m_ShowEditorGrid = true;
+    bool m_ShowOrientationCompass = true;
+    bool m_ShowViewportStats = true;
+    float m_CameraFlySpeed = 1.0f;
+    int m_OutlinerFilterType = 0; // 0: All, 1: Meshes, 2: Lights, 3: Relics
+    char m_ContentSearchFilter[64] = "";
+    char m_DetailsSearchFilter[64] = "";
+
     struct LogMessage {
         std::string Level;
         std::string Text;
@@ -74,11 +83,14 @@ private:
 
     void ApplyUnrealEngineTheme();
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
-    void DrawLeftSidebar(Scene* scene, float deltaTime);
+    void DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime);
     void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
     void DrawBottomStatusBar(Scene* scene, float deltaTime);
     void DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime);
     void DrawViewportToolbar(float vx, float vy, float vw, Camera3D& camera, Scene* scene);
+    void DrawViewportOrientationCompass(float vx, float vy, float vw, float vh, const Camera3D& camera);
+    void DrawEditorGrid(float vx, float vy, float vw, float vh, const Camera3D& camera);
+    void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
     void DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
 
@@ -101,6 +113,15 @@ public:
     [[nodiscard]] bool IsContentDrawerOpen() const noexcept { return m_ShowContentDrawer; }
     void ToggleContentDrawer() noexcept { m_ShowContentDrawer = !m_ShowContentDrawer; }
     void SetContentDrawerOpen(bool open) noexcept { m_ShowContentDrawer = open; }
+
+    [[nodiscard]] bool IsEditorGridEnabled() const noexcept { return m_ShowEditorGrid; }
+    void ToggleEditorGrid() noexcept { m_ShowEditorGrid = !m_ShowEditorGrid; }
+
+    [[nodiscard]] float GetCameraFlySpeed() const noexcept { return m_CameraFlySpeed; }
+    void SetCameraFlySpeed(float speed) noexcept { m_CameraFlySpeed = speed; }
+    void AdjustCameraFlySpeed(float delta) noexcept {
+        m_CameraFlySpeed = std::clamp(m_CameraFlySpeed + delta, 0.2f, 8.0f);
+    }
 
     [[nodiscard]] float GetWindStrength() const noexcept { return m_CustomWindStrength; }
     [[nodiscard]] bool AreBraziersLit() const noexcept { return m_BrazierFiresEnabled; }
