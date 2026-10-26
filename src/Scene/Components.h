@@ -16,7 +16,8 @@ enum class MeshShape {
     None,
     Cube,
     Cylinder,
-    Sphere
+    Sphere,
+    CustomModel
 };
 
 struct TagComponent {
@@ -56,10 +57,13 @@ struct MeshComponent {
     bool UseTriplanar = true;
     float TriplanarScale = 1.0f;
     bool CastsShadow = true;
+    std::string ModelPath = "";
 
     MeshComponent() = default;
     MeshComponent(MeshShape shape, PBRMaterialType mat, bool triplanar = true, float triScale = 1.0f)
         : Shape(shape), MaterialType(mat), UseTriplanar(triplanar), TriplanarScale(triScale) {}
+    MeshComponent(const std::string& modelPath, PBRMaterialType mat)
+        : Shape(MeshShape::CustomModel), MaterialType(mat), ModelPath(modelPath), UseTriplanar(false) {}
 };
 
 struct PointLightComponent {

@@ -74,7 +74,7 @@ private:
     // Screen Shake / Recoil kick
     float m_RecoilIntensity = 0.0f;
 
-    bool CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3& outHitPoint, Vec3& outHitNormal, int& outHitBrazier, bool& outHitRelic, const Renderer3D& renderer);
+    bool CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3& outHitPoint, Vec3& outHitNormal, int& outHitBrazier, bool& outHitRelic, const Renderer3D& renderer, const Scene* scene = nullptr);
 
 public:
     SpellSystem() = default;

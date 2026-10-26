@@ -1,6 +1,7 @@
 #include "EditorLayer.h"
 #include "../Audio/AudioEngine.h"
 #include "../Scene/Scene.h"
+#include "../Renderer/Model.h"
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_opengl3.h>
@@ -231,21 +232,28 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
 
                 // Entity Action Buttons
                 if (scene) {
-                    if (ImGui::Button(" + Actor ", ImVec2(90, 24))) {
+                    if (ImGui::Button(" + Actor ", ImVec2(66, 24))) {
                         Entity newActor = scene->CreateEntity("New Actor " + std::to_string(scene->GetEntities().size() + 1));
                         newActor.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, true, 1.0f));
                         newActor.GetTransform().Position = {0.0f, 1.5f, 0.0f};
                         m_SelectedEntityID = newActor.GetID();
                     }
                     ImGui::SameLine();
-                    if (ImGui::Button(" + Light ", ImVec2(90, 24))) {
+                    if (ImGui::Button(" + Light ", ImVec2(66, 24))) {
                         Entity newLight = scene->CreateEntity("Point Light " + std::to_string(scene->GetEntities().size() + 1));
                         newLight.AddPointLight(PointLightComponent({1.0f, 0.8f, 0.4f}, 2.5f, 10.0f, false));
                         newLight.GetTransform().Position = {0.0f, 2.0f, 0.0f};
                         m_SelectedEntityID = newLight.GetID();
                     }
                     ImGui::SameLine();
-                    if (ImGui::Button(" 🗑 Delete ", ImVec2(80, 24))) {
+                    if (ImGui::Button(" + 3D OBJ ", ImVec2(76, 24))) {
+                        Entity newModel = scene->CreateEntity("3D Model " + std::to_string(scene->GetEntities().size() + 1));
+                        newModel.AddMesh(MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold));
+                        newModel.GetTransform().Position = {0.0f, 1.0f, 0.0f};
+                        m_SelectedEntityID = newModel.GetID();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button(" 🗑 Del ", ImVec2(56, 24))) {
                         if (m_SelectedEntityID != 0) {
                             scene->DestroyEntity(Entity(m_SelectedEntityID, scene));
                             m_SelectedEntityID = 0;
@@ -265,7 +273,8 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
                         }
 
                         const char* icon = "📦 ";
-                        if (entity.HasPointLight && entity.HasMesh) icon = "🔥 ";
+                        if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) icon = "🗿 ";
+                        else if (entity.HasPointLight && entity.HasMesh) icon = "🔥 ";
                         else if (entity.HasPointLight) icon = "💡 ";
                         else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) icon = "🏛️ ";
                         else if (entity.HasInteractive) icon = "💎 ";
@@ -362,10 +371,38 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     // Mesh Component
                     if (selected->HasMesh) {
                         if (ImGui::CollapsingHeader("Mesh & PBR Material", ImGuiTreeNodeFlags_DefaultOpen)) {
-                            const char* shapes[] = { "None", "Cube (Box)", "24-Sided Cylinder", "Sphere" };
+                            const char* shapes[] = { "None", "Cube (Box)", "24-Sided Cylinder", "Sphere", "Custom 3D Model (.obj)" };
                             int curShape = static_cast<int>(selected->Mesh.Shape);
                             if (ImGui::Combo("Shape", &curShape, shapes, IM_ARRAYSIZE(shapes))) {
                                 selected->Mesh.Shape = static_cast<MeshShape>(curShape);
+                                if (selected->Mesh.Shape == MeshShape::CustomModel && selected->Mesh.ModelPath.empty()) {
+                                    selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
+                                }
+                            }
+
+                            if (selected->Mesh.Shape == MeshShape::CustomModel) {
+                                static char pathBuf[256];
+                                strncpy(pathBuf, selected->Mesh.ModelPath.c_str(), sizeof(pathBuf) - 1);
+                                pathBuf[sizeof(pathBuf) - 1] = '\0';
+                                if (ImGui::InputText("Model Path", pathBuf, sizeof(pathBuf))) {
+                                    selected->Mesh.ModelPath = pathBuf;
+                                }
+
+                                ImGui::TextDisabled("Quick 3D Presets:");
+                                if (ImGui::Button("🗡️ Blade", ImVec2(75, 22))) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
+                                ImGui::SameLine();
+                                if (ImGui::Button("🏛️ Obelisk", ImVec2(85, 22))) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
+                                ImGui::SameLine();
+                                if (ImGui::Button("🏺 Urn", ImVec2(75, 22))) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
+
+                                auto model = ModelManager::GetOrLoadModel(selected->Mesh.ModelPath);
+                                if (model && model->IsLoaded()) {
+                                    ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.4f, 1.0f), "OBJ: %zu Tris, %zu Verts",
+                                                       model->GetTriangleCount(), model->GetVertexCount());
+                                } else {
+                                    ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Model file not found!");
+                                }
+                                ImGui::Separator();
                             }
 
                             const char* mats[] = { "Cobblestone Floor", "Cyber-Gold Relic", "Marble Pillar", "Teak Wood" };

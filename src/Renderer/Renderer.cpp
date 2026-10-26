@@ -647,7 +647,11 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         for (const auto& entity : m_Scene->GetEntities()) {
             if (!entity.Tag.Active || !entity.HasMesh) continue;
 
-            if (entity.Mesh.Shape == MeshShape::Cylinder) {
+            std::shared_ptr<Model> customModel = nullptr;
+            if (entity.Mesh.Shape == MeshShape::CustomModel) {
+                customModel = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath);
+                if (!customModel) continue;
+            } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
                 glBindVertexArray(m_CylinderVAO);
             } else {
                 glBindVertexArray(m_CubeVAO);
@@ -675,7 +679,9 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
             Mat4 model = entity.Transform.GetTransform();
             glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
 
-            if (entity.Mesh.Shape == MeshShape::Cylinder) {
+            if (entity.Mesh.Shape == MeshShape::CustomModel) {
+                customModel->Draw();
+            } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
                 glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
             } else {
                 glDrawArrays(GL_TRIANGLES, 0, 36);

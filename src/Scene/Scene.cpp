@@ -298,8 +298,40 @@ void Scene::CreateDefaultCourtyardScene() {
         bench.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 0.8f));
     }
 
+    // 8. Custom 3D Assets (.OBJ Pipeline)
+    // 8a. Twin Crystal Obelisks flanking the Courtyard Sanctuary
+    Entity obeliskW = CreateEntity("Sanctuary Crystal Obelisk (West)");
+    obeliskW.GetTransform().Position = {-9.2f, -0.5f, 0.0f};
+    obeliskW.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+    obeliskW.AddMesh(MeshComponent("assets/models/crystal_obelisk.obj", PBRMaterialType::PillarMarble));
+
+    Entity obeliskE = CreateEntity("Sanctuary Crystal Obelisk (East)");
+    obeliskE.GetTransform().Position = {9.2f, -0.5f, 0.0f};
+    obeliskE.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+    obeliskE.AddMesh(MeshComponent("assets/models/crystal_obelisk.obj", PBRMaterialType::PillarMarble));
+
+    // 8b. Ancient Temple Urns beside the Inner Sanctuary
+    Entity urn1 = CreateEntity("Ancient Temple Amphora (NW)");
+    urn1.GetTransform().Position = {-2.2f, -0.05f, -2.2f};
+    urn1.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+    urn1.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+
+    Entity urn2 = CreateEntity("Ancient Temple Amphora (NE)");
+    urn2.GetTransform().Position = {2.2f, -0.05f, -2.2f};
+    urn2.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+    urn2.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+
+    // 8c. Floating Arcane Cyber Blade
+    Entity blade = CreateEntity("Arcane Cyber Blade of Eternity");
+    blade.GetTransform().Position = {0.0f, 1.15f, 3.2f};
+    blade.GetTransform().Scale = {1.15f, 1.15f, 1.15f};
+    blade.GetTransform().Rotation = {15.0f, 45.0f, 0.0f};
+    auto bladeMesh = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
+    bladeMesh.Emissive = 2.2f;
+    blade.AddMesh(bladeMesh);
+
     std::cout << "[HELA SCENE] Default Courtyard Scene populated with "
-              << m_Entities.size() << " Data-Oriented Entities!" << std::endl;
+              << m_Entities.size() << " Data-Oriented Entities (including Custom 3D OBJ Assets)!" << std::endl;
 }
 
 void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {

@@ -1,5 +1,6 @@
 #include "SpellSystem.h"
 #include "Renderer.h"
+#include "Model.h"
 #include "../Audio/AudioEngine.h"
 #include "../Scene/Scene.h"
 #include <glad/glad.h>
@@ -172,7 +173,7 @@ bool SpellSystem::Cast(const Vec3& origin, const Vec3& direction, AudioEngine* a
     return true;
 }
 
-bool SpellSystem::CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3& outHitPoint, Vec3& outHitNormal, int& outHitBrazier, bool& outHitRelic, const Renderer3D& renderer) {
+bool SpellSystem::CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3& outHitPoint, Vec3& outHitNormal, int& outHitBrazier, bool& outHitRelic, const Renderer3D& renderer, const Scene* scene) {
     outHitBrazier = -1;
     outHitRelic = false;
 
@@ -380,6 +381,37 @@ bool SpellSystem::CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3
         }
     }
 
+    // 7. Check Custom 3D Models in Scene (Obelisks, Urns, Blade, etc.)
+    if (scene) {
+        for (const auto& entity : scene->GetEntities()) {
+            if (!entity.Tag.Active || !entity.HasMesh || entity.Mesh.Shape != MeshShape::CustomModel) continue;
+
+            auto model = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath);
+            if (!model || !model->IsLoaded()) continue;
+
+            const auto& b = model->GetBounds();
+            Vec3 pos = entity.Transform.Position;
+            Vec3 sc = entity.Transform.Scale;
+
+            Vec3 worldMin = { pos.x + b.min.x * sc.x, pos.y + b.min.y * sc.y, pos.z + b.min.z * sc.z };
+            Vec3 worldMax = { pos.x + b.max.x * sc.x, pos.y + b.max.y * sc.y, pos.z + b.max.z * sc.z };
+
+            Vec3 realMin = { std::min(worldMin.x, worldMax.x), std::min(worldMin.y, worldMax.y), std::min(worldMin.z, worldMax.z) };
+            Vec3 realMax = { std::max(worldMin.x, worldMax.x), std::max(worldMin.y, worldMax.y), std::max(worldMin.z, worldMax.z) };
+
+            Vec3 mNorm;
+            float tM = 0.0f;
+            if (testAABB(realMin, realMax, mNorm, tM)) {
+                if (tM < minT) {
+                    minT = tM;
+                    bestNormal = mNorm;
+                    outHitBrazier = -1;
+                    outHitRelic = false;
+                }
+            }
+        }
+    }
+
     if (minT <= 1.0f) {
         outHitPoint = start + seg * minT;
         outHitNormal = bestNormal;
@@ -433,7 +465,7 @@ void SpellSystem::Update(float deltaTime, Renderer3D& renderer, ParticleSystem* 
         int hitBrazier = -1;
         bool hitRelic = false;
 
-        if (CheckSegmentCollision(p.PrevPosition, p.Position, hitPoint, hitNormal, hitBrazier, hitRelic, renderer)) {
+        if (CheckSegmentCollision(p.PrevPosition, p.Position, hitPoint, hitNormal, hitBrazier, hitRelic, renderer, scene)) {
             p.Active = false; // Projectile detonates!
 
             // Trigger Visual Impact VFX

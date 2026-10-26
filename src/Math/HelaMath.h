@@ -15,10 +15,12 @@ inline float ToRadians(float degrees) noexcept {
 // Vector 2D (Texture UV Coordinates)
 // =============================================================================
 struct Vec2 {
-    float u = 0.0f;
-    float v = 0.0f;
+    union {
+        struct { float u, v; };
+        struct { float x, y; };
+    };
 
-    constexpr Vec2() = default;
+    constexpr Vec2() : u(0.0f), v(0.0f) {}
     constexpr Vec2(float u_, float v_) : u(u_), v(v_) {}
 };
 

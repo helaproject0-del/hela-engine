@@ -13,6 +13,7 @@
 #include "Foliage.h"
 #include "Character.h"
 #include "SpellSystem.h"
+#include "Model.h"
 
 namespace Hela {
 
