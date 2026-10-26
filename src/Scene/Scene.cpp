@@ -290,6 +290,175 @@ void Scene::CreateDefaultCourtyardScene() {
         crown.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
     }
 
+    // 6b. Walkable Upper Balcony Galleries (360-Degree Elevated Mezzanine at Y = 3.8m)
+    {
+        // North Balcony Walkway
+        Entity nGal = CreateEntity("Mezzanine Balcony Walkway (North)");
+        nGal.GetTransform().Position = {0.0f, 3.8f, -7.0f};
+        nGal.GetTransform().Scale = {16.4f, 0.35f, 3.4f};
+        nGal.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        // South Balcony Walkway
+        Entity sGal = CreateEntity("Mezzanine Balcony Walkway (South)");
+        sGal.GetTransform().Position = {0.0f, 3.8f, 7.0f};
+        sGal.GetTransform().Scale = {16.4f, 0.35f, 3.4f};
+        sGal.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        // East Balcony Walkway
+        Entity eGal = CreateEntity("Mezzanine Balcony Walkway (East)");
+        eGal.GetTransform().Position = {7.0f, 3.8f, 0.0f};
+        eGal.GetTransform().Scale = {3.4f, 0.35f, 17.4f};
+        eGal.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        // West Balcony Walkway
+        Entity wGal = CreateEntity("Mezzanine Balcony Walkway (West)");
+        wGal.GetTransform().Position = {-7.0f, 3.8f, 0.0f};
+        wGal.GetTransform().Scale = {3.4f, 0.35f, 17.4f};
+        wGal.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        // Inner Overlook Balustrades (facing inward to courtyard)
+        Entity inN = CreateEntity("Inner Balustrade (North Overlook)");
+        inN.GetTransform().Position = {0.0f, 4.35f, -5.4f};
+        inN.GetTransform().Scale = {10.8f, 0.75f, 0.25f};
+        inN.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity inS = CreateEntity("Inner Balustrade (South Overlook)");
+        inS.GetTransform().Position = {0.0f, 4.35f, 5.4f};
+        inS.GetTransform().Scale = {10.8f, 0.75f, 0.25f};
+        inS.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity inE = CreateEntity("Inner Balustrade (East Overlook)");
+        inE.GetTransform().Position = {5.4f, 4.35f, 0.0f};
+        inE.GetTransform().Scale = {0.25f, 0.75f, 10.8f};
+        inE.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity inW = CreateEntity("Inner Balustrade (West Overlook)");
+        inW.GetTransform().Position = {-5.4f, 4.35f, 0.0f};
+        inW.GetTransform().Scale = {0.25f, 0.75f, 10.8f};
+        inW.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        // Outer Safety Balustrades
+        Entity outN = CreateEntity("Outer Balustrade (North)");
+        outN.GetTransform().Position = {0.0f, 4.35f, -8.6f};
+        outN.GetTransform().Scale = {14.8f, 0.75f, 0.25f};
+        outN.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity outS = CreateEntity("Outer Balustrade (South)");
+        outS.GetTransform().Position = {0.0f, 4.35f, 8.6f};
+        outS.GetTransform().Scale = {14.8f, 0.75f, 0.25f};
+        outS.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+    }
+
+    // 6c. Twin Grand Ascending Marble Staircases (East & West Wings, 14 Steps Each)
+    {
+        for (int i = 0; i < 14; ++i) {
+            float z = 4.0f - static_cast<float>(i) * 0.615f;
+            float y = -0.32f + (static_cast<float>(i) / 13.0f) * (3.975f - (-0.32f));
+
+            // East Wing Stair Step
+            Entity eStep = CreateEntity("Grand Stair Step E" + std::to_string(i + 1));
+            eStep.GetTransform().Position = {9.8f, y, z};
+            eStep.GetTransform().Scale = {2.4f, 0.28f, 0.65f};
+            eStep.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+            // West Wing Stair Step
+            Entity wStep = CreateEntity("Grand Stair Step W" + std::to_string(i + 1));
+            wStep.GetTransform().Position = {-9.8f, y, z};
+            wStep.GetTransform().Scale = {2.4f, 0.28f, 0.65f};
+            wStep.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        }
+
+        // Stepped Foundation Under-Structures
+        Entity eBase = CreateEntity("East Stair Foundation Riser");
+        eBase.GetTransform().Position = {9.8f, 1.4f, 0.0f};
+        eBase.GetTransform().Scale = {2.35f, 3.4f, 8.4f};
+        eBase.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity wBase = CreateEntity("West Stair Foundation Riser");
+        wBase.GetTransform().Position = {-9.8f, 1.4f, 0.0f};
+        wBase.GetTransform().Scale = {2.35f, 3.4f, 8.4f};
+        wBase.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+    }
+
+    // 6d. Monumental Classical Triumphal Archways (South Entrance & North Sanctuary)
+    {
+        // --- South Triumphal Archway (Z = 7.0m) ---
+        Entity sPierL = CreateEntity("South Arch Left Pier");
+        sPierL.GetTransform().Position = {-3.5f, 4.8f, 7.0f};
+        sPierL.GetTransform().Scale = {1.2f, 2.0f, 1.2f};
+        sPierL.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity sPierR = CreateEntity("South Arch Right Pier");
+        sPierR.GetTransform().Position = {3.5f, 4.8f, 7.0f};
+        sPierR.GetTransform().Scale = {1.2f, 2.0f, 1.2f};
+        sPierR.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity sCorbelL = CreateEntity("South Arch Left Corbel");
+        sCorbelL.GetTransform().Position = {-2.4f, 5.7f, 7.0f};
+        sCorbelL.GetTransform().Scale = {1.2f, 0.45f, 1.1f};
+        sCorbelL.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity sCorbelR = CreateEntity("South Arch Right Corbel");
+        sCorbelR.GetTransform().Position = {2.4f, 5.7f, 7.0f};
+        sCorbelR.GetTransform().Scale = {1.2f, 0.45f, 1.1f};
+        sCorbelR.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity sLintel = CreateEntity("South Archway Entablature Lintel");
+        sLintel.GetTransform().Position = {0.0f, 6.1f, 7.0f};
+        sLintel.GetTransform().Scale = {6.2f, 0.55f, 1.1f};
+        sLintel.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity sKey = CreateEntity("South Arch Sacred Keystone");
+        sKey.GetTransform().Position = {0.0f, 6.25f, 7.0f};
+        sKey.GetTransform().Scale = {0.8f, 0.8f, 1.25f};
+        MeshComponent sKeyMesh(MeshShape::Cube, PBRMaterialType::RelicCyberGold, false, 1.0f);
+        sKeyMesh.Emissive = 2.4f;
+        sKey.AddMesh(sKeyMesh);
+
+        Entity sPed = CreateEntity("South Arch Pediment Cornice");
+        sPed.GetTransform().Position = {0.0f, 6.6f, 7.0f};
+        sPed.GetTransform().Scale = {5.2f, 0.45f, 0.95f};
+        sPed.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        // --- North Sanctuary Triumphal Archway (Z = -7.0m) ---
+        Entity nPierL = CreateEntity("North Arch Left Pier");
+        nPierL.GetTransform().Position = {-3.5f, 4.8f, -7.0f};
+        nPierL.GetTransform().Scale = {1.2f, 2.0f, 1.2f};
+        nPierL.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity nPierR = CreateEntity("North Arch Right Pier");
+        nPierR.GetTransform().Position = {3.5f, 4.8f, -7.0f};
+        nPierR.GetTransform().Scale = {1.2f, 2.0f, 1.2f};
+        nPierR.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity nCorbelL = CreateEntity("North Arch Left Corbel");
+        nCorbelL.GetTransform().Position = {-2.4f, 5.7f, -7.0f};
+        nCorbelL.GetTransform().Scale = {1.2f, 0.45f, 1.1f};
+        nCorbelL.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity nCorbelR = CreateEntity("North Arch Right Corbel");
+        nCorbelR.GetTransform().Position = {2.4f, 5.7f, -7.0f};
+        nCorbelR.GetTransform().Scale = {1.2f, 0.45f, 1.1f};
+        nCorbelR.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity nLintel = CreateEntity("North Archway Entablature Lintel");
+        nLintel.GetTransform().Position = {0.0f, 6.1f, -7.0f};
+        nLintel.GetTransform().Scale = {6.2f, 0.55f, 1.1f};
+        nLintel.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity nKey = CreateEntity("North Arch Sacred Keystone");
+        nKey.GetTransform().Position = {0.0f, 6.25f, -7.0f};
+        nKey.GetTransform().Scale = {0.8f, 0.8f, 1.25f};
+        MeshComponent nKeyMesh(MeshShape::Cube, PBRMaterialType::RelicCyberGold, false, 1.0f);
+        nKeyMesh.Emissive = 2.4f;
+        nKey.AddMesh(nKeyMesh);
+
+        Entity nPed = CreateEntity("North Arch Pediment Cornice");
+        nPed.GetTransform().Position = {0.0f, 6.6f, -7.0f};
+        nPed.GetTransform().Scale = {5.2f, 0.45f, 0.95f};
+        nPed.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+    }
+
     // 7. Courtyard Teak Wood Resting Benches
     static const Vec3 woodPositions[] = {
         {-4.5f, 0.1f, -9.5f},

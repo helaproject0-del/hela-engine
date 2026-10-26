@@ -154,6 +154,50 @@ private:
         m_SceneColliders.push_back({{-14.1f, -0.5f, -14.0f}, {-13.5f, 0.8f,  14.0f}}); // West
         m_SceneColliders.push_back({{-14.0f, -0.5f,  13.5f}, { -3.0f, 0.8f,  14.1f}}); // South West
         m_SceneColliders.push_back({{  3.0f, -0.5f,  13.5f}, { 14.0f, 0.8f,  14.1f}}); // South East
+
+        // 5. Upper Balcony Inner/Outer Safety Balustrades & Parapets
+        m_SceneColliders.push_back({{-8.8f, 3.8f, -8.9f}, { 8.8f, 5.0f, -8.5f}}); // North Outer
+        m_SceneColliders.push_back({{-8.8f, 3.8f,  8.5f}, { 8.8f, 5.0f,  8.9f}}); // South Outer
+        m_SceneColliders.push_back({{-5.5f, 3.8f, -5.5f}, { 5.5f, 4.8f, -5.2f}}); // North Inner
+        m_SceneColliders.push_back({{-5.5f, 3.8f,  5.2f}, { 5.5f, 4.8f,  5.5f}}); // South Inner
+        m_SceneColliders.push_back({{-5.5f, 3.8f, -5.5f}, {-5.2f, 4.8f,  5.5f}}); // West Inner
+        m_SceneColliders.push_back({{ 5.2f, 3.8f, -5.5f}, { 5.5f, 4.8f,  5.5f}}); // East Inner
+    }
+
+    [[nodiscard]] float GetGroundElevation(float x, float z, float currentFeetY) const noexcept {
+        float absX = std::abs(x);
+        float absZ = std::abs(z);
+
+        // 1. Walkable Upper Balcony Gallery (Mezzanine at Y = 3.975m)
+        // Accessible when player is on or near the balcony level (feet Y >= 2.0m)
+        if (currentFeetY >= 2.0f) {
+            bool inOuterBounds = (absX <= 8.8f && absZ <= 8.8f);
+            bool inInnerOpening= (absX < 5.3f && absZ < 5.3f);
+            if (inOuterBounds && !inInnerOpening) {
+                return 3.975f; // Balcony Walkway Surface
+            }
+        }
+
+        // 2. Twin Grand Ascending Staircases (East & West Wings)
+        if (absX >= 8.5f && absX <= 11.2f && z >= -4.5f && z <= 4.5f) {
+            float progress = std::clamp((4.0f - z) / 8.0f, 0.0f, 1.0f);
+            float stepIndex = std::floor(progress * 14.0f);
+            stepIndex = std::clamp(stepIndex, 0.0f, 13.0f);
+            float stepHeight = -0.32f + (stepIndex / 13.0f) * (3.975f - (-0.32f));
+            return stepHeight;
+        }
+
+        // 3. Central Sacred Altar (3-Tier Stepped Dais)
+        if (absX <= 2.4f && absZ <= 2.4f) {
+            return 0.27f;  // Top Altar Platform
+        } else if (absX <= 3.6f && absZ <= 3.6f) {
+            return -0.025f; // Middle Step
+        } else if (absX <= 4.75f && absZ <= 4.75f) {
+            return -0.25f;  // Base Step
+        }
+
+        // 4. Ground Floor Cobblestones
+        return -0.5f;
     }
 
     [[nodiscard]] AABB GetPlayerAABB(const Vec3& pos) const noexcept {
@@ -282,18 +326,37 @@ public:
 
         Vec3 horizontalVelocity = moveDir * (speed * deltaTime);
 
-        // 1. Horizontal Movement & Wall-Sliding Collision Resolution
-        // Move along X
+        // 1. Horizontal Movement & Step-Up Wall-Sliding Collision Resolution
+        float currentFeetY = m_Position.y - EYE_HEIGHT;
+
+        // Move along X with Step-Up Kinematic Smoothing
         Vec3 newPosX = m_Position;
         newPosX.x += horizontalVelocity.x;
-        if (!CheckCollision(newPosX)) {
+        float targetFloorX = GetGroundElevation(newPosX.x, newPosX.z, currentFeetY);
+        float stepDiffX = targetFloorX - currentFeetY;
+
+        if (stepDiffX > 0.001f && stepDiffX <= 0.38f && m_IsGrounded) {
+            newPosX.y = targetFloorX + EYE_HEIGHT;
+            if (!CheckCollision(newPosX)) {
+                m_Position = newPosX;
+            }
+        } else if (!CheckCollision(newPosX)) {
             m_Position.x = newPosX.x;
         }
 
-        // Move along Z
+        // Move along Z with Step-Up Kinematic Smoothing
         Vec3 newPosZ = m_Position;
         newPosZ.z += horizontalVelocity.z;
-        if (!CheckCollision(newPosZ)) {
+        float currentFeetZ = m_Position.y - EYE_HEIGHT;
+        float targetFloorZ = GetGroundElevation(newPosZ.x, newPosZ.z, currentFeetZ);
+        float stepDiffZ = targetFloorZ - currentFeetZ;
+
+        if (stepDiffZ > 0.001f && stepDiffZ <= 0.38f && m_IsGrounded) {
+            newPosZ.y = targetFloorZ + EYE_HEIGHT;
+            if (!CheckCollision(newPosZ)) {
+                m_Position = newPosZ;
+            }
+        } else if (!CheckCollision(newPosZ)) {
             m_Position.z = newPosZ.z;
         }
 
@@ -301,28 +364,19 @@ public:
         m_VelocityY += GRAVITY * deltaTime;
         m_Position.y += m_VelocityY * deltaTime;
 
-        // 3. Ground Clamping (Courtyard Platform & 3-Tier Stepped Altar)
-        float floorY = -0.5f;
-        float absX = std::abs(m_Position.x);
-        float absZ = std::abs(m_Position.z);
-
-        if (absX <= 2.4f && absZ <= 2.4f) {
-            floorY = 0.27f;  // Top Altar Platform
-        } else if (absX <= 3.6f && absZ <= 3.6f) {
-            floorY = -0.025f; // Middle Step
-        } else if (absX <= 4.75f && absZ <= 4.75f) {
-            floorY = -0.25f;  // Base Step
-        }
-
+        // 3. Multi-Level Dynamic Ground Clamping (Ground, Steps, Stairs & Balcony)
+        float floorY = GetGroundElevation(m_Position.x, m_Position.z, m_Position.y - EYE_HEIGHT);
         float standingEyeY = floorY + EYE_HEIGHT;
 
-        bool overCourtyard = (absX <= 13.8f && absZ <= 13.8f);
+        float absX = std::abs(m_Position.x);
+        float absZ = std::abs(m_Position.z);
+        bool overPlayArea = (absX <= 13.8f && absZ <= 13.8f);
 
-        if (overCourtyard && m_Position.y <= standingEyeY) {
+        if (overPlayArea && m_Position.y <= standingEyeY) {
             m_Position.y = standingEyeY;
             m_VelocityY = 0.0f;
             m_IsGrounded = true;
-        } else if (!overCourtyard) {
+        } else if (!overPlayArea) {
             m_IsGrounded = false;
         }
 

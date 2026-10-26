@@ -865,24 +865,122 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
     }
 
-    // Overhead Architrave Beams (Triplanar Marble - Perfectly seamless along 15.5 meters!)
+    // 6b. Walkable Upper Balcony Galleries (360-Degree Elevated Mezzanine at Y = 3.8m)
     glBindVertexArray(m_CubeVAO);
     if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
     {
-        Mat4 beamN = Mat4::Translation({0.0f, 3.85f, -7.0f}) * Mat4::Scale({15.5f, 0.35f, 0.9f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, beamN.Data());
+        // North Balcony Walkway
+        Mat4 nWalk = Mat4::Translation({0.0f, 3.8f, -7.0f}) * Mat4::Scale({16.4f, 0.35f, 3.4f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, nWalk.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        Mat4 beamS = Mat4::Translation({0.0f, 3.85f,  7.0f}) * Mat4::Scale({15.5f, 0.35f, 0.9f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, beamS.Data());
+        // South Balcony Walkway
+        Mat4 sWalk = Mat4::Translation({0.0f, 3.8f,  7.0f}) * Mat4::Scale({16.4f, 0.35f, 3.4f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, sWalk.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        Mat4 beamW = Mat4::Translation({-7.0f, 3.85f, 0.0f}) * Mat4::Scale({0.9f, 0.35f, 15.5f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, beamW.Data());
+        // East Balcony Walkway
+        Mat4 eWalk = Mat4::Translation({ 7.0f, 3.8f, 0.0f}) * Mat4::Scale({3.4f, 0.35f, 17.4f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, eWalk.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
 
-        Mat4 beamE = Mat4::Translation({ 7.0f, 3.85f, 0.0f}) * Mat4::Scale({0.9f, 0.35f, 15.5f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, beamE.Data());
+        // West Balcony Walkway
+        Mat4 wWalk = Mat4::Translation({-7.0f, 3.8f, 0.0f}) * Mat4::Scale({3.4f, 0.35f, 17.4f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, wWalk.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        // Inner Overlook Balustrades
+        Mat4 inN = Mat4::Translation({0.0f, 4.35f, -5.4f}) * Mat4::Scale({10.8f, 0.75f, 0.25f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, inN.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        Mat4 inS = Mat4::Translation({0.0f, 4.35f,  5.4f}) * Mat4::Scale({10.8f, 0.75f, 0.25f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, inS.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        Mat4 inE = Mat4::Translation({ 5.4f, 4.35f, 0.0f}) * Mat4::Scale({0.25f, 0.75f, 10.8f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, inE.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        Mat4 inW = Mat4::Translation({-5.4f, 4.35f, 0.0f}) * Mat4::Scale({0.25f, 0.75f, 10.8f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, inW.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        // Outer Safety Balustrades
+        Mat4 outN = Mat4::Translation({0.0f, 4.35f, -8.6f}) * Mat4::Scale({14.8f, 0.75f, 0.25f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, outN.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        Mat4 outS = Mat4::Translation({0.0f, 4.35f,  8.6f}) * Mat4::Scale({14.8f, 0.75f, 0.25f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, outS.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+    }
+
+    // 6c. Twin Grand Ascending Marble Staircases (East & West Wings, 14 Steps Each)
+    if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
+    {
+        for (int i = 0; i < 14; ++i) {
+            float z = 4.0f - static_cast<float>(i) * 0.615f;
+            float y = -0.32f + (static_cast<float>(i) / 13.0f) * (3.975f - (-0.32f));
+
+            Mat4 eStep = Mat4::Translation({9.8f, y, z}) * Mat4::Scale({2.4f, 0.28f, 0.65f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, eStep.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+
+            Mat4 wStep = Mat4::Translation({-9.8f, y, z}) * Mat4::Scale({2.4f, 0.28f, 0.65f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, wStep.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+        }
+
+        Mat4 eBase = Mat4::Translation({9.8f, 1.4f, 0.0f}) * Mat4::Scale({2.35f, 3.4f, 8.4f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, eBase.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        Mat4 wBase = Mat4::Translation({-9.8f, 1.4f, 0.0f}) * Mat4::Scale({2.35f, 3.4f, 8.4f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, wBase.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+    }
+
+    // 6d. Monumental Classical Triumphal Archways (South Entrance & North Sanctuary)
+    if (m_PillarMaterial) applyMat(*m_PillarMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.75f);
+    {
+        float archZ[2] = { 7.0f, -7.0f };
+        for (int a = 0; a < 2; ++a) {
+            float z = archZ[a];
+
+            Mat4 pierL = Mat4::Translation({-3.5f, 4.8f, z}) * Mat4::Scale({1.2f, 2.0f, 1.2f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, pierL.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+
+            Mat4 pierR = Mat4::Translation({ 3.5f, 4.8f, z}) * Mat4::Scale({1.2f, 2.0f, 1.2f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, pierR.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+
+            Mat4 corbelL = Mat4::Translation({-2.4f, 5.7f, z}) * Mat4::Scale({1.2f, 0.45f, 1.1f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, corbelL.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+
+            Mat4 corbelR = Mat4::Translation({ 2.4f, 5.7f, z}) * Mat4::Scale({1.2f, 0.45f, 1.1f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, corbelR.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+
+            Mat4 lintel = Mat4::Translation({0.0f, 6.1f, z}) * Mat4::Scale({6.2f, 0.55f, 1.1f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, lintel.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+
+            Mat4 ped = Mat4::Translation({0.0f, 6.6f, z}) * Mat4::Scale({5.2f, 0.45f, 0.95f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, ped.Data());
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+        }
+    }
+    if (m_RelicMaterial) applyMat(*m_RelicMaterial, 1.0f, 1.0f, 2.4f, 0.0f, 1.0f);
+    {
+        Mat4 sKey = Mat4::Translation({0.0f, 6.25f,  7.0f}) * Mat4::Scale({0.8f, 0.8f, 1.25f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, sKey.Data());
+        glDrawArrays(GL_TRIANGLES, 0, 36);
+
+        Mat4 nKey = Mat4::Translation({0.0f, 6.25f, -7.0f}) * Mat4::Scale({0.8f, 0.8f, 1.25f});
+        glUniformMatrix4fv(locModel, 1, GL_FALSE, nKey.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
 
