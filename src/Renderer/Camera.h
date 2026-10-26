@@ -67,6 +67,11 @@ private:
     bool m_IsSprinting = false;
     float m_CurrentSpeed = 0.0f;
 
+    // Cinematic Trauma-based Camera Screen Shake
+    float m_Trauma = 0.0f;
+    float m_ShakeTimer = 0.0f;
+    Vec3 m_ShakeOffset = {0.0f, 0.0f, 0.0f};
+
     // Obstacle collision boxes (Pillars, Relic, Benches)
     std::vector<AABB> m_SceneColliders;
 
@@ -189,7 +194,12 @@ public:
     }
 
     [[nodiscard]] Mat4 GetViewMatrix() const noexcept {
-        return Mat4::LookAt(m_CameraEyePos, m_CameraEyePos + m_Front, m_Up);
+        Vec3 eye = m_CameraEyePos + m_ShakeOffset;
+        return Mat4::LookAt(eye, eye + m_Front, m_Up);
+    }
+
+    void AddScreenShake(float trauma) noexcept {
+        m_Trauma = std::clamp(m_Trauma + trauma, 0.0f, 1.0f);
     }
 
     [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_CameraEyePos; }
@@ -351,6 +361,19 @@ public:
             m_CameraEyePos = socketPos + rayDir * m_CurrentArmLength;
         } else {
             m_CameraEyePos = m_Position + Vec3(0.0f, m_HeadBobOffset, 0.0f);
+        }
+
+        // Update Cinematic Trauma-based Screen Shake
+        if (m_Trauma > 0.001f) {
+            m_ShakeTimer += deltaTime * 48.0f;
+            float shake = m_Trauma * m_Trauma; // Quadratic trauma curve
+            float yawOff = std::sin(m_ShakeTimer * 1.15f) * shake * 0.055f;
+            float pitchOff = std::cos(m_ShakeTimer * 1.55f) * shake * 0.045f;
+            m_ShakeOffset = m_Right * yawOff + m_Up * pitchOff;
+            m_Trauma = std::max(0.0f, m_Trauma - deltaTime * 2.4f);
+        } else {
+            m_ShakeOffset = {0.0f, 0.0f, 0.0f};
+            m_Trauma = 0.0f;
         }
     }
 

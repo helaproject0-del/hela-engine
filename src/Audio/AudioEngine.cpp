@@ -56,6 +56,19 @@ struct AudioEngine::Impl {
     ma_audio_buffer spellImpactBuffer;
     ma_sound spellImpactSound;
 
+    // Destructible & Combat Target Hit SFX
+    std::vector<float> urnShatterSamples;
+    ma_audio_buffer urnShatterBuffer;
+    ma_sound urnShatterSound;
+
+    std::vector<float> dummyHitSamples;
+    ma_audio_buffer dummyHitBuffer;
+    ma_sound dummyHitSound;
+
+    std::vector<float> dummyCritSamples;
+    ma_audio_buffer dummyCritBuffer;
+    ma_sound dummyCritSound;
+
     bool brazierLitState[4] = {true, true, true, true};
     Vec3 relicPos = {0.0f, 1.4f, 0.0f};
 
@@ -324,6 +337,111 @@ static std::vector<float> SynthesizeSpellImpact(size_t sampleRate) {
     return samples;
 }
 
+static std::vector<float> SynthesizeUrnShatter(size_t sampleRate) {
+    const float durationSeconds = 0.65f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * durationSeconds);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(777);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    const float twoPi = 6.2831853f;
+
+    float phaseRing1 = 0.0f;
+    float phaseRing2 = 0.0f;
+    float phaseRing3 = 0.0f;
+    float phaseThump = 0.0f;
+    float filteredNoise = 0.0f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float dt = 1.0f / static_cast<float>(sampleRate);
+
+        // Initial transient snap / crack (< 0.003s attack, fast decay)
+        float snapEnv = std::exp(-t * 35.0f);
+        float white = noiseDis(gen);
+        filteredNoise = filteredNoise * 0.7f + white * 0.3f;
+        float snap = (white * 0.7f + filteredNoise * 0.3f) * snapEnv * 0.9f;
+
+        // Ceramic resonant chime / tinks (characteristic ceramic plate/pot fracture ring)
+        phaseRing1 += twoPi * 2450.0f * dt;
+        phaseRing2 += twoPi * 1780.0f * dt;
+        phaseRing3 += twoPi * 3320.0f * dt;
+        float ringEnv = std::exp(-t * 14.0f);
+        float ceramicRing = (std::sin(phaseRing1) * 0.45f +
+                             std::sin(phaseRing2) * 0.35f +
+                             std::sin(phaseRing3) * 0.20f) * ringEnv;
+
+        // Low clay pottery fracture thump
+        phaseThump += twoPi * (90.0f + 60.0f * std::exp(-t * 20.0f)) * dt;
+        float thumpEnv = std::exp(-t * 18.0f);
+        float thump = std::sin(phaseThump) * thumpEnv * 0.65f;
+
+        // Granular pebble / ceramic shards falling clatter after 0.05s
+        float clatter = 0.0f;
+        if (t > 0.05f && t < 0.45f) {
+            float clatterEnv = std::sin((t - 0.05f) / 0.40f * 3.14159f);
+            if (std::abs(white) > 0.88f) {
+                clatter = white * clatterEnv * 0.45f;
+            }
+        }
+
+        float combined = snap + ceramicRing + thump + clatter;
+        samples[i] = std::clamp(std::tanh(combined * 1.6f), -1.0f, 1.0f);
+    }
+    return samples;
+}
+
+static std::vector<float> SynthesizeDummyHit(size_t sampleRate, bool isCrit) {
+    const float durationSeconds = 0.45f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * durationSeconds);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(isCrit ? 999 : 555);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    const float twoPi = 6.2831853f;
+
+    float phaseWood1 = 0.0f;
+    float phaseWood2 = 0.0f;
+    float phaseThud = 0.0f;
+    float phaseCritChime = 0.0f;
+    float filteredNoise = 0.0f;
+
+    float fundFreq = isCrit ? 240.0f : 160.0f;
+    float overtone = fundFreq * 2.3f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float dt = 1.0f / static_cast<float>(sampleRate);
+
+        // Solid wood impact transient
+        float attack = std::min(t / 0.002f, 1.0f);
+        float snapEnv = attack * std::exp(-t * 28.0f);
+        float white = noiseDis(gen);
+        filteredNoise = filteredNoise * 0.6f + white * 0.4f;
+        float woodSnap = filteredNoise * snapEnv * (isCrit ? 1.0f : 0.75f);
+
+        // Resonant wood cavity knock
+        phaseWood1 += twoPi * fundFreq * dt;
+        phaseWood2 += twoPi * overtone * dt;
+        float woodEnv = std::exp(-t * (isCrit ? 12.0f : 16.0f));
+        float woodKnock = (std::sin(phaseWood1) * 0.65f + std::sin(phaseWood2) * 0.35f) * woodEnv;
+
+        // Sub-bass heavy thump
+        phaseThud += twoPi * (65.0f * std::exp(-t * 15.0f) + 40.0f) * dt;
+        float thudEnv = std::exp(-t * 14.0f);
+        float thud = std::sin(phaseThud) * thudEnv * 0.70f;
+
+        // For critical hits: add high crystalline / arcane resonant harmonic chime
+        float critChime = 0.0f;
+        if (isCrit) {
+            phaseCritChime += twoPi * 1880.0f * dt;
+            critChime = std::sin(phaseCritChime) * std::exp(-t * 9.0f) * 0.5f;
+        }
+
+        float combined = woodSnap + woodKnock + thud + critChime;
+        samples[i] = std::clamp(std::tanh(combined * 1.5f), -1.0f, 1.0f);
+    }
+    return samples;
+}
+
 bool AudioEngine::Initialize() {
     ma_result result = ma_engine_init(nullptr, &m_Impl->engine);
     if (result != MA_SUCCESS) {
@@ -344,6 +462,9 @@ bool AudioEngine::Initialize() {
     m_Impl->relicChimeSamples = SynthesizeRelicChime(sampleRate);
     m_Impl->spellCastSamples = SynthesizeSpellCast(sampleRate);
     m_Impl->spellImpactSamples = SynthesizeSpellImpact(sampleRate);
+    m_Impl->urnShatterSamples = SynthesizeUrnShatter(sampleRate);
+    m_Impl->dummyHitSamples = SynthesizeDummyHit(sampleRate, false);
+    m_Impl->dummyCritSamples = SynthesizeDummyHit(sampleRate, true);
 
     // Helper to init audio buffer and sound
     auto initBuffer = [&](std::vector<float>& data, ma_audio_buffer& buf, ma_sound& snd, bool spatial, bool loop) {
@@ -432,6 +553,22 @@ bool AudioEngine::Initialize() {
     ma_sound_set_min_distance(&m_Impl->spellImpactSound, 2.0f);
     ma_sound_set_max_distance(&m_Impl->spellImpactSound, 32.0f);
     ma_sound_set_volume(&m_Impl->spellImpactSound, 1.0f);
+
+    // 8. Initialize Destructible Urn Shatter & Target Dummy Hit Sound FX
+    initBuffer(m_Impl->urnShatterSamples, m_Impl->urnShatterBuffer, m_Impl->urnShatterSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->urnShatterSound, 2.0f);
+    ma_sound_set_max_distance(&m_Impl->urnShatterSound, 30.0f);
+    ma_sound_set_volume(&m_Impl->urnShatterSound, 1.0f);
+
+    initBuffer(m_Impl->dummyHitSamples, m_Impl->dummyHitBuffer, m_Impl->dummyHitSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->dummyHitSound, 1.5f);
+    ma_sound_set_max_distance(&m_Impl->dummyHitSound, 25.0f);
+    ma_sound_set_volume(&m_Impl->dummyHitSound, 0.95f);
+
+    initBuffer(m_Impl->dummyCritSamples, m_Impl->dummyCritBuffer, m_Impl->dummyCritSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->dummyCritSound, 2.0f);
+    ma_sound_set_max_distance(&m_Impl->dummyCritSound, 32.0f);
+    ma_sound_set_volume(&m_Impl->dummyCritSound, 1.0f);
 
     m_Impl->initialized = true;
     std::cout << "[HELA OK] 3D Spatial Audio Engine (miniaudio) Initialized (Footsteps, 4x Fire Braziers, Cyber Relic, Wind & Combat Spells)!" << std::endl;
@@ -538,6 +675,28 @@ void AudioEngine::PlaySpellImpact(const Vec3& pos, bool hitBrazier) {
     ma_sound_set_pitch(&m_Impl->spellImpactSound, pitch);
     ma_sound_set_volume(&m_Impl->spellImpactSound, m_Muted ? 0.0f : 1.0f * m_SFXVolume * m_MasterVolume);
     ma_sound_start(&m_Impl->spellImpactSound);
+}
+
+void AudioEngine::PlayUrnShatter(const Vec3& pos) {
+    if (!m_Impl->initialized) return;
+    ma_sound_set_position(&m_Impl->urnShatterSound, pos.x, pos.y, pos.z);
+    ma_sound_seek_to_pcm_frame(&m_Impl->urnShatterSound, 0);
+    float pitchVar = 0.96f + static_cast<float>((reinterpret_cast<uintptr_t>(&pos) % 13)) * 0.008f;
+    ma_sound_set_pitch(&m_Impl->urnShatterSound, pitchVar);
+    ma_sound_set_volume(&m_Impl->urnShatterSound, m_Muted ? 0.0f : 1.0f * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&m_Impl->urnShatterSound);
+}
+
+void AudioEngine::PlayDummyHit(const Vec3& pos, bool isCrit) {
+    if (!m_Impl->initialized) return;
+    ma_sound& snd = isCrit ? m_Impl->dummyCritSound : m_Impl->dummyHitSound;
+    ma_sound_set_position(&snd, pos.x, pos.y, pos.z);
+    ma_sound_seek_to_pcm_frame(&snd, 0);
+    float pitchVar = 0.95f + static_cast<float>((reinterpret_cast<uintptr_t>(&pos) % 17)) * 0.007f;
+    ma_sound_set_pitch(&snd, pitchVar);
+    float baseVol = isCrit ? 1.05f : 0.95f;
+    ma_sound_set_volume(&snd, m_Muted ? 0.0f : baseVol * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&snd);
 }
 
 void AudioEngine::SetBrazierLit(int index, bool lit) {

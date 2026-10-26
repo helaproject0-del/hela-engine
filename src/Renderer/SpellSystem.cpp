@@ -3,6 +3,7 @@
 #include "Model.h"
 #include "../Audio/AudioEngine.h"
 #include "../Scene/Scene.h"
+#include "../Combat/CombatSystem.h"
 #include <glad/glad.h>
 #include <iostream>
 #include <cmath>
@@ -173,9 +174,10 @@ bool SpellSystem::Cast(const Vec3& origin, const Vec3& direction, AudioEngine* a
     return true;
 }
 
-bool SpellSystem::CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3& outHitPoint, Vec3& outHitNormal, int& outHitBrazier, bool& outHitRelic, const Renderer3D& renderer, const Scene* scene) {
+bool SpellSystem::CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3& outHitPoint, Vec3& outHitNormal, int& outHitBrazier, bool& outHitRelic, uint32_t& outHitEntityID, const Renderer3D& renderer, const Scene* scene) {
     outHitBrazier = -1;
     outHitRelic = false;
+    outHitEntityID = 0;
 
     float minT = 2.0f; // Must be in [0, 1]
     Vec3 bestNormal = {0.0f, 1.0f, 0.0f};
@@ -381,32 +383,53 @@ bool SpellSystem::CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3
         }
     }
 
-    // 7. Check Custom 3D Models in Scene (Obelisks, Urns, Blade, etc.)
+    // 7. Check Scene Entities (Custom Models, Destructibles, Target Dummies, Cubes)
     if (scene) {
         for (const auto& entity : scene->GetEntities()) {
-            if (!entity.Tag.Active || !entity.HasMesh || entity.Mesh.Shape != MeshShape::CustomModel) continue;
+            if (!entity.Tag.Active) continue;
 
-            auto model = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath);
-            if (!model || !model->IsLoaded()) continue;
+            if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) {
+                auto model = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath);
+                if (!model || !model->IsLoaded()) continue;
 
-            const auto& b = model->GetBounds();
-            Vec3 pos = entity.Transform.Position;
-            Vec3 sc = entity.Transform.Scale;
+                const auto& b = model->GetBounds();
+                Vec3 pos = entity.Transform.Position;
+                Vec3 sc = entity.Transform.Scale;
 
-            Vec3 worldMin = { pos.x + b.min.x * sc.x, pos.y + b.min.y * sc.y, pos.z + b.min.z * sc.z };
-            Vec3 worldMax = { pos.x + b.max.x * sc.x, pos.y + b.max.y * sc.y, pos.z + b.max.z * sc.z };
+                Vec3 worldMin = { pos.x + b.min.x * sc.x, pos.y + b.min.y * sc.y, pos.z + b.min.z * sc.z };
+                Vec3 worldMax = { pos.x + b.max.x * sc.x, pos.y + b.max.y * sc.y, pos.z + b.max.z * sc.z };
 
-            Vec3 realMin = { std::min(worldMin.x, worldMax.x), std::min(worldMin.y, worldMax.y), std::min(worldMin.z, worldMax.z) };
-            Vec3 realMax = { std::max(worldMin.x, worldMax.x), std::max(worldMin.y, worldMax.y), std::max(worldMin.z, worldMax.z) };
+                Vec3 realMin = { std::min(worldMin.x, worldMax.x), std::min(worldMin.y, worldMax.y), std::min(worldMin.z, worldMax.z) };
+                Vec3 realMax = { std::max(worldMin.x, worldMax.x), std::max(worldMin.y, worldMax.y), std::max(worldMin.z, worldMax.z) };
 
-            Vec3 mNorm;
-            float tM = 0.0f;
-            if (testAABB(realMin, realMax, mNorm, tM)) {
-                if (tM < minT) {
-                    minT = tM;
-                    bestNormal = mNorm;
-                    outHitBrazier = -1;
-                    outHitRelic = false;
+                Vec3 mNorm;
+                float tM = 0.0f;
+                if (testAABB(realMin, realMax, mNorm, tM)) {
+                    if (tM < minT) {
+                        minT = tM;
+                        bestNormal = mNorm;
+                        outHitBrazier = -1;
+                        outHitRelic = false;
+                        outHitEntityID = entity.ID;
+                    }
+                }
+            } else if (entity.HasMesh && (entity.Mesh.Shape == MeshShape::Cube || entity.Mesh.Shape == MeshShape::Cylinder)) {
+                if (entity.HasInteractive && (entity.Interactive.Type == InteractiveType::DestructibleUrn || entity.Interactive.Type == InteractiveType::TargetDummy)) {
+                    Vec3 pos = entity.Transform.Position;
+                    Vec3 sc = entity.Transform.Scale * 0.5f;
+                    Vec3 realMin = pos - sc;
+                    Vec3 realMax = pos + sc;
+                    Vec3 mNorm;
+                    float tM = 0.0f;
+                    if (testAABB(realMin, realMax, mNorm, tM)) {
+                        if (tM < minT) {
+                            minT = tM;
+                            bestNormal = mNorm;
+                            outHitBrazier = -1;
+                            outHitRelic = false;
+                            outHitEntityID = entity.ID;
+                        }
+                    }
                 }
             }
         }
@@ -420,7 +443,7 @@ bool SpellSystem::CheckSegmentCollision(const Vec3& start, const Vec3& end, Vec3
     return false;
 }
 
-void SpellSystem::Update(float deltaTime, Renderer3D& renderer, ParticleSystem* particles, AudioEngine* audio, Scene* scene) {
+void SpellSystem::Update(float deltaTime, Renderer3D& renderer, ParticleSystem* particles, AudioEngine* audio, Scene* scene, CombatSystem* combat, Camera3D* camera) {
     // 1. Recharge Mana & Cooldown
     m_CurrentMana = std::min(m_CurrentMana + m_ManaRechargeRate * deltaTime, m_MaxMana);
     if (m_CooldownTimer > 0.0f) {
@@ -464,15 +487,10 @@ void SpellSystem::Update(float deltaTime, Renderer3D& renderer, ParticleSystem* 
         Vec3 hitPoint, hitNormal;
         int hitBrazier = -1;
         bool hitRelic = false;
+        uint32_t hitEntityID = 0;
 
-        if (CheckSegmentCollision(p.PrevPosition, p.Position, hitPoint, hitNormal, hitBrazier, hitRelic, renderer, scene)) {
+        if (CheckSegmentCollision(p.PrevPosition, p.Position, hitPoint, hitNormal, hitBrazier, hitRelic, hitEntityID, renderer, scene)) {
             p.Active = false; // Projectile detonates!
-
-            // Trigger Visual Impact VFX
-            if (particles) {
-                particles->SpawnImpactSparks(hitPoint, hitNormal, p.Color, 40);
-                particles->SpawnShockwaveRing(hitPoint, hitNormal, p.Color);
-            }
 
             // Trigger Dynamic Flash Light
             auto& flash = m_Flashes[m_NextFlashIndex];
@@ -484,9 +502,35 @@ void SpellSystem::Update(float deltaTime, Renderer3D& renderer, ParticleSystem* 
             flash.Life = 0.0f;
             flash.MaxLife = 0.26f;
 
-            // Trigger Audio
-            if (audio) {
-                audio->PlaySpellImpact(hitPoint, hitBrazier >= 0);
+            bool handledByCombat = false;
+            if (hitEntityID != 0 && scene) {
+                for (auto& entity : scene->GetEntities()) {
+                    if (entity.ID == hitEntityID) {
+                        if (combat) {
+                            combat->OnEntityHit(entity, hitPoint, hitNormal, p.Velocity.Normalized(), p.Element, particles, audio, camera);
+                            handledByCombat = true;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if (!handledByCombat) {
+                // Trigger Visual Impact VFX
+                if (particles) {
+                    particles->SpawnImpactSparks(hitPoint, hitNormal, p.Color, 40);
+                    particles->SpawnShockwaveRing(hitPoint, hitNormal, p.Color);
+                }
+
+                // Trigger Audio
+                if (audio) {
+                    audio->PlaySpellImpact(hitPoint, hitBrazier >= 0);
+                }
+
+                // Minor screen shake on environmental impact
+                if (camera) {
+                    camera->AddScreenShake(0.12f);
+                }
             }
 
             // Interactive Gameplay: Ignite Brazier Flame on Hit!

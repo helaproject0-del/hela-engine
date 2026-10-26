@@ -81,7 +81,9 @@ struct PointLightComponent {
 enum class InteractiveType {
     None,
     Brazier,
-    CyberRelic
+    CyberRelic,
+    DestructibleUrn,
+    TargetDummy
 };
 
 struct InteractiveComponent {
@@ -89,11 +91,13 @@ struct InteractiveComponent {
     int Index = 0; // 0..3 for braziers
     bool IsLit = true;
     bool IsCarried = false;
+    float Health = 100.0f;
+    float MaxHealth = 100.0f;
     std::string PromptText;
 
     InteractiveComponent() = default;
-    InteractiveComponent(InteractiveType type, int index = 0, bool lit = true)
-        : Type(type), Index(index), IsLit(lit) {}
+    InteractiveComponent(InteractiveType type, int index = 0, bool lit = true, float hp = 100.0f)
+        : Type(type), Index(index), IsLit(lit), Health(hp), MaxHealth(hp) {}
 };
 
 } // namespace Hela

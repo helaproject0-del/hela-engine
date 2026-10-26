@@ -63,6 +63,7 @@ bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
             file << "  INTERACTIVE_TYPE " << static_cast<int>(entity.Interactive.Type) << "\n";
             file << "  INTERACTIVE_INDEX " << entity.Interactive.Index << "\n";
             file << "  INTERACTIVE_LIT " << (entity.Interactive.IsLit ? 1 : 0) << "\n";
+            file << "  INTERACTIVE_HEALTH " << entity.Interactive.Health << " " << entity.Interactive.MaxHealth << "\n";
         }
 
         file << "ENTITY_END\n\n";
@@ -198,6 +199,13 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
                 int lit = 1;
                 ss >> lit;
                 if (currentEntity.HasInteractive()) currentEntity.GetInteractive().IsLit = (lit != 0);
+            } else if (token == "INTERACTIVE_HEALTH") {
+                float hp = 100.0f, maxHp = 100.0f;
+                ss >> hp >> maxHp;
+                if (currentEntity.HasInteractive()) {
+                    currentEntity.GetInteractive().Health = hp;
+                    currentEntity.GetInteractive().MaxHealth = maxHp;
+                }
             }
         }
     }

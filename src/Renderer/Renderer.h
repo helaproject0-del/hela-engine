@@ -14,6 +14,7 @@
 #include "Character.h"
 #include "SpellSystem.h"
 #include "Model.h"
+#include "../Combat/CombatSystem.h"
 
 namespace Hela {
 
@@ -115,6 +116,7 @@ private:
     std::unique_ptr<FoliageSystem> m_Foliage;
     std::unique_ptr<CharacterModel> m_Character;
     std::unique_ptr<SpellSystem> m_SpellSystem;
+    std::unique_ptr<CombatSystem> m_CombatSystem;
 
     // AAA Physically Based Materials with Tangent-Space Normal Maps
     std::unique_ptr<PBRMaterial> m_FloorMaterial;
@@ -145,11 +147,12 @@ public:
     ~Renderer3D();
 
     bool Initialize(LinearArena& frameArena);
-    void DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio = nullptr);
+    void DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio = nullptr);
 
     // Combat & Arcane Spells
-    void CastSpell(const Camera3D& camera, AudioEngine* audio = nullptr);
+    void CastSpell(Camera3D& camera, AudioEngine* audio = nullptr);
     [[nodiscard]] SpellSystem* GetSpellSystem() const noexcept { return m_SpellSystem.get(); }
+    [[nodiscard]] CombatSystem* GetCombatSystem() const noexcept { return m_CombatSystem.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
 
     // Scene & ECS Management

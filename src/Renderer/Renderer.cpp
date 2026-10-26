@@ -622,7 +622,9 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
-    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 2500 GPU Particles, Spells & 3rd-Person Hero Initialized!" << std::endl;
+    m_CombatSystem = std::make_unique<CombatSystem>();
+
+    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 2500 GPU Particles, Spells, Combat System & 3rd-Person Hero Initialized!" << std::endl;
     return true;
 }
 
@@ -879,15 +881,24 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model2.Data());
         glDrawArrays(GL_TRIANGLES, 0, 36);
     }
+
+    // 10. Physical Debris Shards from Destructible Props (Cook-Torrance PBR)
+    if (m_CombatSystem && m_RelicMaterial) {
+        applyMat(*m_RelicMaterial, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+        m_CombatSystem->RenderDebris(locModel, m_CubeVAO);
+    }
 }
 
-void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio) {
+void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio) {
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
 
-    // 0. Update Spell System & Projectiles
+    // 0. Update Combat System & Spell System
+    if (m_CombatSystem) {
+        m_CombatSystem->Update(deltaTime, m_Scene.get());
+    }
     if (m_SpellSystem) {
-        m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get());
+        m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get(), m_CombatSystem.get(), &camera);
     }
 
     // Smoothly animate & interpolate Relic Position
@@ -1063,9 +1074,16 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     if (m_SpellSystem) {
         m_SpellSystem->Render(camera, view, projection);
     }
+
+    // -------------------------------------------------------------------------
+    // PASS 6: Render 3D Floating Combat Damage Numbers in Viewport
+    // -------------------------------------------------------------------------
+    if (m_CombatSystem) {
+        m_CombatSystem->RenderDamageNumbers(camera, view, projection, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
+    }
 }
 
-void Renderer3D::CastSpell(const Camera3D& camera, AudioEngine* audio) {
+void Renderer3D::CastSpell(Camera3D& camera, AudioEngine* audio) {
     if (!m_SpellSystem) return;
 
     Vec3 origin;
@@ -1081,7 +1099,9 @@ void Renderer3D::CastSpell(const Camera3D& camera, AudioEngine* audio) {
         origin = camPos + camRight * 0.35f + camera.GetFront() * 0.45f - Vec3(0.0f, 0.15f, 0.0f);
     }
 
-    m_SpellSystem->Cast(origin, direction, audio);
+    if (m_SpellSystem->Cast(origin, direction, audio)) {
+        camera.AddScreenShake(0.06f);
+    }
 }
 
 InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const Vec3& playerFront) const {

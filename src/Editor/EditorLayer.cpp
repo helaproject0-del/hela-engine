@@ -527,11 +527,13 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                                 }
 
                                 ImGui::TextDisabled("Quick 3D Presets:");
-                                if (ImGui::Button("🗡️ Blade", ImVec2(75, 22))) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
+                                if (ImGui::Button("🗡️ Blade", ImVec2(65, 22))) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
                                 ImGui::SameLine();
-                                if (ImGui::Button("🏛️ Obelisk", ImVec2(85, 22))) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
+                                if (ImGui::Button("🏛️ Obelisk", ImVec2(75, 22))) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
                                 ImGui::SameLine();
-                                if (ImGui::Button("🏺 Urn", ImVec2(75, 22))) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
+                                if (ImGui::Button("🏺 Urn", ImVec2(65, 22))) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
+                                ImGui::SameLine();
+                                if (ImGui::Button("🎯 Dummy", ImVec2(75, 22))) selected->Mesh.ModelPath = "assets/models/target_dummy.obj";
 
                                 auto model = ModelManager::GetOrLoadModel(selected->Mesh.ModelPath);
                                 if (model && model->IsLoaded()) {
@@ -604,6 +606,33 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                                 if (ImGui::Button(carried ? "Return Relic to Altar (E)" : "Levitate Companion Relic (E)", ImVec2(-1, 28))) {
                                     renderer.SetRelicCarried(!carried);
                                     if (audio) audio->PlayRelicCommune();
+                                }
+                            } else if (selected->Interactive.Type == InteractiveType::DestructibleUrn) {
+                                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f), "🏺 Destructible Ceramic Amphora");
+                                float hpRatio = std::clamp(selected->Interactive.Health / selected->Interactive.MaxHealth, 0.0f, 1.0f);
+                                ImGui::ProgressBar(hpRatio, ImVec2(-1, 20),
+                                                   (std::to_string(static_cast<int>(selected->Interactive.Health)) + " / " + std::to_string(static_cast<int>(selected->Interactive.MaxHealth)) + " HP").c_str());
+                                if (ImGui::Button("💥 Shatter Urn (Debris Impulse Test)", ImVec2(-1, 28))) {
+                                    selected->Tag.Active = false;
+                                    if (renderer.GetCombatSystem()) {
+                                        renderer.GetCombatSystem()->SpawnUrnShatter(selected->Transform.Position, Vec3(0, 0, 1), selected->Mesh.MaterialType,
+                                                                                    renderer.GetParticleSystem(), audio, &camera);
+                                    }
+                                }
+                            } else if (selected->Interactive.Type == InteractiveType::TargetDummy) {
+                                ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "🎯 Arcane Training Target Dummy");
+                                float hpRatio = std::clamp(selected->Interactive.Health / selected->Interactive.MaxHealth, 0.0f, 1.0f);
+                                ImGui::ProgressBar(hpRatio, ImVec2(-1, 20),
+                                                   (std::to_string(static_cast<int>(selected->Interactive.Health)) + " / " + std::to_string(static_cast<int>(selected->Interactive.MaxHealth)) + " HP").c_str());
+                                if (renderer.GetCombatSystem()) {
+                                    ImGui::Text("Spring Pitch Tilt: %.1f deg", renderer.GetCombatSystem()->GetDummyPitch());
+                                }
+                                if (ImGui::Button("⚡ Strike Dummy (Solar Crit Test)", ImVec2(-1, 28))) {
+                                    if (renderer.GetCombatSystem()) {
+                                        renderer.GetCombatSystem()->OnEntityHit(*selected, selected->Transform.Position + Vec3(0.0f, 1.1f, 0.0f),
+                                                                                Vec3(0, 0, 1), Vec3(0, 0, 1), SpellElement::SolarGold,
+                                                                                renderer.GetParticleSystem(), audio, &camera);
+                                    }
                                 }
                             }
                         }

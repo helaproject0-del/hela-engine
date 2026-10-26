@@ -39,6 +39,8 @@ public:
     void PlayRelicCommune();
     void PlaySpellCast(const Vec3& pos, float pitch = 1.0f);
     void PlaySpellImpact(const Vec3& pos, bool hitBrazier = false);
+    void PlayUrnShatter(const Vec3& pos);
+    void PlayDummyHit(const Vec3& pos, bool isCrit = false);
     void SetBrazierLit(int index, bool lit);
     void SetRelicPosition(const Vec3& pos);
 

@@ -315,16 +315,30 @@ void Scene::CreateDefaultCourtyardScene() {
     obeliskE.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
     obeliskE.AddMesh(MeshComponent("assets/models/crystal_obelisk.obj", PBRMaterialType::PillarMarble));
 
-    // 8b. Ancient Temple Urns beside the Inner Sanctuary
+    // 8b. Ancient Temple Amphoras beside the Inner Sanctuary (Destructible Props)
     Entity urn1 = CreateEntity("Ancient Temple Amphora (NW)");
     urn1.GetTransform().Position = {-2.2f, -0.05f, -2.2f};
     urn1.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
     urn1.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+    urn1.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 0, true, 40.0f));
 
     Entity urn2 = CreateEntity("Ancient Temple Amphora (NE)");
     urn2.GetTransform().Position = {2.2f, -0.05f, -2.2f};
     urn2.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
     urn2.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+    urn2.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 1, true, 40.0f));
+
+    Entity urn3 = CreateEntity("Ancient Temple Amphora (SW)");
+    urn3.GetTransform().Position = {-2.2f, -0.05f, 2.2f};
+    urn3.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+    urn3.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+    urn3.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 2, true, 40.0f));
+
+    Entity urn4 = CreateEntity("Ancient Temple Amphora (SE)");
+    urn4.GetTransform().Position = {2.2f, -0.05f, 2.2f};
+    urn4.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+    urn4.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+    urn4.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 3, true, 40.0f));
 
     // 8c. Floating Arcane Cyber Blade
     Entity blade = CreateEntity("Arcane Cyber Blade of Eternity");
@@ -334,6 +348,13 @@ void Scene::CreateDefaultCourtyardScene() {
     auto bladeMesh = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
     bladeMesh.Emissive = 2.2f;
     blade.AddMesh(bladeMesh);
+
+    // 8d. Arcane Training Target Dummy (Reactive Spring-Damped Target)
+    Entity dummy = CreateEntity("Arcane Training Target Dummy");
+    dummy.GetTransform().Position = {0.0f, -0.45f, 5.8f};
+    dummy.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+    dummy.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+    dummy.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 0, true, 1000.0f));
 
     std::cout << "[HELA SCENE] Default Courtyard Scene populated with "
               << m_Entities.size() << " Data-Oriented Entities (including Custom 3D OBJ Assets)!" << std::endl;
@@ -427,17 +448,25 @@ void Scene::CreateMonolithSanctuaryScene() {
         blade.AddPointLight(PointLightComponent({0.2f, 0.85f, 1.0f}, 3.5f, 14.0f, false));
     }
 
-    // 5. Ancient Greek Amphoras
+    // 5. Ancient Greek Amphoras (Destructible Props)
     {
         Entity urn1 = CreateEntity("Ceremonial Amphora West");
         urn1.GetTransform().Position = {-2.5f, -0.0f, 0.0f};
         urn1.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
         urn1.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::TeakWood));
+        urn1.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 0, true, 40.0f));
 
         Entity urn2 = CreateEntity("Ceremonial Amphora East");
         urn2.GetTransform().Position = {2.5f, -0.0f, 0.0f};
         urn2.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
         urn2.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::TeakWood));
+        urn2.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 1, true, 40.0f));
+
+        Entity dummy = CreateEntity("Monolith Training Target Dummy");
+        dummy.GetTransform().Position = {0.0f, -0.2f, 4.5f};
+        dummy.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        dummy.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::PillarMarble));
+        dummy.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 0, true, 1000.0f));
     }
 
     std::cout << "[HELA SCENE] Monolith Sanctuary Scene created!" << std::endl;
