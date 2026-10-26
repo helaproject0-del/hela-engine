@@ -47,6 +47,15 @@ struct AudioEngine::Impl {
     ma_audio_buffer relicChimeBuffer;
     ma_sound relicChimeSound;
 
+    // Combat Spell SFX
+    std::vector<float> spellCastSamples;
+    ma_audio_buffer spellCastBuffer;
+    ma_sound spellCastSound;
+
+    std::vector<float> spellImpactSamples;
+    ma_audio_buffer spellImpactBuffer;
+    ma_sound spellImpactSound;
+
     bool brazierLitState[4] = {true, true, true, true};
     Vec3 relicPos = {0.0f, 1.4f, 0.0f};
 
@@ -241,6 +250,80 @@ static std::vector<float> SynthesizeRelicChime(size_t sampleRate) {
     return samples;
 }
 
+static std::vector<float> SynthesizeSpellCast(size_t sampleRate) {
+    float duration = 0.22f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    const float twoPi = 6.2831853f;
+
+    std::mt19937 gen(777);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+
+    float phase1 = 0.0f;
+    float phase2 = 0.0f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+
+        // Exponential frequency drop from 1600 Hz down to 240 Hz
+        float freq = 240.0f + 1360.0f * std::exp(-t * 22.0f);
+        float dt = 1.0f / static_cast<float>(sampleRate);
+
+        phase1 += twoPi * freq * dt;
+        phase2 += twoPi * (freq * 2.05f) * dt;
+
+        // Fast attack (4ms) followed by snappy exponential decay
+        float attack = std::min(t / 0.005f, 1.0f);
+        float env = attack * std::exp(-t * 14.0f);
+
+        // Cyber tone with resonant harmonic
+        float tone = std::sin(phase1) * 0.70f + std::sin(phase2) * 0.30f;
+
+        // Plasma discharge air hiss
+        float noise = noiseDis(gen) * std::exp(-t * 18.0f) * 0.35f;
+
+        float combined = (tone + noise) * env;
+        samples[i] = std::clamp(std::tanh(combined * 1.6f), -1.0f, 1.0f);
+    }
+    return samples;
+}
+
+static std::vector<float> SynthesizeSpellImpact(size_t sampleRate) {
+    float duration = 0.38f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    const float twoPi = 6.2831853f;
+
+    std::mt19937 gen(888);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+
+    float phase = 0.0f;
+    float filteredNoise = 0.0f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float dt = 1.0f / static_cast<float>(sampleRate);
+
+        // Sub-bass detonation thump (120 Hz -> 38 Hz)
+        float thudFreq = 38.0f + 82.0f * std::exp(-t * 24.0f);
+        phase += twoPi * thudFreq * dt;
+
+        float attack = std::min(t / 0.003f, 1.0f);
+        float thudEnv = attack * std::exp(-t * 12.0f);
+        float thud = std::sin(phase) * thudEnv * 0.85f;
+
+        // High frequency electrical spark crackle / shatter
+        float white = noiseDis(gen);
+        filteredNoise = filteredNoise * 0.75f + white * 0.25f;
+        float crackleEnv = attack * std::exp(-t * 9.0f);
+        float crackle = (white > 0.6f ? white * 1.4f : filteredNoise) * crackleEnv * 0.55f;
+
+        float combined = thud + crackle;
+        samples[i] = std::clamp(std::tanh(combined * 1.5f), -1.0f, 1.0f);
+    }
+    return samples;
+}
+
 bool AudioEngine::Initialize() {
     ma_result result = ma_engine_init(nullptr, &m_Impl->engine);
     if (result != MA_SUCCESS) {
@@ -259,6 +342,8 @@ bool AudioEngine::Initialize() {
     m_Impl->igniteSamples = SynthesizeIgniteWhoosh(sampleRate);
     m_Impl->extinguishSamples = SynthesizeExtinguishHiss(sampleRate);
     m_Impl->relicChimeSamples = SynthesizeRelicChime(sampleRate);
+    m_Impl->spellCastSamples = SynthesizeSpellCast(sampleRate);
+    m_Impl->spellImpactSamples = SynthesizeSpellImpact(sampleRate);
 
     // Helper to init audio buffer and sound
     auto initBuffer = [&](std::vector<float>& data, ma_audio_buffer& buf, ma_sound& snd, bool spatial, bool loop) {
@@ -337,8 +422,19 @@ bool AudioEngine::Initialize() {
     initBuffer(m_Impl->relicChimeSamples, m_Impl->relicChimeBuffer, m_Impl->relicChimeSound, false, false);
     ma_sound_set_volume(&m_Impl->relicChimeSound, 0.88f);
 
+    // 7. Initialize Arcane Spell Cast & Impact Sound FX
+    initBuffer(m_Impl->spellCastSamples, m_Impl->spellCastBuffer, m_Impl->spellCastSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->spellCastSound, 1.0f);
+    ma_sound_set_max_distance(&m_Impl->spellCastSound, 25.0f);
+    ma_sound_set_volume(&m_Impl->spellCastSound, 0.95f);
+
+    initBuffer(m_Impl->spellImpactSamples, m_Impl->spellImpactBuffer, m_Impl->spellImpactSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->spellImpactSound, 2.0f);
+    ma_sound_set_max_distance(&m_Impl->spellImpactSound, 32.0f);
+    ma_sound_set_volume(&m_Impl->spellImpactSound, 1.0f);
+
     m_Impl->initialized = true;
-    std::cout << "[HELA OK] 3D Spatial Audio Engine (miniaudio) Initialized (Footsteps, 4x Fire Braziers, Cyber Relic & Wind)!" << std::endl;
+    std::cout << "[HELA OK] 3D Spatial Audio Engine (miniaudio) Initialized (Footsteps, 4x Fire Braziers, Cyber Relic, Wind & Combat Spells)!" << std::endl;
     return true;
 }
 
@@ -423,6 +519,25 @@ void AudioEngine::PlayRelicCommune() {
     ma_sound_seek_to_pcm_frame(&m_Impl->relicChimeSound, 0);
     ma_sound_set_volume(&m_Impl->relicChimeSound, m_Muted ? 0.0f : 0.90f * m_SFXVolume * m_MasterVolume);
     ma_sound_start(&m_Impl->relicChimeSound);
+}
+
+void AudioEngine::PlaySpellCast(const Vec3& pos, float pitch) {
+    if (!m_Impl->initialized) return;
+    ma_sound_set_position(&m_Impl->spellCastSound, pos.x, pos.y, pos.z);
+    ma_sound_seek_to_pcm_frame(&m_Impl->spellCastSound, 0);
+    ma_sound_set_pitch(&m_Impl->spellCastSound, std::clamp(pitch, 0.5f, 2.0f));
+    ma_sound_set_volume(&m_Impl->spellCastSound, m_Muted ? 0.0f : 0.95f * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&m_Impl->spellCastSound);
+}
+
+void AudioEngine::PlaySpellImpact(const Vec3& pos, bool hitBrazier) {
+    if (!m_Impl->initialized) return;
+    ma_sound_set_position(&m_Impl->spellImpactSound, pos.x, pos.y, pos.z);
+    ma_sound_seek_to_pcm_frame(&m_Impl->spellImpactSound, 0);
+    float pitch = hitBrazier ? 1.25f : (0.95f + (pos.x * 0.01f)); // subtle variance
+    ma_sound_set_pitch(&m_Impl->spellImpactSound, pitch);
+    ma_sound_set_volume(&m_Impl->spellImpactSound, m_Muted ? 0.0f : 1.0f * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&m_Impl->spellImpactSound);
 }
 
 void AudioEngine::SetBrazierLit(int index, bool lit) {

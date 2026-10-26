@@ -12,6 +12,7 @@
 #include "ParticleSystem.h"
 #include "Foliage.h"
 #include "Character.h"
+#include "SpellSystem.h"
 
 namespace Hela {
 
@@ -84,11 +85,12 @@ private:
     int m_LocNormalMap = -1;
     int m_LocShadowMap = -1;
 
-    // Point Light Uniforms (5 Local Dynamic Lights)
-    int m_LocPointLightPos[5];
-    int m_LocPointLightCol[5];
-    int m_LocPointLightInt[5];
-    int m_LocPointLightRad[5];
+    // Point Light Uniforms (Up to 8 Local Dynamic Lights: Relic, 4 Braziers, 3 Spell/Impact Lights)
+    static constexpr int MAX_POINT_LIGHTS = 8;
+    int m_LocPointLightPos[MAX_POINT_LIGHTS];
+    int m_LocPointLightCol[MAX_POINT_LIGHTS];
+    int m_LocPointLightInt[MAX_POINT_LIGHTS];
+    int m_LocPointLightRad[MAX_POINT_LIGHTS];
 
     // Real-Time Dynamic Shadow Mapping Subsystem
     static constexpr unsigned int SHADOW_WIDTH = 2048;
@@ -111,6 +113,7 @@ private:
     std::unique_ptr<ParticleSystem> m_ParticleSystem;
     std::unique_ptr<FoliageSystem> m_Foliage;
     std::unique_ptr<CharacterModel> m_Character;
+    std::unique_ptr<SpellSystem> m_SpellSystem;
 
     // AAA Physically Based Materials with Tangent-Space Normal Maps
     std::unique_ptr<PBRMaterial> m_FloorMaterial;
@@ -141,7 +144,12 @@ public:
     ~Renderer3D();
 
     bool Initialize(LinearArena& frameArena);
-    void DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight);
+    void DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio = nullptr);
+
+    // Combat & Arcane Spells
+    void CastSpell(const Camera3D& camera, AudioEngine* audio = nullptr);
+    [[nodiscard]] SpellSystem* GetSpellSystem() const noexcept { return m_SpellSystem.get(); }
+    [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
 
     // Scene & ECS Management
     void SetScene(std::shared_ptr<Scene> scene) noexcept { m_Scene = scene; }

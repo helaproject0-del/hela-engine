@@ -107,7 +107,7 @@ namespace Hela {
             Logger::Log(LogLevel::Info, "Player Physics Active: Walk [W, A, S, D], Sprint [Shift], Jump [Space], Look [Mouse].");
             Logger::Log(LogLevel::Info, "Interactive Gameplay: Press [E] to Ignite/Extinguish Braziers & Commune with Cyber Relic.");
             Logger::Log(LogLevel::Info, "AABB Collision Detection active against Pillars & Structures (Wall sliding enabled).");
-            Logger::Log(LogLevel::Info, "Toggle 1st/3rd Person [V], Fly/Spectator [F], Day-Night Cycle [T], Adjust Time [1/2], Release Mouse [M], Exit [ESC].");
+            Logger::Log(LogLevel::Info, "Cast Spells [LMB / Q], Cycle Element [R / 1-4], Interact [E], 1st/3rd Person [V], Fly [F], Editor [Tab], Exit [ESC].");
             return true;
         }
 
@@ -179,6 +179,37 @@ namespace Hela {
             ImGuiIO& io = ImGui::GetIO();
             if (editor && editor->IsVisible() && (io.WantTextInput || io.WantCaptureKeyboard)) {
                 return;
+            }
+
+            // Combat & Arcane Spell Cast [Left Mouse Button or Q Key] (Only active during Play mode with cursor captured)
+            if (g_CursorCaptured && (!scene || scene->IsPlaying())) {
+                if (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS ||
+                    glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) {
+                    if (renderer) {
+                        renderer->CastSpell(g_Camera, audio);
+                    }
+                }
+
+                // Cycle Spell Element [R]
+                static bool rKeyWasPressed = false;
+                if (glfwGetKey(m_Window, GLFW_KEY_R) == GLFW_PRESS) {
+                    if (!rKeyWasPressed && renderer && renderer->GetSpellSystem()) {
+                        auto cur = renderer->GetSpellSystem()->GetElement();
+                        int next = (static_cast<int>(cur) + 1) % 4;
+                        renderer->GetSpellSystem()->SetElement(static_cast<SpellElement>(next));
+                        rKeyWasPressed = true;
+                    }
+                } else {
+                    rKeyWasPressed = false;
+                }
+
+                // Direct Spell Selection Keys [1: Cyan, 2: Gold, 3: Crimson, 4: Emerald]
+                if (renderer && renderer->GetSpellSystem()) {
+                    if (glfwGetKey(m_Window, GLFW_KEY_1) == GLFW_PRESS) renderer->GetSpellSystem()->SetElement(SpellElement::CyberArcane);
+                    if (glfwGetKey(m_Window, GLFW_KEY_2) == GLFW_PRESS) renderer->GetSpellSystem()->SetElement(SpellElement::SolarGold);
+                    if (glfwGetKey(m_Window, GLFW_KEY_3) == GLFW_PRESS) renderer->GetSpellSystem()->SetElement(SpellElement::VoidCrimson);
+                    if (glfwGetKey(m_Window, GLFW_KEY_4) == GLFW_PRESS) renderer->GetSpellSystem()->SetElement(SpellElement::EmeraldPulse);
+                }
             }
 
             // Context-Sensitive Gameplay Interaction [E] (Only active during Play mode)
@@ -277,11 +308,11 @@ namespace Hela {
                     tKeyWasPressed = false;
                 }
 
-                // Adjust time manually: 1 (rewind), 2 (advance)
-                if (glfwGetKey(m_Window, GLFW_KEY_2) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_BRACKET) == GLFW_PRESS) {
+                // Adjust time manually: [ (rewind), ] (advance)
+                if (glfwGetKey(m_Window, GLFW_KEY_RIGHT_BRACKET) == GLFW_PRESS) {
                     renderer->AdjustTime(deltaTime * 4.0f);
                 }
-                if (glfwGetKey(m_Window, GLFW_KEY_1) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_LEFT_BRACKET) == GLFW_PRESS) {
+                if (glfwGetKey(m_Window, GLFW_KEY_LEFT_BRACKET) == GLFW_PRESS) {
                     renderer->AdjustTime(-deltaTime * 4.0f);
                 }
             }
@@ -383,8 +414,8 @@ namespace Hela {
                 int w = 1280, h = 720;
                 m_Window->GetSize(w, h);
 
-                // Draw the full 3D interactive world, shadows & atmospheric sky
-                m_Renderer->DrawScene(g_Camera, dt, w, h);
+                // Draw the full 3D interactive world, shadows, atmospheric sky & combat spell VFX
+                m_Renderer->DrawScene(g_Camera, dt, w, h, m_Audio.get());
 
                 // Draw Unreal-Style Dark Theme Engine Editor Overlay & Gameplay HUD
                 if (m_Editor) {

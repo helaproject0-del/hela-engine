@@ -9,13 +9,17 @@ namespace Hela {
 
 enum class ParticleType {
     FireEmber,
-    DustMote
+    DustMote,
+    SpellTrail,
+    SpellSpark,
+    Shockwave
 };
 
 struct Particle {
     Vec3 Position;
     Vec3 Velocity;
     Vec4 Color;
+    Vec4 BaseColor;
     float Size;
     float Life;
     float MaxLife;
@@ -31,12 +35,14 @@ struct ParticleVertex {
 
 class ParticleSystem {
 private:
-    static constexpr size_t MAX_PARTICLES = 1000;
     static constexpr size_t NUM_DUST_MOTES = 450;
     static constexpr size_t NUM_FIRE_EMBERS = 450;
+    static constexpr size_t NUM_DYNAMIC_PARTICLES = 1600;
+    static constexpr size_t MAX_PARTICLES = NUM_DUST_MOTES + NUM_FIRE_EMBERS + NUM_DYNAMIC_PARTICLES; // 2500 total
 
     std::vector<Particle> m_Particles;
     std::vector<ParticleVertex> m_VertexBuffer;
+    size_t m_NextDynamicIndex = NUM_DUST_MOTES + NUM_FIRE_EMBERS;
 
     unsigned int m_VAO = 0;
     unsigned int m_VBO = 0;
@@ -60,6 +66,12 @@ public:
     bool Initialize();
     void Update(float deltaTime, const bool braziersLit[4] = nullptr);
     void Render(const Camera3D& camera, const Mat4& view, const Mat4& projection);
+
+    // Advanced Combat & Spell Particle VFX Spawners (O(1) Zero-Allocation)
+    void SpawnSpellTrail(const Vec3& pos, const Vec3& vel, const Vec4& color, float size = 0.08f, float life = 0.35f);
+    void SpawnImpactSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count = 35);
+    void SpawnShockwaveRing(const Vec3& pos, const Vec3& normal, const Vec4& color);
+    void TriggerBrazierEmberBlast(const Vec3& pos, int count = 40);
 };
 
 } // namespace Hela

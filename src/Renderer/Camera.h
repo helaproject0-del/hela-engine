@@ -198,6 +198,8 @@ public:
     }
     [[nodiscard]] const Vec3& GetPlayerHeadPosition() const noexcept { return m_Position; }
     [[nodiscard]] const Vec3& GetFront() const noexcept { return m_Front; }
+    [[nodiscard]] const Vec3& GetRight() const noexcept { return m_Right; }
+    [[nodiscard]] const Vec3& GetUp() const noexcept { return m_Up; }
     [[nodiscard]] float GetYaw() const noexcept { return m_Yaw; }
     [[nodiscard]] float GetPitch() const noexcept { return m_Pitch; }
     [[nodiscard]] bool IsGrounded() const noexcept { return m_IsGrounded; }

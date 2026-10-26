@@ -465,6 +465,47 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 }
                 ImGui::EndTabItem();
             }
+
+            if (ImGui::BeginTabItem("⚡ Spells & VFX")) {
+                SpellSystem* spells = renderer.GetSpellSystem();
+                if (spells) {
+                    ImGui::TextColored(ImVec4(0.2f, 0.9f, 1.0f, 1.0f), "Arcane Plasma Combat & VFX");
+                    ImGui::Separator();
+
+                    const char* elements[] = {
+                        "Cyber-Arcane Plasma (Cyan)",
+                        "Solar Flare (Gold)",
+                        "Void Detonator (Crimson)",
+                        "Emerald Pulse (Green)"
+                    };
+                    int curElem = static_cast<int>(spells->GetElement());
+                    if (ImGui::Combo("Spell Element", &curElem, elements, IM_ARRAYSIZE(elements))) {
+                        spells->SetElement(static_cast<SpellElement>(curElem));
+                    }
+
+                    Vec4 col = spells->GetElementColor(spells->GetElement());
+                    ImGui::ColorButton("##elempreview", ImVec4(col.x, col.y, col.z, col.w), ImGuiColorEditFlags_NoPicker, ImVec2(275, 20));
+
+                    float speed = spells->GetProjectileSpeed();
+                    if (ImGui::SliderFloat("Velocity (m/s)", &speed, 12.0f, 65.0f, "%.1f m/s")) {
+                        spells->SetProjectileSpeed(speed);
+                    }
+
+                    ImGui::Separator();
+                    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "Arcane Mana Energy");
+                    float manaPct = spells->GetManaPercent();
+                    ImGui::ProgressBar(manaPct, ImVec2(275, 18), ("Mana: " + std::to_string(static_cast<int>(manaPct * 100.0f)) + "%").c_str());
+
+                    ImGui::Separator();
+                    if (ImGui::Button(" 🚀 Cast Test Arcane Bolt ", ImVec2(275, 28))) {
+                        renderer.CastSpell(camera, audio);
+                    }
+                    if (ImGui::Button(" 🗑 Clear Active Projectiles ", ImVec2(275, 24))) {
+                        spells->ClearAllProjectiles();
+                    }
+                }
+                ImGui::EndTabItem();
+            }
             ImGui::EndTabBar();
         }
     }
@@ -528,18 +569,40 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
 
     // When In Pure Game Mode (m_Visible == false):
     // 1. Subtle, elegant hint at top-left
-    drawList->AddText(ImVec2(16.0f, 14.0f), IM_COL32(255, 255, 255, 130), "[Tab] HELA Studio Editor  *  [V] Camera  *  [T] Sun Cycle");
+    drawList->AddText(ImVec2(16.0f, 14.0f), IM_COL32(255, 255, 255, 140),
+                      "[Tab] HELA Studio  *  [LMB / Q] Cast Spell  *  [R] Cycle Element  *  [V] Camera");
 
-    // 2. Crisp, subtle centered reticle dot
+    // 2. Dynamic Recoil Reticle with Arcane Element Color
+    SpellSystem* spells = renderer.GetSpellSystem();
+    float recoil = spells ? spells->GetRecoilIntensity() : 0.0f;
+    Vec4 elemCol = spells ? spells->GetElementColor(spells->GetElement()) : Vec4(0.2f, 0.9f, 1.0f, 1.0f);
+    ImU32 reticleCol = IM_COL32(
+        static_cast<int>(elemCol.x * 255),
+        static_cast<int>(elemCol.y * 255),
+        static_cast<int>(elemCol.z * 255),
+        static_cast<int>(180 + recoil * 75)
+    );
+
     ImVec2 center = ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
-    drawList->AddCircleFilled(center, 2.0f, IM_COL32(255, 255, 255, 160));
-    drawList->AddCircle(center, 8.0f, IM_COL32(255, 255, 255, 60), 16, 1.0f);
+    float reticleBaseR = 7.0f + recoil * 15.0f;
+
+    // Center dot & dynamic expansion ring
+    drawList->AddCircleFilled(center, 2.5f, reticleCol);
+    drawList->AddCircle(center, reticleBaseR, reticleCol, 24, 1.4f);
+
+    // Dynamic crosshair kick tick marks
+    float gap = reticleBaseR + 3.0f;
+    float tickLen = 5.0f;
+    drawList->AddLine(ImVec2(center.x - gap - tickLen, center.y), ImVec2(center.x - gap, center.y), reticleCol, 1.2f);
+    drawList->AddLine(ImVec2(center.x + gap, center.y), ImVec2(center.x + gap + tickLen, center.y), reticleCol, 1.2f);
+    drawList->AddLine(ImVec2(center.x, center.y - gap - tickLen), ImVec2(center.x, center.y - gap), reticleCol, 1.2f);
+    drawList->AddLine(ImVec2(center.x, center.y + gap), ImVec2(center.x, center.y + gap + tickLen), reticleCol, 1.2f);
 
     // 3. Cyber Relic Companion Status Pill (Top-Left)
     if (renderer.IsRelicCarried()) {
         float pillX = 16.0f;
         float pillY = 36.0f;
-        float pillW = 270.0f;
+        float pillW = 285.0f;
         float pillH = 30.0f;
 
         drawList->AddRectFilled(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
@@ -548,10 +611,43 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
                           IM_COL32(20, 210, 240, 200), 6.0f, 0, 1.2f);
         drawList->AddCircleFilled(ImVec2(pillX + 16.0f, pillY + 15.0f), 4.5f, IM_COL32(0, 235, 255, 255));
         drawList->AddText(ImVec2(pillX + 28.0f, pillY + 7.0f),
-                          IM_COL32(210, 245, 255, 255), "CYBER RELIC COMPANION ACTIVE");
+                          IM_COL32(210, 245, 255, 255), "CYBER RELIC COMPANION (ACTIVE)");
     }
 
-    // 4. Interactive Context-Sensitive Prompt Badge (Bottom Center)
+    // 4. Arcane Spell & Mana Energy Indicator (Bottom Right)
+    if (spells) {
+        float panelW = 270.0f;
+        float panelH = 54.0f;
+        float panelX = io.DisplaySize.x - panelW - 18.0f;
+        float panelY = io.DisplaySize.y - panelH - 18.0f;
+
+        drawList->AddRectFilled(ImVec2(panelX, panelY), ImVec2(panelX + panelW, panelY + panelH),
+                                IM_COL32(14, 16, 20, 220), 8.0f);
+        drawList->AddRect(ImVec2(panelX, panelY), ImVec2(panelX + panelW, panelY + panelH),
+                          IM_COL32(static_cast<int>(elemCol.x * 255), static_cast<int>(elemCol.y * 255), static_cast<int>(elemCol.z * 255), 180), 8.0f, 0, 1.2f);
+
+        // Spell Name
+        std::string elemName = spells->GetElementName(spells->GetElement());
+        drawList->AddText(ImVec2(panelX + 12.0f, panelY + 6.0f),
+                          IM_COL32(245, 248, 255, 255), elemName.c_str());
+
+        // Mana Bar
+        float barX = panelX + 12.0f;
+        float barY = panelY + 24.0f;
+        float barW = panelW - 24.0f;
+        float barH = 6.0f;
+        float fillW = barW * spells->GetManaPercent();
+
+        drawList->AddRectFilled(ImVec2(barX, barY), ImVec2(barX + barW, barY + barH), IM_COL32(28, 30, 36, 255), 3.0f);
+        drawList->AddRectFilled(ImVec2(barX, barY), ImVec2(barX + fillW, barY + barH),
+                                IM_COL32(static_cast<int>(elemCol.x * 255), static_cast<int>(elemCol.y * 255), static_cast<int>(elemCol.z * 255), 245), 3.0f);
+
+        // Hint
+        drawList->AddText(ImVec2(panelX + 12.0f, panelY + 34.0f),
+                          IM_COL32(160, 170, 185, 220), "[LMB/Q] Cast  *  [R/1-4] Element");
+    }
+
+    // 5. Interactive Context-Sensitive Prompt Badge (Bottom Center)
     auto info = renderer.CheckPlayerInteraction(camera.GetPlayerPosition(), camera.GetFront());
     if (info.CanInteract) {
         float badgeW = 380.0f;

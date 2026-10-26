@@ -38,6 +38,14 @@ struct Vec3 {
     Vec3 operator*(float s) const noexcept { return {x * s, y * s, z * s}; }
     Vec3 operator/(float s) const noexcept { return {x / s, y / s, z / s}; }
 
+    Vec3& operator+=(const Vec3& o) noexcept { x += o.x; y += o.y; z += o.z; return *this; }
+    Vec3& operator-=(const Vec3& o) noexcept { x -= o.x; y -= o.y; z -= o.z; return *this; }
+    Vec3& operator*=(float s) noexcept { x *= s; y *= s; z *= s; return *this; }
+
+    [[nodiscard]] float LengthSquared() const noexcept {
+        return x * x + y * y + z * z;
+    }
+
     [[nodiscard]] float Length() const noexcept {
         return std::sqrt(x * x + y * y + z * z);
     }

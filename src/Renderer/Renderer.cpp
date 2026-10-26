@@ -93,7 +93,7 @@ uniform vec2 uResolution;
 uniform float uUseTriplanar;
 uniform float uTriplanarScale;
 
-uniform PointLight uPointLights[5];
+uniform PointLight uPointLights[8];
 
 uniform sampler2D uAlbedoMap;
 uniform sampler2D uNormalMap;
@@ -245,9 +245,10 @@ void main() {
     float totalDirectOcclusion = (1.0 - shadow * 0.88) * microShadow;
     vec3 directSun = (kD * albedo / PI + specular) * uLightColor * NdotL * totalDirectOcclusion;
 
-    // 3. 5 Local Dynamic Cook-Torrance Point Lights with Smooth Horizon Micro-Shadowing
+    // 3. 8 Local Dynamic Cook-Torrance Point Lights with Smooth Horizon Micro-Shadowing
     vec3 localLights = vec3(0.0);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 8; ++i) {
+        if (uPointLights[i].intensity <= 0.001) continue;
         vec3 pLightDir = uPointLights[i].position - FragPos;
         float dist = length(pLightDir);
         if (dist < uPointLights[i].radius && dist > 0.001) {
@@ -534,7 +535,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocNormalMap = glGetUniformLocation(m_ShaderProgram, "uNormalMap");
         m_LocShadowMap = glGetUniformLocation(m_ShaderProgram, "uShadowMap");
 
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
             std::string base = "uPointLights[" + std::to_string(i) + "].";
             m_LocPointLightPos[i] = glGetUniformLocation(m_ShaderProgram, (base + "position").c_str());
             m_LocPointLightCol[i] = glGetUniformLocation(m_ShaderProgram, (base + "color").c_str());
@@ -615,7 +616,13 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
-    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 1000 GPU Particles, Foliage & 3rd-Person Hero Initialized!" << std::endl;
+    m_SpellSystem = std::make_unique<SpellSystem>();
+    if (!m_SpellSystem->Initialize()) {
+        std::cerr << "[HELA ERROR] Failed to initialize SpellSystem!" << std::endl;
+        return false;
+    }
+
+    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 2500 GPU Particles, Spells & 3rd-Person Hero Initialized!" << std::endl;
     return true;
 }
 
@@ -868,9 +875,14 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     }
 }
 
-void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight) {
+void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio) {
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
+
+    // 0. Update Spell System & Projectiles
+    if (m_SpellSystem) {
+        m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get());
+    }
 
     // Smoothly animate & interpolate Relic Position
     if (m_RelicCarried) {
@@ -924,13 +936,28 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     float relicPulse = std::sin(ToRadians(m_GlobalRotation * 2.5f)) * 0.6f + (m_RelicCarried ? 3.4f : 2.4f);
     float flameFlicker = std::sin(m_FlameFlickerTimer) * 0.15f + std::cos(m_FlameFlickerTimer * 2.3f) * 0.1f + 1.4f;
 
-    PointLight pointLights[5] = {
+    PointLight pointLights[MAX_POINT_LIGHTS] = {
         { m_RelicCurrentPos, {0.05f, 0.92f, 0.96f}, relicPulse, m_RelicCarried ? 14.0f : 10.0f },
         { {-3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[0] ? flameFlicker : 0.0f, 9.0f },
         { { 3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[1] ? (flameFlicker * 0.95f) : 0.0f, 9.0f },
         { {-3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[2] ? (flameFlicker * 1.05f) : 0.0f, 9.0f },
         { { 3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[3] ? (flameFlicker * 0.98f) : 0.0f, 9.0f },
+        { {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f },
+        { {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f },
+        { {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f }
     };
+
+    if (m_SpellSystem) {
+        Vec3 spellPos[3];
+        Vec3 spellCol[3];
+        float spellInt[3];
+        float spellRad[3];
+        int spellLightCount = 0;
+        m_SpellSystem->GetActiveDynamicLights(spellPos, spellCol, spellInt, spellRad, spellLightCount);
+        for (int i = 0; i < spellLightCount && i < 3; ++i) {
+            pointLights[5 + i] = { spellPos[i], spellCol[i], spellInt[i], spellRad[i] };
+        }
+    }
 
     Vec3 lightPos = lightDir * 32.0f;
     Vec3 lightTarget = {0.0f, 0.0f, 0.0f};
@@ -987,8 +1014,8 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     glUniform2f(m_LocResolution, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
     glUniform3f(m_LocViewPos, camPos.x, camPos.y, camPos.z);
 
-    // Upload 5 Point Lights
-    for (int i = 0; i < 5; ++i) {
+    // Upload 8 Point Lights (Relic, 4 Braziers, 3 Dynamic Spell Projectile / Flash Lights)
+    for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
         glUniform3f(m_LocPointLightPos[i], pointLights[i].Position.x, pointLights[i].Position.y, pointLights[i].Position.z);
         glUniform3f(m_LocPointLightCol[i], pointLights[i].Color.x, pointLights[i].Color.y, pointLights[i].Color.z);
         glUniform1f(m_LocPointLightInt[i], pointLights[i].Intensity);
@@ -1017,12 +1044,38 @@ void Renderer3D::DrawScene(const Camera3D& camera, float deltaTime, int windowWi
     }
 
     // -------------------------------------------------------------------------
-    // PASS 4: Render Luminous GPU Particles (Fire Embers & Shimmering Dust Motes)
+    // PASS 4: Render Luminous GPU Particles (Embers, Dust Motes, Spell Trails & Sparks)
     // -------------------------------------------------------------------------
     if (m_ParticleSystem) {
         m_ParticleSystem->Update(deltaTime, m_BrazierLit);
         m_ParticleSystem->Render(camera, view, projection);
     }
+
+    // -------------------------------------------------------------------------
+    // PASS 5: Render Glowing Arcane Plasma Spell Projectiles
+    // -------------------------------------------------------------------------
+    if (m_SpellSystem) {
+        m_SpellSystem->Render(camera, view, projection);
+    }
+}
+
+void Renderer3D::CastSpell(const Camera3D& camera, AudioEngine* audio) {
+    if (!m_SpellSystem) return;
+
+    Vec3 origin;
+    Vec3 direction = camera.GetFront();
+
+    if (m_RelicCarried) {
+        origin = m_RelicCurrentPos;
+        Vec3 aimTarget = camera.GetPosition() + camera.GetFront() * 50.0f;
+        direction = (aimTarget - origin).Normalized();
+    } else {
+        Vec3 camPos = camera.GetPosition();
+        Vec3 camRight = camera.GetRight();
+        origin = camPos + camRight * 0.35f + camera.GetFront() * 0.45f - Vec3(0.0f, 0.15f, 0.0f);
+    }
+
+    m_SpellSystem->Cast(origin, direction, audio);
 }
 
 InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const Vec3& playerFront) const {

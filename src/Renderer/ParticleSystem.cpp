@@ -159,13 +159,18 @@ bool ParticleSystem::Initialize() {
 
     // Initialize particles
     m_Particles.resize(MAX_PARTICLES);
-    for (size_t i = 0; i < NUM_DUST_MOTES; ++i) {
-        SpawnDust(m_Particles[i], true);
-    }
-    for (size_t i = NUM_DUST_MOTES; i < MAX_PARTICLES; ++i) {
+    for (size_t i = 0; i < NUM_FIRE_EMBERS; ++i) {
         SpawnEmber(m_Particles[i]);
         // Stagger ember start times so they don't all burst in wave 1
         m_Particles[i].Life = RandomFloat(0.05f, m_Particles[i].MaxLife);
+    }
+    for (size_t i = NUM_FIRE_EMBERS; i < NUM_FIRE_EMBERS + NUM_DUST_MOTES; ++i) {
+        SpawnDust(m_Particles[i], true);
+    }
+    for (size_t i = NUM_FIRE_EMBERS + NUM_DUST_MOTES; i < MAX_PARTICLES; ++i) {
+        m_Particles[i].Life = 0.0f;
+        m_Particles[i].Color = {0.0f, 0.0f, 0.0f, 0.0f};
+        m_Particles[i].Type = ParticleType::SpellTrail;
     }
 
     // Allocate vertex buffer (6 vertices per quad)
@@ -194,73 +199,208 @@ bool ParticleSystem::Initialize() {
 
     glBindVertexArray(0);
 
-    std::cout << "[HELA OK] GPU Particle System Initialized (1000 Particles: Fire Embers & Dust Motes)!" << std::endl;
+    std::cout << "[HELA OK] GPU Particle System Initialized (2500 Particles: Fire Embers, Dust Motes, Combat Spell Trails & Sparks)!" << std::endl;
     return true;
 }
 
 void ParticleSystem::Update(float deltaTime, const bool braziersLit[4]) {
     m_GlobalTimer += deltaTime;
 
-    for (auto& p : m_Particles) {
+    // 1. Update ambient Fire Embers
+    for (size_t i = 0; i < NUM_FIRE_EMBERS; ++i) {
+        auto& p = m_Particles[i];
         p.Life -= deltaTime;
         if (p.Life <= 0.0f) {
-            if (p.Type == ParticleType::FireEmber) {
-                SpawnEmber(p, braziersLit);
-            } else {
-                SpawnDust(p, false);
-            }
+            SpawnEmber(p, braziersLit);
             continue;
         }
 
-        float lifeFrac = p.Life / p.MaxLife; // 1.0 (newborn) -> 0.0 (death)
+        float lifeFrac = p.Life / p.MaxLife;
+        float swirlX = std::sin(m_GlobalTimer * 4.2f + p.Seed) * 0.45f;
+        float swirlZ = std::cos(m_GlobalTimer * 3.8f + p.Seed * 1.3f) * 0.45f;
 
-        if (p.Type == ParticleType::FireEmber) {
-            // Convective updraft with chaotic vortex swirl
-            float swirlX = std::sin(m_GlobalTimer * 4.2f + p.Seed) * 0.45f;
-            float swirlZ = std::cos(m_GlobalTimer * 3.8f + p.Seed * 1.3f) * 0.45f;
+        p.Position.x += (p.Velocity.x + swirlX) * deltaTime;
+        p.Position.y += p.Velocity.y * deltaTime;
+        p.Position.z += (p.Velocity.z + swirlZ) * deltaTime;
 
-            p.Position.x += (p.Velocity.x + swirlX) * deltaTime;
-            p.Position.y += p.Velocity.y * deltaTime;
-            p.Position.z += (p.Velocity.z + swirlZ) * deltaTime;
+        p.Velocity.y = std::max(p.Velocity.y - 0.35f * deltaTime, 0.4f);
 
-            // Embers decelerate slightly as they rise
-            p.Velocity.y = std::max(p.Velocity.y - 0.35f * deltaTime, 0.4f);
-
-            // Thermal Incandescence Color Gradient
-            if (lifeFrac > 0.70f) {
-                // Intense bright yellow-white core
-                p.Color = {1.0f, 0.96f, 0.75f, 1.0f};
-            } else if (lifeFrac > 0.35f) {
-                // Fiery orange
-                float t = (lifeFrac - 0.35f) / 0.35f;
-                p.Color = {1.0f, 0.45f + 0.51f * t, 0.08f + 0.67f * t, 0.95f};
-            } else {
-                // Deep cooling ruby ember to black ash
-                float t = lifeFrac / 0.35f;
-                float fadeAlpha = t * t;
-                p.Color = {0.85f * t, 0.15f * t, 0.03f * t, fadeAlpha};
-            }
+        if (lifeFrac > 0.70f) {
+            p.Color = {1.0f, 0.96f, 0.75f, 1.0f};
+        } else if (lifeFrac > 0.35f) {
+            float t = (lifeFrac - 0.35f) / 0.35f;
+            p.Color = {1.0f, 0.45f + 0.51f * t, 0.08f + 0.67f * t, 0.95f};
         } else {
-            // Dust Mote gentle Brownian drifting
-            float driftX = std::sin(m_GlobalTimer * 0.8f + p.Seed) * 0.08f;
-            float driftY = std::cos(m_GlobalTimer * 0.5f + p.Seed * 0.8f) * 0.04f;
-            float driftZ = std::cos(m_GlobalTimer * 0.7f + p.Seed * 1.2f) * 0.08f;
+            float t = lifeFrac / 0.35f;
+            p.Color = {0.85f * t, 0.15f * t, 0.03f * t, t * t};
+        }
+    }
 
-            p.Position.x += (p.Velocity.x + driftX) * deltaTime;
-            p.Position.y += (p.Velocity.y + driftY) * deltaTime;
-            p.Position.z += (p.Velocity.z + driftZ) * deltaTime;
+    // 2. Update ambient Dust Motes
+    for (size_t i = NUM_FIRE_EMBERS; i < NUM_FIRE_EMBERS + NUM_DUST_MOTES; ++i) {
+        auto& p = m_Particles[i];
+        p.Life -= deltaTime;
+        if (p.Life <= 0.0f) {
+            SpawnDust(p, false);
+            continue;
+        }
 
-            // Keep within temple bounds
-            if (p.Position.y > 5.0f || p.Position.y < 0.2f ||
-                std::abs(p.Position.x) > 13.0f || std::abs(p.Position.z) > 13.0f) {
-                SpawnDust(p, false);
+        float lifeFrac = p.Life / p.MaxLife;
+        float driftX = std::sin(m_GlobalTimer * 0.8f + p.Seed) * 0.08f;
+        float driftY = std::cos(m_GlobalTimer * 0.5f + p.Seed * 0.8f) * 0.04f;
+        float driftZ = std::cos(m_GlobalTimer * 0.7f + p.Seed * 1.2f) * 0.08f;
+
+        p.Position.x += (p.Velocity.x + driftX) * deltaTime;
+        p.Position.y += (p.Velocity.y + driftY) * deltaTime;
+        p.Position.z += (p.Velocity.z + driftZ) * deltaTime;
+
+        if (p.Position.y > 5.0f || p.Position.y < 0.2f ||
+            std::abs(p.Position.x) > 13.0f || std::abs(p.Position.z) > 13.0f) {
+            SpawnDust(p, false);
+        }
+
+        float shimmer = (std::sin(m_GlobalTimer * 3.0f + p.Seed * 5.0f) * 0.25f + 0.75f);
+        float edgeFade = std::sin(lifeFrac * 3.14159f);
+        p.Color = {1.0f, 0.90f, 0.65f, 0.40f * shimmer * edgeFade};
+    }
+
+    // 3. Update Dynamic Combat & Spell Particles (Trails, Sparks, Shockwaves, Eruptions)
+    for (size_t i = NUM_FIRE_EMBERS + NUM_DUST_MOTES; i < MAX_PARTICLES; ++i) {
+        auto& p = m_Particles[i];
+        if (p.Life <= 0.0f) continue;
+
+        p.Life -= deltaTime;
+        if (p.Life <= 0.0f) {
+            p.Color.w = 0.0f;
+            continue;
+        }
+
+        float lifeFrac = p.Life / p.MaxLife;
+
+        if (p.Type == ParticleType::SpellTrail) {
+            p.Position += p.Velocity * deltaTime;
+            p.Size = std::max(p.Size - deltaTime * 0.06f, 0.015f);
+            p.Color = {p.BaseColor.x, p.BaseColor.y, p.BaseColor.z, p.BaseColor.w * lifeFrac * 0.9f};
+        } else if (p.Type == ParticleType::SpellSpark) {
+            // Gravity & air drag
+            p.Velocity.y -= 13.5f * deltaTime;
+            p.Velocity = p.Velocity * (1.0f - 1.2f * deltaTime);
+            p.Position += p.Velocity * deltaTime;
+
+            // Floor bounce
+            if (p.Position.y < -0.45f) {
+                p.Position.y = -0.45f;
+                p.Velocity.y = -p.Velocity.y * 0.40f;
+                p.Velocity.x *= 0.65f;
+                p.Velocity.z *= 0.65f;
             }
 
-            // Atmospheric twinkle / shimmer
-            float shimmer = (std::sin(m_GlobalTimer * 3.0f + p.Seed * 5.0f) * 0.25f + 0.75f);
-            float edgeFade = std::sin(lifeFrac * 3.14159f); // Fade in at birth, fade out at death
-            p.Color = {1.0f, 0.90f, 0.65f, 0.40f * shimmer * edgeFade};
+            // Incandescent cooling: white hot -> base color -> fade out
+            if (lifeFrac > 0.65f) {
+                float t = (lifeFrac - 0.65f) / 0.35f;
+                p.Color = {
+                    p.BaseColor.x * (1.0f - t) + 1.0f * t,
+                    p.BaseColor.y * (1.0f - t) + 1.0f * t,
+                    p.BaseColor.z * (1.0f - t) + 0.95f * t,
+                    1.0f
+                };
+            } else {
+                float t = lifeFrac / 0.65f;
+                p.Color = {
+                    p.BaseColor.x * (0.4f + 0.6f * t),
+                    p.BaseColor.y * (0.4f + 0.6f * t),
+                    p.BaseColor.z * (0.4f + 0.6f * t),
+                    t * t
+                };
+            }
+        } else if (p.Type == ParticleType::Shockwave) {
+            p.Size += 7.0f * deltaTime;
+            float alpha = lifeFrac * lifeFrac * 0.85f;
+            p.Color = {p.BaseColor.x, p.BaseColor.y, p.BaseColor.z, alpha};
+        } else if (p.Type == ParticleType::FireEmber) {
+            // Ejected Brazier Embers
+            p.Velocity.y -= 3.5f * deltaTime;
+            p.Position += p.Velocity * deltaTime;
+            float t = lifeFrac;
+            p.Color = {1.0f, 0.4f + 0.5f * t, 0.05f + 0.6f * t, t * t};
         }
+    }
+}
+
+void ParticleSystem::SpawnSpellTrail(const Vec3& pos, const Vec3& vel, const Vec4& color, float size, float life) {
+    Particle& p = m_Particles[m_NextDynamicIndex];
+    m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+
+    p.Type = ParticleType::SpellTrail;
+    p.Position = {
+        pos.x + RandomFloat(-0.04f, 0.04f),
+        pos.y + RandomFloat(-0.04f, 0.04f),
+        pos.z + RandomFloat(-0.04f, 0.04f)
+    };
+    p.Velocity = vel * 0.05f + Vec3{RandomFloat(-0.35f, 0.35f), RandomFloat(-0.35f, 0.35f), RandomFloat(-0.35f, 0.35f)};
+    p.Color = color;
+    p.BaseColor = color;
+    p.Size = size;
+    p.MaxLife = life;
+    p.Life = life;
+    p.Seed = RandomFloat(0.0f, 100.0f);
+}
+
+void ParticleSystem::SpawnImpactSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count) {
+    Vec3 norm = normal.LengthSquared() > 0.001f ? normal.Normalized() : Vec3(0.0f, 1.0f, 0.0f);
+
+    for (int i = 0; i < count; ++i) {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+
+        p.Type = ParticleType::SpellSpark;
+        p.Position = pos + norm * 0.05f;
+
+        Vec3 randomDir = {RandomFloat(-1.0f, 1.0f), RandomFloat(-1.0f, 1.0f), RandomFloat(-1.0f, 1.0f)};
+        if (randomDir.LengthSquared() > 0.001f) randomDir = randomDir.Normalized();
+
+        Vec3 burstDir = (norm * 1.5f + randomDir).Normalized();
+        float speed = RandomFloat(3.5f, 12.0f);
+        p.Velocity = burstDir * speed;
+
+        p.Color = {1.0f, 1.0f, 0.95f, 1.0f};
+        p.BaseColor = color;
+        p.Size = RandomFloat(0.045f, 0.085f);
+        p.MaxLife = RandomFloat(0.35f, 0.75f);
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
+    }
+}
+
+void ParticleSystem::SpawnShockwaveRing(const Vec3& pos, const Vec3& normal, const Vec4& color) {
+    Particle& p = m_Particles[m_NextDynamicIndex];
+    m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+
+    p.Type = ParticleType::Shockwave;
+    p.Position = pos + (normal.LengthSquared() > 0.001f ? normal.Normalized() * 0.08f : Vec3(0, 0.08f, 0));
+    p.Velocity = {0.0f, 0.0f, 0.0f};
+    p.Color = color;
+    p.BaseColor = color;
+    p.Size = 0.20f;
+    p.MaxLife = 0.28f;
+    p.Life = p.MaxLife;
+    p.Seed = RandomFloat(0.0f, 100.0f);
+}
+
+void ParticleSystem::TriggerBrazierEmberBlast(const Vec3& pos, int count) {
+    for (int i = 0; i < count; ++i) {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+
+        p.Type = ParticleType::FireEmber;
+        p.Position = {pos.x + RandomFloat(-0.3f, 0.3f), pos.y + 0.4f, pos.z + RandomFloat(-0.3f, 0.3f)};
+        p.Velocity = {RandomFloat(-2.5f, 2.5f), RandomFloat(4.0f, 8.5f), RandomFloat(-2.5f, 2.5f)};
+        p.Color = {1.0f, 0.95f, 0.8f, 1.0f};
+        p.BaseColor = {1.0f, 0.5f, 0.1f, 1.0f};
+        p.Size = RandomFloat(0.06f, 0.11f);
+        p.MaxLife = RandomFloat(1.2f, 2.2f);
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
     }
 }
 

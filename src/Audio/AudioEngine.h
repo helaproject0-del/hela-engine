@@ -33,10 +33,12 @@ public:
     void Update(const Camera3D& camera, float deltaTime, float timeOfDay);
     void Shutdown();
 
-    // Interactive Gameplay Sound Triggers
+    // Interactive Gameplay & Combat Spell Sound Triggers
     void PlayBrazierIgnite(const Vec3& pos);
     void PlayBrazierExtinguish(const Vec3& pos);
     void PlayRelicCommune();
+    void PlaySpellCast(const Vec3& pos, float pitch = 1.0f);
+    void PlaySpellImpact(const Vec3& pos, bool hitBrazier = false);
     void SetBrazierLit(int index, bool lit);
     void SetRelicPosition(const Vec3& pos);
 
