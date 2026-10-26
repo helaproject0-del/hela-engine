@@ -21,50 +21,50 @@ void EditorLayer::ApplyOneUITheme() {
     ImVec4* colors = style.Colors;
 
     // -------------------------------------------------------------------------
-    // SAMSUNG ONE UI 6.1 / 7.0 MODERN DARK THEME PALETTE
+    // SAMSUNG ONE UI 7.0 LUXURY OBSIDIAN DARK THEME PALETTE
     // -------------------------------------------------------------------------
     // Deep Obsidian / AMOLED Slate Surface Hierarchy
-    const ImVec4 c_CanvasBg        = ImVec4(0.055f, 0.063f, 0.082f, 1.00f); // #0E1015 (Deep Canvas)
-    const ImVec4 c_SurfaceBg       = ImVec4(0.086f, 0.098f, 0.125f, 0.98f); // #161920 (Card Surface)
-    const ImVec4 c_ElevatedBg      = ImVec4(0.110f, 0.125f, 0.161f, 1.00f); // #1C2029 (Elevated Container)
-    const ImVec4 c_InputBg         = ImVec4(0.118f, 0.137f, 0.180f, 1.00f); // #1E232E (Input / Frame)
-    const ImVec4 c_InputHovered    = ImVec4(0.157f, 0.184f, 0.243f, 1.00f); // #282F3E
-    const ImVec4 c_InputActive     = ImVec4(0.196f, 0.231f, 0.306f, 1.00f); // #323B4E
+    const ImVec4 c_CanvasBg        = ImVec4(0.043f, 0.051f, 0.071f, 1.00f); // #0B0D12 (Pure Canvas Void)
+    const ImVec4 c_SurfaceBg       = ImVec4(0.075f, 0.086f, 0.114f, 0.98f); // #13161D (Main Panel Surface)
+    const ImVec4 c_ElevatedBg      = ImVec4(0.094f, 0.110f, 0.145f, 1.00f); // #181C25 (Elevated Card Surface)
+    const ImVec4 c_InputBg         = ImVec4(0.106f, 0.125f, 0.165f, 1.00f); // #1B202A (Input / Frame Well)
+    const ImVec4 c_InputHovered    = ImVec4(0.141f, 0.169f, 0.227f, 1.00f); // #242B3A
+    const ImVec4 c_InputActive     = ImVec4(0.173f, 0.208f, 0.282f, 1.00f); // #2C3548
 
-    // One UI Iconic Electric Blue Accent (#2563EB -> #3B82F6)
-    const ImVec4 c_AccentBlue      = ImVec4(0.145f, 0.388f, 0.922f, 1.00f); // One UI Primary Blue
-    const ImVec4 c_AccentHovered   = ImVec4(0.231f, 0.510f, 0.965f, 1.00f); // Bright Glow Blue
-    const ImVec4 c_AccentActive    = ImVec4(0.114f, 0.306f, 0.847f, 1.00f); // Deep Pressed Blue
-    const ImVec4 c_AccentMuted     = ImVec4(0.145f, 0.388f, 0.922f, 0.24f); // Subtle selection glow
+    // One UI Iconic Electric Blue Accent (#2563EB -> #3B82F6 -> #60A5FA)
+    const ImVec4 c_AccentBlue      = ImVec4(0.145f, 0.388f, 0.922f, 1.00f); // Vibrant Primary Blue (#2563EB)
+    const ImVec4 c_AccentHovered   = ImVec4(0.231f, 0.510f, 0.965f, 1.00f); // Glowing Hover Blue (#3B82F6)
+    const ImVec4 c_AccentActive    = ImVec4(0.114f, 0.306f, 0.847f, 1.00f); // Deep Pressed Blue (#1D4ED8)
+    const ImVec4 c_AccentMuted     = ImVec4(0.145f, 0.388f, 0.922f, 0.22f); // Subtle Selection Wash
 
     // Crisp Typography & Border Accents
-    const ImVec4 c_TextPrimary     = ImVec4(0.973f, 0.980f, 0.988f, 1.00f); // Soft Crisp White (#F8FAFC)
+    const ImVec4 c_TextPrimary     = ImVec4(0.975f, 0.980f, 0.990f, 1.00f); // Soft Crisp White (#F9FAFB)
     const ImVec4 c_TextSecondary   = ImVec4(0.580f, 0.639f, 0.722f, 1.00f); // Slate Subtitle (#94A3B8)
-    const ImVec4 c_BorderSubtle    = ImVec4(0.220f, 0.255f, 0.333f, 0.65f); // 1px Squircle Card Border
+    const ImVec4 c_BorderSubtle    = ImVec4(0.180f, 0.215f, 0.285f, 0.75f); // 1px Squircle Card Border
 
     colors[ImGuiCol_Text]                  = c_TextPrimary;
     colors[ImGuiCol_TextDisabled]          = c_TextSecondary;
     colors[ImGuiCol_WindowBg]              = c_SurfaceBg;
     colors[ImGuiCol_ChildBg]               = c_ElevatedBg;
-    colors[ImGuiCol_PopupBg]               = ImVec4(0.094f, 0.106f, 0.137f, 0.98f);
+    colors[ImGuiCol_PopupBg]               = ImVec4(0.082f, 0.094f, 0.125f, 0.98f);
     colors[ImGuiCol_Border]                = c_BorderSubtle;
     colors[ImGuiCol_BorderShadow]          = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
 
-    // Frames & Text Inputs (Smooth rounded squircles)
+    // Frames & Text Inputs (Smooth rounded squircles with 1px border)
     colors[ImGuiCol_FrameBg]               = c_InputBg;
     colors[ImGuiCol_FrameBgHovered]        = c_InputHovered;
     colors[ImGuiCol_FrameBgActive]         = c_InputActive;
 
     // Title & Header Bars
     colors[ImGuiCol_TitleBg]               = c_CanvasBg;
-    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.082f, 0.094f, 0.122f, 1.00f);
-    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.055f, 0.063f, 0.082f, 0.80f);
-    colors[ImGuiCol_MenuBarBg]             = ImVec4(0.067f, 0.078f, 0.102f, 1.00f);
+    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.075f, 0.086f, 0.114f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.043f, 0.051f, 0.071f, 0.80f);
+    colors[ImGuiCol_MenuBarBg]             = ImVec4(0.055f, 0.063f, 0.086f, 1.00f);
 
     // Scrollbar (Slim modern rounded pill)
     colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.25f, 0.29f, 0.38f, 0.55f);
-    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.35f, 0.40f, 0.52f, 0.85f);
+    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.22f, 0.26f, 0.35f, 0.60f);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.32f, 0.38f, 0.50f, 0.85f);
     colors[ImGuiCol_ScrollbarGrabActive]   = c_AccentBlue;
 
     // CheckMarks & Sliders
@@ -73,32 +73,32 @@ void EditorLayer::ApplyOneUITheme() {
     colors[ImGuiCol_SliderGrabActive]      = ImVec4(0.38f, 0.65f, 1.00f, 1.00f);
 
     // Buttons (Smooth tactile One UI buttons)
-    colors[ImGuiCol_Button]                = ImVec4(0.137f, 0.161f, 0.212f, 1.00f);
-    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.188f, 0.224f, 0.294f, 1.00f);
+    colors[ImGuiCol_Button]                = ImVec4(0.125f, 0.145f, 0.195f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.165f, 0.200f, 0.270f, 1.00f);
     colors[ImGuiCol_ButtonActive]          = c_AccentBlue;
 
     // Headers & Tree Selectables
-    colors[ImGuiCol_Header]                = ImVec4(0.137f, 0.165f, 0.220f, 0.85f);
-    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.180f, 0.224f, 0.306f, 0.90f);
+    colors[ImGuiCol_Header]                = ImVec4(0.125f, 0.149f, 0.200f, 0.85f);
+    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.165f, 0.204f, 0.278f, 0.90f);
     colors[ImGuiCol_HeaderActive]          = c_AccentMuted;
 
     // Separators
-    colors[ImGuiCol_Separator]             = ImVec4(0.20f, 0.23f, 0.30f, 0.50f);
+    colors[ImGuiCol_Separator]             = ImVec4(0.165f, 0.196f, 0.263f, 0.65f);
     colors[ImGuiCol_SeparatorHovered]      = c_AccentHovered;
     colors[ImGuiCol_SeparatorActive]       = c_AccentBlue;
 
     // Tabs (One UI curved pill tabs)
-    colors[ImGuiCol_Tab]                   = ImVec4(0.075f, 0.086f, 0.110f, 1.00f);
-    colors[ImGuiCol_TabHovered]            = ImVec4(0.145f, 0.176f, 0.235f, 0.95f);
+    colors[ImGuiCol_Tab]                   = ImVec4(0.063f, 0.071f, 0.094f, 1.00f);
+    colors[ImGuiCol_TabHovered]            = ImVec4(0.125f, 0.153f, 0.208f, 0.95f);
     colors[ImGuiCol_TabActive]             = c_AccentBlue;
-    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.063f, 0.071f, 0.090f, 1.00f);
-    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.102f, 0.122f, 0.161f, 1.00f);
+    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.051f, 0.059f, 0.078f, 1.00f);
+    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.086f, 0.102f, 0.137f, 1.00f);
 
     // Navigation & Tables
     colors[ImGuiCol_NavHighlight]          = c_AccentHovered;
-    colors[ImGuiCol_TableHeaderBg]         = ImVec4(0.102f, 0.118f, 0.153f, 1.00f);
-    colors[ImGuiCol_TableBorderStrong]     = ImVec4(0.20f, 0.23f, 0.30f, 0.60f);
-    colors[ImGuiCol_TableBorderLight]      = ImVec4(0.16f, 0.18f, 0.24f, 0.40f);
+    colors[ImGuiCol_TableHeaderBg]         = ImVec4(0.086f, 0.102f, 0.133f, 1.00f);
+    colors[ImGuiCol_TableBorderStrong]     = ImVec4(0.165f, 0.196f, 0.263f, 0.65f);
+    colors[ImGuiCol_TableBorderLight]      = ImVec4(0.133f, 0.153f, 0.204f, 0.40f);
 
     // -------------------------------------------------------------------------
     // ONE UI GEOMETRY, SQUIRCLE ROUNDINGS & PADDING
@@ -121,7 +121,7 @@ void EditorLayer::ApplyOneUITheme() {
     style.FramePadding      = ImVec2(10.0f, 5.5f); // Comfortable, breathable touch targets
     style.ItemSpacing       = ImVec2(8.0f, 6.0f);
     style.ItemInnerSpacing  = ImVec2(6.0f, 5.0f);
-    style.ScrollbarSize     = 10.0f;
+    style.ScrollbarSize     = 8.0f;  // Slim modern scrollbar
     style.GrabMinSize       = 14.0f;
 }
 
@@ -468,58 +468,68 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         DrawQuickAddMenu(scene, camera);
 
         // =====================================================================
-        // Centered Play / Pause / Stop Toolbar Capsule (Unreal Engine 5 Style)
+        // One UI Floating Capsule: Play / Pause / Stop
         // =====================================================================
         ImGui::Separator();
         if (scene) {
             bool isPlaying = scene->IsPlaying();
             bool isPaused = (scene->GetState() == SceneState::Pause);
 
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(5.0f, 0.0f));
+
             // Green Play Button
             if (isPlaying) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.42f, 0.22f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.06f, 0.45f, 0.25f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.70f, 1.0f, 0.80f, 1.0f));
             } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.68f, 0.32f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.08f, 0.58f, 0.32f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
             }
             if (ImGui::Button(isPlaying ? " ▶ PLAYING " : " ▶ PLAY (Alt+P) ")) {
                 scene->SetState(SceneState::Play);
                 camera.SetFlyMode(false);
             }
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(2);
             ImGui::SameLine();
 
             // Amber Pause Button
             if (isPaused) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.68f, 0.54f, 0.12f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.52f, 0.10f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.95f, 0.70f, 1.0f));
             } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.28f, 0.14f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.24f, 0.19f, 0.10f, 0.9f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.75f, 0.40f, 1.0f));
             }
             if (ImGui::Button(" ⏸ PAUSE ")) {
                 scene->SetState(isPaused ? SceneState::Play : SceneState::Pause);
             }
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(2);
             ImGui::SameLine();
 
             // Red Stop Button
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.72f, 0.20f, 0.20f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.18f, 0.22f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
             if (ImGui::Button(" ⏹ STOP (Esc) ")) {
                 scene->SetState(SceneState::Edit);
                 camera.SetFlyMode(true);
             }
-            ImGui::PopStyleColor();
+            ImGui::PopStyleColor(2);
+            ImGui::PopStyleVar(2);
             ImGui::SameLine();
 
             if (isPlaying) {
-                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "● [PIE ACTIVE]");
+                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "● PIE RUNNING");
             } else if (isPaused) {
-                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), "● [PAUSED]");
+                ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.20f, 1.0f), "● PAUSED");
             } else {
-                ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "● [EDIT MODE]");
+                ImGui::TextColored(ImVec4(0.38f, 0.75f, 1.0f, 1.0f), "● EDIT MODE");
             }
         }
         ImGui::Separator();
 
-        // Quick Top Time Presets Capsule
+        // One UI Weather / Lighting Presets Capsule
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10.0f);
         if (ImGui::Button(" 🌅 Dawn ")) renderer.AdjustTime(6.75f - renderer.GetTimeOfDay());
         ImGui::SameLine();
         if (ImGui::Button(" ☀️ Noon ")) renderer.AdjustTime(12.0f - renderer.GetTimeOfDay());
@@ -527,6 +537,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         if (ImGui::Button(" 🌇 Sunset ")) renderer.AdjustTime(17.5f - renderer.GetTimeOfDay());
         ImGui::SameLine();
         if (ImGui::Button(" 🌌 Night ")) renderer.AdjustTime(24.0f - renderer.GetTimeOfDay());
+        ImGui::PopStyleVar();
 
         // Right side info & Standalone View button
         float rightPadding = 420.0f;
@@ -656,11 +667,29 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
 
                         const char* icon = "📦 ";
                         const char* typeChip = "Actor";
-                        if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) { icon = "🗿 "; typeChip = "StaticMesh"; }
-                        else if (entity.HasPointLight && entity.HasMesh) { icon = "🔥 "; typeChip = "Brazier"; }
-                        else if (entity.HasPointLight) { icon = "💡 "; typeChip = "PointLight"; }
-                        else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) { icon = "🏛️ "; typeChip = "Column"; }
-                        else if (entity.HasInteractive) { icon = "💎 "; typeChip = "Relic"; }
+                        ImVec4 chipCol = ImVec4(0.55f, 0.60f, 0.90f, 1.0f);
+
+                        if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) {
+                            icon = "🗿 ";
+                            typeChip = "Mesh";
+                            chipCol = ImVec4(0.96f, 0.68f, 0.18f, 1.0f);
+                        } else if (entity.HasPointLight && entity.HasMesh) {
+                            icon = "🔥 ";
+                            typeChip = "Brazier";
+                            chipCol = ImVec4(0.98f, 0.42f, 0.35f, 1.0f);
+                        } else if (entity.HasPointLight) {
+                            icon = "💡 ";
+                            typeChip = "Light";
+                            chipCol = ImVec4(0.98f, 0.85f, 0.25f, 1.0f);
+                        } else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) {
+                            icon = "🏛️ ";
+                            typeChip = "Column";
+                            chipCol = ImVec4(0.70f, 0.80f, 0.90f, 1.0f);
+                        } else if (entity.HasInteractive) {
+                            icon = "💎 ";
+                            typeChip = "Relic";
+                            chipCol = ImVec4(0.20f, 0.85f, 0.95f, 1.0f);
+                        }
 
                         ImGui::PushID(static_cast<int>(entity.ID));
 
@@ -675,9 +704,27 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                         std::string label = std::string(icon) + entity.Tag.Tag;
                         bool isSelected = (m_SelectedEntityID == entity.ID);
 
-                        if (ImGui::Selectable(label.c_str(), isSelected)) {
+                        if (isSelected) {
+                            ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.145f, 0.388f, 0.922f, 0.22f));
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.38f, 0.82f, 1.0f, 1.0f));
+                        }
+
+                        if (ImGui::Selectable(label.c_str(), isSelected, ImGuiSelectableFlags_None, ImVec2(0, 22.0f))) {
                             m_SelectedEntityID = entity.ID;
                         }
+
+                        if (isSelected) {
+                            ImGui::PopStyleColor(2);
+                            ImVec2 pMin = ImGui::GetItemRectMin();
+                            ImVec2 pMax = ImGui::GetItemRectMax();
+                            ImDrawList* dl = ImGui::GetWindowDrawList();
+                            dl->AddRectFilled(ImVec2(pMin.x, pMin.y + 2.0f), ImVec2(pMin.x + 3.5f, pMax.y - 2.0f), IM_COL32(56, 189, 248, 255), 2.0f);
+                        }
+
+                        // Right-aligned semantic category pill chip
+                        float chipW = ImGui::CalcTextSize(typeChip).x + 12.0f;
+                        ImGui::SameLine(ImGui::GetWindowWidth() - chipW - 20.0f);
+                        ImGui::TextColored(chipCol, "[%s]", typeChip);
 
                         // Double click focuses camera on entity
                         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
@@ -754,10 +801,10 @@ static void DrawVec3Control(const std::string& label, Vec3& values, float resetV
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, 0.0f));
 
-    // --- X Axis (Red) ---
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.18f, 0.20f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.98f, 0.28f, 0.30f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.70f, 0.12f, 0.14f, 1.0f));
+    // --- X Axis (Coral Crimson) ---
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.18f, 0.24f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.98f, 0.28f, 0.35f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.70f, 0.12f, 0.18f, 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
     if (ImGui::Button("X", buttonSize)) values.x = resetValue;
     ImGui::PopStyleVar();
@@ -765,13 +812,17 @@ static void DrawVec3Control(const std::string& label, Vec3& values, float resetV
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(itemWidth);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.18f, 0.08f, 0.10f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.24f, 0.10f, 0.13f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.30f, 0.12f, 0.16f, 1.0f));
     ImGui::DragFloat("##X", &values.x, speed, 0.0f, 0.0f, "%.2f");
+    ImGui::PopStyleColor(3);
     ImGui::SameLine();
 
-    // --- Y Axis (Green) ---
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.72f, 0.28f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.85f, 0.35f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.60f, 0.20f, 1.0f));
+    // --- Y Axis (Emerald Green) ---
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.68f, 0.32f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.82f, 0.42f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.08f, 0.55f, 0.25f, 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
     if (ImGui::Button("Y", buttonSize)) values.y = resetValue;
     ImGui::PopStyleVar();
@@ -779,13 +830,17 @@ static void DrawVec3Control(const std::string& label, Vec3& values, float resetV
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(itemWidth);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.18f, 0.11f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.24f, 0.14f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.30f, 0.18f, 1.0f));
     ImGui::DragFloat("##Y", &values.y, speed, 0.0f, 0.0f, "%.2f");
+    ImGui::PopStyleColor(3);
     ImGui::SameLine();
 
-    // --- Z Axis (Blue) ---
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.48f, 0.92f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.58f, 0.98f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.38f, 0.78f, 1.0f));
+    // --- Z Axis (Azure Blue) ---
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.48f, 0.95f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.60f, 1.00f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.10f, 0.38f, 0.82f, 1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
     if (ImGui::Button("Z", buttonSize)) values.z = resetValue;
     ImGui::PopStyleVar();
@@ -793,7 +848,11 @@ static void DrawVec3Control(const std::string& label, Vec3& values, float resetV
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(itemWidth);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.12f, 0.22f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.16f, 0.28f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.20f, 0.35f, 1.0f));
     ImGui::DragFloat("##Z", &values.z, speed, 0.0f, 0.0f, "%.2f");
+    ImGui::PopStyleColor(3);
 
     ImGui::PopStyleVar();
     ImGui::Columns(1);
@@ -1773,21 +1832,26 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                 auto drawAssetCard = [&](const char* icon, const char* name, const char* subtext, const char* actionLabel, auto onAction) {
                     float cardW = 145.0f;
-                    float cardH = 108.0f;
+                    float cardH = 110.0f;
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.10f, 0.12f, 0.16f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.24f, 0.32f, 0.65f));
                     ImGui::BeginChild(name, ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
 
-                    ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "%s %s", icon, name);
+                    ImGui::TextColored(ImVec4(0.25f, 0.85f, 1.0f, 1.0f), "%s %s", icon, name);
                     ImGui::TextDisabled("%s", subtext);
                     ImGui::Spacing();
 
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.32f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.68f, 0.40f, 1.0f));
-                    if (ImGui::Button(actionLabel, ImVec2(cardW - 16.0f, 22.0f))) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.145f, 0.388f, 0.922f, 0.95f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.231f, 0.510f, 0.965f, 1.0f));
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+                    if (ImGui::Button(actionLabel, ImVec2(cardW - 16.0f, 24.0f))) {
                         onAction();
                     }
+                    ImGui::PopStyleVar();
                     ImGui::PopStyleColor(2);
 
                     ImGui::EndChild();
+                    ImGui::PopStyleColor(2);
                     ImGui::SameLine();
                 };
 
