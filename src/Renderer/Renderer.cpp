@@ -813,6 +813,12 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
+    m_Water = std::make_unique<WaterSystem>();
+    if (!m_Water->Initialize()) {
+        std::cerr << "[HELA ERROR] Failed to initialize WaterSystem!" << std::endl;
+        return false;
+    }
+
     m_Character = std::make_unique<CharacterModel>();
     if (!m_Character->Initialize()) {
         std::cerr << "[HELA ERROR] Failed to initialize CharacterModel!" << std::endl;
@@ -1486,6 +1492,14 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_Foliage) {
         m_Foliage->Update(deltaTime);
         m_Foliage->Render(camera, view, projection, lightSpaceMatrixFar, m_ShadowMapFar, lightDir, lightColor, ambientColor);
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 3b: Render Sacred Animated Courtyard Reflecting Pool (Water Shader)
+    // -------------------------------------------------------------------------
+    if (m_Water) {
+        m_Water->Update(deltaTime);
+        m_Water->Render(camera, view, projection, lightSpaceMatrixMid, m_ShadowMapMid, lightDir, lightColor, ambientColor);
     }
 
     // -------------------------------------------------------------------------

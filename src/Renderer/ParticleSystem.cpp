@@ -435,6 +435,11 @@ void ParticleSystem::SpawnFootstepPuff(const Vec3& pos, const Vec3& moveDir, boo
         case SurfaceMaterial::Metal:
             baseCol = {1.0f, 0.85f, 0.4f, 0.85f};   // Tiny metallic sparks
             break;
+        case SurfaceMaterial::Water:
+            baseCol = {0.85f, 0.96f, 1.0f, 0.85f};  // Glistening crystalline water spray droplets
+            baseSize = isSprinting ? 0.12f : 0.07f;
+            maxLife = isSprinting ? 0.45f : 0.35f;
+            break;
     }
 
     // Direction opposite to movement + slight outward radial scatter
@@ -455,6 +460,8 @@ void ParticleSystem::SpawnFootstepPuff(const Vec3& pos, const Vec3& moveDir, boo
         Vec3 kickDir = backDir * speed + Vec3(RandomFloat(-0.35f, 0.35f), RandomFloat(0.2f, 0.7f), RandomFloat(-0.35f, 0.35f));
         if (material == SurfaceMaterial::Metal) {
             kickDir.y += 0.8f; // sparks bounce higher
+        } else if (material == SurfaceMaterial::Water) {
+            kickDir.y += 1.4f; // water droplets spray upward
         }
 
         p.Velocity = kickDir;

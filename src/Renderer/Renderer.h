@@ -17,6 +17,7 @@
 #include "PostProcessing.h"
 #include "../Combat/CombatSystem.h"
 #include "../Combat/RogueGuardian.h"
+#include "Water.h"
 
 namespace Hela {
 
@@ -146,6 +147,7 @@ private:
     std::unique_ptr<Skybox> m_Skybox;
     std::unique_ptr<ParticleSystem> m_ParticleSystem;
     std::unique_ptr<FoliageSystem> m_Foliage;
+    std::unique_ptr<WaterSystem> m_Water;
     std::unique_ptr<CharacterModel> m_Character;
     std::unique_ptr<SpellSystem> m_SpellSystem;
     std::unique_ptr<CombatSystem> m_CombatSystem;
@@ -192,6 +194,7 @@ public:
     [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
+    [[nodiscard]] WaterSystem* GetWaterSystem() const noexcept { return m_Water.get(); }
     [[nodiscard]] unsigned int GetShadowMapNear() const noexcept { return m_ShadowMapNear; }
     [[nodiscard]] unsigned int GetShadowMapMid() const noexcept { return m_ShadowMapMid; }
     [[nodiscard]] unsigned int GetShadowMapFar() const noexcept { return m_ShadowMapFar; }

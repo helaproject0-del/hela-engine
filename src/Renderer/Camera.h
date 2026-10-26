@@ -22,7 +22,8 @@ enum class SurfaceMaterial {
     Marble,
     Wood,
     Grass,
-    Metal
+    Metal,
+    Water
 };
 
 // 3D Axis-Aligned Bounding Box for Real-time Collision Detection
@@ -238,13 +239,23 @@ public:
             return -0.25f;  // Base Step
         }
 
-        // 4. Ground Floor Cobblestones
+        // 4. Sacred Sunken Impluvium Pool
+        if (absX <= 2.45f && (z >= -6.3f && z <= -2.9f)) {
+            return -0.55f; // Wading in pool water
+        }
+
+        // 5. Ground Floor Cobblestones
         return -0.5f;
     }
 
     [[nodiscard]] SurfaceMaterial GetSurfaceMaterial(float x, float z, float feetY) const noexcept {
         float absX = std::abs(x);
         float absZ = std::abs(z);
+
+        // 0. Sacred Impluvium Water Pool -> Water
+        if (absX <= 2.5f && (z >= -6.4f && z <= -2.8f)) {
+            return SurfaceMaterial::Water;
+        }
 
         // 1. Walkable Upper Balcony Gallery -> Polished Marble
         if (feetY >= 2.0f) {

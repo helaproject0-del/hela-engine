@@ -741,6 +741,7 @@ void AudioEngine::PlayFootstep(const Vec3& pos, SurfaceMaterial material, bool i
         case SurfaceMaterial::Wood:        targetSound = &m_Impl->footstepWoodSound;   break;
         case SurfaceMaterial::Grass:       targetSound = &m_Impl->footstepGrassSound;  break;
         case SurfaceMaterial::Metal:       targetSound = &m_Impl->footstepMetalSound;  break;
+        case SurfaceMaterial::Water:       targetSound = &m_Impl->footstepGrassSound;  break; // Splash wet squelch
     }
     if (!targetSound) return;
 
@@ -778,6 +779,7 @@ void AudioEngine::PlayLanding(const Vec3& pos, SurfaceMaterial material) {
         case SurfaceMaterial::Wood:        surfaceSound = &m_Impl->footstepWoodSound;   break;
         case SurfaceMaterial::Grass:       surfaceSound = &m_Impl->footstepGrassSound;  break;
         case SurfaceMaterial::Metal:       surfaceSound = &m_Impl->footstepMetalSound;  break;
+        case SurfaceMaterial::Water:       surfaceSound = &m_Impl->footstepGrassSound;  break;
     }
     if (surfaceSound) {
         ma_sound_set_position(surfaceSound, pos.x, pos.y, pos.z);

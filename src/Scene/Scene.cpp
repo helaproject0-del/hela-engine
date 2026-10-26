@@ -200,6 +200,52 @@ void Scene::CreateDefaultCourtyardScene() {
         altar.AddMesh(MeshComponent("assets/models/temple_altar.obj", PBRMaterialType::PillarMarble));
     }
 
+    // 3b. Sacred Roman Impluvium (Reflective Water Pool Basin & Fountain Urn)
+    {
+        // Sunken Mosaic Pool Bed
+        Entity poolBed = CreateEntity("Impluvium Sunken Mosaic Pool Bed");
+        poolBed.GetTransform().Position = {0.0f, -0.62f, -4.6f};
+        poolBed.GetTransform().Scale = {5.4f, 0.08f, 4.0f};
+        poolBed.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.35f));
+
+        // Carved Pentelic Marble Coping / Basin Rim (North, South, East, West)
+        Entity poolRimN = CreateEntity("Impluvium Basin Coping (North)");
+        poolRimN.GetTransform().Position = {0.0f, -0.32f, -6.65f};
+        poolRimN.GetTransform().Scale = {6.0f, 0.38f, 0.45f};
+        poolRimN.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity poolRimS = CreateEntity("Impluvium Basin Coping (South)");
+        poolRimS.GetTransform().Position = {0.0f, -0.32f, -2.55f};
+        poolRimS.GetTransform().Scale = {6.0f, 0.38f, 0.45f};
+        poolRimS.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity poolRimW = CreateEntity("Impluvium Basin Coping (West)");
+        poolRimW.GetTransform().Position = {-2.85f, -0.32f, -4.6f};
+        poolRimW.GetTransform().Scale = {0.45f, 0.38f, 4.5f};
+        poolRimW.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        Entity poolRimE = CreateEntity("Impluvium Basin Coping (East)");
+        poolRimE.GetTransform().Position = {2.85f, -0.32f, -4.6f};
+        poolRimE.GetTransform().Scale = {0.45f, 0.38f, 4.5f};
+        poolRimE.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+
+        // Central Ornamental Fountain Pedestal & Spouting Golden Urn
+        Entity fPed = CreateEntity("Fountain Sanctum Pedestal");
+        fPed.GetTransform().Position = {0.0f, -0.20f, -6.4f};
+        fPed.GetTransform().Scale = {0.75f, 0.55f, 0.75f};
+        fPed.AddMesh(MeshComponent("assets/models/statue_pedestal.obj", PBRMaterialType::PillarMarble));
+
+        Entity fUrn = CreateEntity("Fountain Spouting Golden Amphora");
+        fUrn.GetTransform().Position = {0.0f, 0.45f, -6.4f};
+        fUrn.GetTransform().Rotation = {25.0f, 0.0f, 0.0f};
+        fUrn.GetTransform().Scale = {0.65f, 0.65f, 0.65f};
+        fUrn.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+
+        Entity fGlow = CreateEntity("Fountain Aquamarine Water Glow");
+        fGlow.GetTransform().Position = {0.0f, 0.15f, -5.6f};
+        fGlow.AddPointLight(PointLightComponent({0.15f, 0.85f, 0.95f}, 2.0f, 7.5f, true));
+    }
+
     // 4. Center Hovering Cyber-Gold Relic
     {
         Entity relic = CreateEntity("Cyber-Gold Sacred Relic");
