@@ -323,12 +323,18 @@ public:
         m_FlyMode = !m_FlyMode;
         m_VelocityY = 0.0f;
         m_HeadBobOffset = 0.0f;
+        if (m_FlyMode) {
+            m_Position = m_CameraEyePos;
+        }
     }
 
     void SetFlyMode(bool fly) {
         m_FlyMode = fly;
         m_VelocityY = 0.0f;
         m_HeadBobOffset = 0.0f;
+        if (m_FlyMode) {
+            m_Position = m_CameraEyePos;
+        }
     }
 
     void SetPosition(const Vec3& pos) noexcept {
@@ -352,7 +358,7 @@ public:
     void Update(float forwardInput, float rightInput, bool isSprinting, bool flyUp, bool flyDown, float deltaTime) {
         if (m_FlyMode) {
             // Free 6-DOF Spectator Flight
-            float speed = isSprinting ? 12.0f : 6.0f;
+            float speed = isSprinting ? 16.0f : 8.0f;
             float vel = speed * deltaTime;
 
             if (forwardInput > 0.0f) m_Position = m_Position + m_Front * vel;
@@ -361,7 +367,10 @@ public:
             if (rightInput < 0.0f)   m_Position = m_Position - m_Right * vel;
             if (flyUp)               m_Position.y += vel;
             if (flyDown)             m_Position.y -= vel;
+            m_CameraEyePos = m_Position;
             m_HeadBobOffset = 0.0f;
+            m_IsMoving = (forwardInput != 0.0f || rightInput != 0.0f || flyUp || flyDown);
+            m_IsSprinting = isSprinting;
             return;
         }
 
