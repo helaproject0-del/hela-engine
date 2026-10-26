@@ -78,6 +78,8 @@ private:
     void SaveApiKey();
     bool ParseAndInstantiateBlueprint(const std::string& jsonResponse, const std::string& userPrompt, Scene& scene, const Camera3D& camera);
     void FallbackLocalAICompiler(const std::string& userPrompt, Scene& scene, const Camera3D& camera);
+    bool ParseAndInstantiateLevel(const std::string& jsonResponse, const std::string& userPrompt, Scene& scene, Camera3D& camera, bool clearScene);
+    void ProceduralLocalLevelBuilder(const std::string& userPrompt, Scene& scene, Camera3D& camera, bool clearScene);
 
 public:
     GeminiBlueprintSystem();
@@ -96,6 +98,10 @@ public:
 
     void GenerateSystemFromPrompt(const std::string& userPrompt, Scene& scene, const Camera3D& camera,
                                   std::function<void(bool success, std::string message)> onComplete = nullptr);
+
+    void GenerateCompleteLevelFromPrompt(const std::string& userPrompt, Scene& scene, Camera3D& camera,
+                                         bool clearScene = true,
+                                         std::function<void(bool success, std::string message)> onComplete = nullptr);
 
     void Update(float deltaTime, Scene& scene, const Camera3D& camera, AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
 

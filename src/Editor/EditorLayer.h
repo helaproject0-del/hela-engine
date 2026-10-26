@@ -91,9 +91,11 @@ private:
     // Poly Haven Asset Hub & Gemini AI Blueprint System
     std::unique_ptr<PolyHavenBridge> m_PolyHaven;
     std::unique_ptr<GeminiBlueprintSystem> m_GeminiAI;
-    char m_GeminiPromptBuffer[512] = "Create a rotating blade trap at the courtyard entrance with red alert warning light";
+    char m_GeminiPromptBuffer[512] = "Create an ancient Greek boss arena with pillars, altar, and fire torches";
     char m_GeminiKeyBuffer[128] = "";
     bool m_ShowGeminiBlueprintModal = false;
+    int m_GeminiGenMode = 0; // 0: Complete 3D Level (PolyHaven Auto-Builder), 1: Micro System
+    bool m_GeminiClearSceneOnBuild = true;
 
     // Universal 3D Model Importer (.obj, .gltf, .glb)
     bool m_ShowImportModelModal = false;

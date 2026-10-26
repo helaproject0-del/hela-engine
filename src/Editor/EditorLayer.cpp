@@ -2840,11 +2840,13 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             // TAB 3: GEMINI AI BLUEPRINT ARCHITECT
             // =================================================================
-            if (ImGui::BeginTabItem("🧠 Gemini Blueprint AI")) {
+            if (ImGui::BeginTabItem("🧠 Gemini AI Studio")) {
                 if (m_GeminiAI) {
-                    ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Google Gemini AI Systems Architect (Natural Language -> Live 3D Gameplay Systems)");
+                    ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "GOOGLE GEMINI 3D LEVEL & GAMEPLAY ARCHITECT");
+                    ImGui::TextDisabled("Generate complete 3D levels and interactive systems with PolyHaven assets from natural language.");
 
                     // API Key Configuration row
+                    ImGui::Spacing();
                     ImGui::TextDisabled("Gemini API Key:");
                     ImGui::SameLine();
                     char keyBuf[128] = "";
@@ -2855,52 +2857,117 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     }
                     ImGui::SameLine();
                     if (m_GeminiAI->HasApiKey()) {
-                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "🟢 Key Active");
+                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "🟢 Gemini Live Cloud API Active");
                     } else {
-                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "🟡 Local Compiler Active");
+                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "🟡 PolyHaven Procedural AI Engine Active (Offline)");
                     }
 
+                    ImGui::Spacing();
                     ImGui::Separator();
+                    ImGui::Spacing();
+
+                    // Mode Selector: Complete Level vs Micro System
+                    ImGui::Text("Generation Mode:");
+                    ImGui::SameLine();
+                    if (ImGui::RadioButton("🏰 Complete 3D Level (PolyHaven Auto-Builder)", m_GeminiGenMode == 0)) {
+                        m_GeminiGenMode = 0;
+                    }
+                    ImGui::SameLine(0.0f, 16.0f);
+                    if (ImGui::RadioButton("⚡ Micro Gameplay System", m_GeminiGenMode == 1)) {
+                        m_GeminiGenMode = 1;
+                    }
+
+                    if (m_GeminiGenMode == 0) {
+                        ImGui::SameLine(0.0f, 20.0f);
+                        ImGui::Checkbox("Clean Slate (Clear Scene)", &m_GeminiClearSceneOnBuild);
+                    }
+
+                    ImGui::Spacing();
 
                     // Prompt Input
-                    ImGui::Text("Enter System Prompt (Sinhala or English):");
-                    ImGui::SetNextItemWidth(-170.0f);
+                    ImGui::Text("Enter Prompt (Natural Language in English or Sinhala):");
+                    float btnWidth = (m_GeminiGenMode == 0) ? 240.0f : 180.0f;
+                    ImGui::SetNextItemWidth(-btnWidth - 8.0f);
                     ImGui::InputText("##GeminiPromptInput", m_GeminiPromptBuffer, sizeof(m_GeminiPromptBuffer));
                     ImGui::SameLine();
+
                     if (m_GeminiAI->IsGenerating()) {
-                        ImGui::Button("⏳ Generating...", ImVec2(-1, 0));
+                        ImGui::Button("⏳ Assembling World...", ImVec2(btnWidth, 30.0f));
                     } else {
-                        if (ImGui::Button("✨ Generate System", ImVec2(-1, 0))) {
-                            if (scene) {
-                                m_GeminiAI->GenerateSystemFromPrompt(m_GeminiPromptBuffer, *scene, camera, [this](bool success, std::string msg) {
-                                    if (success) {
-                                        AddLog("OK", "Gemini Blueprint: " + msg, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
-                                        ShowStatusMessage(msg);
-                                    } else {
-                                        AddLog("ERROR", "Gemini Blueprint: " + msg, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
-                                    }
-                                });
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.96f, 0.98f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.06f, 0.07f, 0.08f, 1.0f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+
+                        if (m_GeminiGenMode == 0) {
+                            if (ImGui::Button("🚀 GENERATE 3D LEVEL", ImVec2(btnWidth, 30.0f))) {
+                                if (scene) {
+                                    m_GeminiAI->GenerateCompleteLevelFromPrompt(m_GeminiPromptBuffer, *scene, camera, m_GeminiClearSceneOnBuild, [this](bool success, std::string msg) {
+                                        if (success) {
+                                            AddLog("OK", "Gemini 3D Level Architect: " + msg, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                                            ShowStatusMessage("Level Successfully Generated & Saved!");
+                                        } else {
+                                            AddLog("ERROR", "Gemini Level Architect: " + msg, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+                                        }
+                                    });
+                                }
+                            }
+                        } else {
+                            if (ImGui::Button("✨ Generate System", ImVec2(btnWidth, 30.0f))) {
+                                if (scene) {
+                                    m_GeminiAI->GenerateSystemFromPrompt(m_GeminiPromptBuffer, *scene, camera, [this](bool success, std::string msg) {
+                                        if (success) {
+                                            AddLog("OK", "Gemini Blueprint: " + msg, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                            ShowStatusMessage(msg);
+                                        } else {
+                                            AddLog("ERROR", "Gemini Blueprint: " + msg, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+                                        }
+                                    });
+                                }
                             }
                         }
+
+                        ImGui::PopStyleVar();
+                        ImGui::PopStyleColor(3);
                     }
 
                     // Quick Preset Buttons
+                    ImGui::Spacing();
                     ImGui::TextDisabled("Quick Presets:");
                     ImGui::SameLine();
-                    if (ImGui::SmallButton("⚔️ Blade Trap")) {
-                        strcpy_s(m_GeminiPromptBuffer, "Create a rotating blade trap at the courtyard entrance with red alert warning light");
-                    }
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("🌀 Tri-Orbital Shield")) {
-                        strcpy_s(m_GeminiPromptBuffer, "Create 3 floating mystical wisps that orbit around a crystal anchor");
-                    }
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("✨ Holy Water Blessing")) {
-                        strcpy_s(m_GeminiPromptBuffer, "Create a sacred water sanctuary that emits divine healing sparkles when player enters");
-                    }
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("🏮 Day-Night Controller")) {
-                        strcpy_s(m_GeminiPromptBuffer, "Create an automated celestial day-night cycle modulating sun and torch lights");
+
+                    if (m_GeminiGenMode == 0) {
+                        if (ImGui::SmallButton("🏛️ Spartan Boss Arena")) {
+                            strcpy_s(m_GeminiPromptBuffer, "Create an ancient Greek boss arena with pillars, altar, and fire torches");
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("🏰 Dark Dungeon Ruins")) {
+                            strcpy_s(m_GeminiPromptBuffer, "Create a dark medieval dungeon with ruined walls, broken pillars, and blade traps");
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("💎 Crystal Sanctuary")) {
+                            strcpy_s(m_GeminiPromptBuffer, "Create a sacred crystal sanctuary with reflecting pool and floating wisps");
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("⚔️ Combat Training Outpost")) {
+                            strcpy_s(m_GeminiPromptBuffer, "Create a spartan gladiatorial training ground with target dummies and weapon racks");
+                        }
+                    } else {
+                        if (ImGui::SmallButton("⚔️ Blade Trap")) {
+                            strcpy_s(m_GeminiPromptBuffer, "Create a rotating blade trap at the courtyard entrance with red alert warning light");
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("🌀 Tri-Orbital Shield")) {
+                            strcpy_s(m_GeminiPromptBuffer, "Create 3 floating mystical wisps that orbit around a crystal anchor");
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("✨ Holy Water Blessing")) {
+                            strcpy_s(m_GeminiPromptBuffer, "Create a sacred water sanctuary that emits divine healing sparkles when player enters");
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("🏮 Day-Night Controller")) {
+                            strcpy_s(m_GeminiPromptBuffer, "Create an automated celestial day-night cycle modulating sun and torch lights");
+                        }
                     }
 
                     ImGui::Spacing();
