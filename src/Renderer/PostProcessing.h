@@ -28,6 +28,13 @@ struct PostProcessSettings {
 
     bool EnableChromaticAberration = true;
     float ChromaticAberration = 0.0022f; // Dynamically amplified by camera trauma!
+
+    // Screen-Space Ambient Occlusion (SSAO)
+    bool EnableSSAO = true;
+    float SSAORadius = 0.55f;
+    float SSAOBias = 0.025f;
+    float SSAOIntensity = 1.35f;
+    float SSAOPower = 1.8f;
 };
 
 struct BloomMip {
@@ -44,10 +51,44 @@ private:
     int m_Width = 0;
     int m_Height = 0;
 
-    // HDR Framebuffer & Color / Depth Targets
+    // HDR Framebuffer & Color / Normal / Depth Targets
     unsigned int m_HDRFBO = 0;
-    unsigned int m_HDRColorTexture = 0; // GL_RGBA16F
-    unsigned int m_HDRDepthRBO = 0;     // GL_DEPTH24_STENCIL8
+    unsigned int m_HDRColorTexture = 0;  // GL_RGBA16F (Attachment 0)
+    unsigned int m_HDRNormalTexture = 0; // GL_RGBA16F (Attachment 1)
+    unsigned int m_HDRDepthTexture = 0;  // GL_DEPTH24_STENCIL8 (Depth Attachment)
+
+    // Screen-Space Ambient Occlusion (SSAO) Subsystem
+    unsigned int m_SSAOFBO = 0;
+    unsigned int m_SSAOColorTexture = 0;
+    unsigned int m_SSAOBlurFBO = 0;
+    unsigned int m_SSAOBlurTexture = 0;
+    unsigned int m_SSAONoiseTexture = 0;
+    std::vector<Vec3> m_SSAOKernel;
+
+    unsigned int m_SSAOShader = 0;
+    unsigned int m_SSAOBlurShader = 0;
+
+    // SSAO Uniforms
+    int m_LocSSAODepthTexture = -1;
+    int m_LocSSAONormalTexture = -1;
+    int m_LocSSAONoiseTexture = -1;
+    int m_LocSSAOProjection = -1;
+    int m_LocSSAOInvProjection = -1;
+    int m_LocSSAOView = -1;
+    int m_LocSSAONoiseScale = -1;
+    int m_LocSSAORadius = -1;
+    int m_LocSSAOBias = -1;
+    int m_LocSSAOIntensity = -1;
+    int m_LocSSAOSamples[32];
+
+    // SSAO Blur Uniforms
+    int m_LocSSAOBlurTexture = -1;
+
+    // Composite SSAO Uniforms
+    int m_LocCompSSAOTexture = -1;
+    int m_LocCompSSAOEnabled = -1;
+    int m_LocCompSSAOIntensity = -1;
+    int m_LocCompSSAOPower = -1;
 
     // Dual-Filter Bloom Downsample & Upsample Mip Pyramid
     std::vector<BloomMip> m_BloomMips;
@@ -86,6 +127,8 @@ private:
 
     void CreateHDRFramebuffer(int width, int height);
     void CreateBloomChain(int width, int height);
+    void CreateSSAOBuffers(int width, int height);
+    void GenerateSSAOKernel();
     bool CompileShaders();
     void DestroyBuffers();
 
@@ -102,8 +145,8 @@ public:
     // Binds the HDR Framebuffer and sets up viewport & clear
     void BeginScene(float r = 0.0f, float g = 0.0f, float b = 0.0f, float a = 1.0f);
 
-    // Unbinds HDR Framebuffer, executes Bloom passes, and composites directly to target (screen / default FBO)
-    void EndSceneAndComposite(float cameraTrauma = 0.0f);
+    // Unbinds HDR Framebuffer, executes SSAO + Bloom passes, and composites directly to target (screen / default FBO)
+    void EndSceneAndComposite(float cameraTrauma = 0.0f, const Mat4& projection = Mat4::Identity(), const Mat4& view = Mat4::Identity());
 
     [[nodiscard]] PostProcessSettings& GetSettings() noexcept { return m_Settings; }
     [[nodiscard]] const PostProcessSettings& GetSettings() const noexcept { return m_Settings; }

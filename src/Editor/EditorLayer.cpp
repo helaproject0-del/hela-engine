@@ -661,6 +661,12 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 ImGui::Separator();
                 ImGui::SliderFloat("Wind Strength", &m_CustomWindStrength, 0.0f, 3.0f);
                 ImGui::SliderFloat("God Ray Density", &m_CustomGodRayDensity, 0.01f, 0.20f);
+
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "Cascaded Shadow Maps (CSM)");
+                ImGui::Text("Cascade 0 (Near): 2048x2048 (Focus 16m Box, <0.8cm texel)");
+                ImGui::Text("Cascade 1 (Far):  2048x2048 (Full 44m Sanctuary)");
+                ImGui::Text("Filter: 16-Tap Poisson Disk with 2.0m Blend Band");
                 ImGui::EndTabItem();
             }
 
@@ -704,6 +710,17 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         if (settings.EnableChromaticAberration) {
                             ImGui::SliderFloat("Aberration Base", &settings.ChromaticAberration, 0.0f, 0.015f, "%.4f");
                             ImGui::TextDisabled("Combat trauma dynamically amplifies aberration.");
+                        }
+                    }
+
+                    // 4. Screen-Space Ambient Occlusion (SSAO)
+                    if (ImGui::CollapsingHeader("🌑 Screen-Space Ambient Occlusion (SSAO)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::Checkbox("Enable SSAO", &settings.EnableSSAO);
+                        if (settings.EnableSSAO) {
+                            ImGui::SliderFloat("SSAO Radius", &settings.SSAORadius, 0.1f, 2.0f, "%.2f m");
+                            ImGui::SliderFloat("SSAO Bias", &settings.SSAOBias, 0.005f, 0.10f, "%.3f");
+                            ImGui::SliderFloat("SSAO Intensity", &settings.SSAOIntensity, 0.2f, 3.0f, "%.2f");
+                            ImGui::SliderFloat("SSAO Power", &settings.SSAOPower, 0.5f, 4.0f, "%.2f");
                         }
                     }
                 }

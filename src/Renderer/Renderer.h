@@ -95,14 +95,24 @@ private:
     int m_LocPointLightInt[MAX_POINT_LIGHTS];
     int m_LocPointLightRad[MAX_POINT_LIGHTS];
 
-    // Real-Time Dynamic Shadow Mapping Subsystem
+    // Real-Time Cascaded Shadow Mapping Subsystem (CSM)
     static constexpr unsigned int SHADOW_WIDTH = 2048;
     static constexpr unsigned int SHADOW_HEIGHT = 2048;
-    unsigned int m_ShadowFBO = 0;
-    unsigned int m_ShadowMap = 0;
+
+    unsigned int m_ShadowFBONear = 0;
+    unsigned int m_ShadowMapNear = 0; // Cascade 0: Near sub-centimeter fidelity (8m radius)
+    unsigned int m_ShadowFBOFar = 0;
+    unsigned int m_ShadowMapFar = 0;  // Cascade 1: Far sanctuary-wide coverage (22m radius)
+
     unsigned int m_ShadowShader = 0;
     int m_LocShadowLightSpaceMatrix = -1;
     int m_LocShadowModel = -1;
+
+    // CSM Shader Uniform Locations
+    int m_LocLightSpaceMatrixNear = -1;
+    int m_LocLightSpaceMatrixFar = -1;
+    int m_LocShadowMapNear = -1;
+    int m_LocShadowMapFar = -1;
 
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
@@ -158,6 +168,8 @@ public:
     [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
+    [[nodiscard]] unsigned int GetShadowMapNear() const noexcept { return m_ShadowMapNear; }
+    [[nodiscard]] unsigned int GetShadowMapFar() const noexcept { return m_ShadowMapFar; }
 
     // Scene & ECS Management
     void SetScene(std::shared_ptr<Scene> scene) noexcept { m_Scene = scene; }

@@ -69,7 +69,8 @@ in vec3 Color;
 in vec2 TexCoord;
 in vec4 FragPosLightSpace;
 
-out vec4 FragColor;
+layout (location = 0) out vec4 FragColor;
+layout (location = 1) out vec4 FragNormal;
 
 uniform vec3 uLightDir;
 uniform vec3 uLightColor;
@@ -136,6 +137,7 @@ void main() {
     finalColor = pow(finalColor, vec3(1.0 / 2.2));
 
     FragColor = vec4(finalColor, 1.0);
+    FragNormal = vec4(N * 0.5 + 0.5, 1.0);
 }
 )";
 

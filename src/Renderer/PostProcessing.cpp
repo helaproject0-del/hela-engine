@@ -3,6 +3,8 @@
 #include <iostream>
 #include <cmath>
 #include <algorithm>
+#include <random>
+#include <string>
 
 namespace Hela {
 
@@ -117,6 +119,93 @@ void main() {
 }
 )";
 
+static const char* s_SSAOFS = R"(
+#version 330 core
+in vec2 TexCoords;
+out float FragColor;
+
+uniform sampler2D u_DepthTexture;
+uniform sampler2D u_NormalTexture;
+uniform sampler2D u_NoiseTexture;
+
+uniform vec3 u_Samples[32];
+uniform mat4 u_Projection;
+uniform mat4 u_InvProjection;
+uniform mat4 u_View;
+uniform vec2 u_NoiseScale;
+
+uniform float u_Radius;
+uniform float u_Bias;
+uniform float u_Intensity;
+
+vec3 ReconstructViewPos(vec2 uv, float depth) {
+    vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 viewPos = u_InvProjection * clip;
+    return viewPos.xyz / max(viewPos.w, 0.00001);
+}
+
+void main() {
+    float depth = texture(u_DepthTexture, TexCoords).r;
+    if (depth >= 0.9999) {
+        FragColor = 1.0;
+        return;
+    }
+
+    vec3 fragPos = ReconstructViewPos(TexCoords, depth);
+    vec3 worldNormal = texture(u_NormalTexture, TexCoords).rgb * 2.0 - 1.0;
+    vec3 normal = normalize(mat3(u_View) * worldNormal);
+
+    vec3 randomVec = texture(u_NoiseTexture, TexCoords * u_NoiseScale).xyz;
+
+    vec3 tangent = normalize(randomVec - normal * dot(randomVec, normal));
+    vec3 bitangent = cross(normal, tangent);
+    mat3 TBN = mat3(tangent, bitangent, normal);
+
+    float occlusion = 0.0;
+    for (int i = 0; i < 32; ++i) {
+        // Sample direction in view space
+        vec3 samplePos = TBN * u_Samples[i];
+        samplePos = fragPos + samplePos * u_Radius;
+
+        // Project sample to screen clip space
+        vec4 offset = u_Projection * vec4(samplePos, 1.0);
+        offset.xyz /= offset.w;
+        offset.xyz = offset.xyz * 0.5 + 0.5;
+
+        // Sample scene depth at offset
+        float sampleDepth = texture(u_DepthTexture, offset.xy).r;
+        vec3 sampleGeomPos = ReconstructViewPos(offset.xy, sampleDepth);
+
+        // Range check & accumulation (depth comparison in view space: closer = less negative / greater Z)
+        float rangeCheck = smoothstep(0.0, 1.0, u_Radius / (abs(fragPos.z - sampleGeomPos.z) + 0.0001));
+        occlusion += (sampleGeomPos.z >= samplePos.z + u_Bias ? 1.0 : 0.0) * rangeCheck;
+    }
+
+    float ao = 1.0 - (occlusion / 32.0) * u_Intensity;
+    FragColor = clamp(ao, 0.0, 1.0);
+}
+)";
+
+static const char* s_SSAOBlurFS = R"(
+#version 330 core
+in vec2 TexCoords;
+out float FragColor;
+
+uniform sampler2D u_SSAOTexture;
+
+void main() {
+    vec2 texelSize = 1.0 / vec2(textureSize(u_SSAOTexture, 0));
+    float result = 0.0;
+    for (int x = -2; x < 2; ++x) {
+        for (int y = -2; y < 2; ++y) {
+            vec2 offset = vec2(float(x), float(y)) * texelSize;
+            result += texture(u_SSAOTexture, TexCoords + offset).r;
+        }
+    }
+    FragColor = result / 16.0;
+}
+)";
+
 static const char* s_CompositeFS = R"(
 #version 330 core
 in vec2 TexCoords;
@@ -124,6 +213,9 @@ out vec4 FragColor;
 
 uniform sampler2D u_SceneTexture;
 uniform sampler2D u_BloomTexture;
+uniform sampler2D u_SSAOTexture;
+uniform bool u_SSAOEnabled;
+uniform float u_SSAOPower;
 uniform float u_BloomIntensity;
 uniform bool u_BloomEnabled;
 uniform float u_Exposure;
@@ -169,17 +261,24 @@ void main() {
         sceneColor = texture(u_SceneTexture, uv).rgb;
     }
 
-    // 2. Multi-Scale Dual-Filter Bloom Blend
+    // 2. Screen-Space Ambient Occlusion (SSAO) Contact Crevice Shadows
+    if (u_SSAOEnabled) {
+        float rawAO = texture(u_SSAOTexture, uv).r;
+        float ssao = clamp(pow(rawAO, u_SSAOPower), 0.0, 1.0);
+        sceneColor *= ssao;
+    }
+
+    // 3. Multi-Scale Dual-Filter Bloom Blend
     vec3 bloomColor = vec3(0.0);
     if (u_BloomEnabled) {
         bloomColor = texture(u_BloomTexture, uv).rgb * u_BloomIntensity;
     }
     vec3 hdrColor = sceneColor + bloomColor;
 
-    // 3. Exposure Adjustment
+    // 4. Exposure Adjustment
     hdrColor *= u_Exposure;
 
-    // 4. Tonemapping Operator
+    // 5. Tonemapping Operator
     vec3 mapped;
     if (u_Tonemapper == 0) {
         mapped = ACESFilm(hdrColor);
@@ -193,7 +292,7 @@ void main() {
         mapped = clamp(hdrColor, 0.0, 1.0);
     }
 
-    // 5. Film-Grade Lens Vignette
+    // 6. Film-Grade Lens Vignette
     if (u_VignetteStrength > 0.001) {
         vec2 vCoord = (uv - vec2(0.5)) * vec2(1.0, 0.95);
         float vDist = length(vCoord);
@@ -201,7 +300,7 @@ void main() {
         mapped *= mix(0.70, 1.0, vig);
     }
 
-    // 6. Gamma Correction (Linear -> sRGB)
+    // 7. Gamma Correction (Linear -> sRGB)
     mapped = pow(mapped, vec3(1.0 / u_Gamma));
 
     FragColor = vec4(mapped, 1.0);
@@ -264,6 +363,8 @@ PostProcessing::~PostProcessing() {
     if (m_DownsampleShader != 0) glDeleteProgram(m_DownsampleShader);
     if (m_UpsampleShader != 0) glDeleteProgram(m_UpsampleShader);
     if (m_CompositeShader != 0) glDeleteProgram(m_CompositeShader);
+    if (m_SSAOShader != 0) glDeleteProgram(m_SSAOShader);
+    if (m_SSAOBlurShader != 0) glDeleteProgram(m_SSAOBlurShader);
     if (m_EmptyVAO != 0) glDeleteVertexArrays(1, &m_EmptyVAO);
 }
 
@@ -271,10 +372,31 @@ void PostProcessing::DestroyBuffers() {
     if (m_HDRFBO != 0) {
         glDeleteFramebuffers(1, &m_HDRFBO);
         glDeleteTextures(1, &m_HDRColorTexture);
-        glDeleteRenderbuffers(1, &m_HDRDepthRBO);
+        glDeleteTextures(1, &m_HDRNormalTexture);
+        glDeleteTextures(1, &m_HDRDepthTexture);
         m_HDRFBO = 0;
         m_HDRColorTexture = 0;
-        m_HDRDepthRBO = 0;
+        m_HDRNormalTexture = 0;
+        m_HDRDepthTexture = 0;
+    }
+
+    if (m_SSAOFBO != 0) {
+        glDeleteFramebuffers(1, &m_SSAOFBO);
+        glDeleteTextures(1, &m_SSAOColorTexture);
+        m_SSAOFBO = 0;
+        m_SSAOColorTexture = 0;
+    }
+
+    if (m_SSAOBlurFBO != 0) {
+        glDeleteFramebuffers(1, &m_SSAOBlurFBO);
+        glDeleteTextures(1, &m_SSAOBlurTexture);
+        m_SSAOBlurFBO = 0;
+        m_SSAOBlurTexture = 0;
+    }
+
+    if (m_SSAONoiseTexture != 0) {
+        glDeleteTextures(1, &m_SSAONoiseTexture);
+        m_SSAONoiseTexture = 0;
     }
 
     for (auto& mip : m_BloomMips) {
@@ -288,8 +410,10 @@ bool PostProcessing::CompileShaders() {
     m_DownsampleShader = CreateProgram(s_FullscreenVS, s_DownsampleFS);
     m_UpsampleShader   = CreateProgram(s_FullscreenVS, s_UpsampleFS);
     m_CompositeShader  = CreateProgram(s_FullscreenVS, s_CompositeFS);
+    m_SSAOShader       = CreateProgram(s_FullscreenVS, s_SSAOFS);
+    m_SSAOBlurShader   = CreateProgram(s_FullscreenVS, s_SSAOBlurFS);
 
-    if (!m_DownsampleShader || !m_UpsampleShader || !m_CompositeShader) {
+    if (!m_DownsampleShader || !m_UpsampleShader || !m_CompositeShader || !m_SSAOShader || !m_SSAOBlurShader) {
         return false;
     }
 
@@ -315,6 +439,31 @@ bool PostProcessing::CompileShaders() {
     m_LocCompChromaticAberration = glGetUniformLocation(m_CompositeShader, "u_ChromaticAberration");
     m_LocCompGamma              = glGetUniformLocation(m_CompositeShader, "u_Gamma");
 
+    // SSAO Composite Uniforms
+    m_LocCompSSAOTexture        = glGetUniformLocation(m_CompositeShader, "u_SSAOTexture");
+    m_LocCompSSAOEnabled        = glGetUniformLocation(m_CompositeShader, "u_SSAOEnabled");
+    m_LocCompSSAOPower          = glGetUniformLocation(m_CompositeShader, "u_SSAOPower");
+
+    // SSAO Kernel & Geometry Uniforms
+    m_LocSSAODepthTexture       = glGetUniformLocation(m_SSAOShader, "u_DepthTexture");
+    m_LocSSAONormalTexture      = glGetUniformLocation(m_SSAOShader, "u_NormalTexture");
+    m_LocSSAONoiseTexture       = glGetUniformLocation(m_SSAOShader, "u_NoiseTexture");
+    m_LocSSAOProjection        = glGetUniformLocation(m_SSAOShader, "u_Projection");
+    m_LocSSAOInvProjection     = glGetUniformLocation(m_SSAOShader, "u_InvProjection");
+    m_LocSSAOView               = glGetUniformLocation(m_SSAOShader, "u_View");
+    m_LocSSAONoiseScale         = glGetUniformLocation(m_SSAOShader, "u_NoiseScale");
+    m_LocSSAORadius             = glGetUniformLocation(m_SSAOShader, "u_Radius");
+    m_LocSSAOBias               = glGetUniformLocation(m_SSAOShader, "u_Bias");
+    m_LocSSAOIntensity          = glGetUniformLocation(m_SSAOShader, "u_Intensity");
+
+    for (int i = 0; i < 32; ++i) {
+        std::string name = "u_Samples[" + std::to_string(i) + "]";
+        m_LocSSAOSamples[i] = glGetUniformLocation(m_SSAOShader, name.c_str());
+    }
+
+    // SSAO Blur Uniforms
+    m_LocSSAOBlurTexture        = glGetUniformLocation(m_SSAOBlurShader, "u_SSAOTexture");
+
     return true;
 }
 
@@ -322,14 +471,18 @@ void PostProcessing::CreateHDRFramebuffer(int width, int height) {
     if (m_HDRFBO != 0) {
         glDeleteFramebuffers(1, &m_HDRFBO);
         glDeleteTextures(1, &m_HDRColorTexture);
-        glDeleteRenderbuffers(1, &m_HDRDepthRBO);
+        glDeleteTextures(1, &m_HDRNormalTexture);
+        glDeleteTextures(1, &m_HDRDepthTexture);
         m_HDRFBO = 0;
+        m_HDRColorTexture = 0;
+        m_HDRNormalTexture = 0;
+        m_HDRDepthTexture = 0;
     }
 
     glGenFramebuffers(1, &m_HDRFBO);
     glBindFramebuffer(GL_FRAMEBUFFER, m_HDRFBO);
 
-    // 16-bit Floating-Point HDR Color Target
+    // 16-bit Floating-Point HDR Color Target (Attachment 0)
     glGenTextures(1, &m_HDRColorTexture);
     glBindTexture(GL_TEXTURE_2D, m_HDRColorTexture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
@@ -339,16 +492,135 @@ void PostProcessing::CreateHDRFramebuffer(int width, int height) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_HDRColorTexture, 0);
 
-    // 24-bit Depth & 8-bit Stencil Renderbuffer
-    glGenRenderbuffers(1, &m_HDRDepthRBO);
-    glBindRenderbuffer(GL_RENDERBUFFER, m_HDRDepthRBO);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_HDRDepthRBO);
+    // 16-bit Floating-Point World Normal Target (Attachment 1)
+    glGenTextures(1, &m_HDRNormalTexture);
+    glBindTexture(GL_TEXTURE_2D, m_HDRNormalTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, m_HDRNormalTexture, 0);
+
+    // 24-bit Depth + 8-bit Stencil Texture
+    glGenTextures(1, &m_HDRDepthTexture);
+    glBindTexture(GL_TEXTURE_2D, m_HDRDepthTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, m_HDRDepthTexture, 0);
+
+    GLenum attachments[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+    glDrawBuffers(2, attachments);
 
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-        std::cerr << "[HELA ERROR] Failed to create HDR Framebuffer!" << std::endl;
+        std::cerr << "[HELA ERROR] Failed to create HDR MRT Framebuffer with Depth Texture!" << std::endl;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void PostProcessing::CreateSSAOBuffers(int width, int height) {
+    if (m_SSAOFBO != 0) {
+        glDeleteFramebuffers(1, &m_SSAOFBO);
+        glDeleteTextures(1, &m_SSAOColorTexture);
+        m_SSAOFBO = 0;
+        m_SSAOColorTexture = 0;
+    }
+    if (m_SSAOBlurFBO != 0) {
+        glDeleteFramebuffers(1, &m_SSAOBlurFBO);
+        glDeleteTextures(1, &m_SSAOBlurTexture);
+        m_SSAOBlurFBO = 0;
+        m_SSAOBlurTexture = 0;
+    }
+
+    int ssaoW = std::max(width / 2, 1);
+    int ssaoH = std::max(height / 2, 1);
+
+    // 1. Raw SSAO Framebuffer (Half-Res)
+    glGenFramebuffers(1, &m_SSAOFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_SSAOFBO);
+
+    glGenTextures(1, &m_SSAOColorTexture);
+    glBindTexture(GL_TEXTURE_2D, m_SSAOColorTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ssaoW, ssaoH, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_SSAOColorTexture, 0);
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        std::cerr << "[HELA ERROR] Failed to create SSAO Framebuffer!" << std::endl;
+    }
+
+    // 2. Blurred SSAO Framebuffer (Half-Res)
+    glGenFramebuffers(1, &m_SSAOBlurFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_SSAOBlurFBO);
+
+    glGenTextures(1, &m_SSAOBlurTexture);
+    glBindTexture(GL_TEXTURE_2D, m_SSAOBlurTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, ssaoW, ssaoH, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_SSAOBlurTexture, 0);
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        std::cerr << "[HELA ERROR] Failed to create SSAO Blur Framebuffer!" << std::endl;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    // 3. 4x4 Tangent Space Noise Texture (16 Random Rotation Vectors)
+    if (m_SSAONoiseTexture == 0) {
+        std::vector<Vec3> ssaoNoise;
+        std::mt19937 rng(42);
+        std::uniform_real_distribution<float> rand01(0.0f, 1.0f);
+        for (unsigned int i = 0; i < 16; ++i) {
+            Vec3 noise(
+                rand01(rng) * 2.0f - 1.0f,
+                rand01(rng) * 2.0f - 1.0f,
+                0.0f
+            );
+            noise = noise.Normalized();
+            ssaoNoise.push_back(noise);
+        }
+
+        glGenTextures(1, &m_SSAONoiseTexture);
+        glBindTexture(GL_TEXTURE_2D, m_SSAONoiseTexture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, 4, 4, 0, GL_RGB, GL_FLOAT, ssaoNoise.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    }
+}
+
+void PostProcessing::GenerateSSAOKernel() {
+    if (!m_SSAOKernel.empty()) return;
+
+    std::mt19937 rng(1337);
+    std::uniform_real_distribution<float> rand01(0.0f, 1.0f);
+
+    for (unsigned int i = 0; i < 32; ++i) {
+        Vec3 sample(
+            rand01(rng) * 2.0f - 1.0f,
+            rand01(rng) * 2.0f - 1.0f,
+            rand01(rng) * 0.85f + 0.15f // Oriented in hemisphere (+Z)
+        );
+        sample = sample.Normalized();
+        sample *= rand01(rng);
+
+        // Quadratic acceleration towards center (more samples closer to surface)
+        float scale = static_cast<float>(i) / 32.0f;
+        scale = 0.1f + scale * scale * 0.9f;
+        sample *= scale;
+
+        m_SSAOKernel.push_back(sample);
+    }
 }
 
 void PostProcessing::CreateBloomChain(int width, int height) {
@@ -403,10 +675,19 @@ bool PostProcessing::Initialize(int width, int height) {
     // Zero-VBO Fullscreen VAO (required in OpenGL Core Profile)
     glGenVertexArrays(1, &m_EmptyVAO);
 
+    GenerateSSAOKernel();
     CreateHDRFramebuffer(m_Width, m_Height);
+    CreateSSAOBuffers(m_Width, m_Height);
     CreateBloomChain(m_Width, m_Height);
 
-    std::cout << "[HELA OK] HDR Post-Processing Pipeline Initialized (ACES Tonemapper, Dual-Filter Bloom 5-Mip Pyramid, Vignette & Chromatic Aberration)!" << std::endl;
+    // Upload 32 Hemisphere Kernel Samples to SSAO Shader
+    glUseProgram(m_SSAOShader);
+    for (int i = 0; i < 32 && i < static_cast<int>(m_SSAOKernel.size()); ++i) {
+        glUniform3f(m_LocSSAOSamples[i], m_SSAOKernel[i].x, m_SSAOKernel[i].y, m_SSAOKernel[i].z);
+    }
+    glUseProgram(0);
+
+    std::cout << "[HELA OK] Next-Gen HDR Post-Processing Initialized (SSAO Contact Shadows, Dual-Filter Bloom, ACES Tonemapping, Vignette & Chromatic Aberration)!" << std::endl;
     return true;
 }
 
@@ -418,25 +699,80 @@ void PostProcessing::Resize(int width, int height) {
     m_Height = height;
 
     CreateHDRFramebuffer(m_Width, m_Height);
+    CreateSSAOBuffers(m_Width, m_Height);
     CreateBloomChain(m_Width, m_Height);
 }
 
 void PostProcessing::BeginScene(float r, float g, float b, float a) {
     glBindFramebuffer(GL_FRAMEBUFFER, m_HDRFBO);
+    GLenum attachments[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+    glDrawBuffers(2, attachments);
     glViewport(0, 0, m_Width, m_Height);
     glClearColor(r, g, b, a);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
 }
 
-void PostProcessing::EndSceneAndComposite(float cameraTrauma) {
+void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projection, const Mat4& view) {
+    glBindVertexArray(m_EmptyVAO);
+
     // -------------------------------------------------------------------------
-    // PASS A: Dual-Filter Bloom Downsample & Progressive Upsample Chain
+    // PASS 1: Screen-Space Ambient Occlusion (SSAO) Half-Res Generation & Blur
+    // -------------------------------------------------------------------------
+    if (m_Settings.EnableSSAO && m_SSAOFBO != 0) {
+        int ssaoW = std::max(m_Width / 2, 1);
+        int ssaoH = std::max(m_Height / 2, 1);
+
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+
+        // 1a. Raw SSAO Occlusion Pass
+        glBindFramebuffer(GL_FRAMEBUFFER, m_SSAOFBO);
+        glViewport(0, 0, ssaoW, ssaoH);
+        glUseProgram(m_SSAOShader);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_HDRDepthTexture);
+        glUniform1i(m_LocSSAODepthTexture, 0);
+
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, m_HDRNormalTexture);
+        glUniform1i(m_LocSSAONormalTexture, 1);
+
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, m_SSAONoiseTexture);
+        glUniform1i(m_LocSSAONoiseTexture, 2);
+
+        glUniformMatrix4fv(m_LocSSAOProjection, 1, GL_FALSE, projection.Data());
+        Mat4 invProj = projection.Inverse();
+        glUniformMatrix4fv(m_LocSSAOInvProjection, 1, GL_FALSE, invProj.Data());
+        glUniformMatrix4fv(m_LocSSAOView, 1, GL_FALSE, view.Data());
+
+        glUniform2f(m_LocSSAONoiseScale, static_cast<float>(ssaoW) / 4.0f, static_cast<float>(ssaoH) / 4.0f);
+        glUniform1f(m_LocSSAORadius, m_Settings.SSAORadius);
+        glUniform1f(m_LocSSAOBias, m_Settings.SSAOBias);
+        glUniform1f(m_LocSSAOIntensity, m_Settings.SSAOIntensity);
+
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        // 1b. Bilateral Edge-Preserving Blur Pass
+        glBindFramebuffer(GL_FRAMEBUFFER, m_SSAOBlurFBO);
+        glViewport(0, 0, ssaoW, ssaoH);
+        glUseProgram(m_SSAOBlurShader);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_SSAOColorTexture);
+        glUniform1i(m_LocSSAOBlurTexture, 0);
+
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 2: Dual-Filter Bloom Downsample & Progressive Upsample Chain
     // -------------------------------------------------------------------------
     if (m_Settings.EnableBloom && !m_BloomMips.empty()) {
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
-        glBindVertexArray(m_EmptyVAO);
 
         // --- Progressive Downsampling ---
         glUseProgram(m_DownsampleShader);
@@ -488,7 +824,7 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma) {
     }
 
     // -------------------------------------------------------------------------
-    // PASS B: Final Composite Pass onto Target Framebuffer (Screen 0)
+    // PASS 3: Final Composite Pass onto Target Framebuffer (Screen 0)
     // -------------------------------------------------------------------------
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, m_Width, m_Height);
@@ -505,6 +841,13 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma) {
     glBindTexture(GL_TEXTURE_2D, (!m_BloomMips.empty() && m_Settings.EnableBloom) ? m_BloomMips[0].Texture : 0);
     glUniform1i(m_LocCompBloomTexture, 1);
 
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, m_Settings.EnableSSAO ? m_SSAOBlurTexture : 0);
+    glUniform1i(m_LocCompSSAOTexture, 2);
+
+    glUniform1i(m_LocCompSSAOEnabled, m_Settings.EnableSSAO ? 1 : 0);
+    glUniform1f(m_LocCompSSAOPower, m_Settings.SSAOPower);
+
     glUniform1f(m_LocCompBloomIntensity, m_Settings.BloomIntensity);
     glUniform1i(m_LocCompBloomEnabled, m_Settings.EnableBloom ? 1 : 0);
     glUniform1f(m_LocCompExposure, m_Settings.Exposure);
@@ -516,7 +859,6 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma) {
     glUniform1f(m_LocCompChromaticAberration, aberration);
     glUniform1f(m_LocCompGamma, m_Settings.Gamma);
 
-    glBindVertexArray(m_EmptyVAO);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     glEnable(GL_DEPTH_TEST);
