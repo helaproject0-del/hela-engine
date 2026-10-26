@@ -1,6 +1,7 @@
 #include "EditorLayer.h"
 #include "../Audio/AudioEngine.h"
 #include "../Scene/Scene.h"
+#include "../Scene/SceneSerializer.h"
 #include "../Renderer/Model.h"
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
@@ -9,6 +10,7 @@
 #include <iostream>
 #include <iomanip>
 #include <sstream>
+#include <filesystem>
 
 namespace Hela {
 
@@ -111,10 +113,40 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::Separator();
 
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New Courtyard Scene", "Ctrl+N")) {
-                if (scene) scene->CreateDefaultCourtyardScene();
+            if (ImGui::MenuItem("📄 New Empty Scene (Sandbox Grid)", "Ctrl+N")) {
+                if (scene) {
+                    scene->CreateEmptySandboxScene();
+                    m_SelectedEntityID = 3;
+                    ShowStatusMessage("Created New Empty Sandbox Scene!");
+                }
             }
-            if (ImGui::MenuItem("Save Scene", "Ctrl+S")) {}
+            if (ImGui::MenuItem("🏛️ Load Benchmark Courtyard")) {
+                if (scene) {
+                    scene->CreateDefaultCourtyardScene();
+                    m_SelectedEntityID = 4;
+                    ShowStatusMessage("Loaded Benchmark Courtyard Scene!");
+                }
+            }
+            if (ImGui::MenuItem("🗿 Load Monolith Sanctuary")) {
+                if (scene) {
+                    scene->CreateMonolithSanctuaryScene();
+                    m_SelectedEntityID = 6;
+                    ShowStatusMessage("Loaded Monolith Sanctuary Scene!");
+                }
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("💾 Save Scene", "Ctrl+S")) {
+                if (scene) {
+                    SceneSerializer::Save(scene->GetCurrentScenePath(), *scene);
+                    ShowStatusMessage("Saved Level: " + scene->GetCurrentScenePath());
+                }
+            }
+            if (ImGui::MenuItem("📁 Save Scene As...")) {
+                m_ShowSceneDialog = true;
+            }
+            if (ImGui::MenuItem("📂 Open Scene Browser...", "Ctrl+O")) {
+                m_ShowSceneDialog = true;
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit Editor", "Alt+F4")) {}
             ImGui::EndMenu();
@@ -226,6 +258,17 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
     if (ImGui::Begin("##LeftSidebar", nullptr, flags)) {
         if (ImGui::BeginTabBar("LeftTabs")) {
             if (ImGui::BeginTabItem("📁 Outliner")) {
+                // Active Level Display
+                std::string curPath = scene ? scene->GetCurrentScenePath() : "assets/scenes/courtyard_benchmark.hela";
+                std::filesystem::path p(curPath);
+                std::string sceneFileName = p.filename().string();
+                ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Level: %s", sceneFileName.c_str());
+                ImGui::SameLine(225.0f);
+                if (ImGui::SmallButton("📂 Switch")) {
+                    m_ShowSceneDialog = true;
+                }
+                ImGui::Separator();
+
                 // Search Input
                 ImGui::InputTextWithHint("##entitysearch", "Search Actors...", m_EntitySearchFilter, sizeof(m_EntitySearchFilter));
                 ImGui::Separator();
@@ -736,8 +779,131 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
     }
 }
 
+void EditorLayer::DrawSceneDialog(Scene* scene) {
+    if (!m_ShowSceneDialog) return;
+
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowSize(ImVec2(500.0f, 410.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - 500.0f) * 0.5f, (io.DisplaySize.y - 410.0f) * 0.5f), ImGuiCond_FirstUseEver);
+
+    if (ImGui::Begin("📁 HELA Studio // Scene Level Manager", &m_ShowSceneDialog, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Level & Scene File System (.hela)");
+        ImGui::TextDisabled("Save, Load, and Manage General-Purpose 3D Environments on Disk");
+        ImGui::Separator();
+
+        // Save Current Scene Section
+        ImGui::Text("💾 Save Active Level to Disk:");
+        ImGui::SetNextItemWidth(270.0f);
+        ImGui::InputTextWithHint("##scenename", "filename.hela", m_SceneSaveNameBuf, sizeof(m_SceneSaveNameBuf));
+        ImGui::SameLine();
+        if (ImGui::Button(" 💾 Save Scene ", ImVec2(110.0f, 24.0f))) {
+            if (scene) {
+                std::string filename = m_SceneSaveNameBuf;
+                if (filename.find(".hela") == std::string::npos) filename += ".hela";
+                std::string fullPath = "assets/scenes/" + filename;
+                scene->SetCurrentScenePath(fullPath);
+                if (SceneSerializer::Save(fullPath, *scene)) {
+                    ShowStatusMessage("Saved Level: " + fullPath);
+                }
+            }
+        }
+
+        ImGui::Separator();
+        ImGui::Text("📂 Available Levels on Disk (assets/scenes/):");
+
+        ImGui::BeginChild("SceneListScroll", ImVec2(0.0f, 160.0f), true);
+        auto available = SceneSerializer::GetAvailableScenes("assets/scenes");
+        if (available.empty()) {
+            ImGui::TextDisabled("No custom .hela scenes found on disk.");
+        } else {
+            for (const auto& path : available) {
+                std::filesystem::path p(path);
+                std::string filename = p.filename().string();
+                bool isCurrent = (scene && scene->GetCurrentScenePath() == path);
+
+                if (isCurrent) {
+                    ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "● %s [ACTIVE]", filename.c_str());
+                } else {
+                    ImGui::Text("○ %s", filename.c_str());
+                }
+                ImGui::SameLine(330.0f);
+
+                std::string loadBtnId = " 📂 Load ##" + path;
+                if (ImGui::Button(loadBtnId.c_str(), ImVec2(75.0f, 20.0f))) {
+                    if (scene) {
+                        if (SceneSerializer::Load(path, *scene)) {
+                            scene->SetCurrentScenePath(path);
+                            m_SelectedEntityID = 1;
+                            ShowStatusMessage("Loaded Level: " + filename);
+                            m_ShowSceneDialog = false;
+                        }
+                    }
+                }
+            }
+        }
+        ImGui::EndChild();
+
+        ImGui::Separator();
+        ImGui::TextDisabled("Engine World Presets:");
+        if (ImGui::Button("📄 Empty Sandbox", ImVec2(145, 24))) {
+            if (scene) {
+                scene->CreateEmptySandboxScene();
+                m_SelectedEntityID = 3;
+                ShowStatusMessage("Created Empty Sandbox Scene!");
+                m_ShowSceneDialog = false;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("🏛️ Sanctuary Benchmark", ImVec2(165, 24))) {
+            if (scene) {
+                scene->CreateDefaultCourtyardScene();
+                m_SelectedEntityID = 4;
+                ShowStatusMessage("Loaded Benchmark Sanctuary!");
+                m_ShowSceneDialog = false;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("🗿 Monoliths", ImVec2(95, 24))) {
+            if (scene) {
+                scene->CreateMonolithSanctuaryScene();
+                m_SelectedEntityID = 6;
+                ShowStatusMessage("Loaded Monolith Sanctuary!");
+                m_ShowSceneDialog = false;
+            }
+        }
+
+        ImGui::Separator();
+        if (ImGui::Button(" Close Window ", ImVec2(100, 24))) {
+            m_ShowSceneDialog = false;
+        }
+    }
+    ImGui::End();
+}
+
 void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio, Scene* scene) {
     DrawHUD(renderer, camera, scene);
+
+    // Update & draw Status Toast Notification Banner
+    if (m_StatusMessageTimer > 0.0f && !m_StatusMessage.empty()) {
+        m_StatusMessageTimer -= deltaTime;
+        ImGuiIO& io = ImGui::GetIO();
+        ImDrawList* drawList = ImGui::GetForegroundDrawList();
+        float alpha = std::min(m_StatusMessageTimer, 1.0f);
+        std::string toast = "✅ " + m_StatusMessage;
+        ImVec2 txtSz = ImGui::CalcTextSize(toast.c_str());
+        float padX = 20.0f, padY = 8.0f;
+        float toastW = txtSz.x + padX * 2.0f;
+        float toastH = txtSz.y + padY * 2.0f;
+        float toastX = (io.DisplaySize.x - toastW) * 0.5f;
+        float toastY = 36.0f;
+
+        drawList->AddRectFilled(ImVec2(toastX, toastY), ImVec2(toastX + toastW, toastY + toastH),
+                                IM_COL32(14, 20, 26, static_cast<int>(240 * alpha)), 6.0f);
+        drawList->AddRect(ImVec2(toastX, toastY), ImVec2(toastX + toastW, toastY + toastH),
+                          IM_COL32(40, 220, 160, static_cast<int>(255 * alpha)), 6.0f, 0, 1.2f);
+        drawList->AddText(ImVec2(toastX + padX, toastY + padY),
+                          IM_COL32(230, 255, 245, static_cast<int>(255 * alpha)), toast.c_str());
+    }
 
     if (!m_Visible) return;
 
@@ -751,11 +917,30 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     float viewportW = io.DisplaySize.x - leftSideW - rightSideW;
     float viewportH = io.DisplaySize.y - topBarH - botBarH;
 
-    // Viewport Hotkeys for Gizmo modes (W = Translate, E = Rotate, R = Scale)
+    // Viewport Hotkeys for Gizmo modes & Scene Management
     if (!io.WantTextInput && !io.WantCaptureKeyboard) {
         if (ImGui::IsKeyPressed(ImGuiKey_W)) m_Gizmo.SetOperation(GizmoOperation::Translate);
         if (ImGui::IsKeyPressed(ImGuiKey_E)) m_Gizmo.SetOperation(GizmoOperation::Rotate);
         if (ImGui::IsKeyPressed(ImGuiKey_R)) m_Gizmo.SetOperation(GizmoOperation::Scale);
+
+        if (io.KeyCtrl) {
+            if (ImGui::IsKeyPressed(ImGuiKey_S)) {
+                if (scene) {
+                    SceneSerializer::Save(scene->GetCurrentScenePath(), *scene);
+                    ShowStatusMessage("Saved Level: " + scene->GetCurrentScenePath());
+                }
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_N)) {
+                if (scene) {
+                    scene->CreateEmptySandboxScene();
+                    m_SelectedEntityID = 3;
+                    ShowStatusMessage("Created New Empty Sandbox Scene!");
+                }
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_O)) {
+                m_ShowSceneDialog = true;
+            }
+        }
     }
 
     // Interactive Viewport Mouse Raycast Picking
@@ -783,6 +968,9 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     // Draw Viewport Gizmo Toolbar (Translate, Rotate, Scale, Snap)
     m_Gizmo.DrawToolbar(viewportX, viewportY, viewportW);
+
+    // Draw Scene Level Management Dialog
+    DrawSceneDialog(scene);
 }
 
 void EditorLayer::EndFrame() {

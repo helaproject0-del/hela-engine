@@ -52,12 +52,19 @@ private:
     int m_FrameTimeIndex = 0;
     float m_AverageFPS = 60.0f;
 
+    // Scene Level Serialization & Management
+    bool m_ShowSceneDialog = false;
+    char m_SceneSaveNameBuf[64] = "my_custom_level.hela";
+    std::string m_StatusMessage = "";
+    float m_StatusMessageTimer = 0.0f;
+
     void ApplyUnrealEngineTheme();
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawLeftSidebar(Scene* scene, float deltaTime);
     void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
     void DrawBottomStatusBar(Scene* scene, float deltaTime);
     void DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene = nullptr);
+    void DrawSceneDialog(Scene* scene);
 
 public:
     EditorLayer() = default;
@@ -80,6 +87,8 @@ public:
     [[nodiscard]] const Gizmo& GetGizmo() const noexcept { return m_Gizmo; }
     [[nodiscard]] uint32_t GetSelectedEntityID() const noexcept { return m_SelectedEntityID; }
     void SetSelectedEntityID(uint32_t id) noexcept { m_SelectedEntityID = id; }
+
+    void ShowStatusMessage(const std::string& msg) { m_StatusMessage = msg; m_StatusMessageTimer = 3.5f; }
 };
 
 } // namespace Hela

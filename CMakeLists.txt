@@ -40,6 +40,7 @@ add_executable(HelaEngine
     src/Renderer/Model.cpp
     src/Audio/AudioEngine.cpp
     src/Scene/Scene.cpp
+    src/Scene/SceneSerializer.cpp
     src/Editor/EditorLayer.cpp
     src/Editor/Gizmo.cpp
     src/Vendor/imgui/imgui.cpp

@@ -14,6 +14,7 @@
 #include "Editor/EditorLayer.h"
 #include "Audio/AudioEngine.h"
 #include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
 
 namespace Hela {
 
@@ -359,6 +360,18 @@ namespace Hela {
             // Initialize ECS Scene and Populate Default Entities
             m_Scene = std::make_shared<Scene>();
             m_Scene->CreateDefaultCourtyardScene();
+
+            // Populate disk scene presets if first time
+            SceneSerializer::Save("assets/scenes/courtyard_benchmark.hela", *m_Scene);
+
+            Scene sandboxScene;
+            sandboxScene.CreateEmptySandboxScene();
+            SceneSerializer::Save("assets/scenes/empty_sandbox.hela", sandboxScene);
+
+            Scene monolithScene;
+            monolithScene.CreateMonolithSanctuaryScene();
+            SceneSerializer::Save("assets/scenes/monolith_sanctuary.hela", monolithScene);
+
             m_Renderer->SetScene(m_Scene);
 
             m_Audio = std::make_unique<AudioEngine>();

@@ -142,9 +142,14 @@ Entity Scene::GetEntity(uint32_t id) {
     return Entity();
 }
 
-void Scene::CreateDefaultCourtyardScene() {
+void Scene::Clear() {
     m_Entities.clear();
     m_NextEntityID = 1;
+}
+
+void Scene::CreateDefaultCourtyardScene() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/courtyard_benchmark.hela";
 
     // 1. Ground Courtyard Platform
     {
@@ -332,6 +337,110 @@ void Scene::CreateDefaultCourtyardScene() {
 
     std::cout << "[HELA SCENE] Default Courtyard Scene populated with "
               << m_Entities.size() << " Data-Oriented Entities (including Custom 3D OBJ Assets)!" << std::endl;
+}
+
+void Scene::CreateEmptySandboxScene() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/empty_sandbox.hela";
+
+    // 1. Endless Developer Sandbox Grid Floor
+    {
+        Entity grid = CreateEntity("Developer Sandbox Grid (Floor)");
+        grid.GetTransform().Position = {0.0f, -0.5f, 0.0f};
+        grid.GetTransform().Scale = {64.0f, 0.2f, 64.0f};
+        grid.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.35f));
+    }
+
+    // 2. Central Altar Dais
+    {
+        Entity dais = CreateEntity("Central Dais Altar");
+        dais.GetTransform().Position = {0.0f, -0.3f, 0.0f};
+        dais.GetTransform().Scale = {6.0f, 0.2f, 6.0f};
+        dais.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.85f));
+    }
+
+    // 3. Central Companion Relic / Floating Crystal
+    {
+        Entity relic = CreateEntity("Sacred Cyber Relic");
+        relic.GetTransform().Position = {0.0f, 1.4f, 0.0f};
+        relic.GetTransform().Scale = {1.25f, 1.25f, 1.25f};
+        auto rMesh = MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold);
+        rMesh.Emissive = 3.5f;
+        relic.AddMesh(rMesh);
+        relic.AddPointLight(PointLightComponent({0.1f, 0.9f, 1.0f}, 3.0f, 15.0f, false));
+        relic.AddInteractive(InteractiveComponent(InteractiveType::CyberRelic, 0, true));
+    }
+
+    // 4. Directional Sun Warm Ambient Light
+    {
+        Entity sunLight = CreateEntity("Warm Ambient Fill Light");
+        sunLight.GetTransform().Position = {5.0f, 4.0f, 5.0f};
+        sunLight.AddPointLight(PointLightComponent({1.0f, 0.85f, 0.6f}, 2.0f, 25.0f, false));
+    }
+
+    std::cout << "[HELA SCENE] Clean Developer Empty Sandbox created with pristine canvas!" << std::endl;
+}
+
+void Scene::CreateMonolithSanctuaryScene() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/monolith_sanctuary.hela";
+
+    // 1. Broad Sanctuary Floor
+    {
+        Entity floor = CreateEntity("Sanctuary Obsidian Platform");
+        floor.GetTransform().Position = {0.0f, -0.6f, 0.0f};
+        floor.GetTransform().Scale = {32.0f, 0.2f, 32.0f};
+        floor.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.5f));
+    }
+
+    // 2. Stepped Altar
+    {
+        Entity altar = CreateEntity("Sanctuary Altar");
+        altar.GetTransform().Position = {0.0f, -0.2f, 0.0f};
+        altar.GetTransform().Scale = {8.0f, 0.4f, 8.0f};
+        altar.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+    }
+
+    // 3. 4 Monolith Crystal Obelisks surrounding the Altar
+    Vec3 obeliskPositions[] = {
+        {-5.0f, -0.2f, -5.0f},
+        { 5.0f, -0.2f, -5.0f},
+        {-5.0f, -0.2f,  5.0f},
+        { 5.0f, -0.2f,  5.0f}
+    };
+    for (int i = 0; i < 4; ++i) {
+        Entity ob = CreateEntity("Crystal Monolith Obelisk " + std::to_string(i + 1));
+        ob.GetTransform().Position = obeliskPositions[i];
+        ob.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        ob.AddMesh(MeshComponent("assets/models/crystal_obelisk.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 4. Legendary Arcane Blade floating in Center
+    {
+        Entity blade = CreateEntity("Excalibur Arcane Greatsword");
+        blade.GetTransform().Position = {0.0f, 1.3f, 0.0f};
+        blade.GetTransform().Scale = {1.4f, 1.4f, 1.4f};
+        blade.GetTransform().Rotation = {20.0f, 45.0f, 0.0f};
+        auto m = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
+        m.Emissive = 3.0f;
+        blade.AddMesh(m);
+        blade.AddPointLight(PointLightComponent({0.2f, 0.85f, 1.0f}, 3.5f, 14.0f, false));
+    }
+
+    // 5. Ancient Greek Amphoras
+    {
+        Entity urn1 = CreateEntity("Ceremonial Amphora West");
+        urn1.GetTransform().Position = {-2.5f, -0.0f, 0.0f};
+        urn1.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
+        urn1.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::TeakWood));
+
+        Entity urn2 = CreateEntity("Ceremonial Amphora East");
+        urn2.GetTransform().Position = {2.5f, -0.0f, 0.0f};
+        urn2.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
+        urn2.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::TeakWood));
+    }
+
+    std::cout << "[HELA SCENE] Monolith Sanctuary Scene created!" << std::endl;
 }
 
 void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {

@@ -42,6 +42,7 @@ private:
     bool m_RelicCarried = false;
     Vec3 m_RelicOrbitPos = {0.0f, 1.4f, 0.0f};
     float m_RelicOrbitAngle = 0.0f;
+    std::string m_CurrentScenePath = "assets/scenes/courtyard_benchmark.hela";
 
     EntityRecord* FindRecord(uint32_t id);
     const EntityRecord* FindRecord(uint32_t id) const;
@@ -65,8 +66,14 @@ public:
     void OnUpdate(float deltaTime, const Camera3D& camera);
     void RenderScene(Renderer3D& renderer, unsigned int shaderProgram, bool isShadowPass);
 
-    // Initial Scene Population
+    // Scene Templates & Serialization
+    void Clear();
     void CreateDefaultCourtyardScene();
+    void CreateEmptySandboxScene();
+    void CreateMonolithSanctuaryScene();
+
+    [[nodiscard]] const std::string& GetCurrentScenePath() const noexcept { return m_CurrentScenePath; }
+    void SetCurrentScenePath(const std::string& path) { m_CurrentScenePath = path; }
 
     // Interaction Queries & Triggers
     [[nodiscard]] bool IsRelicCarried() const noexcept { return m_RelicCarried; }
