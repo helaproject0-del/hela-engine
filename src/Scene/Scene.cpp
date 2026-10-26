@@ -257,7 +257,7 @@ void Scene::CreateDefaultCourtyardScene() {
         flame.AddInteractive(InteractiveComponent(InteractiveType::Brazier, i, true));
     }
 
-    // 6. 8 Imperial Marble Columns (24-Sided Fluted Cylinders with Plinths & Crowns)
+    // 6. 10 Imperial Marble Columns (open central processional axis)
     static const Vec3 pillarPositions[] = {
         {-7.0f, 1.6f, -7.0f},
         { 7.0f, 1.6f, -7.0f},
@@ -265,11 +265,13 @@ void Scene::CreateDefaultCourtyardScene() {
         { 7.0f, 1.6f,  7.0f},
         {-7.0f, 1.6f,  0.0f},
         { 7.0f, 1.6f,  0.0f},
-        { 0.0f, 1.6f, -7.0f},
-        { 0.0f, 1.6f,  7.0f}
+        {-3.5f, 1.6f, -7.0f},
+        { 3.5f, 1.6f, -7.0f},
+        {-3.5f, 1.6f,  7.0f},
+        { 3.5f, 1.6f,  7.0f},
     };
 
-    for (size_t i = 0; i < 8; ++i) {
+    for (size_t i = 0; i < 10; ++i) {
         Vec3 pos = pillarPositions[i];
 
         Entity plinth = CreateEntity("Pillar Base Plinth " + std::to_string(i + 1));
@@ -342,16 +344,17 @@ void Scene::CreateDefaultCourtyardScene() {
 
     // 8c. Floating Arcane Cyber Blade
     Entity blade = CreateEntity("Arcane Cyber Blade of Eternity");
-    blade.GetTransform().Position = {0.0f, 1.15f, 3.2f};
+    blade.GetTransform().Position = {0.0f, 1.15f, 2.6f};
     blade.GetTransform().Scale = {1.15f, 1.15f, 1.15f};
     blade.GetTransform().Rotation = {15.0f, 45.0f, 0.0f};
     auto bladeMesh = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
     bladeMesh.Emissive = 2.2f;
     blade.AddMesh(bladeMesh);
 
-    // 8d. Arcane Training Target Dummy (Reactive Spring-Damped Target)
+    // 8d. Arcane Training Target Dummy (Reactive Spring-Damped Target in East Alcove)
     Entity dummy = CreateEntity("Arcane Training Target Dummy");
-    dummy.GetTransform().Position = {0.0f, -0.45f, 5.8f};
+    dummy.GetTransform().Position = {4.2f, -0.45f, 3.5f};
+    dummy.GetTransform().Rotation = {0.0f, -45.0f, 0.0f};
     dummy.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
     dummy.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
     dummy.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 0, true, 1000.0f));

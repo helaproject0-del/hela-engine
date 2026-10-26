@@ -35,7 +35,7 @@ namespace Hela {
     };
 
     // Global Camera & Player Controller
-    static Camera3D g_Camera({0.0f, 1.1f, 7.0f});
+    static Camera3D g_Camera({0.0f, 1.1f, 5.5f});
     static float g_LastX = 640.0f;
     static float g_LastY = 360.0f;
     static bool g_FirstMouse = true;

@@ -106,7 +106,7 @@ private:
     void BuildSceneColliders() {
         m_SceneColliders.clear();
 
-        // 1. Temple Imperial Columns (8 pillars)
+        // 1. Temple Imperial Columns (10 pillars, open central processional axis)
         Vec3 pillarPositions[] = {
             {-7.0f, 1.6f, -7.0f},
             { 7.0f, 1.6f, -7.0f},
@@ -114,8 +114,10 @@ private:
             { 7.0f, 1.6f,  7.0f},
             {-7.0f, 1.6f,  0.0f},
             { 7.0f, 1.6f,  0.0f},
-            { 0.0f, 1.6f, -7.0f},
-            { 0.0f, 1.6f,  7.0f},
+            {-3.5f, 1.6f, -7.0f},
+            { 3.5f, 1.6f, -7.0f},
+            {-3.5f, 1.6f,  7.0f},
+            { 3.5f, 1.6f,  7.0f},
         };
         Vec3 pillarHalf = {0.65f, 2.2f, 0.65f};
         for (const auto& pos : pillarPositions) {
@@ -186,7 +188,7 @@ private:
     }
 
 public:
-    Camera3D(Vec3 position = {0.0f, 1.1f, 7.0f}, Vec3 up = {0.0f, 1.0f, 0.0f})
+    Camera3D(Vec3 position = {0.0f, 1.1f, 5.5f}, Vec3 up = {0.0f, 1.0f, 0.0f})
         : m_Position(position), m_WorldUp(up), m_Front({0.0f, 0.0f, -1.0f}) {
         UpdateCameraVectors();
         BuildSceneColliders();
@@ -326,7 +328,7 @@ public:
 
         // 4. Void Fall Respawn (If player jumps off the floating courtyard edge)
         if (m_Position.y < -15.0f) {
-            m_Position = {0.0f, standingEyeY + 0.2f, 6.0f};
+            m_Position = {0.0f, standingEyeY + 0.2f, 5.5f};
             m_VelocityY = 0.0f;
             m_IsGrounded = true;
         }

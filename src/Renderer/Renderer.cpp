@@ -770,7 +770,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         }
     }
 
-    // 6. 8 Imperial Marble Columns
+    // 6. 10 Imperial Marble Columns (open central processional axis)
     Vec3 pillarPositions[] = {
         {-7.0f, 1.6f, -7.0f},
         { 7.0f, 1.6f, -7.0f},
@@ -778,8 +778,10 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         { 7.0f, 1.6f,  7.0f},
         {-7.0f, 1.6f,  0.0f},
         { 7.0f, 1.6f,  0.0f},
-        { 0.0f, 1.6f, -7.0f},
-        { 0.0f, 1.6f,  7.0f},
+        {-3.5f, 1.6f, -7.0f},
+        { 3.5f, 1.6f, -7.0f},
+        {-3.5f, 1.6f,  7.0f},
+        { 3.5f, 1.6f,  7.0f},
     };
 
     for (const auto& pos : pillarPositions) {
