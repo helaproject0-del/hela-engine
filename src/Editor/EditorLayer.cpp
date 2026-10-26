@@ -713,27 +713,9 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                             m_SelectedEntityID = entity.ID;
                         }
 
-                        if (isSelected) {
-                            ImGui::PopStyleColor(2);
-                            ImVec2 pMin = ImGui::GetItemRectMin();
-                            ImVec2 pMax = ImGui::GetItemRectMax();
-                            ImDrawList* dl = ImGui::GetWindowDrawList();
-                            dl->AddRectFilled(ImVec2(pMin.x, pMin.y + 2.0f), ImVec2(pMin.x + 3.5f, pMax.y - 2.0f), IM_COL32(56, 189, 248, 255), 2.0f);
-                        }
-
-                        // Right-aligned semantic category pill chip
-                        float chipW = ImGui::CalcTextSize(typeChip).x + 12.0f;
-                        ImGui::SameLine(ImGui::GetWindowWidth() - chipW - 20.0f);
-                        ImGui::TextColored(chipCol, "[%s]", typeChip);
-
-                        // Double click focuses camera on entity
-                        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-                            m_SelectedEntityID = entity.ID;
-                            FocusOnEntity(scene, camera);
-                        }
-
-                        // Right click context menu
-                        if (ImGui::BeginPopupContextItem()) {
+                        // Right click context menu (explicit ID ensures safety and zero assertion crashes)
+                        std::string ctxId = "ActorCtx_" + std::to_string(entity.ID);
+                        if (ImGui::BeginPopupContextItem(ctxId.c_str())) {
                             m_SelectedEntityID = entity.ID;
                             if (ImGui::MenuItem("🎯 Focus Camera", "F")) {
                                 FocusOnEntity(scene, camera);
@@ -747,6 +729,25 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                             }
                             ImGui::EndPopup();
                         }
+
+                        // Double click focuses camera on entity
+                        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+                            m_SelectedEntityID = entity.ID;
+                            FocusOnEntity(scene, camera);
+                        }
+
+                        if (isSelected) {
+                            ImGui::PopStyleColor(2);
+                            ImVec2 pMin = ImGui::GetItemRectMin();
+                            ImVec2 pMax = ImGui::GetItemRectMax();
+                            ImDrawList* dl = ImGui::GetWindowDrawList();
+                            dl->AddRectFilled(ImVec2(pMin.x, pMin.y + 2.0f), ImVec2(pMin.x + 3.5f, pMax.y - 2.0f), IM_COL32(56, 189, 248, 255), 2.0f);
+                        }
+
+                        // Right-aligned semantic category pill chip
+                        float chipW = ImGui::CalcTextSize(typeChip).x + 12.0f;
+                        ImGui::SameLine(ImGui::GetWindowWidth() - chipW - 20.0f);
+                        ImGui::TextColored(chipCol, "[%s]", typeChip);
 
                         ImGui::PopID();
                     }
