@@ -64,6 +64,9 @@ private:
     bool m_ShowOrientationCompass = true;
     bool m_ShowViewportStats = true;
     float m_CameraFlySpeed = 1.0f;
+    int m_CameraSpeedPreset = 4; // Unreal Engine 5 Speed Preset [1 - 8]
+    float m_CameraSpeedToastTimer = 0.0f;
+    static constexpr float s_CameraSpeedPresets[8] = { 0.15f, 0.35f, 0.70f, 1.00f, 2.00f, 4.00f, 8.00f, 16.00f };
     int m_OutlinerFilterType = 0; // 0: All, 1: Meshes, 2: Lights, 3: Relics
     char m_ContentSearchFilter[64] = "";
     char m_DetailsSearchFilter[64] = "";
@@ -177,9 +180,54 @@ public:
     void ToggleEditorGrid() noexcept { m_ShowEditorGrid = !m_ShowEditorGrid; }
 
     [[nodiscard]] float GetCameraFlySpeed() const noexcept { return m_CameraFlySpeed; }
-    void SetCameraFlySpeed(float speed) noexcept { m_CameraFlySpeed = speed; }
+    [[nodiscard]] int GetCameraSpeedPreset() const noexcept { return m_CameraSpeedPreset; }
+
+    void TriggerCameraSpeedToast() noexcept {
+        m_CameraSpeedToastTimer = 1.8f;
+    }
+
+    void SetCameraSpeedPreset(int preset) {
+        preset = std::clamp(preset, 1, 8);
+        m_CameraSpeedPreset = preset;
+        m_CameraFlySpeed = s_CameraSpeedPresets[preset - 1];
+        TriggerCameraSpeedToast();
+    }
+
+    void SetCameraFlySpeed(float speed) noexcept {
+        m_CameraFlySpeed = std::clamp(speed, 0.10f, 24.0f);
+        int closest = 1;
+        float minDiff = 9999.0f;
+        for (int i = 0; i < 8; ++i) {
+            float diff = std::abs(m_CameraFlySpeed - s_CameraSpeedPresets[i]);
+            if (diff < minDiff) {
+                minDiff = diff;
+                closest = i + 1;
+            }
+        }
+        m_CameraSpeedPreset = closest;
+    }
+
+    void AdjustCameraFlySpeedScroll(float wheelDelta) {
+        if (wheelDelta == 0.0f) return;
+        // Unreal Engine smooth exponential speed progression per scroll notch
+        float factor = std::pow(1.22f, wheelDelta);
+        m_CameraFlySpeed = std::clamp(m_CameraFlySpeed * factor, 0.10f, 24.0f);
+
+        int closest = 1;
+        float minDiff = 9999.0f;
+        for (int i = 0; i < 8; ++i) {
+            float diff = std::abs(m_CameraFlySpeed - s_CameraSpeedPresets[i]);
+            if (diff < minDiff) {
+                minDiff = diff;
+                closest = i + 1;
+            }
+        }
+        m_CameraSpeedPreset = closest;
+        TriggerCameraSpeedToast();
+    }
+
     void AdjustCameraFlySpeed(float delta) noexcept {
-        m_CameraFlySpeed = std::clamp(m_CameraFlySpeed + delta, 0.2f, 8.0f);
+        AdjustCameraFlySpeedScroll(delta > 0.0f ? 1.0f : -1.0f);
     }
 
     [[nodiscard]] float GetWindStrength() const noexcept { return m_CustomWindStrength; }

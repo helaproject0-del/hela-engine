@@ -1978,23 +1978,76 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Duplicate Selected Node (Ctrl+D)");
         ImGui::SameLine();
 
-        // 6. Right Aligned: Camera Fly Speed & Maximize
-        float rightMargin = 175.0f;
+        // 6. Right Aligned: Camera Fly Speed & Maximize (Unreal Engine 5 Navigation Standard)
+        float rightMargin = 225.0f;
         ImGui::SetCursorPosX(vw - rightMargin);
 
         char speedStr[32];
-        snprintf(speedStr, sizeof(speedStr), " 🚀 %.1fx ▼ ", m_CameraFlySpeed);
+        snprintf(speedStr, sizeof(speedStr), " 📷 %d (%.1fx) ▼ ", m_CameraSpeedPreset, m_CameraFlySpeed);
         if (ImGui::SmallButton(speedStr)) {
             ImGui::OpenPopup("SpeedMenu");
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Camera Fly Speed (Hold RMB + Mouse Wheel to change)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Camera Fly Speed: Hold RMB + Scroll Mouse Wheel (or 1-8) to adjust");
         if (ImGui::BeginPopup("SpeedMenu")) {
-            if (ImGui::MenuItem("0.5x (Precision)", nullptr, std::abs(m_CameraFlySpeed - 0.5f) < 0.05f)) m_CameraFlySpeed = 0.5f;
-            if (ImGui::MenuItem("1.0x (Standard)", nullptr, std::abs(m_CameraFlySpeed - 1.0f) < 0.05f)) m_CameraFlySpeed = 1.0f;
-            if (ImGui::MenuItem("2.0x (Swift)", nullptr, std::abs(m_CameraFlySpeed - 2.0f) < 0.05f)) m_CameraFlySpeed = 2.0f;
-            if (ImGui::MenuItem("4.0x (Sprint)", nullptr, std::abs(m_CameraFlySpeed - 4.0f) < 0.05f)) m_CameraFlySpeed = 4.0f;
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "CAMERA SPEED (UNREAL ENGINE)");
             ImGui::Separator();
-            ImGui::SliderFloat("Fly Speed", &m_CameraFlySpeed, 0.2f, 8.0f, "%.1fx");
+
+            ImGui::TextDisabled("Speed Presets [1 - 8]:");
+            ImGui::Spacing();
+
+            // 8 Unreal Engine Preset Buttons
+            for (int i = 1; i <= 8; ++i) {
+                char btnId[16];
+                snprintf(btnId, sizeof(btnId), " %d ", i);
+                bool isActive = (m_CameraSpeedPreset == i);
+                if (isActive) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.95f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                } else {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.18f, 0.22f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.80f, 0.85f, 0.90f, 1.0f));
+                }
+                if (ImGui::Button(btnId, ImVec2(26.0f, 24.0f))) {
+                    SetCameraSpeedPreset(i);
+                }
+                ImGui::PopStyleColor(2);
+                if (i < 8) ImGui::SameLine();
+            }
+
+            const char* presetNames[8] = {
+                "Level 1: Ultra Precision (0.15x)",
+                "Level 2: Fine Detail (0.35x)",
+                "Level 3: Inspection (0.70x)",
+                "Level 4: Standard Normal (1.00x)",
+                "Level 5: Swift Navigation (2.00x)",
+                "Level 6: Fast Traversal (4.00x)",
+                "Level 7: Super Landscape (8.00x)",
+                "Level 8: Hyperspeed World (16.00x)"
+            };
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.65f, 1.0f), "%s", presetNames[std::clamp(m_CameraSpeedPreset - 1, 0, 7)]);
+            ImGui::Spacing();
+            ImGui::Separator();
+
+            ImGui::TextDisabled("Fine-Tune Speed Scalar:");
+            float speedVal = m_CameraFlySpeed;
+            if (ImGui::SliderFloat("##SpeedScalar", &speedVal, 0.10f, 24.0f, "%.2fx", ImGuiSliderFlags_Logarithmic)) {
+                SetCameraFlySpeed(speedVal);
+                TriggerCameraSpeedToast();
+            }
+
+            ImGui::Spacing();
+            if (ImGui::Button(" ↺ Reset to Standard (1.0x) ", ImVec2(-1, 24))) {
+                SetCameraSpeedPreset(4);
+            }
+
+            ImGui::Separator();
+            ImGui::TextDisabled("Controls Cheatsheet:");
+            ImGui::BulletText("Hold RMB + Scroll Wheel : Adjust Speed on the fly");
+            ImGui::BulletText("Hold RMB + Keys [1 - 8] : Instant Preset Jump");
+            ImGui::BulletText("Hold Shift while flying : Sprint Boost (2.5x)");
+            ImGui::BulletText("Hold Ctrl while flying  : Precision Creep (0.25x)");
+
             ImGui::EndPopup();
         }
         ImGui::SameLine();
@@ -3370,6 +3423,68 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
                           IM_COL32(35, 195, 145, static_cast<int>(255 * alpha)), toastRounding, 0, 1.4f);
         drawList->AddText(ImVec2(toastX + padX, toastY + padY),
                           IM_COL32(230, 255, 245, static_cast<int>(255 * alpha)), toast.c_str());
+    }
+
+    // -------------------------------------------------------------------------
+    // Unreal Engine 5 Camera Speed HUD Overlay (Dynamic on-screen toast)
+    // -------------------------------------------------------------------------
+    if (m_CameraSpeedToastTimer > 0.0f) {
+        m_CameraSpeedToastTimer -= deltaTime;
+        ImGuiIO& io = ImGui::GetIO();
+        ImDrawList* drawList = ImGui::GetForegroundDrawList();
+        float alpha = std::min(m_CameraSpeedToastTimer * 2.5f, 1.0f);
+
+        char speedStr[64];
+        snprintf(speedStr, sizeof(speedStr), "Camera Speed: %d (%.2fx)", m_CameraSpeedPreset, m_CameraFlySpeed);
+        ImVec2 txtSz = ImGui::CalcTextSize(speedStr);
+
+        float padX = 18.0f;
+        float padY = 7.0f;
+        float dotAreaH = 11.0f;
+        float toastW = std::max(txtSz.x + padX * 2.0f, 175.0f);
+        float toastH = txtSz.y + dotAreaH + padY * 2.0f;
+
+        // Position: Top-center of viewport canvas (or display)
+        float cx = m_Visible ? (m_ViewportX + m_ViewportW * 0.5f) : (io.DisplaySize.x * 0.5f);
+        float cy = m_Visible ? (m_ViewportY + 44.0f) : 48.0f;
+        float toastX = cx - toastW * 0.5f;
+        float toastY = cy;
+        float rounding = 6.0f;
+
+        // Unreal Engine dark glass HUD with cyan neon border
+        drawList->AddRectFilled(ImVec2(toastX, toastY), ImVec2(toastX + toastW, toastY + toastH),
+                                IM_COL32(14, 18, 25, static_cast<int>(235 * alpha)), rounding);
+        drawList->AddRect(ImVec2(toastX, toastY), ImVec2(toastX + toastW, toastY + toastH),
+                          IM_COL32(56, 150, 245, static_cast<int>(220 * alpha)), rounding, 0, 1.5f);
+
+        // Header label
+        drawList->AddText(ImVec2(toastX + (toastW - txtSz.x) * 0.5f, toastY + padY),
+                          IM_COL32(235, 245, 255, static_cast<int>(255 * alpha)), speedStr);
+
+        // 8 Preset dot indicators
+        float dotSpacing = 14.0f;
+        float totalDotsW = 7.0f * dotSpacing;
+        float dotStartX = toastX + (toastW - totalDotsW) * 0.5f;
+        float dotY = toastY + padY + txtSz.y + 6.0f;
+
+        for (int i = 1; i <= 8; ++i) {
+            float dx = dotStartX + (i - 1) * dotSpacing;
+            if (i == m_CameraSpeedPreset) {
+                // Active level: Glowing large cyan/white dot
+                drawList->AddCircleFilled(ImVec2(dx, dotY), 4.2f,
+                                          IM_COL32(35, 215, 255, static_cast<int>(255 * alpha)));
+                drawList->AddCircle(ImVec2(dx, dotY), 5.5f,
+                                    IM_COL32(255, 255, 255, static_cast<int>(220 * alpha)), 0, 1.0f);
+            } else if (i < m_CameraSpeedPreset) {
+                // Lower levels: filled blue dot
+                drawList->AddCircleFilled(ImVec2(dx, dotY), 3.0f,
+                                          IM_COL32(80, 140, 210, static_cast<int>(190 * alpha)));
+            } else {
+                // Higher levels: outline dark dot
+                drawList->AddCircle(ImVec2(dx, dotY), 2.8f,
+                                    IM_COL32(90, 105, 125, static_cast<int>(140 * alpha)), 0, 1.2f);
+            }
+        }
     }
 
     if (!m_Visible) return;

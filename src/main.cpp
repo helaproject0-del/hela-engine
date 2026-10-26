@@ -243,8 +243,8 @@ namespace Hela {
 
                 bool inViewport = editor ? editor->IsViewportHovered() : true;
 
-                // --- 1. RMB Flight Mode ---
-                if (rmbPressed && inViewport) {
+                // --- 1. RMB Flight Mode (Unreal Engine 5 Navigation Standard) ---
+                if (rmbPressed && (inViewport || g_RightMouseDown)) {
                     if (!g_RightMouseDown) {
                         g_RightMouseDown = true;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -271,14 +271,28 @@ namespace Hela {
                     g_MiddleMouseDown = false;
                 }
 
-                // --- 4. Mouse Scroll Wheel (Dolly Zoom / Fly Speed) ---
-                if (inViewport && io.MouseWheel != 0.0f) {
-                    float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
+                // --- 4. Mouse Scroll Wheel (Unreal Engine: Hold RMB + Scroll to change Speed; Scroll alone to Dolly Zoom) ---
+                if ((inViewport || g_RightMouseDown) && io.MouseWheel != 0.0f) {
                     if (g_RightMouseDown) {
-                        editor->AdjustCameraFlySpeed(io.MouseWheel * 0.25f);
-                    } else {
+                        if (editor) {
+                            editor->AdjustCameraFlySpeedScroll(io.MouseWheel);
+                        }
+                    } else if (!io.WantCaptureMouse) {
+                        float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
                         g_Camera.SetPosition(g_Camera.GetPosition() + g_Camera.GetFront() * (io.MouseWheel * 1.5f * flySpeed));
                     }
+                }
+
+                // --- 5. Unreal Engine Standard: Hold RMB + Number Keys [1 - 8] for Instant Preset Selection ---
+                if (g_RightMouseDown && editor) {
+                    if (glfwGetKey(m_Window, GLFW_KEY_1) == GLFW_PRESS) editor->SetCameraSpeedPreset(1);
+                    else if (glfwGetKey(m_Window, GLFW_KEY_2) == GLFW_PRESS) editor->SetCameraSpeedPreset(2);
+                    else if (glfwGetKey(m_Window, GLFW_KEY_3) == GLFW_PRESS) editor->SetCameraSpeedPreset(3);
+                    else if (glfwGetKey(m_Window, GLFW_KEY_4) == GLFW_PRESS) editor->SetCameraSpeedPreset(4);
+                    else if (glfwGetKey(m_Window, GLFW_KEY_5) == GLFW_PRESS) editor->SetCameraSpeedPreset(5);
+                    else if (glfwGetKey(m_Window, GLFW_KEY_6) == GLFW_PRESS) editor->SetCameraSpeedPreset(6);
+                    else if (glfwGetKey(m_Window, GLFW_KEY_7) == GLFW_PRESS) editor->SetCameraSpeedPreset(7);
+                    else if (glfwGetKey(m_Window, GLFW_KEY_8) == GLFW_PRESS) editor->SetCameraSpeedPreset(8);
                 }
             }
 
@@ -381,7 +395,9 @@ namespace Hela {
             // Directional Input Routing
             float forwardInput = 0.0f;
             float rightInput = 0.0f;
-            bool isSprinting = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS);
+            bool isSprinting = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+            bool isSlowDown = (glfwGetKey(m_Window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS ||
+                               glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
             bool flyUp = false;
             bool flyDown = false;
 
@@ -402,7 +418,7 @@ namespace Hela {
                     spaceWasPressed = false;
                 }
 
-                g_Camera.Update(forwardInput, rightInput, isSprinting, false, false, deltaTime);
+                g_Camera.Update(forwardInput, rightInput, isSprinting, false, false, deltaTime, isSlowDown);
             } else {
                 // Edit Mode: Viewport WASD Movement
                 // Guarantee fly mode in editor
@@ -423,7 +439,7 @@ namespace Hela {
                     if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
 
                     float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
-                    g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed);
+                    g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed, isSlowDown);
                 }
             }
 

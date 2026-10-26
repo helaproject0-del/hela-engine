@@ -374,12 +374,14 @@ public:
         }
     }
 
-    // Kinematic Player Update with Gravity, Jumping, and Wall-Sliding Collision
-    void Update(float forwardInput, float rightInput, bool isSprinting, bool flyUp, bool flyDown, float deltaTime) {
+    // Kinematic Player Update with Gravity, Jumping, and Wall-Sliding Collision (Unreal Engine Navigation Standard)
+    void Update(float forwardInput, float rightInput, bool isSprinting, bool flyUp, bool flyDown, float deltaTime, bool isSlowDown = false) {
         if (m_FlyMode) {
             // Free 6-DOF Spectator Flight
-            float speed = isSprinting ? 16.0f : 8.0f;
-            float vel = speed * deltaTime;
+            // Unreal Engine 5 Speed Scaling: Base 8.0 m/s, Shift = Boost (2.5x), Ctrl = Precision Creep (0.25x)
+            float baseSpeed = 8.0f;
+            float modifier = isSprinting ? 2.5f : (isSlowDown ? 0.25f : 1.0f);
+            float vel = baseSpeed * modifier * deltaTime;
 
             if (forwardInput > 0.0f) m_Position = m_Position + m_Front * vel;
             if (forwardInput < 0.0f) m_Position = m_Position - m_Front * vel;
@@ -397,7 +399,7 @@ public:
         // ---------------------------------------------------------------------
         // WALK MODE (PHYSICS, GRAVITY & AABB COLLISION)
         // ---------------------------------------------------------------------
-        float speed = isSprinting ? SPRINT_SPEED : WALK_SPEED;
+        float speed = isSprinting ? SPRINT_SPEED : (isSlowDown ? (WALK_SPEED * 0.45f) : WALK_SPEED);
 
         // Flat horizontal movement vectors (no flying when looking up/down)
         Vec3 flatFront = {m_Front.x, 0.0f, m_Front.z};
