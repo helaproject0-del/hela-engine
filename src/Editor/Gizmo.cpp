@@ -6,7 +6,7 @@
 
 namespace Hela {
 
-bool Gizmo::WorldToScreen(const Vec3& worldPos, const Mat4& viewProj, float screenWidth, float screenHeight, ImVec2& outScreenPos) {
+bool Gizmo::WorldToScreen(const Vec3& worldPos, const Mat4& viewProj, float vpW, float vpH, ImVec2& outScreenPos, float vpX, float vpY) {
     Vec4 clip = viewProj * Vec4(worldPos.x, worldPos.y, worldPos.z, 1.0f);
     if (clip.w <= 0.05f) {
         return false; // Point is behind the camera
@@ -15,14 +15,14 @@ bool Gizmo::WorldToScreen(const Vec3& worldPos, const Mat4& viewProj, float scre
     float ndcX = clip.x / clip.w;
     float ndcY = clip.y / clip.w;
 
-    outScreenPos.x = (ndcX + 1.0f) * 0.5f * screenWidth;
-    outScreenPos.y = (1.0f - ndcY) * 0.5f * screenHeight;
+    outScreenPos.x = vpX + (ndcX + 1.0f) * 0.5f * vpW;
+    outScreenPos.y = vpY + (1.0f - ndcY) * 0.5f * vpH;
     return true;
 }
 
-Ray Gizmo::ScreenToWorldRay(float mouseX, float mouseY, const Mat4& invViewProj, const Vec3& camPos, float screenWidth, float screenHeight) {
-    float ndcX = (2.0f * mouseX) / screenWidth - 1.0f;
-    float ndcY = 1.0f - (2.0f * mouseY) / screenHeight;
+Ray Gizmo::ScreenToWorldRay(float mouseX, float mouseY, const Mat4& invViewProj, const Vec3& camPos, float vpW, float vpH, float vpX, float vpY) {
+    float ndcX = (2.0f * (mouseX - vpX)) / vpW - 1.0f;
+    float ndcY = 1.0f - (2.0f * (mouseY - vpY)) / vpH;
 
     Vec4 nearPointClip(ndcX, ndcY, -1.0f, 1.0f);
     Vec4 farPointClip(ndcX, ndcY, 1.0f, 1.0f);
@@ -52,15 +52,15 @@ float Gizmo::SnapValue(float val, float step) {
     return std::round(val / step) * step;
 }
 
-uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, float mouseY, float screenWidth, float screenHeight) {
-    if (!scene || screenWidth <= 0.0f || screenHeight <= 0.0f) return 0;
+uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, float mouseY, float vpX, float vpY, float vpW, float vpH) {
+    if (!scene || vpW <= 0.0f || vpH <= 0.0f) return 0;
 
     Mat4 view = camera.GetViewMatrix();
-    float aspect = screenWidth / screenHeight;
+    float aspect = vpW / vpH;
     Mat4 proj = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
     Mat4 invVP = (proj * view).Inverse();
 
-    Ray ray = ScreenToWorldRay(mouseX, mouseY, invVP, camera.GetPosition(), screenWidth, screenHeight);
+    Ray ray = ScreenToWorldRay(mouseX, mouseY, invVP, camera.GetPosition(), vpW, vpH, vpX, vpY);
 
     float closestDist = 1e9f;
     uint32_t closestID = 0;
@@ -97,7 +97,7 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
     return closestID;
 }
 
-void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewProj, float screenWidth, float screenHeight) {
+void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewProj, float vpX, float vpY, float vpW, float vpH) {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
     Vec3 scale = entity.Transform.Scale;
@@ -124,7 +124,7 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
 
     for (int i = 0; i < 8; ++i) {
         Vec3 worldCorner = transform.TransformPoint(localCorners[i]);
-        visible[i] = WorldToScreen(worldCorner, viewProj, screenWidth, screenHeight, screenCorners[i]);
+        visible[i] = WorldToScreen(worldCorner, viewProj, vpW, vpH, screenCorners[i], vpX, vpY);
     }
 
     // 12 edges
@@ -144,8 +144,8 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
     }
 }
 
-void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camera3D& camera, float screenWidth, float screenHeight) {
-    if (!scene || selectedEntityID == 0 || screenWidth <= 0.0f || screenHeight <= 0.0f) {
+void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camera3D& camera, float vpX, float vpY, float vpW, float vpH) {
+    if (!scene || selectedEntityID == 0 || vpW <= 0.0f || vpH <= 0.0f) {
         m_HoveredAxis = GizmoAxis::None;
         m_IsDragging = false;
         return;
@@ -166,17 +166,17 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camer
     }
 
     Mat4 view = camera.GetViewMatrix();
-    float aspect = screenWidth / screenHeight;
+    float aspect = vpW / vpH;
     Mat4 proj = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
     Mat4 viewProj = proj * view;
 
     // Draw the subtle electric cyan bounding box around the selected actor
-    DrawEntityBoundingBox(*selected, viewProj, screenWidth, screenHeight);
+    DrawEntityBoundingBox(*selected, viewProj, vpX, vpY, vpW, vpH);
 
     // Compute pivot and axis directions
     Vec3 pivot3D = selected->Transform.Position;
     ImVec2 screenPivot;
-    if (!WorldToScreen(pivot3D, viewProj, screenWidth, screenHeight, screenPivot)) {
+    if (!WorldToScreen(pivot3D, viewProj, vpW, vpH, screenPivot, vpX, vpY)) {
         m_HoveredAxis = GizmoAxis::None;
         m_IsDragging = false;
         return;
@@ -204,9 +204,9 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camer
     Vec3 endZ3D = pivot3D + axisZ * axisLenWorld;
 
     ImVec2 screenX, screenY, screenZ;
-    bool visX = WorldToScreen(endX3D, viewProj, screenWidth, screenHeight, screenX);
-    bool visY = WorldToScreen(endY3D, viewProj, screenWidth, screenHeight, screenY);
-    bool visZ = WorldToScreen(endZ3D, viewProj, screenWidth, screenHeight, screenZ);
+    bool visX = WorldToScreen(endX3D, viewProj, vpW, vpH, screenX, vpX, vpY);
+    bool visY = WorldToScreen(endY3D, viewProj, vpW, vpH, screenY, vpX, vpY);
+    bool visZ = WorldToScreen(endZ3D, viewProj, vpW, vpH, screenZ, vpX, vpY);
 
     if (!visX || !visY || !visZ) {
         m_HoveredAxis = GizmoAxis::None;
@@ -418,7 +418,7 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camer
                 float theta = (static_cast<float>(i) / static_cast<float>(numSegments)) * 2.0f * PI;
                 Vec3 pt3D = pivot3D + (uAxis * std::cos(theta) + vAxis * std::sin(theta)) * ringRadius;
                 ImVec2 ptScreen;
-                bool vis = WorldToScreen(pt3D, viewProj, screenWidth, screenHeight, ptScreen);
+                bool vis = WorldToScreen(pt3D, viewProj, vpW, vpH, ptScreen, vpX, vpY);
                 if (i > 0 && prevVis && vis) {
                     drawList->AddLine(prevScreen, ptScreen, col, thick);
                 }

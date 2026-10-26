@@ -713,7 +713,9 @@ void PostProcessing::BeginScene(float r, float g, float b, float a) {
     glEnable(GL_DEPTH_TEST);
 }
 
-void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projection, const Mat4& view) {
+void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projection, const Mat4& view,
+                                          int targetWindowWidth, int targetWindowHeight,
+                                          float vpX, float vpY, float vpW, float vpH) {
     glBindVertexArray(m_EmptyVAO);
 
     // -------------------------------------------------------------------------
@@ -827,7 +829,23 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     // PASS 3: Final Composite Pass onto Target Framebuffer (Screen 0)
     // -------------------------------------------------------------------------
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, m_Width, m_Height);
+
+    if (targetWindowWidth > 0 && targetWindowHeight > 0 && vpW > 0.0f && vpH > 0.0f) {
+        // Clear entire window buffer to dark Unreal slate background
+        glViewport(0, 0, targetWindowWidth, targetWindowHeight);
+        glClearColor(0.07f, 0.08f, 0.10f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        // Map top-left (vpX, vpY) to OpenGL bottom-left
+        int glX = static_cast<int>(vpX);
+        int glY = static_cast<int>(targetWindowHeight - vpY - vpH);
+        int glW = static_cast<int>(vpW);
+        int glH = static_cast<int>(vpH);
+        glViewport(glX, glY, glW, glH);
+    } else {
+        glViewport(0, 0, m_Width, m_Height);
+    }
+
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
 

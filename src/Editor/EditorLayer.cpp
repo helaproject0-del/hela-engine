@@ -1252,7 +1252,7 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
     ImGui::PopStyleVar();
 }
 
-void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, Camera3D& camera, Scene* scene) {
+void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Camera3D& camera, Scene* scene) {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
     // 1. Top-Left Viewport Pill: Mode & Quick Tools (Unreal Engine 5.4 Style)
@@ -1398,6 +1398,19 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, Camera3D& ca
                  m_AverageFPS, frameMs, actorCount);
         drawList->AddText(ImVec2(statX + 22.0f, statY + 7.0f), IM_COL32(200, 215, 235, 240), statsBuf);
     }
+
+    // 3. Bottom-Left Viewport Navigation Controls Hint
+    float navW = 560.0f;
+    float navH = 24.0f;
+    float navX = vx + 10.0f;
+    float navY = vy + vh - navH - 8.0f;
+
+    drawList->AddRectFilled(ImVec2(navX, navY), ImVec2(navX + navW, navY + navH),
+                            IM_COL32(14, 16, 20, 200), 5.0f);
+    drawList->AddRect(ImVec2(navX, navY), ImVec2(navX + navW, navY + navH),
+                      IM_COL32(35, 42, 54, 180), 5.0f, 0, 1.0f);
+    drawList->AddText(ImVec2(navX + 8.0f, navY + 4.0f),
+                      IM_COL32(180, 205, 235, 230), "NAV: [RMB + WASD] Fly  *  [LMB Drag] Walk/Look  *  [MMB Drag] Pan  *  [Wheel] Zoom");
 }
 
 void EditorLayer::DrawViewportOrientationCompass(float vx, float vy, float vw, float vh, const Camera3D& camera) {
@@ -1484,7 +1497,7 @@ void EditorLayer::DrawEditorGrid(float vx, float vy, float vw, float vh, const C
     drawList->PushClipRect(ImVec2(vx, vy), ImVec2(vx + vw, vy + vh), true);
 
     Mat4 view = camera.GetViewMatrix();
-    float aspect = (io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f) ? (io.DisplaySize.x / io.DisplaySize.y) : (16.0f / 9.0f);
+    float aspect = (vh > 0.0f) ? (vw / vh) : 1.777f;
     Mat4 proj = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
     Mat4 viewProj = proj * view;
 
@@ -1511,8 +1524,8 @@ void EditorLayer::DrawEditorGrid(float vx, float vy, float vw, float vh, const C
             if (alphaFade <= 0.02f) continue;
 
             ImVec2 s0, s1;
-            if (Gizmo::WorldToScreen(p0, viewProj, io.DisplaySize.x, io.DisplaySize.y, s0) &&
-                Gizmo::WorldToScreen(p1, viewProj, io.DisplaySize.x, io.DisplaySize.y, s1)) {
+            if (Gizmo::WorldToScreen(p0, viewProj, vw, vh, s0, vx, vy) &&
+                Gizmo::WorldToScreen(p1, viewProj, vw, vh, s1, vx, vy)) {
 
                 ImU32 col;
                 float thick = 1.0f;
@@ -1550,8 +1563,8 @@ void EditorLayer::DrawEditorGrid(float vx, float vy, float vw, float vh, const C
             if (alphaFade <= 0.02f) continue;
 
             ImVec2 s0, s1;
-            if (Gizmo::WorldToScreen(p0, viewProj, io.DisplaySize.x, io.DisplaySize.y, s0) &&
-                Gizmo::WorldToScreen(p1, viewProj, io.DisplaySize.x, io.DisplaySize.y, s1)) {
+            if (Gizmo::WorldToScreen(p0, viewProj, vw, vh, s0, vx, vy) &&
+                Gizmo::WorldToScreen(p1, viewProj, vw, vh, s1, vx, vy)) {
 
                 ImU32 col;
                 float thick = 1.0f;
@@ -2263,21 +2276,24 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     if (!m_Visible) return;
 
     ImGuiIO& io = ImGui::GetIO();
-    float topBarH = 26.0f;
-    float botBarH = 26.0f;
-    float leftSideW = 310.0f;
-    float rightSideW = 340.0f;
-    float drawerH = m_ShowContentDrawer ? m_ContentDrawerHeight : 0.0f;
-    float viewportX = leftSideW;
-    float viewportY = topBarH;
-    float viewportW = io.DisplaySize.x - leftSideW - rightSideW;
-    float viewportH = io.DisplaySize.y - topBarH - botBarH - drawerH;
+    UpdateViewportBounds(io.DisplaySize.x, io.DisplaySize.y);
+    float viewportX = m_ViewportX;
+    float viewportY = m_ViewportY;
+    float viewportW = m_ViewportW;
+    float viewportH = m_ViewportH;
+
+    ImVec2 mouse = io.MousePos;
+    m_ViewportHovered = (mouse.x >= viewportX && mouse.x <= (viewportX + viewportW) &&
+                         mouse.y >= viewportY && mouse.y <= (viewportY + viewportH));
 
     // Viewport Hotkeys for Gizmo modes & Scene Management
-    if (!io.WantTextInput && !io.WantCaptureKeyboard) {
-        if (ImGui::IsKeyPressed(ImGuiKey_W)) m_Gizmo.SetOperation(GizmoOperation::Translate);
-        if (ImGui::IsKeyPressed(ImGuiKey_E)) m_Gizmo.SetOperation(GizmoOperation::Rotate);
-        if (ImGui::IsKeyPressed(ImGuiKey_R)) m_Gizmo.SetOperation(GizmoOperation::Scale);
+    if (!io.WantTextInput) {
+        bool rmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+        if (!rmbDown) {
+            if (ImGui::IsKeyPressed(ImGuiKey_W)) m_Gizmo.SetOperation(GizmoOperation::Translate);
+            if (ImGui::IsKeyPressed(ImGuiKey_E)) m_Gizmo.SetOperation(GizmoOperation::Rotate);
+            if (ImGui::IsKeyPressed(ImGuiKey_R)) m_Gizmo.SetOperation(GizmoOperation::Scale);
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_F)) FocusOnEntity(scene, camera);
 
         if (io.KeyCtrl) {
@@ -2317,12 +2333,9 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     // Interactive Viewport Mouse Raycast Picking
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        ImVec2 mouse = io.MousePos;
-        bool inViewport = (mouse.x >= viewportX && mouse.x <= (viewportX + viewportW) &&
-                           mouse.y >= viewportY && mouse.y <= (viewportY + viewportH));
-        if (inViewport && !m_Gizmo.IsInteracting()) {
+        if (m_ViewportHovered && !m_Gizmo.IsInteracting()) {
             if (!io.WantCaptureMouse) {
-                uint32_t pickedID = m_Gizmo.PickEntity(scene, camera, mouse.x, mouse.y, io.DisplaySize.x, io.DisplaySize.y);
+                uint32_t pickedID = m_Gizmo.PickEntity(scene, camera, mouse.x, mouse.y, viewportX, viewportY, viewportW, viewportH);
                 if (pickedID != 0) {
                     m_SelectedEntityID = pickedID;
                 }
@@ -2331,7 +2344,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     }
 
     // Hotkey [G] for toggling 3D Editor Floor Grid
-    if (!io.WantTextInput && !io.WantCaptureKeyboard && ImGui::IsKeyPressed(ImGuiKey_G)) {
+    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_G)) {
         ToggleEditorGrid();
         ShowStatusMessage(m_ShowEditorGrid ? "Editor Grid Enabled" : "Editor Grid Hidden");
     }
@@ -2340,7 +2353,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     DrawEditorGrid(viewportX, viewportY, viewportW, viewportH, camera);
 
     // 2. Render & Update 3D Transform Gizmo and Entity Bounding Box
-    m_Gizmo.UpdateAndRender(scene, m_SelectedEntityID, camera, io.DisplaySize.x, io.DisplaySize.y);
+    m_Gizmo.UpdateAndRender(scene, m_SelectedEntityID, camera, viewportX, viewportY, viewportW, viewportH);
 
     DrawMainMenuBar(renderer, camera, scene);
     DrawLeftSidebar(scene, camera, deltaTime);
@@ -2348,7 +2361,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     DrawBottomStatusBar(scene, deltaTime);
 
     // 3. Draw Top-Left Viewport Mode Pills & Live Diagnostics HUD
-    DrawViewportToolbar(viewportX, viewportY, viewportW, camera, scene);
+    DrawViewportToolbar(viewportX, viewportY, viewportW, viewportH, camera, scene);
 
     // 4. Draw 3D Dynamic Orientation Compass in Top-Right
     DrawViewportOrientationCompass(viewportX, viewportY, viewportW, viewportH, camera);

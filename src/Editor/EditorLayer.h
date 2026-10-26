@@ -66,6 +66,13 @@ private:
     char m_ContentSearchFilter[64] = "";
     char m_DetailsSearchFilter[64] = "";
 
+    // Central Viewport Geometry Bounds
+    float m_ViewportX = 310.0f;
+    float m_ViewportY = 26.0f;
+    float m_ViewportW = 630.0f;
+    float m_ViewportH = 668.0f;
+    bool m_ViewportHovered = false;
+
     struct LogMessage {
         std::string Level;
         std::string Text;
@@ -87,7 +94,7 @@ private:
     void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
     void DrawBottomStatusBar(Scene* scene, float deltaTime);
     void DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime);
-    void DrawViewportToolbar(float vx, float vy, float vw, Camera3D& camera, Scene* scene);
+    void DrawViewportToolbar(float vx, float vy, float vw, float vh, Camera3D& camera, Scene* scene);
     void DrawViewportOrientationCompass(float vx, float vy, float vw, float vh, const Camera3D& camera);
     void DrawEditorGrid(float vx, float vy, float vw, float vh, const Camera3D& camera);
     void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
@@ -107,6 +114,33 @@ public:
     void AddLog(const std::string& level, const std::string& text, const ImVec4& color = ImVec4(0.9f, 0.95f, 1.0f, 1.0f));
 
     void ToggleVisibility() noexcept { m_Visible = !m_Visible; }
+    void UpdateViewportBounds(float windowWidth, float windowHeight) noexcept {
+        if (!m_Visible) {
+            m_ViewportX = 0.0f;
+            m_ViewportY = 0.0f;
+            m_ViewportW = windowWidth;
+            m_ViewportH = windowHeight;
+            return;
+        }
+        float topBarH = 26.0f;
+        float botBarH = 26.0f;
+        float leftSideW = 310.0f;
+        float rightSideW = 340.0f;
+        float drawerH = m_ShowContentDrawer ? m_ContentDrawerHeight : 0.0f;
+
+        m_ViewportX = leftSideW;
+        m_ViewportY = topBarH;
+        m_ViewportW = std::max(windowWidth - leftSideW - rightSideW, 100.0f);
+        m_ViewportH = std::max(windowHeight - topBarH - botBarH - drawerH, 100.0f);
+    }
+
+    [[nodiscard]] float GetViewportX() const noexcept { return m_Visible ? m_ViewportX : 0.0f; }
+    [[nodiscard]] float GetViewportY() const noexcept { return m_Visible ? m_ViewportY : 0.0f; }
+    [[nodiscard]] float GetViewportWidth(float defaultW) const noexcept { return m_Visible ? m_ViewportW : defaultW; }
+    [[nodiscard]] float GetViewportHeight(float defaultH) const noexcept { return m_Visible ? m_ViewportH : defaultH; }
+    [[nodiscard]] bool IsViewportHovered() const noexcept { return m_ViewportHovered; }
+    [[nodiscard]] bool IsGizmoInteracting() const noexcept { return m_Gizmo.IsInteracting(); }
+
     void SetVisible(bool vis) noexcept { m_Visible = vis; }
     [[nodiscard]] bool IsVisible() const noexcept { return m_Visible; }
 

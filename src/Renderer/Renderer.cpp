@@ -1055,7 +1055,15 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     }
 }
 
-void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio) {
+void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio,
+                           float vpX, float vpY, float vpW, float vpH) {
+    if (vpW <= 0.0f || vpH <= 0.0f) {
+        vpX = 0.0f;
+        vpY = 0.0f;
+        vpW = static_cast<float>(windowWidth);
+        vpH = static_cast<float>(windowHeight);
+    }
+
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
 
@@ -1214,16 +1222,19 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     // -------------------------------------------------------------------------
     // PASS 2: Render Main Scene with Skybox, PBR, Horizon Micro-Shadows & Point Lights into HDR FBO
     // -------------------------------------------------------------------------
+    int renderW = std::max(static_cast<int>(vpW), 100);
+    int renderH = std::max(static_cast<int>(vpH), 100);
+
     if (m_PostProcessing) {
-        m_PostProcessing->Resize(windowWidth, windowHeight);
+        m_PostProcessing->Resize(renderW, renderH);
         m_PostProcessing->BeginScene(0.0f, 0.0f, 0.0f, 1.0f);
     } else {
-        glViewport(0, 0, windowWidth, windowHeight);
+        glViewport(0, 0, renderW, renderH);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     }
 
     Mat4 view = camera.GetViewMatrix();
-    float aspect = (windowHeight > 0) ? (static_cast<float>(windowWidth) / static_cast<float>(windowHeight)) : 1.777f;
+    float aspect = (renderH > 0) ? (static_cast<float>(renderW) / static_cast<float>(renderH)) : 1.777f;
     Mat4 projection = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
     Vec3 camPos = camera.GetPosition();
 
@@ -1304,7 +1315,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     // PASS 6: Post-Processing Composite (SSAO, Dual-Filter Bloom, ACES Tonemapping, Vignette & Chromatic Aberration)
     // -------------------------------------------------------------------------
     if (m_PostProcessing) {
-        m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view);
+        m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view, windowWidth, windowHeight, vpX, vpY, vpW, vpH);
     }
 
     // -------------------------------------------------------------------------

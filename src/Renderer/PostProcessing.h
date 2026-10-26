@@ -146,7 +146,9 @@ public:
     void BeginScene(float r = 0.0f, float g = 0.0f, float b = 0.0f, float a = 1.0f);
 
     // Unbinds HDR Framebuffer, executes SSAO + Bloom passes, and composites directly to target (screen / default FBO)
-    void EndSceneAndComposite(float cameraTrauma = 0.0f, const Mat4& projection = Mat4::Identity(), const Mat4& view = Mat4::Identity());
+    void EndSceneAndComposite(float cameraTrauma = 0.0f, const Mat4& projection = Mat4::Identity(), const Mat4& view = Mat4::Identity(),
+                              int targetWindowWidth = -1, int targetWindowHeight = -1,
+                              float vpX = 0.0f, float vpY = 0.0f, float vpW = -1.0f, float vpH = -1.0f);
 
     [[nodiscard]] PostProcessSettings& GetSettings() noexcept { return m_Settings; }
     [[nodiscard]] const PostProcessSettings& GetSettings() const noexcept { return m_Settings; }

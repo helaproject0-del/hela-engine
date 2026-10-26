@@ -41,6 +41,8 @@ namespace Hela {
     static bool g_FirstMouse = true;
     static bool g_CursorCaptured = false;
     static bool g_RightMouseDown = false;
+    static bool g_LeftMouseDown = false;
+    static bool g_MiddleMouseDown = false;
 
     static void MouseCallback(GLFWwindow* window, double xposIn, double yposIn) {
         float xpos = static_cast<float>(xposIn);
@@ -58,9 +60,30 @@ namespace Hela {
         g_LastX = xpos;
         g_LastY = ypos;
 
-        // Mouse look active when cursor is captured (gameplay) OR holding RMB in editor (UE5 flycam)
-        if (g_CursorCaptured || g_RightMouseDown) {
+        // 1. Play Mode (Cursor Captured): Standard First/Third-person mouse look
+        if (g_CursorCaptured) {
             g_Camera.ProcessMouseMovement(xoffset, yoffset);
+            return;
+        }
+
+        // 2. Edit Mode (RMB Held): UE5 Free-flight Mouse Look
+        if (g_RightMouseDown) {
+            g_Camera.ProcessMouseMovement(xoffset, yoffset);
+            return;
+        }
+
+        // 3. Edit Mode (LMB Drag inside Viewport): Walk & Turn
+        if (g_LeftMouseDown) {
+            g_Camera.ProcessMouseMovement(xoffset * 0.75f, 0.0f);
+            g_Camera.Update(yoffset * 0.04f, 0.0f, false, false, false, 0.016f);
+            return;
+        }
+
+        // 4. Edit Mode (MMB Drag inside Viewport): Pan Camera
+        if (g_MiddleMouseDown) {
+            Vec3 panOffset = g_Camera.GetRight() * (-xoffset * 0.015f) + Vec3(0.0f, 1.0f, 0.0f) * (yoffset * 0.015f);
+            g_Camera.SetPosition(g_Camera.GetPosition() + panOffset);
+            return;
         }
     }
 
@@ -211,27 +234,57 @@ namespace Hela {
                 toggleEditorWasPressed = false;
             }
 
-            // Unreal Engine 5 Viewport Navigation: Hold Right Mouse Button (RMB) to Fly Camera
+            // Unreal Engine 5 Viewport Navigation: Mouse & WASD Controls
             if (scene && scene->GetState() == SceneState::Edit) {
+                ImGuiIO& io = ImGui::GetIO();
                 bool rmbPressed = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
-                if (rmbPressed) {
+                bool lmbPressed = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+                bool mmbPressed = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS);
+
+                bool inViewport = editor ? editor->IsViewportHovered() : true;
+
+                // --- 1. RMB Flight Mode ---
+                if (rmbPressed && inViewport) {
                     if (!g_RightMouseDown) {
                         g_RightMouseDown = true;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                         g_FirstMouse = true;
                     }
-                } else {
+                } else if (!rmbPressed && g_RightMouseDown) {
+                    g_RightMouseDown = false;
+                    glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                    g_FirstMouse = true;
+                }
+
+                // --- 2. LMB Walk & Turn Drag in Viewport ---
+                bool gizmoActive = editor ? editor->IsGizmoInteracting() : false;
+                if (lmbPressed && inViewport && !io.WantCaptureMouse && !gizmoActive && !g_RightMouseDown) {
+                    g_LeftMouseDown = true;
+                } else if (!lmbPressed) {
+                    g_LeftMouseDown = false;
+                }
+
+                // --- 3. MMB Pan Drag ---
+                if (mmbPressed && inViewport) {
+                    g_MiddleMouseDown = true;
+                } else if (!mmbPressed) {
+                    g_MiddleMouseDown = false;
+                }
+
+                // --- 4. Mouse Scroll Wheel (Dolly Zoom / Fly Speed) ---
+                if (inViewport && io.MouseWheel != 0.0f) {
+                    float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
                     if (g_RightMouseDown) {
-                        g_RightMouseDown = false;
-                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                        g_FirstMouse = true;
+                        editor->AdjustCameraFlySpeed(io.MouseWheel * 0.25f);
+                    } else {
+                        g_Camera.SetPosition(g_Camera.GetPosition() + g_Camera.GetFront() * (io.MouseWheel * 1.5f * flySpeed));
                     }
                 }
             }
 
-            // If user is currently typing in an ImGui text/search box, don't pass movement keys
+            // Only block movement keys if the user is actively typing text into an ImGui input field
             ImGuiIO& io = ImGui::GetIO();
-            if (editor && editor->IsVisible() && (io.WantTextInput || io.WantCaptureKeyboard)) {
+            if (editor && editor->IsVisible() && io.WantTextInput) {
                 return;
             }
 
@@ -350,22 +403,23 @@ namespace Hela {
                 }
 
                 g_Camera.Update(forwardInput, rightInput, isSprinting, false, false, deltaTime);
-            } else if (g_RightMouseDown) {
-                // Unreal-Style Editor Fly Navigation (Hold RMB + WASD)
-                if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) flyUp = true;
-                if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
+            } else {
+                // Edit Mode: Viewport WASD Movement
+                // Movement is active whenever holding RMB OR when hovering the Viewport (and not holding Ctrl)
+                bool inViewport = editor ? editor->IsViewportHovered() : true;
+                bool canFly = g_RightMouseDown || (inViewport && !io.KeyCtrl);
 
-                // Mouse wheel fly speed adjustment while holding RMB
-                if (editor && io.MouseWheel != 0.0f) {
-                    editor->AdjustCameraFlySpeed(io.MouseWheel * 0.25f);
+                if (canFly) {
+                    if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) flyUp = true;
+                    if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
+
+                    float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
+                    g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed);
                 }
-
-                float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
-                g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed);
             }
 
             // Day-Night cycle controls
@@ -497,8 +551,16 @@ namespace Hela {
                 int w = 1280, h = 720;
                 m_Window->GetSize(w, h);
 
-                // Draw the full 3D interactive world, shadows, atmospheric sky & combat spell VFX
-                m_Renderer->DrawScene(g_Camera, dt, w, h, m_Audio.get());
+                if (m_Editor) {
+                    m_Editor->UpdateViewportBounds(static_cast<float>(w), static_cast<float>(h));
+                }
+                float vpX = m_Editor ? m_Editor->GetViewportX() : 0.0f;
+                float vpY = m_Editor ? m_Editor->GetViewportY() : 0.0f;
+                float vpW = m_Editor ? m_Editor->GetViewportWidth(static_cast<float>(w)) : static_cast<float>(w);
+                float vpH = m_Editor ? m_Editor->GetViewportHeight(static_cast<float>(h)) : static_cast<float>(h);
+
+                // Draw the full 3D interactive world, shadows, atmospheric sky & combat spell VFX directly inside Viewport
+                m_Renderer->DrawScene(g_Camera, dt, w, h, m_Audio.get(), vpX, vpY, vpW, vpH);
 
                 // Draw Unreal-Style Dark Theme Engine Editor Overlay & Gameplay HUD
                 if (m_Editor) {

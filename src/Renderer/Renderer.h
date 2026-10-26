@@ -161,7 +161,8 @@ public:
     ~Renderer3D();
 
     bool Initialize(LinearArena& frameArena);
-    void DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio = nullptr);
+    void DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio = nullptr,
+                   float vpX = 0.0f, float vpY = 0.0f, float vpW = -1.0f, float vpH = -1.0f);
 
     // Combat & Arcane Spells
     void CastSpell(Camera3D& camera, AudioEngine* audio = nullptr);
