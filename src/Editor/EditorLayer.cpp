@@ -1477,13 +1477,31 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 ImGui::SliderFloat("God Ray Density", &m_CustomGodRayDensity, 0.01f, 0.20f);
                 ImGui::Separator();
 
-                // 2. Cascaded Shadow Maps & PCSS Info
-                if (ImGui::CollapsingHeader("Cascaded PCSS Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
-                    ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "Contact-Hardening PCSS Soft Shadows");
-                    ImGui::BulletText("Cascade 0 (Near): 2048x2048 (Focus 16m Box)");
-                    ImGui::BulletText("Cascade 1 (Far):  2048x2048 (Full Sanctuary)");
-                    ImGui::BulletText("Blocker Search: 4-Sample Adaptive Penumbra");
-                    ImGui::BulletText("Shadow Filter: 16-Tap Poisson Disk with Blend Band");
+                // 2. Unreal Engine 5 Lumen GI & 3-Cascade PCSS Shadows
+                if (ImGui::CollapsingHeader("☀️ UE5 Lumen GI & 3-Cascade Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    float lumenBounce = renderer.GetLumenBounceIntensity();
+                    if (ImGui::SliderFloat("Lumen Indirect GI", &lumenBounce, 0.0f, 3.0f, "%.2f")) {
+                        renderer.SetLumenBounceIntensity(lumenBounce);
+                    }
+                    float groundBounce = renderer.GetLumenGroundBounce();
+                    if (ImGui::SliderFloat("Ground Secondary Bounce", &groundBounce, 0.0f, 3.0f, "%.2f")) {
+                        renderer.SetLumenGroundBounce(groundBounce);
+                    }
+                    float wallBleed = renderer.GetLumenWallBleed();
+                    if (ImGui::SliderFloat("Wall Color Bleeding", &wallBleed, 0.0f, 3.0f, "%.2f")) {
+                        renderer.SetLumenWallBleed(wallBleed);
+                    }
+                    float shadowSoftness = renderer.GetShadowSoftness();
+                    if (ImGui::SliderFloat("PCSS Shadow Softness", &shadowSoftness, 0.2f, 2.5f, "%.2f")) {
+                        renderer.SetShadowSoftness(shadowSoftness);
+                    }
+
+                    ImGui::Separator();
+                    ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "3-Cascade CSM Active (2048x2048 each):");
+                    ImGui::BulletText("Cascade 0 (Near): 5.5m Sub-cm Contact Hardening");
+                    ImGui::BulletText("Cascade 1 (Mid):  16.0m Courtyard Architecture");
+                    ImGui::BulletText("Cascade 2 (Far):  42.0m Landscape & Horizon");
+                    ImGui::BulletText("PCSS: 4-Sample Blocker Search + 16-Tap Poisson Disk");
                 }
 
                 // 3. Post-Processing & Cinematic Pipeline

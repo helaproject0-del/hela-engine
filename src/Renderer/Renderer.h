@@ -96,14 +96,16 @@ private:
     int m_LocPointLightInt[MAX_POINT_LIGHTS];
     int m_LocPointLightRad[MAX_POINT_LIGHTS];
 
-    // Real-Time Cascaded Shadow Mapping Subsystem (CSM)
+    // Real-Time Cascaded Shadow Mapping Subsystem (CSM) - 3 Cascades (UE5 Standard)
     static constexpr unsigned int SHADOW_WIDTH = 2048;
     static constexpr unsigned int SHADOW_HEIGHT = 2048;
 
     unsigned int m_ShadowFBONear = 0;
-    unsigned int m_ShadowMapNear = 0; // Cascade 0: Near sub-centimeter fidelity (8m radius)
+    unsigned int m_ShadowMapNear = 0; // Cascade 0: Near sub-centimeter contact shadows (5.5m)
+    unsigned int m_ShadowFBOMid = 0;
+    unsigned int m_ShadowMapMid = 0;  // Cascade 1: Mid Courtyard coverage (16.0m)
     unsigned int m_ShadowFBOFar = 0;
-    unsigned int m_ShadowMapFar = 0;  // Cascade 1: Far sanctuary-wide coverage (22m radius)
+    unsigned int m_ShadowMapFar = 0;  // Cascade 2: Far sanctuary-wide coverage (42.0m)
 
     unsigned int m_ShadowShader = 0;
     int m_LocShadowLightSpaceMatrix = -1;
@@ -111,9 +113,22 @@ private:
 
     // CSM Shader Uniform Locations
     int m_LocLightSpaceMatrixNear = -1;
+    int m_LocLightSpaceMatrixMid = -1;
     int m_LocLightSpaceMatrixFar = -1;
     int m_LocShadowMapNear = -1;
+    int m_LocShadowMapMid = -1;
     int m_LocShadowMapFar = -1;
+
+    // Lumen Dynamic Indirect Lighting Uniforms
+    int m_LocLumenBounceIntensity = -1;
+    int m_LocLumenGroundBounce = -1;
+    int m_LocLumenWallBleed = -1;
+    int m_LocShadowSoftness = -1;
+
+    float m_LumenBounceIntensity = 1.25f;
+    float m_LumenGroundBounce = 1.20f;
+    float m_LumenWallBleed = 1.0f;
+    float m_ShadowSoftness = 1.0f;
 
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
@@ -173,7 +188,20 @@ public:
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
     [[nodiscard]] unsigned int GetShadowMapNear() const noexcept { return m_ShadowMapNear; }
+    [[nodiscard]] unsigned int GetShadowMapMid() const noexcept { return m_ShadowMapMid; }
     [[nodiscard]] unsigned int GetShadowMapFar() const noexcept { return m_ShadowMapFar; }
+
+    [[nodiscard]] float GetLumenBounceIntensity() const noexcept { return m_LumenBounceIntensity; }
+    void SetLumenBounceIntensity(float v) noexcept { m_LumenBounceIntensity = v; }
+
+    [[nodiscard]] float GetLumenGroundBounce() const noexcept { return m_LumenGroundBounce; }
+    void SetLumenGroundBounce(float v) noexcept { m_LumenGroundBounce = v; }
+
+    [[nodiscard]] float GetLumenWallBleed() const noexcept { return m_LumenWallBleed; }
+    void SetLumenWallBleed(float v) noexcept { m_LumenWallBleed = v; }
+
+    [[nodiscard]] float GetShadowSoftness() const noexcept { return m_ShadowSoftness; }
+    void SetShadowSoftness(float v) noexcept { m_ShadowSoftness = v; }
 
     // Scene & ECS Management
     void SetScene(std::shared_ptr<Scene> scene) noexcept { m_Scene = scene; }

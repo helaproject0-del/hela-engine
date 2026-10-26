@@ -37,6 +37,7 @@ uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProjection;
 uniform mat4 uLightSpaceMatrixNear;
+uniform mat4 uLightSpaceMatrixMid;
 uniform mat4 uLightSpaceMatrixFar;
 uniform mat4 uLightSpaceMatrix;
 uniform vec2 uUVScale;
@@ -46,6 +47,7 @@ out vec3 Normal;
 out vec3 Color;
 out vec2 TexCoord;
 out vec4 FragPosLightSpaceNear;
+out vec4 FragPosLightSpaceMid;
 out vec4 FragPosLightSpaceFar;
 out vec4 FragPosLightSpace;
 out mat3 TBN;
@@ -64,7 +66,8 @@ void main() {
     Color = aColor;
     TexCoord = aTexCoord * uUVScale;
     FragPosLightSpaceNear = uLightSpaceMatrixNear * vec4(FragPos, 1.0);
-    FragPosLightSpaceFar = uLightSpaceMatrixFar * vec4(FragPos, 1.0);
+    FragPosLightSpaceMid  = uLightSpaceMatrixMid  * vec4(FragPos, 1.0);
+    FragPosLightSpaceFar  = uLightSpaceMatrixFar  * vec4(FragPos, 1.0);
     FragPosLightSpace = FragPosLightSpaceFar;
 
     gl_Position = uProjection * uView * vec4(FragPos, 1.0);
@@ -78,6 +81,7 @@ in vec3 Normal;
 in vec3 Color;
 in vec2 TexCoord;
 in vec4 FragPosLightSpaceNear;
+in vec4 FragPosLightSpaceMid;
 in vec4 FragPosLightSpaceFar;
 in vec4 FragPosLightSpace;
 in mat3 TBN;
@@ -93,6 +97,7 @@ struct PointLight {
 };
 
 uniform mat4 uLightSpaceMatrixNear;
+uniform mat4 uLightSpaceMatrixMid;
 uniform mat4 uLightSpaceMatrixFar;
 uniform mat4 uLightSpaceMatrix;
 uniform vec3 uLightDir;
@@ -109,8 +114,15 @@ uniform PointLight uPointLights[8];
 uniform sampler2D uAlbedoMap;
 uniform sampler2D uNormalMap;
 uniform sampler2D uShadowMapNear;
+uniform sampler2D uShadowMapMid;
 uniform sampler2D uShadowMapFar;
 uniform sampler2D uShadowMap;
+
+// Lumen Dynamic Indirect Lighting & Soft Shadow Uniforms
+uniform float uLumenBounceIntensity;
+uniform float uLumenGroundBounce;
+uniform float uLumenWallBleed;
+uniform float uShadowSoftness;
 
 uniform float uMetallic;
 uniform float uRoughness;
@@ -231,19 +243,35 @@ float SampleCascadeShadowPCSS(sampler2D shadowMap, vec4 lightSpacePos, vec3 norm
 float CalculateCascadedShadow(vec3 worldPos, vec3 normal, vec3 lightDir, vec3 viewPos) {
     float distToCam = length(viewPos - worldPos);
 
-    // Near cascade valid up to ~11.5m, Far cascade for sanctuary perimeter
-    float nearSplit = 8.5;
-    float farSplit  = 11.5;
+    // 3-Cascade Progressive Split Setup (UE5 Standard):
+    // Cascade 0 (Near Contact): 0m to 5.5m (blend zone 4.8m - 5.5m)
+    // Cascade 1 (Mid Courtyard): 5.5m to 16.0m (blend zone 14.5m - 16.0m)
+    // Cascade 2 (Far Sanctuary): 16.0m to 45.0m
+    float split0 = 4.8;
+    float blend0 = 0.7;
+    float split1 = 14.5;
+    float blend1 = 1.5;
 
-    if (distToCam < nearSplit) {
-        return SampleCascadeShadowPCSS(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, 1.10);
-    } else if (distToCam > farSplit) {
-        return SampleCascadeShadowPCSS(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, 1.40);
+    float rNear = 0.85 * max(uShadowSoftness, 0.2);
+    float rMid  = 1.15 * max(uShadowSoftness, 0.2);
+    float rFar  = 1.45 * max(uShadowSoftness, 0.2);
+
+    if (distToCam < split0) {
+        return SampleCascadeShadowPCSS(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, rNear);
+    } else if (distToCam < split0 + blend0) {
+        float sNear = SampleCascadeShadowPCSS(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, rNear);
+        float sMid  = SampleCascadeShadowPCSS(uShadowMapMid,  FragPosLightSpaceMid,  normal, lightDir, rMid);
+        float t = (distToCam - split0) / blend0;
+        return mix(sNear, sMid, t);
+    } else if (distToCam < split1) {
+        return SampleCascadeShadowPCSS(uShadowMapMid, FragPosLightSpaceMid, normal, lightDir, rMid);
+    } else if (distToCam < split1 + blend1) {
+        float sMid = SampleCascadeShadowPCSS(uShadowMapMid, FragPosLightSpaceMid, normal, lightDir, rMid);
+        float sFar = SampleCascadeShadowPCSS(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, rFar);
+        float t = (distToCam - split1) / blend1;
+        return mix(sMid, sFar, t);
     } else {
-        float shadowNear = SampleCascadeShadowPCSS(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, 1.10);
-        float shadowFar  = SampleCascadeShadowPCSS(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, 1.40);
-        float blend = (distToCam - nearSplit) / (farSplit - nearSplit);
-        return mix(shadowNear, shadowFar, blend);
+        return SampleCascadeShadowPCSS(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, rFar);
     }
 }
 
@@ -385,11 +413,36 @@ void main() {
     vec2 envBRDF = EnvBRDFApprox(rough, NoV);
     vec3 iblSpecular = envRadiance * (F0 * envBRDF.x + vec3(envBRDF.y)) * uAO * cavityAO;
 
-    // Hemispheric Ambient Diffuse with Warm Ground Bounce (Simulating UE5 Lumen GI)
-    vec3 skyAmbient = uAmbientColor * mix(vec3(0.55, 0.65, 0.85), vec3(1.0, 1.0, 1.0), N.y * 0.5 + 0.5);
-    vec3 groundBounce = uLightColor * 0.14 * albedo * max(-N.y, 0.0);
-    vec3 totalAmbient = (skyAmbient + groundBounce) * albedo * uAO * cavityAO;
-    vec3 iblDiffuse = totalAmbient * (vec3(1.0) - F0) * (1.0 - uMetallic);
+    // Unreal Engine 5 Lumen-Grade Dynamic Multi-Lobe Indirect Global Illumination
+    // 1. Hemispheric Sky Dome Diffuse
+    float skyHemisphere = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 skyLobe = uAmbientColor * mix(vec3(0.42, 0.58, 0.82), vec3(0.95, 0.98, 1.05), skyHemisphere);
+
+    // 2. Secondary Sunlit Ground Bounce (Golden Stone Albedo Radiation into underside of arches/hero)
+    vec3 groundAlbedo = vec3(0.55, 0.48, 0.38);
+    float groundHemisphere = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
+    float directGroundBounce = max(-N.y, 0.0);
+    vec3 groundLobe = uLightColor * groundAlbedo * (directGroundBounce * 0.45 + groundHemisphere * 0.20) * uLumenGroundBounce;
+
+    // 3. Lateral Diffuse Wall-to-Wall Color Bleeding (Sun bounce on vertical surfaces)
+    float lateralSunAngle = max(-dot(N, L), 0.0);
+    float verticalMask = clamp(1.0 - abs(N.y), 0.0, 1.0);
+    vec3 lateralLobe = uLightColor * albedo * (lateralSunAngle * verticalMask * 0.30) * uLumenWallBleed;
+
+    // 4. Local Dynamic Light Indirect Spherical Radiance (Soft fire bounce into shadowed alcoves)
+    vec3 pointLightBounce = vec3(0.0);
+    for (int i = 0; i < 8; ++i) {
+        if (uPointLights[i].intensity <= 0.001) continue;
+        vec3 toLight = uPointLights[i].position - FragPos;
+        float pDist = length(toLight);
+        if (pDist < uPointLights[i].radius * 1.5 && pDist > 0.01) {
+            float pAtten = 1.0 / (pDist * pDist + 1.0);
+            pointLightBounce += uPointLights[i].color * (uPointLights[i].intensity * pAtten * 0.10);
+        }
+    }
+
+    vec3 totalLumenGI = (skyLobe + groundLobe + lateralLobe + pointLightBounce) * uLumenBounceIntensity;
+    vec3 iblDiffuse = totalLumenGI * albedo * uAO * cavityAO * (vec3(1.0) - F0) * (1.0 - uMetallic);
 
     // 5. Emissive Core
     vec3 emissive = albedo * uEmissive;
@@ -624,6 +677,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocView = glGetUniformLocation(m_ShaderProgram, "uView");
         m_LocProjection = glGetUniformLocation(m_ShaderProgram, "uProjection");
         m_LocLightSpaceMatrixNear = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixNear");
+        m_LocLightSpaceMatrixMid  = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixMid");
         m_LocLightSpaceMatrixFar  = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixFar");
         m_LocLightSpaceMatrix     = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrix");
         m_LocLightDir = glGetUniformLocation(m_ShaderProgram, "uLightDir");
@@ -643,8 +697,14 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocAlbedoMap = glGetUniformLocation(m_ShaderProgram, "uAlbedoMap");
         m_LocNormalMap = glGetUniformLocation(m_ShaderProgram, "uNormalMap");
         m_LocShadowMapNear = glGetUniformLocation(m_ShaderProgram, "uShadowMapNear");
+        m_LocShadowMapMid  = glGetUniformLocation(m_ShaderProgram, "uShadowMapMid");
         m_LocShadowMapFar  = glGetUniformLocation(m_ShaderProgram, "uShadowMapFar");
         m_LocShadowMap     = glGetUniformLocation(m_ShaderProgram, "uShadowMap");
+
+        m_LocLumenBounceIntensity = glGetUniformLocation(m_ShaderProgram, "uLumenBounceIntensity");
+        m_LocLumenGroundBounce    = glGetUniformLocation(m_ShaderProgram, "uLumenGroundBounce");
+        m_LocLumenWallBleed       = glGetUniformLocation(m_ShaderProgram, "uLumenWallBleed");
+        m_LocShadowSoftness       = glGetUniformLocation(m_ShaderProgram, "uShadowSoftness");
 
         for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
             std::string base = "uPointLights[" + std::to_string(i) + "].";
@@ -677,7 +737,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocShadowModel = glGetUniformLocation(m_ShadowShader, "uModel");
     }
 
-    // Create 2048x2048 Dual-Cascade Shadow Framebuffers (Near & Far 32-bit Float Depth)
+    // Create 2048x2048 3-Cascade Progressive Shadow Framebuffers (Near, Mid & Far 32-bit Float Depth)
     {
         auto createShadowMap = [](unsigned int& fbo, unsigned int& tex) {
             glGenFramebuffers(1, &fbo);
@@ -699,7 +759,8 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         };
 
         createShadowMap(m_ShadowFBONear, m_ShadowMapNear);
-        createShadowMap(m_ShadowFBOFar, m_ShadowMapFar);
+        createShadowMap(m_ShadowFBOMid,  m_ShadowMapMid);
+        createShadowMap(m_ShadowFBOFar,  m_ShadowMapFar);
     }
 
     // Initialize 2048x2048 Ultra-High-Resolution PBR Materials with Rain Puddles & Screen-Space Reflections
@@ -1216,32 +1277,44 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     }
 
     // -------------------------------------------------------------------------
-    // CASCADED SHADOW MATRICES: Dual-Cascade Setup
-    // Cascade 0: Near (sub-centimeter focus around character & camera)
-    // Cascade 1: Far (sanctuary-wide 44m boundary)
+    // CASCADED SHADOW MATRICES: 3-Cascade Progressive Setup (Unreal Engine 5 Standard)
+    // Cascade 0: Near Contact Shadows (5.5m sub-centimeter focus around character)
+    // Cascade 1: Mid Courtyard Architecture (16.0m radius around focal area)
+    // Cascade 2: Far Sanctuary Horizon (42.0m full landscape coverage)
     // -------------------------------------------------------------------------
     Vec3 lightUp = (std::abs(lightDir.y) > 0.95f) ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
 
-    // 1. Near Cascade (Texel-snapped to prevent swimming artifacts)
+    // 1. Near Contact Cascade (Texel-snapped, sub-centimeter contact hardening)
     Vec3 focusPos = camera.GetPosition();
     focusPos.y = 0.5f;
-    float nearTexel = 16.0f / static_cast<float>(SHADOW_WIDTH);
+    float nearTexel = 11.0f / static_cast<float>(SHADOW_WIDTH);
     focusPos.x = std::floor(focusPos.x / nearTexel) * nearTexel;
     focusPos.z = std::floor(focusPos.z / nearTexel) * nearTexel;
-    Vec3 lightPosNear = focusPos + lightDir * 24.0f;
+    Vec3 lightPosNear = focusPos + lightDir * 20.0f;
     Mat4 lightViewNear = Mat4::LookAt(lightPosNear, focusPos, lightUp);
-    Mat4 lightProjNear = Mat4::Ortho(-8.0f, 8.0f, -8.0f, 8.0f, 1.0f, 52.0f);
+    Mat4 lightProjNear = Mat4::Ortho(-5.5f, 5.5f, -5.5f, 5.5f, 1.0f, 48.0f);
     Mat4 lightSpaceMatrixNear = lightProjNear * lightViewNear;
 
-    // 2. Far Cascade (Full 44m sanctuary coverage)
-    Vec3 lightPosFar = lightDir * 32.0f;
+    // 2. Mid Courtyard Cascade (Texel-snapped, 16.0m radius)
+    float midTexel = 32.0f / static_cast<float>(SHADOW_WIDTH);
+    Vec3 midFocus = camera.GetPosition();
+    midFocus.y = 0.5f;
+    midFocus.x = std::floor(midFocus.x / midTexel) * midTexel;
+    midFocus.z = std::floor(midFocus.z / midTexel) * midTexel;
+    Vec3 lightPosMid = midFocus + lightDir * 28.0f;
+    Mat4 lightViewMid = Mat4::LookAt(lightPosMid, midFocus, lightUp);
+    Mat4 lightProjMid = Mat4::Ortho(-16.0f, 16.0f, -16.0f, 16.0f, 1.0f, 58.0f);
+    Mat4 lightSpaceMatrixMid = lightProjMid * lightViewMid;
+
+    // 3. Far Sanctuary Cascade (Full 42.0m sanctuary landscape coverage)
+    Vec3 lightPosFar = lightDir * 38.0f;
     Vec3 lightTargetFar = {0.0f, 0.0f, 0.0f};
     Mat4 lightViewFar = Mat4::LookAt(lightPosFar, lightTargetFar, lightUp);
-    Mat4 lightProjFar = Mat4::Ortho(-22.0f, 22.0f, -22.0f, 22.0f, 1.0f, 65.0f);
+    Mat4 lightProjFar = Mat4::Ortho(-42.0f, 42.0f, -42.0f, 42.0f, 1.0f, 75.0f);
     Mat4 lightSpaceMatrixFar = lightProjFar * lightViewFar;
 
     // -------------------------------------------------------------------------
-    // PASS 1A: Render Near Shadow Depth Map (Cascade 0, 2048x2048)
+    // PASS 1A: Render Near Contact Shadow Map (Cascade 0, 2048x2048)
     // -------------------------------------------------------------------------
     glViewport(0, 0, SHADOW_WIDTH, SHADOW_HEIGHT);
     glBindFramebuffer(GL_FRAMEBUFFER, m_ShadowFBONear);
@@ -1262,7 +1335,23 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     }
 
     // -------------------------------------------------------------------------
-    // PASS 1B: Render Far Shadow Depth Map (Cascade 1, 2048x2048)
+    // PASS 1B: Render Mid Courtyard Shadow Map (Cascade 1, 2048x2048)
+    // -------------------------------------------------------------------------
+    glBindFramebuffer(GL_FRAMEBUFFER, m_ShadowFBOMid);
+    glClear(GL_DEPTH_BUFFER_BIT);
+
+    glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixMid.Data());
+
+    RenderSceneGeometry(m_ShadowShader, true);
+    if (m_Character) {
+        m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
+    }
+    if (m_RogueGuardian) {
+        m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 1C: Render Far Landscape Shadow Map (Cascade 2, 2048x2048)
     // -------------------------------------------------------------------------
     glBindFramebuffer(GL_FRAMEBUFFER, m_ShadowFBOFar);
     glClear(GL_DEPTH_BUFFER_BIT);
@@ -1309,8 +1398,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniformMatrix4fv(m_LocView, 1, GL_FALSE, view.Data());
     glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, projection.Data());
     glUniformMatrix4fv(m_LocLightSpaceMatrixNear, 1, GL_FALSE, lightSpaceMatrixNear.Data());
-    glUniformMatrix4fv(m_LocLightSpaceMatrixFar, 1, GL_FALSE, lightSpaceMatrixFar.Data());
-    glUniformMatrix4fv(m_LocLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixFar.Data()); // legacy compat
+    glUniformMatrix4fv(m_LocLightSpaceMatrixMid,  1, GL_FALSE, lightSpaceMatrixMid.Data());
+    glUniformMatrix4fv(m_LocLightSpaceMatrixFar,  1, GL_FALSE, lightSpaceMatrixFar.Data());
+    glUniformMatrix4fv(m_LocLightSpaceMatrix,     1, GL_FALSE, lightSpaceMatrixFar.Data()); // legacy compat
     glUniform3f(m_LocLightDir, lightDir.x, lightDir.y, lightDir.z);
     glUniform3f(m_LocLightColor, lightColor.x, lightColor.y, lightColor.z);
     glUniform3f(m_LocAmbientColor, ambientColor.x, ambientColor.y, ambientColor.z);
@@ -1328,15 +1418,27 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniform1i(m_LocAlbedoMap, 0);
     glUniform1i(m_LocNormalMap, 1);
 
-    // Texture Unit 2: Near Cascade Shadow Map
+    // Texture Unit 2: Near Cascade Shadow Map (Contact)
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, m_ShadowMapNear);
     glUniform1i(m_LocShadowMapNear, 2);
 
-    // Texture Unit 3: Far Cascade Shadow Map
+    // Texture Unit 3: Mid Cascade Shadow Map (Courtyard)
     glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, m_ShadowMapMid);
+    glUniform1i(m_LocShadowMapMid, 3);
+
+    // Texture Unit 4: Far Cascade Shadow Map (Landscape)
+    glActiveTexture(GL_TEXTURE4);
     glBindTexture(GL_TEXTURE_2D, m_ShadowMapFar);
-    glUniform1i(m_LocShadowMapFar, 3);
+    glUniform1i(m_LocShadowMapFar, 4);
+    glUniform1i(m_LocShadowMap, 4); // legacy compat
+
+    // Upload Dynamic Lumen Indirect Lighting & Soft Shadow Uniforms
+    glUniform1f(m_LocLumenBounceIntensity, m_LumenBounceIntensity);
+    glUniform1f(m_LocLumenGroundBounce,    m_LumenGroundBounce);
+    glUniform1f(m_LocLumenWallBleed,       m_LumenWallBleed);
+    glUniform1f(m_LocShadowSoftness,       m_ShadowSoftness);
     glUniform1i(m_LocShadowMap, 3); // legacy compat
 
     RenderSceneGeometry(m_ShaderProgram, false);
@@ -1516,8 +1618,10 @@ Renderer3D::~Renderer3D() {
     if (m_ShadowShader) glDeleteProgram(m_ShadowShader);
     if (m_ShadowFBONear) glDeleteFramebuffers(1, &m_ShadowFBONear);
     if (m_ShadowMapNear) glDeleteTextures(1, &m_ShadowMapNear);
-    if (m_ShadowFBOFar) glDeleteFramebuffers(1, &m_ShadowFBOFar);
-    if (m_ShadowMapFar) glDeleteTextures(1, &m_ShadowMapFar);
+    if (m_ShadowFBOMid)  glDeleteFramebuffers(1, &m_ShadowFBOMid);
+    if (m_ShadowMapMid)  glDeleteTextures(1, &m_ShadowMapMid);
+    if (m_ShadowFBOFar)  glDeleteFramebuffers(1, &m_ShadowFBOFar);
+    if (m_ShadowMapFar)  glDeleteTextures(1, &m_ShadowMapFar);
 }
 
 } // namespace Hela
