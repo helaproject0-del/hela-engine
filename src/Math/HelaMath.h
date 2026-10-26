@@ -299,6 +299,125 @@ struct Mat4 {
 };
 
 // =============================================================================
+// Quaternion (Skeletal MoCap & Spatial Rotations)
+// =============================================================================
+struct Quat {
+    float w = 1.0f;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+
+    constexpr Quat() = default;
+    constexpr Quat(float w_, float x_, float y_, float z_) : w(w_), x(x_), y(y_), z(z_) {}
+
+    static Quat Identity() noexcept { return {1.0f, 0.0f, 0.0f, 0.0f}; }
+
+    static Quat FromAxisAngle(const Vec3& axis, float radians) noexcept {
+        float half = radians * 0.5f;
+        float s = std::sin(half);
+        Vec3 norm = axis.Normalized();
+        return {std::cos(half), norm.x * s, norm.y * s, norm.z * s};
+    }
+
+    static Quat FromEuler(float pitch, float yaw, float roll) noexcept {
+        // Pitch (X), Yaw (Y), Roll (Z)
+        float cp = std::cos(pitch * 0.5f);
+        float sp = std::sin(pitch * 0.5f);
+        float cy = std::cos(yaw * 0.5f);
+        float sy = std::sin(yaw * 0.5f);
+        float cr = std::cos(roll * 0.5f);
+        float sr = std::sin(roll * 0.5f);
+
+        return {
+            cr * cp * cy + sr * sp * sy,
+            cr * sp * cy - sr * cp * sy,
+            cr * cp * sy + sr * sp * cy,
+            sr * cp * cy - cr * sp * sy
+        };
+    }
+
+    Quat operator*(const Quat& q) const noexcept {
+        return {
+            w * q.w - x * q.x - y * q.y - z * q.z,
+            w * q.x + x * q.w + y * q.z - z * q.y,
+            w * q.y - x * q.z + y * q.w + z * q.x,
+            w * q.z + x * q.y - y * q.x + z * q.w
+        };
+    }
+
+    [[nodiscard]] float Length() const noexcept {
+        return std::sqrt(w * w + x * x + y * y + z * z);
+    }
+
+    [[nodiscard]] Quat Normalized() const noexcept {
+        float len = Length();
+        if (len > 1e-6f) {
+            float inv = 1.0f / len;
+            return {w * inv, x * inv, y * inv, z * inv};
+        }
+        return Identity();
+    }
+
+    [[nodiscard]] static float Dot(const Quat& a, const Quat& b) noexcept {
+        return a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+    }
+
+    // Spherical Linear Interpolation (Slerp) - High fidelity MoCap interpolation
+    [[nodiscard]] static Quat Slerp(const Quat& a, Quat b, float t) noexcept {
+        float cosTheta = Dot(a, b);
+
+        // If negative dot, invert to take shortest path on 4D hypersphere
+        if (cosTheta < 0.0f) {
+            b = {-b.w, -b.x, -b.y, -b.z};
+            cosTheta = -cosTheta;
+        }
+
+        // Fall back to normalized linear interpolation if angles are extremely close
+        if (cosTheta > 0.9995f) {
+            return Quat(
+                a.w + t * (b.w - a.w),
+                a.x + t * (b.x - a.x),
+                a.y + t * (b.y - a.y),
+                a.z + t * (b.z - a.z)
+            ).Normalized();
+        }
+
+        float theta = std::acos(std::clamp(cosTheta, -1.0f, 1.0f));
+        float sinTheta = std::sin(theta);
+        float wa = std::sin((1.0f - t) * theta) / sinTheta;
+        float wb = std::sin(t * theta) / sinTheta;
+
+        return {
+            wa * a.w + wb * b.w,
+            wa * a.x + wb * b.x,
+            wa * a.y + wb * b.y,
+            wa * a.z + wb * b.z
+        };
+    }
+
+    [[nodiscard]] Mat4 ToMat4() const noexcept {
+        Mat4 r = Mat4::Identity();
+        float xx = x * x, yy = y * y, zz = z * z;
+        float xy = x * y, xz = x * z, yz = y * z;
+        float wx = w * x, wy = w * y, wz = w * z;
+
+        r.m[0] = 1.0f - 2.0f * (yy + zz);
+        r.m[1] = 2.0f * (xy + wz);
+        r.m[2] = 2.0f * (xz - wy);
+
+        r.m[4] = 2.0f * (xy - wz);
+        r.m[5] = 1.0f - 2.0f * (xx + zz);
+        r.m[6] = 2.0f * (yz + wx);
+
+        r.m[8] = 2.0f * (xz + wy);
+        r.m[9] = 2.0f * (yz - wx);
+        r.m[10] = 1.0f - 2.0f * (xx + yy);
+
+        return r;
+    }
+};
+
+// =============================================================================
 // Ray & Intersection Utilities
 // =============================================================================
 struct Ray {

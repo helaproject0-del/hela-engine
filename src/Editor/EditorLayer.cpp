@@ -766,33 +766,42 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 ImGui::EndTabItem();
             }
 
-            if (ImGui::BeginTabItem("🏃 Hero & IK")) {
+            if (ImGui::BeginTabItem("🏃 Hero & MoCap")) {
                 CharacterModel* hero = renderer.GetCharacter();
                 if (hero) {
-                    ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.5f, 1.0f), "Skeletal Hero & Procedural IK Rig");
+                    ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.5f, 1.0f), "🤖 Realistic Mannequin & MoCap Engine");
                     ImGui::Separator();
 
-                    // Current Animation State
-                    ImGui::Text("Animation State: %s", hero->GetStateName());
+                    // Current MoCap Animation State
+                    ImGui::Text("Active MoCap State:");
+                    ImGui::TextColored(ImVec4(0.15f, 0.75f, 1.0f, 1.0f), "  ▶ %s", hero->GetStateName());
 
-                    // State Blending Weights
-                    ImGui::TextDisabled("Animation Blending Weights:");
-                    ImGui::ProgressBar(hero->GetWalkWeight(), ImVec2(-1, 15), "Walk Weight");
-                    ImGui::ProgressBar(hero->GetSprintWeight(), ImVec2(-1, 15), "Sprint Weight");
-                    ImGui::ProgressBar(hero->GetCastWeight(), ImVec2(-1, 15), "Spell Cast Aim Weight");
+                    // State Blending Weights with Quaternion Slerp
+                    ImGui::Separator();
+                    ImGui::TextDisabled("Quaternion Slerp Blending Weights:");
+                    ImGui::ProgressBar(hero->GetWalkWeight(), ImVec2(-1, 15), "Walk (8-Phase Human Gait)");
+                    ImGui::ProgressBar(hero->GetSprintWeight(), ImVec2(-1, 15), "Sprint (Athletic Drive)");
+                    ImGui::ProgressBar(hero->GetCastWeight(), ImVec2(-1, 15), "Spell Cast (Conduit Aim)");
 
                     ImGui::Separator();
-                    // Procedural Foot IK
+                    // Procedural Two-Bone Foot IK on top of MoCap
                     ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "🦶 Procedural Two-Bone Foot IK");
                     bool enableIK = hero->IsFootIKEnabled();
                     if (ImGui::Checkbox("Enable Terrain Ground IK", &enableIK)) {
                         hero->SetFootIKEnabled(enableIK);
                     }
                     if (enableIK) {
-                        ImGui::Text("Left Foot Elevation:  %+.2f m", hero->GetLeftFootIKOffset());
-                        ImGui::Text("Right Foot Elevation: %+.2f m", hero->GetRightFootIKOffset());
-                        ImGui::TextDisabled("Two-bone analytical solver adapts feet to steps & altar.");
+                        ImGui::Text("Left Foot Ground Target:   %+.2f m", hero->GetLeftFootIKOffset());
+                        ImGui::Text("Right Foot Ground Target:  %+.2f m", hero->GetRightFootIKOffset());
+                        ImGui::TextDisabled("Analytical Law of Cosines plants feet flush on steps.");
                     }
+
+                    ImGui::Separator();
+                    ImGui::TextDisabled("PBR Mannequin Architecture:");
+                    ImGui::BulletText("Titanium White Satin Shell (M:0.22, R:0.32)");
+                    ImGui::BulletText("Dark Carbon-Fiber Flex Joints (M:0.88, R:0.20)");
+                    ImGui::BulletText("High-Luminance Cyber Visor (Emissive 4.5)");
+                    ImGui::BulletText("Arcane Palm Conduit Focus Jewel (Emissive 5.5)");
                 }
                 ImGui::EndTabItem();
             }

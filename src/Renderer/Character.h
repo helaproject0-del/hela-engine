@@ -16,6 +16,37 @@ enum class HeroAnimState {
     Cast
 };
 
+// =============================================================================
+// MoCap Bone Pose (Sampled Human Motion Capture Data)
+// =============================================================================
+struct MoCapPose {
+    Vec3 RootOffset;       // Pelvis displacement (vertical bounce, lateral sway, forward push)
+    Quat RootRot;          // Pelvis rotation (pitch, yaw, roll)
+    Quat SpineRot;         // Lumbar spine compensation
+    Quat ChestRot;         // Thoracic expansion & counter-twist
+    Quat HeadRot;          // Head gaze & balance stabilization
+    Quat LeftClavicle;     // Shoulder elevation/protraction
+    Quat LeftArm;          // Upper arm (pitch, yaw, roll)
+    Quat LeftForearm;      // Elbow flexion
+    Quat LeftHand;         // Gauntlet wrist angle
+    Quat RightClavicle;
+    Quat RightArm;
+    Quat RightForearm;
+    Quat RightHand;
+    Quat LeftHip;          // Thigh
+    Quat LeftKnee;         // Knee flexion
+    Quat LeftAnkle;        // Foot plantar/dorsiflexion & inversion
+    Quat RightHip;
+    Quat RightKnee;
+    Quat RightAnkle;
+
+    static MoCapPose Identity() noexcept;
+    static MoCapPose Slerp(const MoCapPose& a, const MoCapPose& b, float t) noexcept;
+};
+
+// =============================================================================
+// Analytical Two-Bone Inverse Kinematics (Law of Cosines)
+// =============================================================================
 struct TwoBoneIKResult {
     float HipPitch = 0.0f;   // radians
     float KneePitch = 0.0f;  // radians
@@ -23,10 +54,23 @@ struct TwoBoneIKResult {
     bool Solved = false;
 };
 
+// =============================================================================
+// Next-Gen Mannequin Character Model & MoCap Animation Engine
+// =============================================================================
 class CharacterModel {
 private:
-    unsigned int m_CubeVAO = 0;
-    unsigned int m_CubeVBO = 0;
+    // High-Fidelity Mannequin Procedural Primitive Buffers
+    unsigned int m_CylinderVAO = 0;
+    unsigned int m_CylinderVBO = 0;
+    unsigned int m_CylinderVertexCount = 0;
+
+    unsigned int m_SphereVAO = 0;
+    unsigned int m_SphereVBO = 0;
+    unsigned int m_SphereVertexCount = 0;
+
+    unsigned int m_BoxVAO = 0;
+    unsigned int m_BoxVBO = 0;
+    unsigned int m_BoxVertexCount = 0;
 
     // Animation Timers & State Blending Weights
     float m_StrideTimer = 0.0f;
@@ -42,7 +86,7 @@ private:
     float m_LeftFootIKOffset = 0.0f;
     float m_RightFootIKOffset = 0.0f;
 
-    // Cape Multi-Segment Dynamic Physics Lag
+    // Multi-Segment Dynamic Royal Cape Physics
     float m_CapeMidAngle = 0.0f;
     float m_CapeLowAngle = 0.0f;
 
@@ -53,10 +97,27 @@ private:
     // Settings & State
     bool m_EnableFootIK = true;
     HeroAnimState m_CurrentState = HeroAnimState::Idle;
+    MoCapPose m_CurrentPose;
 
-    void BuildMesh();
+    void BuildMannequinMeshes();
+    void BuildSmoothCylinderMesh();
+    void BuildSmoothSphereMesh();
+    void BuildBeveledBoxMesh();
+
     [[nodiscard]] float GetGroundElevation(float x, float z) const noexcept;
     [[nodiscard]] TwoBoneIKResult SolveTwoBoneIK(float hipY, float footY, float forwardZ, float L1, float L2) const noexcept;
+
+    // MoCap Keyframe Sampling Routines
+    [[nodiscard]] MoCapPose SampleMoCapIdle(float time) const noexcept;
+    [[nodiscard]] MoCapPose SampleMoCapWalk(float phase) const noexcept;
+    [[nodiscard]] MoCapPose SampleMoCapSprint(float phase) const noexcept;
+    [[nodiscard]] MoCapPose SampleMoCapJump(float airWeight) const noexcept;
+    [[nodiscard]] MoCapPose SampleMoCapCast(float recoil, const Camera3D& camera) const noexcept;
+
+    // Render Helpers for Anatomical Mannequin Body Parts
+    void DrawLimb(const Mat4& transform, const Vec3& scale, int locModel,
+                  int locMetallic, int locRoughness, int locAO, int locEmissive,
+                  float metal, float rough, float ao, float emissive, bool isSphere = false);
 
 public:
     CharacterModel() = default;

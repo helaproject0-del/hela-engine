@@ -14,13 +14,70 @@ struct CharVertex {
     Vec3 Tangent;
 };
 
+// =============================================================================
+// MoCap Bone Pose Implementation
+// =============================================================================
+MoCapPose MoCapPose::Identity() noexcept {
+    MoCapPose p;
+    p.RootOffset    = {0.0f, 0.0f, 0.0f};
+    p.RootRot       = Quat::Identity();
+    p.SpineRot      = Quat::Identity();
+    p.ChestRot      = Quat::Identity();
+    p.HeadRot       = Quat::Identity();
+    p.LeftClavicle  = Quat::Identity();
+    p.LeftArm       = Quat::Identity();
+    p.LeftForearm   = Quat::Identity();
+    p.LeftHand      = Quat::Identity();
+    p.RightClavicle = Quat::Identity();
+    p.RightArm      = Quat::Identity();
+    p.RightForearm  = Quat::Identity();
+    p.RightHand     = Quat::Identity();
+    p.LeftHip       = Quat::Identity();
+    p.LeftKnee      = Quat::Identity();
+    p.LeftAnkle     = Quat::Identity();
+    p.RightHip      = Quat::Identity();
+    p.RightKnee     = Quat::Identity();
+    p.RightAnkle    = Quat::Identity();
+    return p;
+}
+
+MoCapPose MoCapPose::Slerp(const MoCapPose& a, const MoCapPose& b, float t) noexcept {
+    MoCapPose r;
+    r.RootOffset    = a.RootOffset + (b.RootOffset - a.RootOffset) * t;
+    r.RootRot       = Quat::Slerp(a.RootRot, b.RootRot, t);
+    r.SpineRot      = Quat::Slerp(a.SpineRot, b.SpineRot, t);
+    r.ChestRot      = Quat::Slerp(a.ChestRot, b.ChestRot, t);
+    r.HeadRot       = Quat::Slerp(a.HeadRot, b.HeadRot, t);
+    r.LeftClavicle  = Quat::Slerp(a.LeftClavicle, b.LeftClavicle, t);
+    r.LeftArm       = Quat::Slerp(a.LeftArm, b.LeftArm, t);
+    r.LeftForearm   = Quat::Slerp(a.LeftForearm, b.LeftForearm, t);
+    r.LeftHand      = Quat::Slerp(a.LeftHand, b.LeftHand, t);
+    r.RightClavicle = Quat::Slerp(a.RightClavicle, b.RightClavicle, t);
+    r.RightArm      = Quat::Slerp(a.RightArm, b.RightArm, t);
+    r.RightForearm  = Quat::Slerp(a.RightForearm, b.RightForearm, t);
+    r.RightHand     = Quat::Slerp(a.RightHand, b.RightHand, t);
+    r.LeftHip       = Quat::Slerp(a.LeftHip, b.LeftHip, t);
+    r.LeftKnee      = Quat::Slerp(a.LeftKnee, b.LeftKnee, t);
+    r.LeftAnkle     = Quat::Slerp(a.LeftAnkle, b.LeftAnkle, t);
+    r.RightHip      = Quat::Slerp(a.RightHip, b.RightHip, t);
+    r.RightKnee     = Quat::Slerp(a.RightKnee, b.RightKnee, t);
+    r.RightAnkle    = Quat::Slerp(a.RightAnkle, b.RightAnkle, t);
+    return r;
+}
+
+CharacterModel::~CharacterModel() {
+    if (m_CylinderVAO) { glDeleteVertexArrays(1, &m_CylinderVAO); glDeleteBuffers(1, &m_CylinderVBO); }
+    if (m_SphereVAO)   { glDeleteVertexArrays(1, &m_SphereVAO);   glDeleteBuffers(1, &m_SphereVBO); }
+    if (m_BoxVAO)      { glDeleteVertexArrays(1, &m_BoxVAO);      glDeleteBuffers(1, &m_BoxVBO); }
+}
+
 const char* CharacterModel::GetStateName() const noexcept {
     switch (m_CurrentState) {
-        case HeroAnimState::Idle:   return "Idle (Breathing)";
-        case HeroAnimState::Walk:   return "Walk (Two-Bone IK)";
-        case HeroAnimState::Sprint: return "Sprint (Full Stride)";
-        case HeroAnimState::Jump:   return "Jump (Airborne)";
-        case HeroAnimState::Cast:   return "Spell Cast (Conduit Aim)";
+        case HeroAnimState::Idle:   return "MoCap Idle (Biomechanical Weight Shift)";
+        case HeroAnimState::Walk:   return "MoCap Walk (8-Phase Human Gait + IK)";
+        case HeroAnimState::Sprint: return "MoCap Sprint (Athletic Drive)";
+        case HeroAnimState::Jump:   return "MoCap Jump (Airborne Ballistics)";
+        case HeroAnimState::Cast:   return "MoCap Cast (Combat Stance & Conduit)";
     }
     return "Unknown";
 }
@@ -41,86 +98,463 @@ TwoBoneIKResult CharacterModel::SolveTwoBoneIK(float hipY, float footY, float fo
     float dz = forwardZ;     // Forward / backward stride offset
     float dist = std::sqrt(dy * dy + dz * dz);
 
-    // Limit reach to prevent singularity at full extension
     float maxReach = (L1 + L2) * 0.998f;
     float minReach = std::abs(L1 - L2) + 0.005f;
     dist = std::clamp(dist, minReach, maxReach);
 
-    // Base angle of target line from vertical down
     float baseAngle = std::atan2(dz, -dy);
 
     // Law of Cosines for Knee Interior Angle:
-    // dist^2 = L1^2 + L2^2 - 2*L1*L2*cos(kneeInterior)
     float cosKnee = (L1 * L1 + L2 * L2 - dist * dist) / (2.0f * L1 * L2);
     cosKnee = std::clamp(cosKnee, -1.0f, 1.0f);
     float kneeInterior = std::acos(cosKnee);
-    res.KneePitch = 3.14159265f - kneeInterior; // Knee flexion angle (bends backward)
+    res.KneePitch = 3.14159265f - kneeInterior;
 
     // Law of Cosines for Thigh Angle:
-    // L2^2 = L1^2 + dist^2 - 2*L1*dist*cos(thighAngle)
     float cosThigh = (L1 * L1 + dist * dist - L2 * L2) / (2.0f * L1 * dist);
     cosThigh = std::clamp(cosThigh, -1.0f, 1.0f);
     float thighAngle = std::acos(cosThigh);
 
     res.HipPitch = baseAngle - thighAngle;
-    res.FootPitch = -(res.HipPitch + res.KneePitch); // Keeps foot plate horizontal to ground
+    res.FootPitch = -(res.HipPitch + res.KneePitch);
     res.Solved = true;
     return res;
 }
 
-void CharacterModel::BuildMesh() {
+// =============================================================================
+// Procedural High-Fidelity Mannequin Geometry Generators
+// =============================================================================
+void CharacterModel::BuildSmoothCylinderMesh() {
     std::vector<CharVertex> vertices;
-
-    auto addQuad = [&](Vec3 p1, Vec3 p2, Vec3 p3, Vec3 p4, Vec3 n, Vec3 tan, Vec3 col) {
-        vertices.push_back({p1, n, col, {0.0f, 0.0f}, tan});
-        vertices.push_back({p2, n, col, {1.0f, 0.0f}, tan});
-        vertices.push_back({p3, n, col, {1.0f, 1.0f}, tan});
-        vertices.push_back({p1, n, col, {0.0f, 0.0f}, tan});
-        vertices.push_back({p3, n, col, {1.0f, 1.0f}, tan});
-        vertices.push_back({p4, n, col, {0.0f, 1.0f}, tan});
-    };
-
+    const int segments = 16;
+    const float radius = 0.5f;
+    const float halfHeight = 0.5f;
     Vec3 white = {1.0f, 1.0f, 1.0f};
 
-    // Unit Cube [-0.5, 0.5] with Tangents
-    addQuad({-0.5f, -0.5f,  0.5f}, { 0.5f, -0.5f,  0.5f}, { 0.5f,  0.5f,  0.5f}, {-0.5f,  0.5f,  0.5f}, {0, 0, 1}, {1, 0, 0}, white);
-    addQuad({ 0.5f, -0.5f, -0.5f}, {-0.5f, -0.5f, -0.5f}, {-0.5f,  0.5f, -0.5f}, { 0.5f,  0.5f, -0.5f}, {0, 0, -1}, {-1, 0, 0}, white);
-    addQuad({-0.5f,  0.5f,  0.5f}, { 0.5f,  0.5f,  0.5f}, { 0.5f,  0.5f, -0.5f}, {-0.5f,  0.5f, -0.5f}, {0, 1, 0}, {1, 0, 0}, white);
-    addQuad({-0.5f, -0.5f, -0.5f}, { 0.5f, -0.5f, -0.5f}, { 0.5f, -0.5f,  0.5f}, {-0.5f, -0.5f,  0.5f}, {0, -1, 0}, {1, 0, 0}, white);
-    addQuad({ 0.5f, -0.5f,  0.5f}, { 0.5f, -0.5f, -0.5f}, { 0.5f,  0.5f, -0.5f}, { 0.5f,  0.5f,  0.5f}, {1, 0, 0}, {0, 0, -1}, white);
-    addQuad({-0.5f, -0.5f, -0.5f}, {-0.5f, -0.5f,  0.5f}, {-0.5f,  0.5f,  0.5f}, {-0.5f,  0.5f, -0.5f}, {-1, 0, 0}, {0, 0, 1}, white);
+    // Curved Side Walls
+    for (int i = 0; i < segments; ++i) {
+        float a1 = (float)i / (float)segments * 2.0f * PI;
+        float a2 = (float)(i + 1) / (float)segments * 2.0f * PI;
 
-    glGenVertexArrays(1, &m_CubeVAO);
-    glGenBuffers(1, &m_CubeVBO);
+        float c1 = std::cos(a1), s1 = std::sin(a1);
+        float c2 = std::cos(a2), s2 = std::sin(a2);
 
-    glBindVertexArray(m_CubeVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_CubeVBO);
+        Vec3 n1 = {c1, 0.0f, s1};
+        Vec3 n2 = {c2, 0.0f, s2};
+        Vec3 t1 = {-s1, 0.0f, c1};
+        Vec3 t2 = {-s2, 0.0f, c2};
+
+        Vec3 p1_top = {c1 * radius,  halfHeight, s1 * radius};
+        Vec3 p2_top = {c2 * radius,  halfHeight, s2 * radius};
+        Vec3 p1_bot = {c1 * radius, -halfHeight, s1 * radius};
+        Vec3 p2_bot = {c2 * radius, -halfHeight, s2 * radius};
+
+        float u1 = (float)i / (float)segments;
+        float u2 = (float)(i + 1) / (float)segments;
+
+        // Quad = 2 Triangles
+        vertices.push_back({p1_top, n1, white, {u1, 1.0f}, t1});
+        vertices.push_back({p1_bot, n1, white, {u1, 0.0f}, t1});
+        vertices.push_back({p2_bot, n2, white, {u2, 0.0f}, t2});
+
+        vertices.push_back({p1_top, n1, white, {u1, 1.0f}, t1});
+        vertices.push_back({p2_bot, n2, white, {u2, 0.0f}, t2});
+        vertices.push_back({p2_top, n2, white, {u2, 1.0f}, t2});
+
+        // Top Cap Fan
+        Vec3 nTop = {0.0f, 1.0f, 0.0f};
+        Vec3 tTop = {1.0f, 0.0f, 0.0f};
+        vertices.push_back({{0.0f, halfHeight, 0.0f}, nTop, white, {0.5f, 0.5f}, tTop});
+        vertices.push_back({p2_top, nTop, white, {0.5f + c2 * 0.5f, 0.5f + s2 * 0.5f}, tTop});
+        vertices.push_back({p1_top, nTop, white, {0.5f + c1 * 0.5f, 0.5f + s1 * 0.5f}, tTop});
+
+        // Bottom Cap Fan
+        Vec3 nBot = {0.0f, -1.0f, 0.0f};
+        Vec3 tBot = {-1.0f, 0.0f, 0.0f};
+        vertices.push_back({{0.0f, -halfHeight, 0.0f}, nBot, white, {0.5f, 0.5f}, tBot});
+        vertices.push_back({p1_bot, nBot, white, {0.5f + c1 * 0.5f, 0.5f - s1 * 0.5f}, tBot});
+        vertices.push_back({p2_bot, nBot, white, {0.5f + c2 * 0.5f, 0.5f - s2 * 0.5f}, tBot});
+    }
+
+    m_CylinderVertexCount = (unsigned int)vertices.size();
+
+    glGenVertexArrays(1, &m_CylinderVAO);
+    glGenBuffers(1, &m_CylinderVBO);
+    glBindVertexArray(m_CylinderVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_CylinderVBO);
     glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(CharVertex), vertices.data(), GL_STATIC_DRAW);
 
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Position));
-
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Normal));
-
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Color));
-
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, TexCoord));
-
     glEnableVertexAttribArray(4);
     glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Tangent));
-
     glBindVertexArray(0);
 }
 
+void CharacterModel::BuildSmoothSphereMesh() {
+    std::vector<CharVertex> vertices;
+    const int rings = 14;
+    const int sectors = 16;
+    const float radius = 0.5f;
+    Vec3 white = {1.0f, 1.0f, 1.0f};
+
+    for (int r = 0; r < rings; ++r) {
+        float phi1 = (float)r / (float)rings * PI;
+        float phi2 = (float)(r + 1) / (float)rings * PI;
+
+        float y1 = std::cos(phi1) * radius;
+        float y2 = std::cos(phi2) * radius;
+        float r1 = std::sin(phi1) * radius;
+        float r2 = std::sin(phi2) * radius;
+
+        for (int s = 0; s < sectors; ++s) {
+            float theta1 = (float)s / (float)sectors * 2.0f * PI;
+            float theta2 = (float)(s + 1) / (float)sectors * 2.0f * PI;
+
+            Vec3 p1 = {r1 * std::cos(theta1), y1, r1 * std::sin(theta1)};
+            Vec3 p2 = {r1 * std::cos(theta2), y1, r1 * std::sin(theta2)};
+            Vec3 p3 = {r2 * std::cos(theta2), y2, r2 * std::sin(theta2)};
+            Vec3 p4 = {r2 * std::cos(theta1), y2, r2 * std::sin(theta1)};
+
+            Vec3 n1 = p1.Normalized();
+            Vec3 n2 = p2.Normalized();
+            Vec3 n3 = p3.Normalized();
+            Vec3 n4 = p4.Normalized();
+
+            Vec3 t1 = {-std::sin(theta1), 0.0f, std::cos(theta1)};
+            Vec3 t2 = {-std::sin(theta2), 0.0f, std::cos(theta2)};
+
+            float u1 = (float)s / (float)sectors;
+            float u2 = (float)(s + 1) / (float)sectors;
+            float v1 = (float)r / (float)rings;
+            float v2 = (float)(r + 1) / (float)rings;
+
+            vertices.push_back({p1, n1, white, {u1, v1}, t1});
+            vertices.push_back({p4, n4, white, {u1, v2}, t1});
+            vertices.push_back({p3, n3, white, {u2, v2}, t2});
+
+            vertices.push_back({p1, n1, white, {u1, v1}, t1});
+            vertices.push_back({p3, n3, white, {u2, v2}, t2});
+            vertices.push_back({p2, n2, white, {u2, v1}, t2});
+        }
+    }
+
+    m_SphereVertexCount = (unsigned int)vertices.size();
+
+    glGenVertexArrays(1, &m_SphereVAO);
+    glGenBuffers(1, &m_SphereVBO);
+    glBindVertexArray(m_SphereVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_SphereVBO);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(CharVertex), vertices.data(), GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Position));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Normal));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Color));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, TexCoord));
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Tangent));
+    glBindVertexArray(0);
+}
+
+void CharacterModel::BuildBeveledBoxMesh() {
+    std::vector<CharVertex> vertices;
+    Vec3 white = {1.0f, 1.0f, 1.0f};
+
+    auto addQuad = [&](Vec3 p1, Vec3 p2, Vec3 p3, Vec3 p4, Vec3 n, Vec3 tan) {
+        vertices.push_back({p1, n, white, {0.0f, 0.0f}, tan});
+        vertices.push_back({p2, n, white, {1.0f, 0.0f}, tan});
+        vertices.push_back({p3, n, white, {1.0f, 1.0f}, tan});
+        vertices.push_back({p1, n, white, {0.0f, 0.0f}, tan});
+        vertices.push_back({p3, n, white, {1.0f, 1.0f}, tan});
+        vertices.push_back({p4, n, white, {0.0f, 1.0f}, tan});
+    };
+
+    // Standard Unit Cube [-0.5, 0.5]
+    addQuad({-0.5f, -0.5f,  0.5f}, { 0.5f, -0.5f,  0.5f}, { 0.5f,  0.5f,  0.5f}, {-0.5f,  0.5f,  0.5f}, {0, 0, 1}, {1, 0, 0});
+    addQuad({ 0.5f, -0.5f, -0.5f}, {-0.5f, -0.5f, -0.5f}, {-0.5f,  0.5f, -0.5f}, { 0.5f,  0.5f, -0.5f}, {0, 0, -1}, {-1, 0, 0});
+    addQuad({-0.5f,  0.5f,  0.5f}, { 0.5f,  0.5f,  0.5f}, { 0.5f,  0.5f, -0.5f}, {-0.5f,  0.5f, -0.5f}, {0, 1, 0}, {1, 0, 0});
+    addQuad({-0.5f, -0.5f, -0.5f}, { 0.5f, -0.5f, -0.5f}, { 0.5f, -0.5f,  0.5f}, {-0.5f, -0.5f,  0.5f}, {0, -1, 0}, {1, 0, 0});
+    addQuad({ 0.5f, -0.5f,  0.5f}, { 0.5f, -0.5f, -0.5f}, { 0.5f,  0.5f, -0.5f}, { 0.5f,  0.5f,  0.5f}, {1, 0, 0}, {0, 0, -1});
+    addQuad({-0.5f, -0.5f, -0.5f}, {-0.5f, -0.5f,  0.5f}, {-0.5f,  0.5f,  0.5f}, {-0.5f,  0.5f, -0.5f}, {-1, 0, 0}, {0, 0, 1});
+
+    m_BoxVertexCount = (unsigned int)vertices.size();
+
+    glGenVertexArrays(1, &m_BoxVAO);
+    glGenBuffers(1, &m_BoxVBO);
+    glBindVertexArray(m_BoxVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_BoxVBO);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(CharVertex), vertices.data(), GL_STATIC_DRAW);
+
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Position));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Normal));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Color));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, TexCoord));
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(CharVertex), (void*)offsetof(CharVertex, Tangent));
+    glBindVertexArray(0);
+}
+
+void CharacterModel::BuildMannequinMeshes() {
+    BuildSmoothCylinderMesh();
+    BuildSmoothSphereMesh();
+    BuildBeveledBoxMesh();
+}
+
 bool CharacterModel::Initialize() {
-    BuildMesh();
-    std::cout << "[HELA OK] Next-Gen Skeletal Character Rig & Two-Bone Foot IK Initialized!" << std::endl;
+    BuildMannequinMeshes();
+    m_CurrentPose = MoCapPose::Identity();
+    std::cout << "[HELA OK] Realistic Mannequin & MoCap Animation Engine Initialized! (Cylinders: "
+              << m_CylinderVertexCount << ", Spheres: " << m_SphereVertexCount << ")" << std::endl;
     return true;
 }
 
+// =============================================================================
+// Biomechanically Authentic MoCap Keyframe Sampling Curves
+// =============================================================================
+MoCapPose CharacterModel::SampleMoCapIdle(float time) const noexcept {
+    MoCapPose pose = MoCapPose::Identity();
+
+    // 1. Respiration Cycle (Breathing rate ~ 0.32 Hz, period ~ 3.1s)
+    float breathe = std::sin(time * 2.05f);
+    float chestPitch = breathe * -0.018f; // Chest subtly rises and tilts back
+    float spinePitch = breathe * 0.008f;
+
+    // 2. Continuous Biomechanical Weight Shift (Period ~ 4.8s)
+    float sway = std::sin(time * 1.30f);
+    float swayX = sway * 0.022f;          // Lateral center-of-mass sway (2.2 cm)
+    float swayRoll = sway * 0.032f;       // Pelvis frontal tilt (Trendelenburg response)
+    float swayYaw = std::cos(time * 1.30f) * 0.020f; // Subtle pelvic micro-turn
+
+    pose.RootOffset = {swayX, std::abs(breathe) * 0.006f, 0.0f};
+    pose.RootRot    = Quat::FromEuler(0.0f, swayYaw, swayRoll);
+    pose.SpineRot   = Quat::FromEuler(spinePitch, -swayYaw * 0.5f, -swayRoll * 0.85f);
+    pose.ChestRot   = Quat::FromEuler(chestPitch, -swayYaw * 0.5f, -swayRoll * 0.15f);
+    pose.HeadRot    = Quat::FromEuler(-chestPitch * 0.7f, 0.0f, -swayRoll * 0.1f);
+
+    // 3. Natural Human Arm Resting Hang
+    // Shoulder clavicles rest slightly forward; elbows flexed ~14 degrees; forearms relaxed
+    pose.LeftClavicle  = Quat::FromEuler(0.02f, 0.0f, -0.04f);
+    pose.LeftArm       = Quat::FromEuler(-0.06f, 0.04f, 0.08f + breathe * 0.012f);
+    pose.LeftForearm   = Quat::FromEuler(0.24f, 0.0f, 0.0f);
+    pose.LeftHand      = Quat::FromEuler(0.05f, 0.0f, 0.0f);
+
+    pose.RightClavicle = Quat::FromEuler(0.02f, 0.0f, 0.04f);
+    pose.RightArm      = Quat::FromEuler(-0.06f, -0.04f, -0.08f - breathe * 0.012f);
+    pose.RightForearm  = Quat::FromEuler(0.24f, 0.0f, 0.0f);
+    pose.RightHand     = Quat::FromEuler(0.05f, 0.0f, 0.0f);
+
+    // 4. Relaxed Standing Leg Micro-Flexion on Unloaded Leg
+    float leftKneeFlex  = (sway > 0.0f) ? 0.04f : 0.08f;
+    float rightKneeFlex = (sway > 0.0f) ? 0.08f : 0.04f;
+
+    pose.LeftHip    = Quat::FromEuler(0.02f, 0.0f, -swayRoll * 0.6f);
+    pose.LeftKnee   = Quat::FromEuler(leftKneeFlex, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(-leftKneeFlex * 0.5f, 0.0f, 0.0f);
+
+    pose.RightHip   = Quat::FromEuler(0.02f, 0.0f, -swayRoll * 0.6f);
+    pose.RightKnee  = Quat::FromEuler(rightKneeFlex, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(-rightKneeFlex * 0.5f, 0.0f, 0.0f);
+
+    return pose;
+}
+
+MoCapPose CharacterModel::SampleMoCapWalk(float phase) const noexcept {
+    MoCapPose pose = MoCapPose::Identity();
+
+    // 8-Phase Human Gait Biomechanics:
+    // Vertical bouncing: double oscillation per stride
+    float vertBounce = -std::cos(2.0f * phase) * 0.032f;
+    // Lateral pelvic shift toward stance foot
+    float latShift = std::sin(phase) * 0.024f;
+    // Pelvic transverse rotation (yaw) and frontal tilt (roll)
+    float pelvisYaw = std::sin(phase) * 0.075f;
+    float pelvisRoll = std::sin(phase) * 0.045f;
+    float forwardLean = 0.06f;
+
+    pose.RootOffset = {latShift, vertBounce, 0.0f};
+    pose.RootRot    = Quat::FromEuler(forwardLean, pelvisYaw, pelvisRoll);
+
+    // Thorax & Spine counter-twist for angular momentum conservation
+    pose.SpineRot   = Quat::FromEuler(0.01f, -pelvisYaw * 0.65f, -pelvisRoll * 0.70f);
+    pose.ChestRot   = Quat::FromEuler(0.01f, -pelvisYaw * 0.45f, -pelvisRoll * 0.30f);
+    pose.HeadRot    = Quat::FromEuler(-forwardLean * 0.4f, 0.0f, 0.0f);
+
+    // Leg Kinetics:
+    // Right Leg (sin phase)
+    float sinR = std::sin(phase);
+    float cosR = std::cos(phase);
+    float hipPitchR = sinR * 0.46f; // Swing forward vs trail backward
+    // Knee flexes during swing to clear ground (when hip is moving forward)
+    float kneeFlexR = (sinR < 0.0f) ? std::abs(sinR) * 0.75f + 0.12f : 0.08f + std::abs(cosR) * 0.08f;
+    // Ankle dorsiflexion on heel strike, plantarflexion on push-off
+    float anklePitchR = -sinR * 0.22f;
+
+    // Left Leg (180 deg opposite)
+    float sinL = -sinR;
+    float cosL = -cosR;
+    float hipPitchL = sinL * 0.46f;
+    float kneeFlexL = (sinL < 0.0f) ? std::abs(sinL) * 0.75f + 0.12f : 0.08f + std::abs(cosL) * 0.08f;
+    float anklePitchL = -sinL * 0.22f;
+
+    pose.RightHip   = Quat::FromEuler(hipPitchR, 0.0f, 0.0f);
+    pose.RightKnee  = Quat::FromEuler(kneeFlexR, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(anklePitchR, 0.0f, 0.0f);
+
+    pose.LeftHip    = Quat::FromEuler(hipPitchL, 0.0f, 0.0f);
+    pose.LeftKnee   = Quat::FromEuler(kneeFlexL, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(anklePitchL, 0.0f, 0.0f);
+
+    // Arm Counter-Swings:
+    // Left arm moves forward with Right leg
+    float armPitchL = sinR * 0.40f;
+    float elbowL = (sinR > 0.0f) ? 0.38f + sinR * 0.25f : 0.22f;
+    pose.LeftArm     = Quat::FromEuler(armPitchL, 0.0f, 0.06f);
+    pose.LeftForearm = Quat::FromEuler(elbowL, 0.0f, 0.0f);
+    pose.LeftHand    = Quat::FromEuler(0.08f, 0.0f, 0.0f);
+
+    // Right arm moves forward with Left leg
+    float armPitchR = -sinR * 0.40f;
+    float elbowR = (-sinR > 0.0f) ? 0.38f - sinR * 0.25f : 0.22f;
+    pose.RightArm     = Quat::FromEuler(armPitchR, 0.0f, -0.06f);
+    pose.RightForearm = Quat::FromEuler(elbowR, 0.0f, 0.0f);
+    pose.RightHand    = Quat::FromEuler(0.08f, 0.0f, 0.0f);
+
+    return pose;
+}
+
+MoCapPose CharacterModel::SampleMoCapSprint(float phase) const noexcept {
+    MoCapPose pose = MoCapPose::Identity();
+
+    float sinR = std::sin(phase);
+    float cosR = std::cos(phase);
+
+    // Athletic Run Kinetics:
+    // Aggressive forward lean (16 degrees)
+    float forwardLean = 0.28f;
+    // High vertical ballistic oscillation
+    float vertBounce = -std::cos(2.0f * phase) * 0.055f;
+    float latShift = std::sin(phase) * 0.035f;
+    float pelvisYaw = std::sin(phase) * 0.13f;
+
+    pose.RootOffset = {latShift, vertBounce, 0.0f};
+    pose.RootRot    = Quat::FromEuler(forwardLean, pelvisYaw, std::sin(phase) * 0.06f);
+    pose.SpineRot   = Quat::FromEuler(0.02f, -pelvisYaw * 0.70f, 0.0f);
+    pose.ChestRot   = Quat::FromEuler(0.02f, -pelvisYaw * 0.50f, 0.0f);
+    pose.HeadRot    = Quat::FromEuler(-forwardLean * 0.6f, 0.0f, 0.0f);
+
+    // Powerful Hip Drive & High Heel Recovery
+    float hipPitchR = sinR * 0.88f;
+    float kneeFlexR = (sinR < 0.0f) ? std::abs(sinR) * 1.55f + 0.20f : 0.15f + std::abs(cosR) * 0.22f;
+    float anklePitchR = -sinR * 0.35f;
+
+    float sinL = -sinR;
+    float cosL = -cosR;
+    float hipPitchL = sinL * 0.88f;
+    float kneeFlexL = (sinL < 0.0f) ? std::abs(sinL) * 1.55f + 0.20f : 0.15f + std::abs(cosL) * 0.22f;
+    float anklePitchL = -sinL * 0.35f;
+
+    pose.RightHip   = Quat::FromEuler(hipPitchR, 0.0f, 0.0f);
+    pose.RightKnee  = Quat::FromEuler(kneeFlexR, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(anklePitchR, 0.0f, 0.0f);
+
+    pose.LeftHip    = Quat::FromEuler(hipPitchL, 0.0f, 0.0f);
+    pose.LeftKnee   = Quat::FromEuler(kneeFlexL, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(anklePitchL, 0.0f, 0.0f);
+
+    // Sprint Arm Pump (Elbows locked at ~88 deg, shoulders drive violently)
+    float armPitchL = sinR * 0.75f;
+    pose.LeftArm     = Quat::FromEuler(armPitchL, 0.0f, 0.12f);
+    pose.LeftForearm = Quat::FromEuler(1.50f, 0.0f, 0.0f);
+    pose.LeftHand    = Quat::FromEuler(0.12f, 0.0f, 0.0f);
+
+    float armPitchR = -sinR * 0.75f;
+    pose.RightArm     = Quat::FromEuler(armPitchR, 0.0f, -0.12f);
+    pose.RightForearm = Quat::FromEuler(1.50f, 0.0f, 0.0f);
+    pose.RightHand    = Quat::FromEuler(0.12f, 0.0f, 0.0f);
+
+    return pose;
+}
+
+MoCapPose CharacterModel::SampleMoCapJump(float airWeight) const noexcept {
+    MoCapPose pose = MoCapPose::Identity();
+
+    // Airborne Ballistics Pose
+    pose.RootOffset = {0.0f, 0.04f, 0.0f};
+    pose.RootRot    = Quat::FromEuler(0.15f, 0.0f, 0.0f);
+    pose.SpineRot   = Quat::FromEuler(-0.05f, 0.0f, 0.0f);
+    pose.ChestRot   = Quat::FromEuler(-0.05f, 0.0f, 0.0f);
+    pose.HeadRot    = Quat::FromEuler(-0.10f, 0.0f, 0.0f);
+
+    // Legs tucked up in mid-air
+    pose.LeftHip    = Quat::FromEuler(0.35f, 0.0f, -0.05f);
+    pose.LeftKnee   = Quat::FromEuler(0.75f, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(-0.35f, 0.0f, 0.0f);
+
+    pose.RightHip   = Quat::FromEuler(0.20f, 0.0f, 0.05f);
+    pose.RightKnee  = Quat::FromEuler(0.65f, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(-0.30f, 0.0f, 0.0f);
+
+    // Arms flared outwards for aerial balance
+    pose.LeftArm     = Quat::FromEuler(-0.25f, 0.15f, 0.55f);
+    pose.LeftForearm = Quat::FromEuler(0.45f, 0.0f, 0.0f);
+    pose.RightArm    = Quat::FromEuler(-0.25f, -0.15f, -0.55f);
+    pose.RightForearm= Quat::FromEuler(0.45f, 0.0f, 0.0f);
+
+    return pose;
+}
+
+MoCapPose CharacterModel::SampleMoCapCast(float recoil, const Camera3D& camera) const noexcept {
+    MoCapPose pose = MoCapPose::Identity();
+
+    // Grounded combat stance with right arm targeting
+    float castPitch = ToRadians(-camera.GetPitch() * 0.85f);
+
+    pose.RootOffset = {0.0f, -0.045f, 0.0f}; // Lower center of gravity
+    pose.RootRot    = Quat::FromEuler(0.08f, 0.22f, 0.0f); // Torso angled into stance
+    pose.SpineRot   = Quat::FromEuler(0.04f, 0.12f, 0.0f);
+    pose.ChestRot   = Quat::FromEuler(0.02f, 0.10f, 0.0f);
+    pose.HeadRot    = Quat::FromEuler(0.0f, -0.32f, 0.0f); // Head locked forward on crosshair
+
+    // Wide braced leg stance
+    pose.LeftHip    = Quat::FromEuler(0.12f, 0.0f, -0.14f);
+    pose.LeftKnee   = Quat::FromEuler(0.24f, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(-0.15f, 0.0f, 0.0f);
+
+    pose.RightHip   = Quat::FromEuler(-0.18f, 0.0f, 0.14f);
+    pose.RightKnee  = Quat::FromEuler(0.32f, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(-0.18f, 0.0f, 0.0f);
+
+    // Left arm in martial fencing balance guard
+    pose.LeftArm     = Quat::FromEuler(-0.15f, 0.25f, 0.65f);
+    pose.LeftForearm = Quat::FromEuler(1.15f, 0.0f, 0.0f);
+    pose.LeftHand    = Quat::FromEuler(0.20f, 0.0f, 0.0f);
+
+    // Right Arm raises into precise arcane targeting conduit aim!
+    float recoilKick = recoil * 0.45f;
+    pose.RightArm     = Quat::FromEuler(castPitch - 0.85f + recoilKick, -0.18f, -0.12f);
+    pose.RightForearm = Quat::FromEuler(0.25f + recoilKick * 0.5f, 0.0f, 0.0f);
+    pose.RightHand    = Quat::FromEuler(0.15f, 0.0f, 0.0f);
+
+    return pose;
+}
+
+// =============================================================================
+// Update Loop & MoCap State Machine Blending
+// =============================================================================
 void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spellRecoil, SpellElement activeElement) {
     m_ActiveElement = activeElement;
     m_CastRecoil = spellRecoil;
@@ -148,16 +582,28 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     else if (isMoving)          m_CurrentState = HeroAnimState::Walk;
     else                        m_CurrentState = HeroAnimState::Idle;
 
-    // Animation Cadence & Idle Breathing
+    // Animation Cadence & Timers
     m_IdleTimer += deltaTime;
     if (isMoving && isGrounded) {
         float cadence = std::lerp(9.8f, 15.2f, m_SprintWeight);
         m_StrideTimer += deltaTime * cadence;
     } else {
-        // Return stride gently to rest position
-        float targetStride = std::round(m_StrideTimer / (2.0f * 3.14159f)) * (2.0f * 3.14159f);
+        float targetStride = std::round(m_StrideTimer / (2.0f * PI)) * (2.0f * PI);
         m_StrideTimer += (targetStride - m_StrideTimer) * std::min(deltaTime * 8.0f, 1.0f);
     }
+
+    // Sample MoCap Poses
+    MoCapPose idlePose   = SampleMoCapIdle(m_IdleTimer);
+    MoCapPose walkPose   = SampleMoCapWalk(m_StrideTimer);
+    MoCapPose sprintPose = SampleMoCapSprint(m_StrideTimer);
+    MoCapPose jumpPose   = SampleMoCapJump(m_JumpWeight);
+    MoCapPose castPose   = SampleMoCapCast(m_CastRecoil, camera);
+
+    // Multi-Layer Slerp Pose Blending
+    MoCapPose locPose = MoCapPose::Slerp(idlePose, walkPose, m_WalkWeight);
+    locPose = MoCapPose::Slerp(locPose, sprintPose, m_SprintWeight);
+    locPose = MoCapPose::Slerp(locPose, jumpPose, m_JumpWeight);
+    m_CurrentPose = MoCapPose::Slerp(locPose, castPose, m_CastWeight);
 
     // Procedural Foot IK Raycasts for Ground Adaptation
     if (m_EnableFootIK) {
@@ -195,300 +641,330 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     m_CapeLowAngle += (m_CapeMidAngle * 1.35f + windRipple * 1.4f - m_CapeLowAngle) * std::min(deltaTime * 9.0f, 1.0f);
 }
 
+// =============================================================================
+// Helper for Drawing Anatomical Mannequin Limbs & Sockets
+// =============================================================================
+void CharacterModel::DrawLimb(const Mat4& transform, const Vec3& scale, int locModel,
+                             int locMetallic, int locRoughness, int locAO, int locEmissive,
+                             float metal, float rough, float ao, float emissive, bool isSphere) {
+    if (locMetallic >= 0)  glUniform1f(locMetallic, metal);
+    if (locRoughness >= 0) glUniform1f(locRoughness, rough);
+    if (locAO >= 0)        glUniform1f(locAO, ao);
+    if (locEmissive >= 0)  glUniform1f(locEmissive, emissive);
+
+    Mat4 m = transform * Mat4::Scale(scale);
+    glUniformMatrix4fv(locModel, 1, GL_FALSE, m.Data());
+
+    if (isSphere) {
+        glBindVertexArray(m_SphereVAO);
+        glDrawArrays(GL_TRIANGLES, 0, m_SphereVertexCount);
+    } else {
+        glBindVertexArray(m_CylinderVAO);
+        glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
+    }
+}
+
+// =============================================================================
+// Render Function: Sleek Unreal Engine 5 Style Anatomical Mannequin
+// =============================================================================
 void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                             int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera) {
     if (!camera.IsThirdPerson() || camera.IsFlyMode()) {
-        return; // Spectator / FPS mode: hide mesh to prevent camera clipping
+        return; // Spectator / FPS mode
     }
 
     Vec3 playerPos = camera.GetPlayerPosition();
     float yaw = camera.GetYaw();
 
-    // Procedural Animation Kinematics
-    float breathe = std::sin(m_IdleTimer * 2.2f) * 0.016f;
-    float verticalBounce = (m_WalkWeight > 0.01f) ?
-                           std::abs(std::sin(m_StrideTimer)) * std::lerp(0.042f, 0.075f, m_SprintWeight) * m_WalkWeight :
-                           breathe;
-
-    float forwardLean = std::lerp(0.0f, std::lerp(0.08f, 0.22f, m_SprintWeight), m_WalkWeight);
-    if (m_JumpWeight > 0.1f) forwardLean = std::lerp(forwardLean, 0.12f, m_JumpWeight);
+    if (locUseTriplanar >= 0) glUniform1f(locUseTriplanar, 0.0f);
 
     // Dynamic crouching when absorbing foot height differences
     float avgIKOffset = (m_LeftFootIKOffset + m_RightFootIKOffset) * 0.5f;
     float crouchShift = std::clamp(avgIKOffset * 0.35f, -0.15f, 0.15f);
 
-    // Player Root Coordinate Frame (Facing Camera Look Yaw)
-    Mat4 root = Mat4::Translation({playerPos.x, playerPos.y + verticalBounce + crouchShift, playerPos.z}) *
-                Mat4::RotateY(ToRadians(-yaw - 90.0f)) *
-                Mat4::RotateX(forwardLean);
-
-    glBindVertexArray(m_CubeVAO);
-
-    auto setPBR = [&](float metal, float rough, float ao, float emissive) {
-        if (locMetallic >= 0) glUniform1f(locMetallic, metal);
-        if (locRoughness >= 0) glUniform1f(locRoughness, rough);
-        if (locAO >= 0) glUniform1f(locAO, ao);
-        if (locEmissive >= 0) glUniform1f(locEmissive, emissive);
-        if (locUseTriplanar >= 0) glUniform1f(locUseTriplanar, 0.0f);
+    // Player Root Coordinate Frame (Facing Camera Look Yaw + MoCap Root Offset)
+    Vec3 rootPos = {
+        playerPos.x + m_CurrentPose.RootOffset.x,
+        playerPos.y + m_CurrentPose.RootOffset.y + crouchShift,
+        playerPos.z + m_CurrentPose.RootOffset.z
     };
 
-    // -------------------------------------------------------------------------
-    // 1. Torso / Breastplate Cuirass (Articulated Segmented Armor Plate)
-    // -------------------------------------------------------------------------
-    setPBR(0.88f, 0.28f, 1.0f, 0.0f);
-    {
-        // Central Breastplate
-        Mat4 chest = root * Mat4::Translation({0.0f, 1.25f, 0.0f}) * Mat4::Scale({0.48f, 0.44f, 0.28f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, chest.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    Mat4 root = Mat4::Translation(rootPos) *
+                Mat4::RotateY(ToRadians(-yaw - 90.0f)) *
+                m_CurrentPose.RootRot.ToMat4();
 
-        // Gold Trim Collar & Gorget
-        setPBR(0.96f, 0.20f, 1.0f, 0.0f);
-        Mat4 gorget = root * Mat4::Translation({0.0f, 1.48f, 0.02f}) * Mat4::Scale({0.36f, 0.08f, 0.24f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, gorget.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    // Material Styling Constants:
+    // 1. Sleek Platinum White / Satin Armor Plates (UE5 Mannequin Style)
+    const float shellMetal = 0.22f, shellRough = 0.32f;
+    // 2. Dark Slate Carbon-Fiber Joints & Undersuit
+    const float jointMetal = 0.88f, jointRough = 0.20f;
+    // 3. Glowing Cyan Cyber Visor & Accents
+    const float neonEmissive = 4.5f;
+
+    // -------------------------------------------------------------------------
+    // 1. Pelvis Core & Hip Ball Joints
+    // -------------------------------------------------------------------------
+    Mat4 pelvisMat = root * Mat4::Translation({0.0f, 0.96f, 0.0f});
+    // Hip Core Shell
+    DrawLimb(pelvisMat, {0.34f, 0.16f, 0.22f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, true);
+    // Dark Central Belt Ring
+    DrawLimb(pelvisMat, {0.35f, 0.06f, 0.23f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, false);
+
+    // -------------------------------------------------------------------------
+    // 2. Lumbar Spine & Segmented Abdominal Core
+    // -------------------------------------------------------------------------
+    Mat4 spineMat = pelvisMat * Mat4::Translation({0.0f, 0.12f, 0.0f}) * m_CurrentPose.SpineRot.ToMat4();
+    // Segmented Vertebrae Disc 1
+    DrawLimb(spineMat * Mat4::Translation({0.0f, 0.04f, 0.0f}), {0.24f, 0.06f, 0.18f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive, jointMetal, jointRough, 1.0f, 0.0f, false);
+    // Segmented Vertebrae Disc 2
+    DrawLimb(spineMat * Mat4::Translation({0.0f, 0.11f, 0.0f}), {0.26f, 0.06f, 0.19f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive, jointMetal, jointRough, 1.0f, 0.0f, false);
+
+    // -------------------------------------------------------------------------
+    // 3. Thoracic Ribcage & Sculpted Pectoral Cuirass
+    // -------------------------------------------------------------------------
+    Mat4 chestMat = spineMat * Mat4::Translation({0.0f, 0.16f, 0.0f}) * m_CurrentPose.ChestRot.ToMat4();
+    // Anatomical Pectoral/Chest Plate (White Satin Shell)
+    DrawLimb(chestMat * Mat4::Translation({0.0f, 0.10f, 0.01f}), {0.42f, 0.28f, 0.24f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive, shellMetal, shellRough, 1.0f, 0.0f, true);
+    // Dark Spinal Column Flange (Back Armor)
+    DrawLimb(chestMat * Mat4::Translation({0.0f, 0.10f, -0.09f}), {0.12f, 0.26f, 0.08f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive, jointMetal, jointRough, 1.0f, 0.0f, false);
+    // Cyan Ribcage Accent Line
+    DrawLimb(chestMat * Mat4::Translation({0.0f, 0.08f, 0.11f}), {0.14f, 0.025f, 0.04f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive, 0.05f, 0.10f, 1.0f, neonEmissive, false);
+
+    // -------------------------------------------------------------------------
+    // 4. Cervical Neck & Sculpted Aerodynamic Helmet Dome
+    // -------------------------------------------------------------------------
+    Mat4 neckMat = chestMat * Mat4::Translation({0.0f, 0.26f, 0.01f});
+    // Dark Neck Cylinder
+    DrawLimb(neckMat, {0.13f, 0.09f, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, false);
+
+    // Head / Cyber Helmet with Pitch stabilization
+    float pitchClamp = std::clamp(camera.GetPitch() * 0.45f, -30.0f, 30.0f);
+    Mat4 headMat = neckMat * Mat4::Translation({0.0f, 0.14f, 0.01f}) *
+                   m_CurrentPose.HeadRot.ToMat4() *
+                   Mat4::RotateX(ToRadians(pitchClamp));
+
+    // Cranial Dome (Smooth White Satin Sphere)
+    DrawLimb(headMat, {0.24f, 0.26f, 0.25f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, true);
+    // Tapered Jawline Plating
+    DrawLimb(headMat * Mat4::Translation({0.0f, -0.07f, 0.02f}), {0.18f, 0.12f, 0.18f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive, shellMetal, shellRough, 1.0f, 0.0f, true);
+    // Sleek Cyan Visor Slot (High Dynamic Range Emissive Neon!)
+    DrawLimb(headMat * Mat4::Translation({0.0f, 0.02f, 0.125f}), {0.17f, 0.038f, 0.04f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive, 0.05f, 0.10f, 1.0f, neonEmissive * 1.2f, false);
+
+    // -------------------------------------------------------------------------
+    // 5. Left Arm Articulation (Shoulder Ball -> Bicep -> Elbow -> Forearm -> Hand)
+    // -------------------------------------------------------------------------
+    Mat4 clavicleL = chestMat * Mat4::Translation({-0.18f, 0.22f, 0.0f}) * m_CurrentPose.LeftClavicle.ToMat4();
+    // Shoulder Ball Joint
+    DrawLimb(clavicleL, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    Mat4 shoulderL = clavicleL * Mat4::Translation({-0.08f, -0.04f, 0.0f}) * m_CurrentPose.LeftArm.ToMat4();
+    // White Deltoid Cap
+    DrawLimb(shoulderL, {0.15f, 0.15f, 0.15f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, true);
+    // Contoured Bicep/Upper Arm (Tapered Smooth Cylinder)
+    Mat4 upperArmL = shoulderL * Mat4::Translation({0.0f, -0.13f, 0.0f});
+    DrawLimb(upperArmL, {0.11f, 0.22f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, false);
+
+    // Elbow Mechanical Knuckle
+    Mat4 elbowL = shoulderL * Mat4::Translation({0.0f, -0.25f, 0.0f}) * m_CurrentPose.LeftForearm.ToMat4();
+    DrawLimb(elbowL, {0.09f, 0.09f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    // Sculpted Forearm
+    Mat4 foreArmL = elbowL * Mat4::Translation({0.0f, -0.13f, 0.0f});
+    DrawLimb(foreArmL, {0.095f, 0.22f, 0.095f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, false);
+
+    // Left Gauntlet / Hand
+    Mat4 handL = elbowL * Mat4::Translation({0.0f, -0.26f, 0.0f}) * m_CurrentPose.LeftHand.ToMat4();
+    DrawLimb(handL, {0.075f, 0.10f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    // -------------------------------------------------------------------------
+    // 6. Right Arm Articulation (Walk Swing + Arcane Spell Conduit Stance)
+    // -------------------------------------------------------------------------
+    Mat4 clavicleR = chestMat * Mat4::Translation({ 0.18f, 0.22f, 0.0f}) * m_CurrentPose.RightClavicle.ToMat4();
+    DrawLimb(clavicleR, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    Mat4 shoulderR = clavicleR * Mat4::Translation({ 0.08f, -0.04f, 0.0f}) * m_CurrentPose.RightArm.ToMat4();
+    DrawLimb(shoulderR, {0.15f, 0.15f, 0.15f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, true);
+
+    Mat4 upperArmR = shoulderR * Mat4::Translation({0.0f, -0.13f, 0.0f});
+    DrawLimb(upperArmR, {0.11f, 0.22f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, false);
+
+    Mat4 elbowR = shoulderR * Mat4::Translation({0.0f, -0.25f, 0.0f}) * m_CurrentPose.RightForearm.ToMat4();
+    DrawLimb(elbowR, {0.09f, 0.09f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    Mat4 foreArmR = elbowR * Mat4::Translation({0.0f, -0.13f, 0.0f});
+    DrawLimb(foreArmR, {0.095f, 0.22f, 0.095f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, false);
+
+    // Right Gauntlet / Hand
+    Mat4 handR = elbowR * Mat4::Translation({0.0f, -0.26f, 0.0f}) * m_CurrentPose.RightHand.ToMat4();
+    DrawLimb(handR, {0.075f, 0.10f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    // Embedded Arcane Palm Conduit Focus Jewel (Glowing Element Matrix)
+    DrawLimb(handR * Mat4::Translation({0.0f, -0.035f, 0.042f}), {0.036f, 0.036f, 0.036f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive,
+             0.05f, 0.10f, 1.0f, 5.5f, true);
+
+    // -------------------------------------------------------------------------
+    // 7. Left Leg Articulation (Hip -> Thigh -> Patella -> Shin -> Ankle -> Boot)
+    // -------------------------------------------------------------------------
+    const float L1 = 0.44f;
+    const float L2 = 0.44f;
+
+    // Hip Ball Socket
+    Mat4 hipSocketL = pelvisMat * Mat4::Translation({-0.15f, -0.06f, 0.0f});
+    DrawLimb(hipSocketL, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    // Base MoCap Rotation + Two-Bone Foot IK Ground Correction
+    TwoBoneIKResult ikL = SolveTwoBoneIK(0.90f, m_LeftFootIKOffset, 0.0f, L1, L2);
+    Mat4 hipL = hipSocketL * m_CurrentPose.LeftHip.ToMat4();
+    if (m_EnableFootIK && ikL.Solved) {
+        hipL = hipL * Mat4::RotateX(ikL.HipPitch * 0.45f);
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Articulated Shoulder Pauldrons (Flanged Guards)
-    // -------------------------------------------------------------------------
-    setPBR(0.92f, 0.22f, 1.0f, 0.0f);
-    {
-        Mat4 pL = root * Mat4::Translation({-0.31f, 1.42f, 0.0f}) * Mat4::Scale({0.18f, 0.14f, 0.24f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, pL.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    // Contoured Athletic Thigh (White Shell Cylinder)
+    Mat4 thighL = hipL * Mat4::Translation({0.0f, -0.22f, 0.0f});
+    DrawLimb(thighL, {0.15f, L1, 0.15f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, false);
 
-        Mat4 pR = root * Mat4::Translation({ 0.31f, 1.42f, 0.0f}) * Mat4::Scale({0.18f, 0.14f, 0.24f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, pR.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    // Articulated Patella Kneecap Guard
+    Mat4 kneeL = hipL * Mat4::Translation({0.0f, -L1, 0.0f}) * m_CurrentPose.LeftKnee.ToMat4();
+    if (m_EnableFootIK && ikL.Solved) {
+        kneeL = kneeL * Mat4::RotateX(ikL.KneePitch * 0.45f);
+    }
+    // Dark Knee Hinge
+    DrawLimb(kneeL, {0.11f, 0.11f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+    // Patella Shield Plate
+    DrawLimb(kneeL * Mat4::Translation({0.0f, 0.01f, 0.06f}), {0.10f, 0.11f, 0.05f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, true);
+
+    // Sculpted Shin Greave & Calf
+    Mat4 shinL = kneeL * Mat4::Translation({0.0f, -0.22f, 0.0f});
+    DrawLimb(shinL, {0.12f, L2, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, false);
+
+    // Ankle Joint & Ergonomic Sabaton Boot
+    Mat4 ankleL = kneeL * Mat4::Translation({0.0f, -L2, 0.0f}) * m_CurrentPose.LeftAnkle.ToMat4();
+    if (m_EnableFootIK && ikL.Solved) {
+        ankleL = ankleL * Mat4::RotateX(ikL.FootPitch * 0.45f);
+    }
+    // Dark Ankle Joint
+    DrawLimb(ankleL, {0.10f, 0.08f, 0.10f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+    // Beveled Boot Sole & Upper (Plants flush with cobblestone or steps)
+    glBindVertexArray(m_BoxVAO);
+    if (locMetallic >= 0)  glUniform1f(locMetallic, shellMetal);
+    if (locRoughness >= 0) glUniform1f(locRoughness, shellRough);
+    if (locAO >= 0)        glUniform1f(locAO, 1.0f);
+    if (locEmissive >= 0)  glUniform1f(locEmissive, 0.0f);
+
+    Mat4 bootL = ankleL * Mat4::Translation({0.0f, -0.04f, 0.05f}) * Mat4::Scale({0.12f, 0.08f, 0.24f});
+    glUniformMatrix4fv(locModel, 1, GL_FALSE, bootL.Data());
+    glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
+
+    // -------------------------------------------------------------------------
+    // 8. Right Leg Articulation (Hip -> Thigh -> Patella -> Shin -> Ankle -> Boot)
+    // -------------------------------------------------------------------------
+    Mat4 hipSocketR = pelvisMat * Mat4::Translation({ 0.15f, -0.06f, 0.0f});
+    DrawLimb(hipSocketR, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    TwoBoneIKResult ikR = SolveTwoBoneIK(0.90f, m_RightFootIKOffset, 0.0f, L1, L2);
+    Mat4 hipR = hipSocketR * m_CurrentPose.RightHip.ToMat4();
+    if (m_EnableFootIK && ikR.Solved) {
+        hipR = hipR * Mat4::RotateX(ikR.HipPitch * 0.45f);
     }
 
-    // -------------------------------------------------------------------------
-    // 3. Pelvis & War Belt
-    // -------------------------------------------------------------------------
-    setPBR(0.75f, 0.42f, 1.0f, 0.0f);
-    {
-        Mat4 belt = root * Mat4::Translation({0.0f, 0.98f, 0.0f}) * Mat4::Scale({0.42f, 0.16f, 0.25f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, belt.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    Mat4 thighR = hipR * Mat4::Translation({0.0f, -0.22f, 0.0f});
+    DrawLimb(thighR, {0.15f, L1, 0.15f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, false);
+
+    Mat4 kneeR = hipR * Mat4::Translation({0.0f, -L1, 0.0f}) * m_CurrentPose.RightKnee.ToMat4();
+    if (m_EnableFootIK && ikR.Solved) {
+        kneeR = kneeR * Mat4::RotateX(ikR.KneePitch * 0.45f);
     }
+    DrawLimb(kneeR, {0.11f, 0.11f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+    DrawLimb(kneeR * Mat4::Translation({0.0f, 0.01f, 0.06f}), {0.10f, 0.11f, 0.05f},
+             locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, true);
 
-    // -------------------------------------------------------------------------
-    // 4. Head & Cyber-Ancient Helmet with Glowing Visor
-    // -------------------------------------------------------------------------
-    setPBR(0.90f, 0.26f, 1.0f, 0.0f);
-    {
-        float pitchClamp = std::clamp(camera.GetPitch() * 0.45f, -30.0f, 30.0f);
-        Mat4 head = root * Mat4::Translation({0.0f, 1.62f, 0.02f}) *
-                    Mat4::RotateX(ToRadians(pitchClamp)) *
-                    Mat4::Scale({0.26f, 0.28f, 0.28f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, head.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    Mat4 shinR = kneeR * Mat4::Translation({0.0f, -0.22f, 0.0f});
+    DrawLimb(shinR, {0.12f, L2, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             shellMetal, shellRough, 1.0f, 0.0f, false);
 
-        // Visor Slot - Intense HDR Cyan Emissive Glow!
-        setPBR(0.05f, 0.10f, 1.0f, 4.8f);
-        Mat4 visor = root * Mat4::Translation({0.0f, 1.62f, 0.02f}) *
-                     Mat4::RotateX(ToRadians(pitchClamp)) *
-                     Mat4::Translation({0.0f, 0.02f, 0.145f}) *
-                     Mat4::Scale({0.20f, 0.055f, 0.02f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, visor.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    Mat4 ankleR = kneeR * Mat4::Translation({0.0f, -L2, 0.0f}) * m_CurrentPose.RightAnkle.ToMat4();
+    if (m_EnableFootIK && ikR.Solved) {
+        ankleR = ankleR * Mat4::RotateX(ikR.FootPitch * 0.45f);
     }
+    DrawLimb(ankleR, {0.10f, 0.08f, 0.10f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+             jointMetal, jointRough, 1.0f, 0.0f, true);
+
+    glBindVertexArray(m_BoxVAO);
+    if (locMetallic >= 0)  glUniform1f(locMetallic, shellMetal);
+    if (locRoughness >= 0) glUniform1f(locRoughness, shellRough);
+    if (locAO >= 0)        glUniform1f(locAO, 1.0f);
+    if (locEmissive >= 0)  glUniform1f(locEmissive, 0.0f);
+
+    Mat4 bootR = ankleR * Mat4::Translation({0.0f, -0.04f, 0.05f}) * Mat4::Scale({0.12f, 0.08f, 0.24f});
+    glUniformMatrix4fv(locModel, 1, GL_FALSE, bootR.Data());
+    glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
 
     // -------------------------------------------------------------------------
-    // 5. Left Arm Articulation (Natural Counter-Swing)
+    // 9. Dynamic Articulated Royal Cape (3 Chained Segments)
     // -------------------------------------------------------------------------
-    setPBR(0.85f, 0.35f, 1.0f, 0.0f);
-    {
-        float swingAngle = -std::sin(m_StrideTimer) * std::lerp(0.40f, 0.72f, m_SprintWeight) * m_WalkWeight;
-        if (m_JumpWeight > 0.1f) swingAngle = std::lerp(swingAngle, -0.35f, m_JumpWeight);
+    glBindVertexArray(m_BoxVAO);
+    if (locMetallic >= 0)  glUniform1f(locMetallic, 0.05f); // Rich crimson velvet
+    if (locRoughness >= 0) glUniform1f(locRoughness, 0.82f);
+    if (locAO >= 0)        glUniform1f(locAO, 1.0f);
+    if (locEmissive >= 0)  glUniform1f(locEmissive, 0.0f);
 
-        // Shoulder Pivot -> Upper Arm (Biceps)
-        Mat4 shoulderL = root * Mat4::Translation({-0.30f, 1.35f, 0.0f}) * Mat4::RotateX(swingAngle);
-        Mat4 upperArmL = shoulderL * Mat4::Translation({0.0f, -0.12f, 0.0f}) * Mat4::Scale({0.13f, 0.24f, 0.14f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, upperArmL.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    // Segment 1 (Upper Cape)
+    Mat4 capeTop = chestMat * Mat4::Translation({0.0f, 0.22f, -0.12f}) *
+                   Mat4::RotateX(0.12f + m_CapeMidAngle * 0.4f);
+    Mat4 c1 = capeTop * Mat4::Translation({0.0f, -0.15f, 0.0f}) * Mat4::Scale({0.44f, 0.30f, 0.024f});
+    glUniformMatrix4fv(locModel, 1, GL_FALSE, c1.Data());
+    glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
 
-        // Elbow Joint -> Forearm
-        float elbowFlex = std::lerp(0.20f, 0.65f, m_SprintWeight) * m_WalkWeight;
-        Mat4 elbowL = shoulderL * Mat4::Translation({0.0f, -0.24f, 0.0f}) * Mat4::RotateX(elbowFlex);
-        Mat4 foreArmL = elbowL * Mat4::Translation({0.0f, -0.12f, 0.0f}) * Mat4::Scale({0.12f, 0.24f, 0.13f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, foreArmL.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
+    // Segment 2 (Mid Cape)
+    Mat4 capeMid = capeTop * Mat4::Translation({0.0f, -0.30f, 0.0f}) *
+                   Mat4::RotateX(m_CapeMidAngle * 0.6f);
+    Mat4 c2 = capeMid * Mat4::Translation({0.0f, -0.16f, 0.0f}) * Mat4::Scale({0.48f, 0.32f, 0.022f});
+    glUniformMatrix4fv(locModel, 1, GL_FALSE, c2.Data());
+    glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
 
-        // Gauntlet Hand
-        Mat4 handL = elbowL * Mat4::Translation({0.0f, -0.26f, 0.0f}) * Mat4::Scale({0.10f, 0.08f, 0.12f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, handL.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-    }
-
-    // -------------------------------------------------------------------------
-    // 6. Right Arm Articulation (Walk Swing + Arcane Spell Conduit Cast Stance)
-    // -------------------------------------------------------------------------
-    setPBR(0.85f, 0.35f, 1.0f, 0.0f);
-    {
-        float swingAngleR = std::sin(m_StrideTimer) * std::lerp(0.40f, 0.72f, m_SprintWeight) * m_WalkWeight;
-        if (m_JumpWeight > 0.1f) swingAngleR = std::lerp(swingAngleR, 0.35f, m_JumpWeight);
-
-        // Aim pitch when casting spell
-        float castPitch = ToRadians(-camera.GetPitch() * 0.85f);
-        float armPitchR = std::lerp(swingAngleR, castPitch - 0.75f - m_CastRecoil * 0.45f, m_CastWeight);
-
-        Mat4 shoulderR = root * Mat4::Translation({ 0.30f, 1.35f, 0.0f}) * Mat4::RotateX(armPitchR);
-        Mat4 upperArmR = shoulderR * Mat4::Translation({0.0f, -0.12f, 0.0f}) * Mat4::Scale({0.13f, 0.24f, 0.14f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, upperArmR.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Forearm
-        float elbowFlexR = std::lerp(std::lerp(0.20f, 0.65f, m_SprintWeight) * m_WalkWeight, 0.30f, m_CastWeight);
-        Mat4 elbowR = shoulderR * Mat4::Translation({0.0f, -0.24f, 0.0f}) * Mat4::RotateX(elbowFlexR);
-        Mat4 foreArmR = elbowR * Mat4::Translation({0.0f, -0.12f, 0.0f}) * Mat4::Scale({0.12f, 0.24f, 0.13f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, foreArmR.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Gauntlet Hand
-        Mat4 handR = elbowR * Mat4::Translation({0.0f, -0.26f, 0.0f}) * Mat4::Scale({0.10f, 0.08f, 0.12f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, handR.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Arcane Conduit Palm Focus (Emissive Plasma Glow matching Active Element!)
-        if (m_CastWeight > 0.05f) {
-            float glowEmissive = 3.5f + m_CastRecoil * 6.0f;
-            setPBR(0.10f, 0.10f, 1.0f, glowEmissive);
-            Mat4 conduit = elbowR * Mat4::Translation({0.0f, -0.31f, 0.02f}) * Mat4::Scale({0.08f, 0.03f, 0.08f});
-            glUniformMatrix4fv(locModel, 1, GL_FALSE, conduit.Data());
-            glDrawArrays(GL_TRIANGLES, 0, 36);
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // 7. Left & Right Legs with Analytical Two-Bone Inverse Kinematics (IK)
-    // -------------------------------------------------------------------------
-    const float L1 = 0.44f; // Thigh length (meters)
-    const float L2 = 0.44f; // Calf / Shin length (meters)
-    const float hipY = 0.88f;
-
-    // Nominal foot cycle
-    float strideLen = std::lerp(0.30f, 0.52f, m_SprintWeight) * m_WalkWeight;
-    float stepLiftL = (m_WalkWeight > 0.01f) ? std::max(0.0f, std::cos(m_StrideTimer)) * std::lerp(0.08f, 0.14f, m_SprintWeight) : 0.0f;
-    float stepLiftR = (m_WalkWeight > 0.01f) ? std::max(0.0f, -std::cos(m_StrideTimer)) * std::lerp(0.08f, 0.14f, m_SprintWeight) : 0.0f;
-
-    float forwardZL = std::sin(m_StrideTimer) * strideLen;
-    float forwardZR = -std::sin(m_StrideTimer) * strideLen;
-
-    float footTargetYL = m_LeftFootIKOffset + stepLiftL;
-    float footTargetYR = m_RightFootIKOffset + stepLiftR;
-
-    if (m_JumpWeight > 0.1f) {
-        footTargetYL = std::lerp(footTargetYL, 0.18f, m_JumpWeight);
-        footTargetYR = std::lerp(footTargetYR, 0.14f, m_JumpWeight);
-        forwardZL = std::lerp(forwardZL, -0.10f, m_JumpWeight);
-        forwardZR = std::lerp(forwardZR, 0.12f, m_JumpWeight);
-    }
-
-    TwoBoneIKResult ikL = SolveTwoBoneIK(hipY, footTargetYL, forwardZL, L1, L2);
-    TwoBoneIKResult ikR = SolveTwoBoneIK(hipY, footTargetYR, forwardZR, L1, L2);
-
-    // Render Left Leg Rig
-    setPBR(0.78f, 0.38f, 1.0f, 0.0f);
-    {
-        // Hip Socket -> Thigh
-        Mat4 hipL = root * Mat4::Translation({-0.15f, hipY, 0.0f}) * Mat4::RotateX(ikL.HipPitch);
-        Mat4 thighL = hipL * Mat4::Translation({0.0f, -L1 * 0.5f, 0.0f}) * Mat4::Scale({0.16f, L1, 0.18f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, thighL.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Knee Joint & Pole Cop Armor Guard
-        setPBR(0.92f, 0.22f, 1.0f, 0.0f);
-        Mat4 kneeL = hipL * Mat4::Translation({0.0f, -L1, 0.0f}) * Mat4::RotateX(ikL.KneePitch);
-        Mat4 kneeCopL = kneeL * Mat4::Translation({0.0f, 0.0f, 0.06f}) * Mat4::Scale({0.14f, 0.10f, 0.08f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, kneeCopL.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Shin Greaves (Calf)
-        setPBR(0.80f, 0.35f, 1.0f, 0.0f);
-        Mat4 calfL = kneeL * Mat4::Translation({0.0f, -L2 * 0.5f, 0.0f}) * Mat4::Scale({0.14f, L2, 0.16f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, calfL.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Sabaton Armored Foot Plate (Conforms horizontally to ground!)
-        setPBR(0.86f, 0.30f, 1.0f, 0.0f);
-        Mat4 footL = kneeL * Mat4::Translation({0.0f, -L2, 0.0f}) *
-                     Mat4::RotateX(ikL.FootPitch) *
-                     Mat4::Translation({0.0f, 0.035f, 0.06f}) *
-                     Mat4::Scale({0.15f, 0.07f, 0.24f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, footL.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-    }
-
-    // Render Right Leg Rig
-    setPBR(0.78f, 0.38f, 1.0f, 0.0f);
-    {
-        // Hip Socket -> Thigh
-        Mat4 hipR = root * Mat4::Translation({ 0.15f, hipY, 0.0f}) * Mat4::RotateX(ikR.HipPitch);
-        Mat4 thighR = hipR * Mat4::Translation({0.0f, -L1 * 0.5f, 0.0f}) * Mat4::Scale({0.16f, L1, 0.18f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, thighR.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Knee Joint & Pole Cop Armor Guard
-        setPBR(0.92f, 0.22f, 1.0f, 0.0f);
-        Mat4 kneeR = hipR * Mat4::Translation({0.0f, -L1, 0.0f}) * Mat4::RotateX(ikR.KneePitch);
-        Mat4 kneeCopR = kneeR * Mat4::Translation({0.0f, 0.0f, 0.06f}) * Mat4::Scale({0.14f, 0.10f, 0.08f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, kneeCopR.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Shin Greaves (Calf)
-        setPBR(0.80f, 0.35f, 1.0f, 0.0f);
-        Mat4 calfR = kneeR * Mat4::Translation({0.0f, -L2 * 0.5f, 0.0f}) * Mat4::Scale({0.14f, L2, 0.16f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, calfR.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Sabaton Armored Foot Plate
-        setPBR(0.86f, 0.30f, 1.0f, 0.0f);
-        Mat4 footR = kneeR * Mat4::Translation({0.0f, -L2, 0.0f}) *
-                     Mat4::RotateX(ikR.FootPitch) *
-                     Mat4::Translation({0.0f, 0.035f, 0.06f}) *
-                     Mat4::Scale({0.15f, 0.07f, 0.24f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, footR.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-    }
-
-    // -------------------------------------------------------------------------
-    // 8. Multi-Segment Chained Royal Cape (Physical Drag & Inertial Flare)
-    // -------------------------------------------------------------------------
-    setPBR(0.10f, 0.85f, 1.0f, 0.0f); // Dark velvet fabric with high roughness
-    {
-        // Segment 1 (Shoulder Mount)
-        Mat4 cape1 = root * Mat4::Translation({0.0f, 1.42f, -0.15f}) *
-                     Mat4::RotateX(m_CapeMidAngle * 0.45f) *
-                     Mat4::Translation({0.0f, -0.15f, 0.0f}) *
-                     Mat4::Scale({0.44f, 0.30f, 0.035f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, cape1.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Segment 2 (Mid-Back with Wind Lag)
-        Mat4 cape2 = root * Mat4::Translation({0.0f, 1.42f, -0.15f}) *
-                     Mat4::RotateX(m_CapeMidAngle) *
-                     Mat4::Translation({0.0f, -0.44f, -0.015f}) *
-                     Mat4::Scale({0.46f, 0.32f, 0.032f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, cape2.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-
-        // Segment 3 (Lower Hem Undulation)
-        Mat4 cape3 = root * Mat4::Translation({0.0f, 1.42f, -0.15f}) *
-                     Mat4::RotateX(m_CapeLowAngle) *
-                     Mat4::Translation({0.0f, -0.74f, -0.03f}) *
-                     Mat4::Scale({0.48f, 0.32f, 0.028f});
-        glUniformMatrix4fv(locModel, 1, GL_FALSE, cape3.Data());
-        glDrawArrays(GL_TRIANGLES, 0, 36);
-    }
+    // Segment 3 (Lower Hem with Flutter)
+    Mat4 capeLow = capeMid * Mat4::Translation({0.0f, -0.32f, 0.0f}) *
+                   Mat4::RotateX(m_CapeLowAngle * 0.7f);
+    Mat4 c3 = capeLow * Mat4::Translation({0.0f, -0.16f, 0.0f}) * Mat4::Scale({0.52f, 0.32f, 0.020f});
+    glUniformMatrix4fv(locModel, 1, GL_FALSE, c3.Data());
+    glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
 
     glBindVertexArray(0);
-}
-
-CharacterModel::~CharacterModel() {
-    if (m_CubeVAO) glDeleteVertexArrays(1, &m_CubeVAO);
-    if (m_CubeVBO) glDeleteBuffers(1, &m_CubeVBO);
 }
 
 } // namespace Hela
