@@ -13,7 +13,7 @@ namespace Hela {
 
 static std::unordered_map<std::string, std::shared_ptr<Texture2D>> s_TextureCache;
 
-bool Texture2D::LoadFromFile(const std::string& filepath) {
+bool Texture2D::LoadFromFile(const std::string& filepath, bool sRGB) {
     int w, h, channels;
     stbi_set_flip_vertically_on_load(0);
     unsigned char* data = stbi_load(filepath.c_str(), &w, &h, &channels, 4);
@@ -21,31 +21,32 @@ bool Texture2D::LoadFromFile(const std::string& filepath) {
         return false;
     }
 
-    bool success = LoadFromMemory(w, h, data);
+    bool success = LoadFromMemory(w, h, data, sRGB);
     stbi_image_free(data);
     return success;
 }
 
-bool Texture2D::LoadFromMemoryEncoded(const uint8_t* encodedData, size_t length, bool flipVertically) {
+bool Texture2D::LoadFromMemoryEncoded(const uint8_t* encodedData, size_t length, bool flipVertically, bool sRGB) {
     if (!encodedData || length == 0) return false;
     int w, h, channels;
     stbi_set_flip_vertically_on_load(flipVertically ? 1 : 0);
     unsigned char* data = stbi_load_from_memory(encodedData, static_cast<int>(length), &w, &h, &channels, 4);
     if (!data) return false;
 
-    bool success = LoadFromMemory(w, h, data);
+    bool success = LoadFromMemory(w, h, data, sRGB);
     stbi_image_free(data);
     return success;
 }
 
-std::shared_ptr<Texture2D> Texture2D::GetOrLoad(const std::string& filepath) {
+std::shared_ptr<Texture2D> Texture2D::GetOrLoad(const std::string& filepath, bool sRGB) {
     if (filepath.empty()) return nullptr;
-    auto it = s_TextureCache.find(filepath);
+    std::string key = (sRGB ? "srgb:" : "linear:") + filepath;
+    auto it = s_TextureCache.find(key);
     if (it != s_TextureCache.end()) return it->second;
 
     auto tex = std::make_shared<Texture2D>();
-    if (tex->LoadFromFile(filepath)) {
-        s_TextureCache[filepath] = tex;
+    if (tex->LoadFromFile(filepath, sRGB)) {
+        s_TextureCache[key] = tex;
         return tex;
     }
     return nullptr;
@@ -102,7 +103,7 @@ Texture2D& Texture2D::operator=(Texture2D&& other) noexcept {
     return *this;
 }
 
-bool Texture2D::LoadFromMemory(int width, int height, const uint8_t* rgbaData) {
+bool Texture2D::LoadFromMemory(int width, int height, const uint8_t* rgbaData, bool sRGB) {
     if (m_RendererID != 0) {
         glDeleteTextures(1, &m_RendererID);
         m_RendererID = 0;
@@ -119,7 +120,11 @@ bool Texture2D::LoadFromMemory(int width, int height, const uint8_t* rgbaData) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_Width, m_Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaData);
+    // Negative LOD bias keeps textures pin-sharp at distance without blurry early mip transitions!
+    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -0.65f);
+
+    GLenum internalFormat = sRGB ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+    glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, m_Width, m_Height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaData);
     glGenerateMipmap(GL_TEXTURE_2D);
 
 #ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT

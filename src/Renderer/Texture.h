@@ -22,10 +22,10 @@ public:
     Texture2D(Texture2D&& other) noexcept;
     Texture2D& operator=(Texture2D&& other) noexcept;
 
-    bool LoadFromMemory(int width, int height, const uint8_t* rgbaData);
-    bool LoadFromFile(const std::string& filepath);
-    bool LoadFromMemoryEncoded(const uint8_t* encodedData, size_t length, bool flipVertically = false);
-    static std::shared_ptr<Texture2D> GetOrLoad(const std::string& filepath);
+    bool LoadFromMemory(int width, int height, const uint8_t* rgbaData, bool sRGB = false);
+    bool LoadFromFile(const std::string& filepath, bool sRGB = false);
+    bool LoadFromMemoryEncoded(const uint8_t* encodedData, size_t length, bool flipVertically = false, bool sRGB = false);
+    static std::shared_ptr<Texture2D> GetOrLoad(const std::string& filepath, bool sRGB = false);
     static std::shared_ptr<Texture2D> GetDefaultWhite();
     static std::shared_ptr<Texture2D> GetDefaultFlatNormal();
     void Bind(unsigned int slot = 0) const;

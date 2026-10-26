@@ -328,7 +328,7 @@ void Model::AutoDetectTextures() {
             if (!m_AlbedoMap && (stemLower.find("diff") != std::string::npos || stemLower.find("albedo") != std::string::npos ||
                                  stemLower.find("basecolor") != std::string::npos || stemLower.find("col") != std::string::npos ||
                                  stemLower.find("color") != std::string::npos || stemLower.find("d_1k") != std::string::npos)) {
-                m_AlbedoMap = Texture2D::GetOrLoad(entry.path().string());
+                m_AlbedoMap = Texture2D::GetOrLoad(entry.path().string(), true);
             } else if (!m_NormalMap && (stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos || stemLower.find("nrm") != std::string::npos)) {
                 m_NormalMap = Texture2D::GetOrLoad(entry.path().string());
             } else if (!m_RoughnessMap && (stemLower.find("rough") != std::string::npos || stemLower.find("arm") != std::string::npos || stemLower.find("metal") != std::string::npos || stemLower.find("rgh") != std::string::npos)) {
@@ -343,7 +343,7 @@ void Model::AutoDetectTextures() {
             std::string stem = p.stem().string();
             std::transform(stem.begin(), stem.end(), stem.begin(), ::tolower);
             if (stem.find("nor") == std::string::npos && stem.find("rough") == std::string::npos && stem.find("arm") == std::string::npos) {
-                m_AlbedoMap = Texture2D::GetOrLoad(p.string());
+                m_AlbedoMap = Texture2D::GetOrLoad(p.string(), true);
                 break;
             }
         }
@@ -557,7 +557,7 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
             if (!m_AlbedoMap && pbr.base_color_texture.texture && pbr.base_color_texture.texture->image && pbr.base_color_texture.texture->image->uri) {
                 std::filesystem::path p = modelDir / pbr.base_color_texture.texture->image->uri;
                 if (std::filesystem::exists(p)) {
-                    m_AlbedoMap = Texture2D::GetOrLoad(p.string());
+                    m_AlbedoMap = Texture2D::GetOrLoad(p.string(), true);
                 }
             }
             if (!m_RoughnessMap && pbr.metallic_roughness_texture.texture && pbr.metallic_roughness_texture.texture->image && pbr.metallic_roughness_texture.texture->image->uri) {
@@ -583,7 +583,7 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
         std::string s = data->images[iIdx].uri;
         std::transform(s.begin(), s.end(), s.begin(), ::tolower);
         if (!m_AlbedoMap && (s.find("diff") != std::string::npos || s.find("albedo") != std::string::npos || s.find("basecolor") != std::string::npos || s.find("col") != std::string::npos)) {
-            m_AlbedoMap = Texture2D::GetOrLoad(p.string());
+            m_AlbedoMap = Texture2D::GetOrLoad(p.string(), true);
         } else if (!m_NormalMap && (s.find("nor") != std::string::npos || s.find("normal") != std::string::npos)) {
             m_NormalMap = Texture2D::GetOrLoad(p.string());
         } else if (!m_RoughnessMap && (s.find("arm") != std::string::npos || s.find("rough") != std::string::npos || s.find("metal") != std::string::npos)) {

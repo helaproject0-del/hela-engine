@@ -298,23 +298,41 @@ void PolyHavenBridge::DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& 
                         }
                     }
                 } else {
-                    // Texture image
+                    // Texture image: Prefer 2K Ultra-HD (4x resolution) for maximum sharpness, fallback to 1K!
                     std::string filename = std::filesystem::path(uri).filename().string();
                     std::string ext = std::filesystem::path(uri).extension().string();
                     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
-                    bool downloaded = false;
-                    // 1. Try JPG resolution folder
-                    std::string urlJpg = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + filename;
-                    downloaded = HttpUtility::HttpDownloadFile(urlJpg, localPath.string());
-
-                    // 2. Try PNG resolution folder if not found or if png extension
-                    if (!downloaded || ext == ".png") {
-                        std::string urlPng = "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/" + asset.ID + "/" + filename;
-                        downloaded = HttpUtility::HttpDownloadFile(urlPng, localPath.string());
+                    std::string filename2k = filename;
+                    size_t kPos = filename2k.find("_1k.");
+                    if (kPos != std::string::npos) {
+                        filename2k.replace(kPos, 4, "_2k.");
                     }
 
-                    // 3. Fallback to direct glTF relative URI
+                    bool downloaded = false;
+                    // 1. Try 2K JPG first for crystal clear sharpness!
+                    std::string urlJpg2k = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/" + asset.ID + "/" + filename2k;
+                    downloaded = HttpUtility::HttpDownloadFile(urlJpg2k, localPath.string());
+
+                    // 2. Try 2K PNG if not downloaded or if png
+                    if (!downloaded || ext == ".png") {
+                        std::string urlPng2k = "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/" + asset.ID + "/" + filename2k;
+                        downloaded = HttpUtility::HttpDownloadFile(urlPng2k, localPath.string());
+                    }
+
+                    // 3. Fallback to 1K JPG
+                    if (!downloaded) {
+                        std::string urlJpg1k = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + filename;
+                        downloaded = HttpUtility::HttpDownloadFile(urlJpg1k, localPath.string());
+                    }
+
+                    // 4. Fallback to 1K PNG
+                    if (!downloaded || ext == ".png") {
+                        std::string urlPng1k = "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/" + asset.ID + "/" + filename;
+                        downloaded = HttpUtility::HttpDownloadFile(urlPng1k, localPath.string());
+                    }
+
+                    // 5. Fallback to direct glTF relative URI
                     if (!downloaded) {
                         std::string urlDirect = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + asset.ID + "/" + uri;
                         HttpUtility::HttpDownloadFile(urlDirect, localPath.string());

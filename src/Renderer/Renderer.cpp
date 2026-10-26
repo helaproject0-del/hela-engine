@@ -346,6 +346,8 @@ void main() {
 
         vec4 normalSample = texture(uNormalMap, TexCoord);
         vec3 tangentNormal = normalSample.rgb * 2.0 - 1.0;
+        tangentNormal.xy *= 1.35; // Enhanced normal depth for razor-sharp micro-crevices
+        tangentNormal = normalize(tangentNormal);
         if (length(tangentNormal) > 0.1 && length(TBN[0]) > 0.1) {
             N = normalize(TBN * tangentNormal);
         } else {
@@ -470,7 +472,7 @@ void main() {
     }
 
     vec3 totalLumenGI = (skyLobe + groundLobe + lateralLobe + pointLightBounce) * uLumenBounceIntensity;
-    vec3 iblDiffuse = totalLumenGI * albedo * uAO * cavityAO * (vec3(1.0) - F0) * (1.0 - uMetallic);
+    vec3 iblDiffuse = totalLumenGI * albedo * uAO * cavityAO * (vec3(1.0) - F0) * (1.0 - metallic);
 
     // 5. Emissive Core
     vec3 emissive = albedo * uEmissive;
