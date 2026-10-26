@@ -112,12 +112,15 @@ private:
     float m_CapeLowAngle = 0.0f;
     bool m_ShowCape = false;
 
-    // Dedicated Unreal Engine Manny 4x4 PBR Textures
+    // Dedicated High-Fidelity PBR Armor Textures (Damascus Steel, Chainmail, Velvet)
     std::unique_ptr<Texture2D> m_TexWhiteArmor;
     std::unique_ptr<Texture2D> m_TexDarkJoint;
     std::unique_ptr<Texture2D> m_TexCyanGlow;
     std::unique_ptr<Texture2D> m_TexFlatNormal;
     std::unique_ptr<Texture2D> m_TexCapeVelvet;
+    std::unique_ptr<Texture2D> m_TexArmorNormal;
+    std::unique_ptr<Texture2D> m_TexJointNormal;
+    std::unique_ptr<Texture2D> m_TexCapeNormal;
 
     // Active Spell Conduit & Recoil
     SpellElement m_ActiveElement = SpellElement::CyberArcane;

@@ -1502,6 +1502,10 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     if (ImGui::SliderFloat("PCSS Shadow Softness", &shadowSoftness, 0.2f, 2.5f, "%.2f")) {
                         renderer.SetShadowSoftness(shadowSoftness);
                     }
+                    float fogDensity = renderer.GetAtmosphericFogDensity();
+                    if (ImGui::SliderFloat("🌫️ Atmospheric Depth Haze", &fogDensity, 0.0f, 3.0f, "%.2f")) {
+                        renderer.SetAtmosphericFogDensity(fogDensity);
+                    }
 
                     ImGui::Separator();
                     ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "3-Cascade CSM Active (2048x2048 each):");

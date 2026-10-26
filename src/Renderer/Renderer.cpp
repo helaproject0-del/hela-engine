@@ -131,6 +131,7 @@ uniform float uLumenGroundBounce;
 uniform float uLumenWallBleed;
 uniform float uShadowSoftness;
 uniform float uVolumetricRayIntensity;
+uniform float uAtmosphericFogDensity;
 
 uniform float uMetallic;
 uniform float uRoughness;
@@ -503,19 +504,25 @@ void main() {
 
     color += clamp(volumetricLight, vec3(0.0), vec3(1.2)) * uVolumetricRayIntensity;
 
-    // 8. Unreal Engine Exponential Atmospheric Fog (Crystal-Clear Courtyard with Horizon Falloff)
+    // 8. Unreal Engine 5 Exponential Atmospheric Height Fog & Solar Depth Haze
     float camDist = length(uViewPos - FragPos);
-    float fogStart = 45.0; // Zero fog inside courtyard - razor-sharp 100% clarity!
+    float fogStart = 7.5; // Hero & immediate foreground stay 100% crystal clear!
     float effectiveDist = max(camDist - fogStart, 0.0);
-    float heightDensity = exp(-max(FragPos.y + 0.6, 0.0) * 0.12);
-    float fogDensity = 0.0075 * heightDensity;
-    float fogFactor = clamp(1.0 - exp(-effectiveDist * fogDensity), 0.0, 0.50);
 
-    // Directional In-Scattering (warm golden glow when looking towards sun)
-    float sunScattering = pow(max(dot(-V, L), 0.0), 6.0) * 0.50;
-    vec3 fogSunColor = uLightColor * 1.15;
-    vec3 fogAmbientColor = uAmbientColor;
-    vec3 fogColor = mix(fogAmbientColor, fogSunColor, sunScattering);
+    // Exponential height falloff (denser at ground level, clearing towards the sky)
+    float heightDensity = exp(-max(FragPos.y + 0.6, 0.0) * 0.18);
+    float fogDensity = 0.016 * heightDensity * uAtmosphericFogDensity;
+    float fogFactor = clamp(1.0 - exp(-effectiveDist * fogDensity), 0.0, 0.38);
+
+    // Dual-Lobe Solar Forward Scattering (Warm golden solar halo when looking towards the sun)
+    float cosSunView = max(dot(-V, L), 0.0);
+    float mieLobe = pow(cosSunView, 8.0) * 0.65;      // Direct solar glare halo
+    float rayleighLobe = pow(cosSunView, 2.0) * 0.25; // Broad warm atmospheric wash
+    float sunScattering = mieLobe + rayleighLobe;
+
+    vec3 fogSunTone = mix(uLightColor * 1.10, vec3(1.0, 0.88, 0.68), 0.40);
+    vec3 fogSkyTone = mix(uAmbientColor * 1.25, vec3(0.55, 0.68, 0.82), 0.35);
+    vec3 fogColor = mix(fogSkyTone, fogSunTone, sunScattering);
 
     color = mix(color, fogColor, fogFactor);
 
@@ -723,6 +730,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocLumenWallBleed       = glGetUniformLocation(m_ShaderProgram, "uLumenWallBleed");
         m_LocShadowSoftness       = glGetUniformLocation(m_ShaderProgram, "uShadowSoftness");
         m_LocVolumetricRayIntensity = glGetUniformLocation(m_ShaderProgram, "uVolumetricRayIntensity");
+        m_LocAtmosphericFogDensity = glGetUniformLocation(m_ShaderProgram, "uAtmosphericFogDensity");
 
         for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
             std::string base = "uPointLights[" + std::to_string(i) + "].";
@@ -1458,6 +1466,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniform1f(m_LocLumenWallBleed,       m_LumenWallBleed);
     glUniform1f(m_LocShadowSoftness,       m_ShadowSoftness);
     glUniform1f(m_LocVolumetricRayIntensity, m_VolumetricRayIntensity);
+    glUniform1f(m_LocAtmosphericFogDensity, m_AtmosphericFogDensity);
     glUniform1i(m_LocShadowMap, 3); // legacy compat
 
     RenderSceneGeometry(m_ShaderProgram, false);

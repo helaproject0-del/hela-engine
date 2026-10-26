@@ -125,6 +125,7 @@ private:
     int m_LocLumenWallBleed = -1;
     int m_LocShadowSoftness = -1;
     int m_LocVolumetricRayIntensity = -1;
+    int m_LocAtmosphericFogDensity = -1;
 
     float m_LumenBounceIntensity = 0.65f;
     float m_LumenGroundBounce = 0.50f;
@@ -132,6 +133,7 @@ private:
     float m_ShadowSoftness = 1.0f;
     float m_SunIntensityMultiplier = 1.0f;
     float m_VolumetricRayIntensity = 0.065f;
+    float m_AtmosphericFogDensity = 1.0f;
 
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
@@ -211,6 +213,9 @@ public:
 
     [[nodiscard]] float GetVolumetricRayIntensity() const noexcept { return m_VolumetricRayIntensity; }
     void SetVolumetricRayIntensity(float v) noexcept { m_VolumetricRayIntensity = v; }
+
+    [[nodiscard]] float GetAtmosphericFogDensity() const noexcept { return m_AtmosphericFogDensity; }
+    void SetAtmosphericFogDensity(float v) noexcept { m_AtmosphericFogDensity = v; }
 
     // Scene & ECS Management
     void SetScene(std::shared_ptr<Scene> scene) noexcept { m_Scene = scene; }

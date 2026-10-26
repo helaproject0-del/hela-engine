@@ -320,41 +320,118 @@ bool CharacterModel::Initialize() {
     BuildMannequinMeshes();
     m_CurrentPose = MoCapPose::Identity();
 
-    // 1. Sleek Titanium/Pearlescent White Armor (238, 241, 246, 255)
-    uint8_t whiteArmorData[16 * 4];
-    for (int i = 0; i < 16; ++i) {
-        whiteArmorData[i * 4 + 0] = 238;
-        whiteArmorData[i * 4 + 1] = 241;
-        whiteArmorData[i * 4 + 2] = 246;
-        whiteArmorData[i * 4 + 3] = 255;
+    // 1. Masterwork Dark Damascus Iron & Burnished Bronze Knight Armor (256x256 PBR)
+    const int armorSize = 256;
+    std::vector<uint8_t> armorAlbedo(armorSize * armorSize * 4);
+    std::vector<float> armorHeight(armorSize * armorSize);
+    std::vector<float> armorRough(armorSize * armorSize);
+
+    for (int y = 0; y < armorSize; ++y) {
+        for (int x = 0; x < armorSize; ++x) {
+            float fx = static_cast<float>(x) / armorSize;
+            float fy = static_cast<float>(y) / armorSize;
+
+            float fold = std::sin(fx * 32.0f + std::sin(fy * 24.0f) * 4.0f) * 0.5f + 0.5f;
+            float microGrain = ((x * 17 + y * 31) % 19) / 19.0f * 0.04f;
+
+            float r = 0.18f + fold * 0.05f + microGrain;
+            float g = 0.20f + fold * 0.05f + microGrain;
+            float b = 0.24f + fold * 0.06f + microGrain;
+
+            float height = 0.50f + fold * 0.05f;
+            float rough = 0.24f + fold * 0.06f;
+
+            float borderX = std::min(fx, 1.0f - fx);
+            float borderY = std::min(fy, 1.0f - fy);
+            float distBorder = std::min(borderX, borderY);
+
+            if (distBorder < 0.055f) {
+                float t = distBorder / 0.055f;
+                r = 0.86f * (1.0f - t) + r * t;
+                g = 0.68f * (1.0f - t) + g * t;
+                b = 0.32f * (1.0f - t) + b * t;
+                height = 0.62f * (1.0f - t) + height * t;
+                rough = 0.18f;
+            }
+
+            int idx = y * armorSize + x;
+            armorHeight[idx] = height;
+            armorRough[idx] = rough;
+
+            int rgba = idx * 4;
+            armorAlbedo[rgba + 0] = static_cast<uint8_t>(std::clamp(r * 255.0f, 0.0f, 255.0f));
+            armorAlbedo[rgba + 1] = static_cast<uint8_t>(std::clamp(g * 255.0f, 0.0f, 255.0f));
+            armorAlbedo[rgba + 2] = static_cast<uint8_t>(std::clamp(b * 255.0f, 0.0f, 255.0f));
+            armorAlbedo[rgba + 3] = 255;
+        }
     }
     m_TexWhiteArmor = std::make_unique<Texture2D>();
-    m_TexWhiteArmor->LoadFromMemory(4, 4, whiteArmorData);
+    m_TexWhiteArmor->LoadFromMemory(armorSize, armorSize, armorAlbedo.data());
+    m_TexArmorNormal = Texture2D::CreateNormalAndRoughness(armorSize, armorSize, armorHeight.data(), armorRough.data(), 3.2f);
 
-    // 2. Dark Carbon-Fiber Joint (28, 30, 34, 255) with micro-weave
-    uint8_t darkJointData[16 * 4];
-    for (int i = 0; i < 16; ++i) {
-        uint8_t tone = ((i % 2) == ((i / 4) % 2)) ? 26 : 32;
-        darkJointData[i * 4 + 0] = tone;
-        darkJointData[i * 4 + 1] = tone + 2;
-        darkJointData[i * 4 + 2] = tone + 5;
-        darkJointData[i * 4 + 3] = 255;
+    // 2. Interlocking Mithril & Carbon Chainmail Joints (128x128 PBR)
+    const int jointSize = 128;
+    std::vector<uint8_t> jointAlbedo(jointSize * jointSize * 4);
+    std::vector<float> jointHeight(jointSize * jointSize);
+    std::vector<float> jointRough(jointSize * jointSize);
+
+    for (int y = 0; y < jointSize; ++y) {
+        for (int x = 0; x < jointSize; ++x) {
+            float fx = static_cast<float>(x) / jointSize;
+            float fy = static_cast<float>(y) / jointSize;
+
+            float rx = std::fmod(fx * 24.0f, 1.0f) - 0.5f;
+            float ry = std::fmod(fy * 24.0f, 1.0f) - 0.5f;
+            float ringDist = std::abs(std::sqrt(rx * rx + ry * ry) - 0.32f);
+            float link = std::clamp((0.10f - ringDist) * 10.0f, 0.0f, 1.0f);
+
+            float r = 0.12f + link * 0.35f;
+            float g = 0.13f + link * 0.38f;
+            float b = 0.16f + link * 0.42f;
+
+            float height = 0.35f + link * 0.30f;
+            float rough = 0.48f - link * 0.18f;
+
+            int idx = y * jointSize + x;
+            jointHeight[idx] = height;
+            jointRough[idx] = rough;
+
+            int rgba = idx * 4;
+            jointAlbedo[rgba + 0] = static_cast<uint8_t>(std::clamp(r * 255.0f, 0.0f, 255.0f));
+            jointAlbedo[rgba + 1] = static_cast<uint8_t>(std::clamp(g * 255.0f, 0.0f, 255.0f));
+            jointAlbedo[rgba + 2] = static_cast<uint8_t>(std::clamp(b * 255.0f, 0.0f, 255.0f));
+            jointAlbedo[rgba + 3] = 255;
+        }
     }
     m_TexDarkJoint = std::make_unique<Texture2D>();
-    m_TexDarkJoint->LoadFromMemory(4, 4, darkJointData);
+    m_TexDarkJoint->LoadFromMemory(jointSize, jointSize, jointAlbedo.data());
+    m_TexJointNormal = Texture2D::CreateNormalAndRoughness(jointSize, jointSize, jointHeight.data(), jointRough.data(), 2.8f);
 
-    // 3. Unreal Engine Electric Cyan HDR Core (0, 220, 255, 255)
-    uint8_t cyanGlowData[16 * 4];
-    for (int i = 0; i < 16; ++i) {
-        cyanGlowData[i * 4 + 0] = 0;
-        cyanGlowData[i * 4 + 1] = 220;
-        cyanGlowData[i * 4 + 2] = 255;
-        cyanGlowData[i * 4 + 3] = 255;
+    // 3. Unreal Engine Electric Cyan & Sapphire Energy Core (128x128 PBR)
+    const int glowSize = 128;
+    std::vector<uint8_t> glowAlbedo(glowSize * glowSize * 4);
+    for (int y = 0; y < glowSize; ++y) {
+        for (int x = 0; x < glowSize; ++x) {
+            float fx = static_cast<float>(x) / glowSize - 0.5f;
+            float fy = static_cast<float>(y) / glowSize - 0.5f;
+            float d = std::sqrt(fx * fx + fy * fy) * 2.0f;
+            d = std::clamp(d, 0.0f, 1.0f);
+
+            float r = (1.0f - d) * 0.65f;
+            float g = (1.0f - d * 0.7f) * 0.95f;
+            float b = 1.0f;
+
+            int idx = (y * glowSize + x) * 4;
+            glowAlbedo[idx + 0] = static_cast<uint8_t>(std::clamp(r * 255.0f, 0.0f, 255.0f));
+            glowAlbedo[idx + 1] = static_cast<uint8_t>(std::clamp(g * 255.0f, 0.0f, 255.0f));
+            glowAlbedo[idx + 2] = static_cast<uint8_t>(std::clamp(b * 255.0f, 0.0f, 255.0f));
+            glowAlbedo[idx + 3] = 255;
+        }
     }
     m_TexCyanGlow = std::make_unique<Texture2D>();
-    m_TexCyanGlow->LoadFromMemory(4, 4, cyanGlowData);
+    m_TexCyanGlow->LoadFromMemory(glowSize, glowSize, glowAlbedo.data());
 
-    // 4. Flat Normal Map (128, 128, 255, 255)
+    // 4. Flat Normal Map Fallback (128, 128, 255, 255)
     uint8_t flatNormalData[16 * 4];
     for (int i = 0; i < 16; ++i) {
         flatNormalData[i * 4 + 0] = 128;
@@ -365,16 +442,46 @@ bool CharacterModel::Initialize() {
     m_TexFlatNormal = std::make_unique<Texture2D>();
     m_TexFlatNormal->LoadFromMemory(4, 4, flatNormalData);
 
-    // 5. Crimson Cape Velvet (140, 18, 28, 255)
-    uint8_t capeData[16 * 4];
-    for (int i = 0; i < 16; ++i) {
-        capeData[i * 4 + 0] = 140;
-        capeData[i * 4 + 1] = 18;
-        capeData[i * 4 + 2] = 28;
-        capeData[i * 4 + 3] = 255;
+    // 5. Imperial Roman Crimson Velvet Cloak (128x128 PBR)
+    const int capeSize = 128;
+    std::vector<uint8_t> capeAlbedo(capeSize * capeSize * 4);
+    std::vector<float> capeHeight(capeSize * capeSize);
+    std::vector<float> capeRough(capeSize * capeSize);
+
+    for (int y = 0; y < capeSize; ++y) {
+        for (int x = 0; x < capeSize; ++x) {
+            float fx = static_cast<float>(x) / capeSize;
+            float fy = static_cast<float>(y) / capeSize;
+
+            float crossWeave = (std::sin(fx * 96.0f) * std::cos(fy * 96.0f)) * 0.05f;
+            float r = 0.52f + crossWeave;
+            float g = 0.06f;
+            float b = 0.12f;
+
+            float height = 0.50f + crossWeave;
+            float rough = 0.82f;
+
+            // Golden embroidered trim along lower cape edge
+            if (fy > 0.88f || fx < 0.06f || fx > 0.94f) {
+                r = 0.88f; g = 0.72f; b = 0.28f; // Gold embroidery
+                rough = 0.35f;
+                height = 0.60f;
+            }
+
+            int idx = y * capeSize + x;
+            capeHeight[idx] = height;
+            capeRough[idx] = rough;
+
+            int rgba = idx * 4;
+            capeAlbedo[rgba + 0] = static_cast<uint8_t>(std::clamp(r * 255.0f, 0.0f, 255.0f));
+            capeAlbedo[rgba + 1] = static_cast<uint8_t>(std::clamp(g * 255.0f, 0.0f, 255.0f));
+            capeAlbedo[rgba + 2] = static_cast<uint8_t>(std::clamp(b * 255.0f, 0.0f, 255.0f));
+            capeAlbedo[rgba + 3] = 255;
+        }
     }
     m_TexCapeVelvet = std::make_unique<Texture2D>();
-    m_TexCapeVelvet->LoadFromMemory(4, 4, capeData);
+    m_TexCapeVelvet->LoadFromMemory(capeSize, capeSize, capeAlbedo.data());
+    m_TexCapeNormal = Texture2D::CreateNormalAndRoughness(capeSize, capeSize, capeHeight.data(), capeRough.data(), 2.2f);
 
     // Load 16 Authentic High-Poly Unreal Engine 4 SK_Mannequin Parts
     m_MeshHead      = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/head.obj");
@@ -960,19 +1067,19 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
 void CharacterModel::ApplyMaterial(MannequinMaterialType matType, int locMetallic, int locRoughness, int locAO, int locEmissive) {
     switch (matType) {
         case MannequinMaterialType::WhiteArmor:
-            if (m_TexWhiteArmor)  m_TexWhiteArmor->Bind(0);
-            if (m_TexFlatNormal)  m_TexFlatNormal->Bind(1);
-            if (locMetallic >= 0)  glUniform1f(locMetallic, 0.20f);
-            if (locRoughness >= 0) glUniform1f(locRoughness, 0.28f);
+            if (m_TexWhiteArmor)   m_TexWhiteArmor->Bind(0);
+            if (m_TexArmorNormal)  m_TexArmorNormal->Bind(1);
+            if (locMetallic >= 0)  glUniform1f(locMetallic, 0.94f);
+            if (locRoughness >= 0) glUniform1f(locRoughness, 0.24f);
             if (locAO >= 0)        glUniform1f(locAO, 1.0f);
             if (locEmissive >= 0)  glUniform1f(locEmissive, 0.0f);
             break;
 
         case MannequinMaterialType::DarkJoint:
-            if (m_TexDarkJoint)   m_TexDarkJoint->Bind(0);
-            if (m_TexFlatNormal)  m_TexFlatNormal->Bind(1);
-            if (locMetallic >= 0)  glUniform1f(locMetallic, 0.88f);
-            if (locRoughness >= 0) glUniform1f(locRoughness, 0.18f);
+            if (m_TexDarkJoint)    m_TexDarkJoint->Bind(0);
+            if (m_TexJointNormal)  m_TexJointNormal->Bind(1);
+            if (locMetallic >= 0)  glUniform1f(locMetallic, 0.85f);
+            if (locRoughness >= 0) glUniform1f(locRoughness, 0.36f);
             if (locAO >= 0)        glUniform1f(locAO, 1.0f);
             if (locEmissive >= 0)  glUniform1f(locEmissive, 0.0f);
             break;
@@ -983,14 +1090,14 @@ void CharacterModel::ApplyMaterial(MannequinMaterialType matType, int locMetalli
             if (locMetallic >= 0)  glUniform1f(locMetallic, 0.05f);
             if (locRoughness >= 0) glUniform1f(locRoughness, 0.10f);
             if (locAO >= 0)        glUniform1f(locAO, 1.0f);
-            if (locEmissive >= 0)  glUniform1f(locEmissive, 5.2f);
+            if (locEmissive >= 0)  glUniform1f(locEmissive, 4.5f);
             break;
 
         case MannequinMaterialType::CrimsonCape:
             if (m_TexCapeVelvet)  m_TexCapeVelvet->Bind(0);
-            if (m_TexFlatNormal)  m_TexFlatNormal->Bind(1);
+            if (m_TexCapeNormal)  m_TexCapeNormal->Bind(1);
             if (locMetallic >= 0)  glUniform1f(locMetallic, 0.05f);
-            if (locRoughness >= 0) glUniform1f(locRoughness, 0.82f);
+            if (locRoughness >= 0) glUniform1f(locRoughness, 0.80f);
             if (locAO >= 0)        glUniform1f(locAO, 1.0f);
             if (locEmissive >= 0)  glUniform1f(locEmissive, 0.0f);
             break;
