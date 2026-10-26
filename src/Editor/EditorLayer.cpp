@@ -363,6 +363,22 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
 
                     // Transform
                     if (ImGui::CollapsingHeader("Transform Component", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::TextDisabled("Viewport Gizmo Mode:");
+                        if (ImGui::RadioButton("✥ Move (W)", m_Gizmo.GetOperation() == GizmoOperation::Translate))
+                            m_Gizmo.SetOperation(GizmoOperation::Translate);
+                        ImGui::SameLine();
+                        if (ImGui::RadioButton("↻ Rotate (E)", m_Gizmo.GetOperation() == GizmoOperation::Rotate))
+                            m_Gizmo.SetOperation(GizmoOperation::Rotate);
+                        ImGui::SameLine();
+                        if (ImGui::RadioButton("⤢ Scale (R)", m_Gizmo.GetOperation() == GizmoOperation::Scale))
+                            m_Gizmo.SetOperation(GizmoOperation::Scale);
+
+                        bool snap = m_Gizmo.IsSnapEnabled();
+                        if (ImGui::Checkbox("🧲 Grid Snapping", &snap)) {
+                            m_Gizmo.SetSnapEnabled(snap);
+                        }
+                        ImGui::Separator();
+
                         ImGui::DragFloat3("Position", &selected->Transform.Position.x, 0.05f);
                         ImGui::DragFloat3("Rotation", &selected->Transform.Rotation.x, 1.0f);
                         ImGui::DragFloat3("Scale", &selected->Transform.Scale.x, 0.05f, 0.01f, 100.0f);
@@ -725,10 +741,48 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     if (!m_Visible) return;
 
+    ImGuiIO& io = ImGui::GetIO();
+    float topBarH = 26.0f;
+    float botBarH = 26.0f;
+    float leftSideW = 310.0f;
+    float rightSideW = 340.0f;
+    float viewportX = leftSideW;
+    float viewportY = topBarH;
+    float viewportW = io.DisplaySize.x - leftSideW - rightSideW;
+    float viewportH = io.DisplaySize.y - topBarH - botBarH;
+
+    // Viewport Hotkeys for Gizmo modes (W = Translate, E = Rotate, R = Scale)
+    if (!io.WantTextInput && !io.WantCaptureKeyboard) {
+        if (ImGui::IsKeyPressed(ImGuiKey_W)) m_Gizmo.SetOperation(GizmoOperation::Translate);
+        if (ImGui::IsKeyPressed(ImGuiKey_E)) m_Gizmo.SetOperation(GizmoOperation::Rotate);
+        if (ImGui::IsKeyPressed(ImGuiKey_R)) m_Gizmo.SetOperation(GizmoOperation::Scale);
+    }
+
+    // Interactive Viewport Mouse Raycast Picking
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        ImVec2 mouse = io.MousePos;
+        bool inViewport = (mouse.x >= viewportX && mouse.x <= (viewportX + viewportW) &&
+                           mouse.y >= viewportY && mouse.y <= (viewportY + viewportH));
+        if (inViewport && !m_Gizmo.IsInteracting()) {
+            if (!io.WantCaptureMouse) {
+                uint32_t pickedID = m_Gizmo.PickEntity(scene, camera, mouse.x, mouse.y, io.DisplaySize.x, io.DisplaySize.y);
+                if (pickedID != 0) {
+                    m_SelectedEntityID = pickedID;
+                }
+            }
+        }
+    }
+
+    // Render & Update 3D Transform Gizmo and Entity Bounding Box
+    m_Gizmo.UpdateAndRender(scene, m_SelectedEntityID, camera, io.DisplaySize.x, io.DisplaySize.y);
+
     DrawMainMenuBar(renderer, camera, scene);
     DrawLeftSidebar(scene, deltaTime);
     DrawRightSidebar(scene, renderer, camera, audio);
     DrawBottomStatusBar(scene, deltaTime);
+
+    // Draw Viewport Gizmo Toolbar (Translate, Rotate, Scale, Snap)
+    m_Gizmo.DrawToolbar(viewportX, viewportY, viewportW);
 }
 
 void EditorLayer::EndFrame() {

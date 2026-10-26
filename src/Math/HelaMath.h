@@ -85,6 +85,9 @@ struct Vec4 {
     constexpr Vec4() = default;
     constexpr Vec4(float x_, float y_, float z_, float w_) : x(x_), y(y_), z(z_), w(w_) {}
     constexpr Vec4(const Vec3& v, float w_ = 1.0f) : x(v.x), y(v.y), z(v.z), w(w_) {}
+
+    Vec4 operator*(float s) const noexcept { return {x * s, y * s, z * s, w * s}; }
+    Vec4 operator/(float s) const noexcept { return {x / s, y / s, z / s, w / s}; }
 };
 
 // =============================================================================
@@ -212,6 +215,78 @@ struct Mat4 {
         return r;
     }
 
+    Vec4 operator*(const Vec4& v) const noexcept {
+        return {
+            m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12] * v.w,
+            m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13] * v.w,
+            m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14] * v.w,
+            m[3] * v.x + m[7] * v.y + m[11] * v.z + m[15] * v.w
+        };
+    }
+
+    [[nodiscard]] Vec3 TransformPoint(const Vec3& p) const noexcept {
+        Vec4 r = (*this) * Vec4(p.x, p.y, p.z, 1.0f);
+        if (std::abs(r.w) > 1e-6f) {
+            return {r.x / r.w, r.y / r.w, r.z / r.w};
+        }
+        return {r.x, r.y, r.z};
+    }
+
+    [[nodiscard]] Vec3 TransformVector(const Vec3& v) const noexcept {
+        return {
+            m[0] * v.x + m[4] * v.y + m[8] * v.z,
+            m[1] * v.x + m[5] * v.y + m[9] * v.z,
+            m[2] * v.x + m[6] * v.y + m[10] * v.z
+        };
+    }
+
+    [[nodiscard]] Mat4 Inverse() const noexcept {
+        Mat4 inv;
+        const float* src = m;
+        float* dst = inv.m;
+
+        float a0 = src[0]*src[5] - src[1]*src[4];
+        float a1 = src[0]*src[6] - src[2]*src[4];
+        float a2 = src[0]*src[7] - src[3]*src[4];
+        float a3 = src[1]*src[6] - src[2]*src[5];
+        float a4 = src[1]*src[7] - src[3]*src[5];
+        float a5 = src[2]*src[7] - src[3]*src[6];
+        float b0 = src[8]*src[13] - src[9]*src[12];
+        float b1 = src[8]*src[14] - src[10]*src[12];
+        float b2 = src[8]*src[15] - src[11]*src[12];
+        float b3 = src[9]*src[14] - src[10]*src[13];
+        float b4 = src[9]*src[15] - src[11]*src[13];
+        float b5 = src[10]*src[15] - src[11]*src[14];
+
+        float det = a0*b5 - a1*b4 + a2*b3 + a3*b2 - a4*b1 + a5*b0;
+        if (std::abs(det) < 1e-8f) {
+            return Mat4::Identity();
+        }
+        float invDet = 1.0f / det;
+
+        dst[0]  = ( src[5]*b5 - src[6]*b4 + src[7]*b3) * invDet;
+        dst[1]  = (-src[1]*b5 + src[2]*b4 - src[3]*b3) * invDet;
+        dst[2]  = ( src[13]*a5 - src[14]*a4 + src[15]*a3) * invDet;
+        dst[3]  = (-src[9]*a5 + src[10]*a4 - src[11]*a3) * invDet;
+
+        dst[4]  = (-src[4]*b5 + src[6]*b2 - src[7]*b1) * invDet;
+        dst[5]  = ( src[0]*b5 - src[2]*b2 + src[3]*b1) * invDet;
+        dst[6]  = (-src[12]*a5 + src[14]*a2 - src[15]*a1) * invDet;
+        dst[7]  = ( src[8]*a5 - src[10]*a2 + src[11]*a1) * invDet;
+
+        dst[8]  = ( src[4]*b4 - src[5]*b2 + src[7]*b0) * invDet;
+        dst[9]  = (-src[0]*b4 + src[1]*b2 - src[3]*b0) * invDet;
+        dst[10] = ( src[12]*a4 - src[13]*a2 + src[15]*a0) * invDet;
+        dst[11] = (-src[8]*a4 + src[9]*a2 - src[11]*a0) * invDet;
+
+        dst[12] = (-src[4]*b3 + src[5]*b1 - src[6]*b0) * invDet;
+        dst[13] = ( src[0]*b3 - src[1]*b1 + src[2]*b0) * invDet;
+        dst[14] = (-src[12]*a3 + src[13]*a1 - src[14]*a0) * invDet;
+        dst[15] = ( src[8]*a3 - src[9]*a1 + src[10]*a0) * invDet;
+
+        return inv;
+    }
+
     [[nodiscard]] Mat4 StripTranslation() const noexcept {
         Mat4 r = *this;
         r.m[12] = 0.0f;
@@ -222,5 +297,43 @@ struct Mat4 {
 
     const float* Data() const noexcept { return m; }
 };
+
+// =============================================================================
+// Ray & Intersection Utilities
+// =============================================================================
+struct Ray {
+    Vec3 Origin;
+    Vec3 Direction;
+
+    constexpr Ray() = default;
+    constexpr Ray(const Vec3& origin, const Vec3& dir) : Origin(origin), Direction(dir) {}
+};
+
+inline bool RayIntersectsAABB(const Ray& ray, const Vec3& boxMin, const Vec3& boxMax, float& outDist) noexcept {
+    float tmin = 0.0f;
+    float tmax = 1e9f;
+
+    for (int i = 0; i < 3; ++i) {
+        float o = (i == 0) ? ray.Origin.x : ((i == 1) ? ray.Origin.y : ray.Origin.z);
+        float d = (i == 0) ? ray.Direction.x : ((i == 1) ? ray.Direction.y : ray.Direction.z);
+        float mn = (i == 0) ? boxMin.x : ((i == 1) ? boxMin.y : boxMin.z);
+        float mx = (i == 0) ? boxMax.x : ((i == 1) ? boxMax.y : boxMax.z);
+
+        if (std::abs(d) < 1e-6f) {
+            if (o < mn || o > mx) return false;
+        } else {
+            float invD = 1.0f / d;
+            float t1 = (mn - o) * invD;
+            float t2 = (mx - o) * invD;
+            if (t1 > t2) std::swap(t1, t2);
+            tmin = std::max(tmin, t1);
+            tmax = std::min(tmax, t2);
+            if (tmin > tmax) return false;
+        }
+    }
+    if (tmax < 0.0f) return false;
+    outDist = (tmin >= 0.0f) ? tmin : tmax;
+    return true;
+}
 
 } // namespace Hela

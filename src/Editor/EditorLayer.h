@@ -5,6 +5,7 @@
 #include <memory>
 #include "../Renderer/Renderer.h"
 #include "../Renderer/Camera.h"
+#include "Gizmo.h"
 
 struct GLFWwindow;
 
@@ -37,6 +38,7 @@ private:
 
     uint32_t m_SelectedEntityID = 4; // Defaults to Cyber Relic
     char m_EntitySearchFilter[64] = "";
+    Gizmo m_Gizmo;
 
     // Editable Environment Properties
     float m_CustomTimeOfDay = 17.5f;
@@ -73,6 +75,11 @@ public:
 
     [[nodiscard]] float GetWindStrength() const noexcept { return m_CustomWindStrength; }
     [[nodiscard]] bool AreBraziersLit() const noexcept { return m_BrazierFiresEnabled; }
+
+    [[nodiscard]] Gizmo& GetGizmo() noexcept { return m_Gizmo; }
+    [[nodiscard]] const Gizmo& GetGizmo() const noexcept { return m_Gizmo; }
+    [[nodiscard]] uint32_t GetSelectedEntityID() const noexcept { return m_SelectedEntityID; }
+    void SetSelectedEntityID(uint32_t id) noexcept { m_SelectedEntityID = id; }
 };
 
 } // namespace Hela
