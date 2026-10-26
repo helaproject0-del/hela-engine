@@ -293,6 +293,9 @@ bool Model::LoadFromOBJ(const std::string& filepath) {
 }
 
 void Model::AutoDetectTextures() {
+    if (m_TexturesSearched) return;
+    m_TexturesSearched = true;
+
     std::filesystem::path modelPath(m_FilePath);
     std::filesystem::path dir = modelPath.parent_path();
     if (!std::filesystem::exists(dir)) return;
@@ -790,9 +793,6 @@ std::shared_ptr<Model> ModelManager::GetOrLoadModel(const std::string& filepath)
 
     auto it = s_ModelCache.find(filepath);
     if (it != s_ModelCache.end()) {
-        if (!it->second->HasCustomTextures()) {
-            it->second->AutoDetectTextures();
-        }
         return it->second;
     }
 

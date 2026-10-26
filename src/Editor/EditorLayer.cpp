@@ -2574,6 +2574,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     int totalRows = (totalItems + numCols - 1) / numCols;
                     float rowHeight = cardH + spacingY;
 
+                    int imagesLoadedThisFrame = 0;
                     ImGuiListClipper clipper;
                     clipper.Begin(totalRows, rowHeight);
 
@@ -2592,7 +2593,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                 ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
                                 ImGui::BeginChild("card", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
 
-                                // Thumbnail: Only load for visible clipped items!
+                                // Thumbnail: Only load for visible clipped items, at most 2 per frame!
                                 if (!asset->ThumbnailTexture) {
                                     std::string thumbLocal = "assets/models/polyhaven/thumbs/" + asset->ID + ".png";
                                     if (!asset->LocalThumbChecked) {
@@ -2600,7 +2601,10 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                         asset->LocalThumbChecked = true;
                                     }
                                     if (asset->LocalThumbExists) {
-                                        asset->ThumbnailTexture = Texture2D::GetOrLoad(thumbLocal);
+                                        if (imagesLoadedThisFrame < 2) {
+                                            asset->ThumbnailTexture = Texture2D::GetOrLoad(thumbLocal);
+                                            if (asset->ThumbnailTexture) imagesLoadedThisFrame++;
+                                        }
                                     } else if (!asset->IsThumbnailLoading) {
                                         m_PolyHaven->LoadThumbnailAsync(*asset);
                                     }

@@ -43,6 +43,7 @@ private:
     std::shared_ptr<Texture2D> m_NormalMap;
     std::shared_ptr<Texture2D> m_RoughnessMap;
     bool m_HasCustomTextures = false;
+    bool m_TexturesSearched = false;
 
 public:
     Model() = default;

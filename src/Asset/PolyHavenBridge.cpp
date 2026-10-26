@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <sstream>
+#include <atomic>
 
 namespace Hela {
 
@@ -336,6 +337,8 @@ void PolyHavenBridge::DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& 
     }).detach();
 }
 
+static std::atomic<int> s_ActiveThumbDownloads{0};
+
 void PolyHavenBridge::LoadThumbnailAsync(PolyHavenAsset& asset) {
     if (asset.ThumbnailTexture || asset.IsThumbnailLoading) return;
 
@@ -352,11 +355,14 @@ void PolyHavenBridge::LoadThumbnailAsync(PolyHavenAsset& asset) {
         return;
     }
 
-    std::filesystem::create_directories("assets/models/polyhaven/thumbs");
+    if (s_ActiveThumbDownloads.load() >= 2) return;
+
+    s_ActiveThumbDownloads.fetch_add(1);
     asset.IsThumbnailLoading = true;
     std::string thumbUrl = "https://cdn.polyhaven.com/asset_img/thumbs/" + asset.ID + ".png?width=256&height=256";
     HttpUtility::HttpGetAsync(thumbUrl, [&asset, thumbLocal](bool success, std::string data) {
         if (success && !data.empty()) {
+            std::filesystem::create_directories("assets/models/polyhaven/thumbs");
             std::ofstream out(thumbLocal, std::ios::binary);
             if (out.is_open()) {
                 out.write(data.data(), data.size());
@@ -366,6 +372,7 @@ void PolyHavenBridge::LoadThumbnailAsync(PolyHavenAsset& asset) {
             }
         }
         asset.IsThumbnailLoading = false;
+        s_ActiveThumbDownloads.fetch_sub(1);
     });
 }
 
