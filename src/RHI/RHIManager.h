@@ -1,0 +1,38 @@
+#pragma once
+
+#include "RHITypes.h"
+#include "RHIDevice.h"
+#include <memory>
+
+namespace Hela::RHI {
+
+class RHIManager {
+public:
+    static RHIManager& Get() noexcept {
+        static RHIManager s_Instance;
+        return s_Instance;
+    }
+
+    bool Initialize(GraphicsAPI api, void* windowHandle, uint32_t width, uint32_t height);
+    void Shutdown();
+
+    [[nodiscard]] RHIDevice* GetDevice() const noexcept { return m_ActiveDevice.get(); }
+    [[nodiscard]] GraphicsAPI GetActiveAPI() const noexcept { return m_ActiveAPI; }
+    [[nodiscard]] const RHIDeviceCaps& GetCaps() const noexcept;
+    [[nodiscard]] bool HasHardwareD3D12() const noexcept { return m_HasHardwareD3D12; }
+    [[nodiscard]] bool HasVulkanRuntime() const noexcept { return m_HasVulkanRuntime; }
+
+private:
+    RHIManager();
+    ~RHIManager();
+
+    void DetectSystemCapabilities();
+
+    GraphicsAPI m_ActiveAPI = GraphicsAPI::OpenGL;
+    std::unique_ptr<RHIDevice> m_ActiveDevice;
+    bool m_HasHardwareD3D12 = false;
+    bool m_HasVulkanRuntime = false;
+    RHIDeviceCaps m_FallbackCaps;
+};
+
+} // namespace Hela::RHI

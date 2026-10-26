@@ -3,8 +3,13 @@
 #include <string>
 #include <chrono>
 
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#define GLFW_EXPOSE_NATIVE_WIN32
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
+#include <GLFW/glfw3native.h>
 #include <imgui.h>
 
 #include "Core/MemoryArena.h"
@@ -15,6 +20,7 @@
 #include "Audio/AudioEngine.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneSerializer.h"
+#include "RHI/RHIManager.h"
 
 namespace Hela {
 
@@ -127,6 +133,13 @@ namespace Hela {
                 Logger::Log(LogLevel::Error, "Failed to initialize GLAD OpenGL loader!");
                 return false;
             }
+
+            // Initialize Next-Gen RHI Device (DirectX 12 Hardware Probe & Device Setup)
+            HWND hwnd = glfwGetWin32Window(m_Window);
+            Hela::RHI::RHIManager::Get().Initialize(Hela::RHI::GraphicsAPI::DirectX12, hwnd, m_Width, m_Height);
+            const auto& rhiCaps = Hela::RHI::RHIManager::Get().GetCaps();
+            Logger::Log(LogLevel::Success, "RHI Pipeline Active: " + std::string(Hela::RHI::GraphicsAPIToString(Hela::RHI::RHIManager::Get().GetActiveAPI())));
+            Logger::Log(LogLevel::Success, "GPU Detected: " + rhiCaps.DeviceName + " (" + std::to_string(rhiCaps.DedicatedVideoMemory / (1024*1024)) + " MB Dedicated VRAM)");
 
             Logger::Log(LogLevel::Success, "OpenGL Context initialized successfully!");
             Logger::Log(LogLevel::Success, "Window created: '" + m_Title + "' (" + std::to_string(m_Width) + "x" + std::to_string(m_Height) + ")");

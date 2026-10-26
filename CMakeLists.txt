@@ -47,6 +47,8 @@ add_executable(HelaEngine
     src/Scene/SceneSerializer.cpp
     src/Asset/PolyHavenBridge.cpp
     src/AI/GeminiBlueprintSystem.cpp
+    src/RHI/RHIManager.cpp
+    src/RHI/D3D12/D3D12Device.cpp
     src/Editor/EditorLayer.cpp
     src/Editor/Gizmo.cpp
     src/Vendor/imgui/imgui.cpp
@@ -58,7 +60,7 @@ add_executable(HelaEngine
     src/Vendor/ufbx.c
 )
 
-target_link_libraries(HelaEngine PRIVATE glfw glad wininet)
+target_link_libraries(HelaEngine PRIVATE glfw glad wininet d3d12 dxgi dxguid)
 target_include_directories(HelaEngine PRIVATE
     src
     src/Vendor/imgui
