@@ -147,9 +147,8 @@ private:
             m_SceneColliders.push_back({pos - bHalf, pos + bHalf});
         }
 
-        // 3. Wooden Benches
+        // 3. Wooden Benches (Resting areas flanking colonnade)
         Vec3 benchPositions[] = {
-            { 0.0f, -0.3f,  4.5f},
             { 0.0f, -0.3f, -4.5f},
             { 4.5f, -0.3f,  0.0f},
             {-4.5f, -0.3f,  0.0f},
@@ -239,9 +238,13 @@ public:
             return -0.25f;  // Base Step
         }
 
-        // 4. Sacred Sunken Impluvium Pool
-        if (absX <= 2.45f && (z >= -6.3f && z <= -2.9f)) {
-            return -0.55f; // Wading in pool water
+        // 4. Sacred Imperial Peristyle Reflecting Pool (Front & Center Plaza at Z = 4.2f)
+        if (absX <= 3.85f && (z >= 1.55f && z <= 6.85f)) {
+            bool onRim = (absX >= 3.15f || z <= 2.15f || z >= 6.25f);
+            if (onRim) {
+                return 0.09f; // Walking on Pentelic Marble Coping Rim
+            }
+            return -0.37f; // Wading in pool water (32cm depth)
         }
 
         // 5. Ground Floor Cobblestones
@@ -252,8 +255,8 @@ public:
         float absX = std::abs(x);
         float absZ = std::abs(z);
 
-        // 0. Sacred Impluvium Water Pool -> Water
-        if (absX <= 2.5f && (z >= -6.4f && z <= -2.8f)) {
+        // 0. Sacred Imperial Reflecting Pool -> Water
+        if (absX <= 3.25f && (z >= 2.15f && z <= 6.25f)) {
             return SurfaceMaterial::Water;
         }
 
@@ -272,12 +275,12 @@ public:
         }
 
         // 3. Central Sacred Altar (3-Tier Stepped Dais) -> Carved Marble
-        if (absX <= 4.75f && absZ <= 4.75f) {
+        if (absX <= 4.75f && absZ <= 4.75f && (z < 1.55f || z > 6.85f || absX > 3.85f)) {
             return SurfaceMaterial::Marble;
         }
 
         // 4. Wooden Sanctuary Benches
-        if ((absX <= 1.2f && (std::abs(z - 4.5f) <= 0.6f || std::abs(z + 4.5f) <= 0.6f)) ||
+        if ((absX <= 1.2f && std::abs(z + 4.5f) <= 0.6f) ||
             (absZ <= 1.2f && (std::abs(x - 4.5f) <= 0.6f || std::abs(x + 4.5f) <= 0.6f))) {
             return SurfaceMaterial::Wood;
         }
@@ -290,8 +293,8 @@ public:
         // 6. Default Courtyard Cobblestones
         return SurfaceMaterial::Cobblestone;
     }
-    Camera3D(Vec3 position = {0.0f, 1.85f, 0.0f}, Vec3 up = {0.0f, 1.0f, 0.0f})
-        : m_Position(position), m_WorldUp(up), m_Front({0.0f, 0.0f, -1.0f}) {
+    Camera3D(Vec3 position = {0.0f, 2.7f, 9.0f}, float yaw = -90.0f, float pitch = -14.0f, Vec3 up = {0.0f, 1.0f, 0.0f})
+        : m_Position(position), m_WorldUp(up), m_Front({0.0f, 0.0f, -1.0f}), m_Yaw(yaw), m_Pitch(pitch) {
         UpdateCameraVectors();
         BuildSceneColliders();
         m_CameraEyePos = m_Position;
@@ -352,6 +355,12 @@ public:
         m_Position = pos;
         m_CameraEyePos = pos;
         m_VelocityY = 0.0f;
+    }
+
+    void SetRotation(float yaw, float pitch) noexcept {
+        m_Yaw = yaw;
+        m_Pitch = std::clamp(pitch, -89.0f, 89.0f);
+        UpdateCameraVectors();
     }
 
     void ApplyKnockback(const Vec3& impulse) noexcept {

@@ -1598,6 +1598,29 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                             ImGui::SliderFloat("Grain Intensity", &settings.FilmGrainIntensity, 0.0f, 0.10f, "%.3f");
                         }
                     }
+
+                    // 4. Sacred Courtyard Reflecting Pool & Water Feature
+                    auto* water = renderer.GetWaterSystem();
+                    if (water) {
+                        if (ImGui::CollapsingHeader("🌊 Sacred Reflecting Pool & Water Feature", ImGuiTreeNodeFlags_DefaultOpen)) {
+                            ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Imperial Peristyle Water Sanctuary (Front Plaza)");
+                            ImGui::BulletText("Surface Dimensions: 6.4m x 4.4m (Z = 4.2m)");
+                            ImGui::BulletText("Physical Gerstner Wave Grid: 48x48 Mesh");
+                            ImGui::BulletText("Triple-Scrolling Toroidal Wave Normal Harmonics");
+                            ImGui::BulletText("Schlick Fresnel (F0 = 0.025) & Sunlight Caustics");
+
+                            ImGui::Spacing();
+                            if (ImGui::Button("👁️ Frame Sacred Pool in Viewport", ImVec2(-1, 28))) {
+                                camera.SetPosition({0.0f, 2.7f, 9.0f});
+                                camera.SetRotation(-90.0f, -14.0f);
+                                ShowStatusMessage("Viewport Camera Framed on Sacred Reflecting Pool");
+                            }
+                            if (ImGui::Button("🏊 Teleport Player Into Water", ImVec2(-1, 28))) {
+                                camera.SetPosition({0.0f, 1.3f, 4.2f});
+                                ShowStatusMessage("Player Teleported into Sacred Reflecting Pool");
+                            }
+                        }
+                    }
                 }
                 ImGui::EndTabItem();
             }

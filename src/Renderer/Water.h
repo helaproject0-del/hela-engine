@@ -44,9 +44,9 @@ private:
 
     float m_Time = 0.0f;
 
-    // Sacred Impluvium Basin dimensions
-    Vec3 m_CenterPosition = {0.0f, -0.40f, -4.6f};
-    Vec2 m_Size = {5.4f, 3.85f};
+    // Sacred Courtyard Reflecting Pool & Impluvium dimensions (Front & Center)
+    Vec3 m_CenterPosition = {0.0f, -0.05f, 4.2f};
+    Vec2 m_Size = {6.4f, 4.4f};
 
     void BuildWaterGrid(int resolutionX = 48, int resolutionZ = 48);
     void GenerateWaveNormalTexture(int size = 256);
@@ -69,11 +69,12 @@ public:
         float halfL = m_Size.y * 0.5f;
         return (std::abs(point.x - m_CenterPosition.x) < halfW &&
                 std::abs(point.z - m_CenterPosition.z) < halfL &&
-                point.y <= m_CenterPosition.y + 0.15f);
+                point.y <= m_CenterPosition.y + 0.25f);
     }
 
     [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_CenterPosition; }
     [[nodiscard]] const Vec2& GetSize() const noexcept { return m_Size; }
+    void SetPosition(const Vec3& pos) noexcept { m_CenterPosition = pos; }
 };
 
 } // namespace Hela

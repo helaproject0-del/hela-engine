@@ -337,6 +337,7 @@ void WaterSystem::Render(const Camera3D& camera, const Mat4& view, const Mat4& p
                          const Vec3& lightDir, const Vec3& lightColor, const Vec3& ambientColor) {
     if (!m_ShaderProgram || m_VAO == 0 || m_IndexCount == 0) return;
 
+    glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE); // Transparent water surface allows sunken pool floor to show

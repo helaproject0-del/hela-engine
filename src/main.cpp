@@ -34,8 +34,8 @@ namespace Hela {
         }
     };
 
-    // Global Camera & Player Controller (Spawn in Viewport Vantage Point)
-    static Camera3D g_Camera({0.0f, 3.2f, 9.5f});
+    // Global Camera & Player Controller (Spawn in Viewport Vantage Point overlooking Sacred Pool & Altar)
+    static Camera3D g_Camera({0.0f, 2.7f, 9.0f}, -90.0f, -14.0f);
     static float g_LastX = 640.0f;
     static float g_LastY = 360.0f;
     static bool g_FirstMouse = true;
@@ -519,7 +519,8 @@ namespace Hela {
             m_Editor->SetVisible(true);
             m_Scene->SetState(SceneState::Edit);
             g_Camera.SetFlyMode(true);
-            g_Camera.SetPosition({0.0f, 3.2f, 9.5f});
+            g_Camera.SetPosition({0.0f, 2.7f, 9.0f});
+            g_Camera.SetRotation(-90.0f, -14.0f);
             g_CursorCaptured = false;
             glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 
