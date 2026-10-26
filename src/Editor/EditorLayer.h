@@ -108,6 +108,18 @@ private:
     // Engine Branding & Logo
     std::shared_ptr<Texture2D> m_LogoTexture;
 
+    // Cinematic Splash Screen & Startup Branding
+    bool m_ShowSplashScreen = true;
+    float m_SplashScreenTimer = 3.6f;
+    float m_SplashScreenTotalTime = 3.6f;
+
+    // Dedicated Unreal/Godot-Style Project Manager Hub
+    bool m_ShowProjectManager = false;
+    int m_ProjectManagerTab = 0; // 0: Recent Projects, 1: New Project & Templates, 2: Engine Settings
+    char m_NewProjectNameBuf[64] = "MyHelaAdventure";
+    char m_NewProjectPathBuf[256] = "C:/Users/Risidu/Desktop/HelaProjects";
+    int m_SelectedTemplateIndex = 0; // 0: Sacred Sanctuary, 1: Monolith Sanctuary, 2: Empty Sandbox
+
     // Modern High-DPI Fonts (Godot & Unreal Studio Standard)
     ImFont* m_FontRegular = nullptr;
     ImFont* m_FontBold = nullptr;
@@ -132,6 +144,8 @@ private:
     void DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
     void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
+    void DrawSplashScreen(float deltaTime);
+    void DrawProjectManager(Scene* scene);
 
 public:
     EditorLayer() = default;
@@ -175,6 +189,10 @@ public:
 
     void SetVisible(bool vis) noexcept { m_Visible = vis; }
     [[nodiscard]] bool IsVisible() const noexcept { return m_Visible; }
+
+    void OpenProjectManager() noexcept { m_ShowProjectManager = true; m_Visible = true; }
+    void OpenSplashScreen() noexcept { m_ShowSplashScreen = true; m_SplashScreenTimer = 4.0f; }
+    [[nodiscard]] bool IsSplashScreenActive() const noexcept { return m_ShowSplashScreen; }
 
     [[nodiscard]] bool IsContentDrawerOpen() const noexcept { return m_ShowContentDrawer; }
     void ToggleContentDrawer() noexcept { m_ShowContentDrawer = !m_ShowContentDrawer; }
