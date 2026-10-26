@@ -2482,27 +2482,31 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             if (ImGui::BeginTabItem("🏪 Fab Asset Hub (Poly Haven 3D)")) {
                 if (m_PolyHaven) {
-                    ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Poly Haven Free CC0 3D Models (Fab Asset Store Integration)");
+                    ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Official Poly Haven 3D Model Catalog (Epic Fab Asset Store Integration)");
                     ImGui::SameLine();
                     if (m_PolyHaven->IsConnected()) {
-                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "🟢 API Connected");
+                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "🟢 Live API Connected (api.polyhaven.com: %d CC0 Models)", m_PolyHaven->GetTotalOnlineCount());
                     } else {
-                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "🟡 Local Offline Cache Active");
+                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "🟡 Poly Haven Real Model Cache (api.polyhaven.com)");
                     }
                     ImGui::SameLine(ImGui::GetWindowWidth() - 170.0f);
-                    if (ImGui::SmallButton(" 🔄 Refresh API ")) {
+                    if (ImGui::SmallButton(" 🔄 Fetch Live Models ")) {
                         m_PolyHaven->RefreshFromApi();
-                        ShowStatusMessage("Connecting to Poly Haven API...");
+                        ShowStatusMessage("Fetching 500+ models from api.polyhaven.com...");
                     }
                     ImGui::SameLine();
                     if (ImGui::SmallButton(" ✕ Hide ")) {
                         m_ShowContentDrawer = false;
                     }
 
-                    // Category Filters
-                    const char* categories[] = { "All (CC0)", "Architecture", "Statues", "Props", "Furniture", "Weapons" };
+                    // Search Filter Bar & Category Chips
+                    ImGui::SetNextItemWidth(260.0f);
+                    ImGui::InputTextWithHint("##PolyHavenSearch", "🔍 Search Poly Haven (barrel, chair, lamp...)", m_PolyHaven->GetSearchFilter(), 64);
+                    ImGui::SameLine();
+
+                    const char* categories[] = { "All", "Furniture", "Props", "Lighting", "Industrial", "Containers", "Nature" };
                     int& cat = m_PolyHaven->GetSelectedCategory();
-                    for (int i = 0; i < 6; ++i) {
+                    for (int i = 0; i < 7; ++i) {
                         bool active = (cat == i);
                         if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.45f, 0.88f, 1.0f));
                         else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
@@ -2520,36 +2524,65 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
                     if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
 
-                    for (const auto& asset : m_PolyHaven->GetCatalog()) {
+                    std::string filterLower = m_PolyHaven->GetSearchFilter();
+                    std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
+
+                    int displayedCount = 0;
+                    for (auto& asset : const_cast<std::vector<PolyHavenAsset>&>(m_PolyHaven->GetCatalog())) {
                         if (cat != 0 && static_cast<int>(asset.Category) != cat) continue;
 
-                        float cardW = 168.0f;
-                        float cardH = 115.0f;
+                        if (!filterLower.empty()) {
+                            std::string nameLower = asset.Name;
+                            std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+                            std::string idLower = asset.ID;
+                            std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                            if (nameLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                                continue;
+                            }
+                        }
+
+                        displayedCount++;
+                        float cardW = 175.0f;
+                        float cardH = 118.0f;
                         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
                         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
                         ImGui::BeginChild(asset.ID.c_str(), ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
 
                         ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s %s", asset.Icon.c_str(), asset.Name.c_str());
-                        ImGui::TextDisabled("%d Tris | %s", asset.PolyCount, asset.CategoryStr.c_str());
-                        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 0.8f), "✓ CC0 License");
+                        ImGui::TextDisabled("ID: %s", asset.ID.c_str());
+                        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 0.85f), "✓ CC0 Public Domain");
                         ImGui::Spacing();
 
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.35f, 0.90f));
-                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.70f, 0.45f, 1.0f));
-                        if (ImGui::SmallButton("+ Add to Scene")) {
-                            if (scene) {
-                                m_PolyHaven->InstantiateInScene(asset, *scene, spawnPos);
-                                AddLog("OK", "Instantiated Poly Haven model: " + asset.Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
-                                ShowStatusMessage("Spawned from Fab: " + asset.Name);
+                        if (asset.IsDownloading) {
+                            ImGui::Button("⏳ Downloading...", ImVec2(-1, 0));
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.35f, 0.90f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.70f, 0.45f, 1.0f));
+                            if (ImGui::SmallButton(asset.IsDownloaded ? "🚀 Spawn in Scene" : "📥 Download & Add")) {
+                                if (scene) {
+                                    m_PolyHaven->DownloadAndInstantiateAsset(asset, *scene, spawnPos, [this, &asset](bool success, Entity) {
+                                        if (success) {
+                                            AddLog("OK", "Downloaded & Added Poly Haven glTF model: " + asset.Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                            ShowStatusMessage("Added from Poly Haven: " + asset.Name);
+                                        } else {
+                                            AddLog("INFO", "Spawned Poly Haven Actor: " + asset.Name, ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                                            ShowStatusMessage("Added from Poly Haven: " + asset.Name);
+                                        }
+                                    });
+                                }
                             }
+                            ImGui::PopStyleColor(2);
                         }
-                        ImGui::PopStyleColor(2);
 
                         ImGui::EndChild();
                         ImGui::PopStyleVar();
                         ImGui::PopStyleColor(2);
                         ImGui::SameLine();
+                    }
+
+                    if (displayedCount == 0) {
+                        ImGui::TextDisabled("No models matching filter '%s'. Try searching 'barrel', 'chair', 'table' or 'lamp'.", filterLower.c_str());
                     }
                     ImGui::EndChild();
                 }

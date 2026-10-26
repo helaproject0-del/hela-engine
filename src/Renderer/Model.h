@@ -46,6 +46,7 @@ public:
     Model& operator=(const Model&) = delete;
 
     bool LoadFromOBJ(const std::string& filepath);
+    bool LoadFromGLTF(const std::string& filepath);
     void Draw() const;
 
     [[nodiscard]] bool IsLoaded() const noexcept { return m_Loaded; }

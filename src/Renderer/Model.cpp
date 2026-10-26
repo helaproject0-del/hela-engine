@@ -7,6 +7,9 @@
 #include <unordered_map>
 #include <filesystem>
 
+#define CGLTF_IMPLEMENTATION
+#include "../Vendor/cgltf.h"
+
 namespace Hela {
 
 struct IndexTriplet {
@@ -301,6 +304,137 @@ void Model::Draw() const {
     glBindVertexArray(0);
 }
 
+bool Model::LoadFromGLTF(const std::string& filepath) {
+    m_FilePath = filepath;
+    m_Name = std::filesystem::path(filepath).stem().string();
+
+    cgltf_options options = {};
+    cgltf_data* data = NULL;
+    cgltf_result result = cgltf_parse_file(&options, filepath.c_str(), &data);
+    if (result != cgltf_result_success) {
+        std::cerr << "[HELA ERROR] Failed to parse glTF file: " << filepath << std::endl;
+        m_Loaded = false;
+        return false;
+    }
+
+    result = cgltf_load_buffers(&options, data, filepath.c_str());
+    if (result != cgltf_result_success) {
+        cgltf_free(data);
+        std::cerr << "[HELA ERROR] Failed to load glTF buffers for: " << filepath << std::endl;
+        m_Loaded = false;
+        return false;
+    }
+
+    Vec3 minPos{1e9f, 1e9f, 1e9f};
+    Vec3 maxPos{-1e9f, -1e9f, -1e9f};
+    m_Submeshes.clear();
+    m_TotalVertices = 0;
+    m_TotalTriangles = 0;
+
+    for (cgltf_size mIdx = 0; mIdx < data->meshes_count; ++mIdx) {
+        const cgltf_mesh& mesh = data->meshes[mIdx];
+        for (cgltf_size pIdx = 0; pIdx < mesh.primitives_count; ++pIdx) {
+            const cgltf_primitive& prim = mesh.primitives[pIdx];
+            if (prim.type != cgltf_primitive_type_triangles) continue;
+
+            const cgltf_accessor* posAcc = nullptr;
+            const cgltf_accessor* normAcc = nullptr;
+            const cgltf_accessor* uvAcc = nullptr;
+
+            for (cgltf_size aIdx = 0; aIdx < prim.attributes_count; ++aIdx) {
+                if (prim.attributes[aIdx].type == cgltf_attribute_type_position) posAcc = prim.attributes[aIdx].data;
+                else if (prim.attributes[aIdx].type == cgltf_attribute_type_normal) normAcc = prim.attributes[aIdx].data;
+                else if (prim.attributes[aIdx].type == cgltf_attribute_type_texcoord) uvAcc = prim.attributes[aIdx].data;
+            }
+
+            if (!posAcc) continue;
+
+            std::vector<ModelVertex> vertices(posAcc->count);
+            for (cgltf_size v = 0; v < posAcc->count; ++v) {
+                float pos[3] = {0};
+                cgltf_accessor_read_float(posAcc, v, pos, 3);
+                vertices[v].Position = Vec3(pos[0], pos[1], pos[2]);
+                vertices[v].Color = Vec3(1.0f, 1.0f, 1.0f);
+
+                minPos.x = std::min(minPos.x, pos[0]);
+                minPos.y = std::min(minPos.y, pos[1]);
+                minPos.z = std::min(minPos.z, pos[2]);
+                maxPos.x = std::max(maxPos.x, pos[0]);
+                maxPos.y = std::max(maxPos.y, pos[1]);
+                maxPos.z = std::max(maxPos.z, pos[2]);
+
+                if (normAcc) {
+                    float norm[3] = {0, 1, 0};
+                    cgltf_accessor_read_float(normAcc, v, norm, 3);
+                    vertices[v].Normal = Vec3(norm[0], norm[1], norm[2]);
+                } else {
+                    vertices[v].Normal = Vec3(0, 1, 0);
+                }
+
+                if (uvAcc) {
+                    float uv[2] = {0};
+                    cgltf_accessor_read_float(uvAcc, v, uv, 2);
+                    vertices[v].TexCoord = Vec2(uv[0], uv[1]);
+                } else {
+                    vertices[v].TexCoord = Vec2(0, 0);
+                }
+                vertices[v].Tangent = Vec3(1.0f, 0.0f, 0.0f);
+            }
+
+            std::vector<uint32_t> indices;
+            if (prim.indices) {
+                indices.resize(prim.indices->count);
+                for (cgltf_size i = 0; i < prim.indices->count; ++i) {
+                    indices[i] = static_cast<uint32_t>(cgltf_accessor_read_index(prim.indices, i));
+                }
+            } else {
+                indices.resize(vertices.size());
+                for (size_t i = 0; i < vertices.size(); ++i) indices[i] = static_cast<uint32_t>(i);
+            }
+
+            Submesh sub;
+            glGenVertexArrays(1, &sub.VAO);
+            glGenBuffers(1, &sub.VBO);
+            glGenBuffers(1, &sub.EBO);
+
+            glBindVertexArray(sub.VAO);
+            glBindBuffer(GL_ARRAY_BUFFER, sub.VBO);
+            glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(ModelVertex), vertices.data(), GL_STATIC_DRAW);
+
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sub.EBO);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
+
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Position));
+            glEnableVertexAttribArray(1);
+            glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Normal));
+            glEnableVertexAttribArray(2);
+            glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Color));
+            glEnableVertexAttribArray(3);
+            glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, TexCoord));
+            glEnableVertexAttribArray(4);
+            glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Tangent));
+
+            glBindVertexArray(0);
+
+            sub.VertexCount = vertices.size();
+            sub.IndexCount = indices.size();
+            sub.HasIndices = true;
+            m_Submeshes.push_back(sub);
+
+            m_TotalVertices += vertices.size();
+            m_TotalTriangles += indices.size() / 3;
+        }
+    }
+
+    cgltf_free(data);
+    m_BoundingBox.min = minPos;
+    m_BoundingBox.max = maxPos;
+    m_Loaded = !m_Submeshes.empty();
+    std::cout << "[HELA OK] glTF 3D Model Loaded: '" << m_Name << "' (" << m_TotalTriangles << " Tris, " << m_TotalVertices << " Verts) from " << filepath << std::endl;
+    return m_Loaded;
+}
+
 Model::~Model() {
     for (auto& sub : m_Submeshes) {
         if (sub.VAO) glDeleteVertexArrays(1, &sub.VAO);
@@ -319,7 +453,17 @@ std::shared_ptr<Model> ModelManager::GetOrLoadModel(const std::string& filepath)
     }
 
     auto model = std::make_shared<Model>();
-    if (model->LoadFromOBJ(filepath)) {
+    std::string ext = std::filesystem::path(filepath).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+    bool loaded = false;
+    if (ext == ".gltf" || ext == ".glb") {
+        loaded = model->LoadFromGLTF(filepath);
+    } else {
+        loaded = model->LoadFromOBJ(filepath);
+    }
+
+    if (loaded) {
         s_ModelCache[filepath] = model;
         return model;
     }
