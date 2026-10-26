@@ -35,6 +35,16 @@ struct PostProcessSettings {
     float SSAOBias = 0.025f;
     float SSAOIntensity = 1.35f;
     float SSAOPower = 1.8f;
+
+    // Cinematic Film Grain & Unreal Color Grading
+    bool EnableFilmGrain = true;
+    float FilmGrainIntensity = 0.035f;
+
+    bool EnableColorGrade = true;
+    float ShadowTealTint = 0.12f;
+    float HighlightWarmTint = 0.10f;
+    float Saturation = 1.08f;
+    float Contrast = 1.08f;
 };
 
 struct BloomMip {
@@ -83,6 +93,7 @@ private:
 
     // SSAO Blur Uniforms
     int m_LocSSAOBlurTexture = -1;
+    int m_LocSSAOBlurDepthTexture = -1;
 
     // Composite SSAO Uniforms
     int m_LocCompSSAOTexture = -1;
@@ -119,6 +130,15 @@ private:
     int m_LocCompVignette = -1;
     int m_LocCompChromaticAberration = -1;
     int m_LocCompGamma = -1;
+
+    // Cinematic Film & Color Grading Uniforms
+    int m_LocCompFilmGrainEnabled = -1;
+    int m_LocCompFilmGrainIntensity = -1;
+    int m_LocCompColorGradeEnabled = -1;
+    int m_LocCompShadowTeal = -1;
+    int m_LocCompHighlightWarm = -1;
+    int m_LocCompSaturation = -1;
+    int m_LocCompContrast = -1;
 
     // Zero-VBO Fullscreen Triangle VAO (Core Profile requirement)
     unsigned int m_EmptyVAO = 0;

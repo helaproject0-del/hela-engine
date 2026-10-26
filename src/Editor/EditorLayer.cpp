@@ -1192,7 +1192,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                     }
 
-                    // 2. Tonemapping & Exposure
+                    // 2. Tonemapping & Color Grading
                     if (ImGui::CollapsingHeader("🎞️ Tonemapping & Color Grading", ImGuiTreeNodeFlags_DefaultOpen)) {
                         const char* tonemappers[] = { "ACES Filmic (Cinematic)", "Reinhard (Standard)", "Uncharted 2 (Filmic)", "Linear / Off (Raw)" };
                         int currentTm = static_cast<int>(settings.Tonemapper);
@@ -1202,10 +1202,19 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
 
                         ImGui::SliderFloat("Exposure", &settings.Exposure, 0.2f, 3.0f, "%.2f EV");
                         ImGui::SliderFloat("Gamma", &settings.Gamma, 1.6f, 2.6f, "%.2f");
+
+                        ImGui::Separator();
+                        ImGui::Checkbox("Cinematic Film Grade (Teal & Orange)", &settings.EnableColorGrade);
+                        if (settings.EnableColorGrade) {
+                            ImGui::SliderFloat("Shadow Teal Tint", &settings.ShadowTealTint, 0.0f, 0.35f, "%.2f");
+                            ImGui::SliderFloat("Highlight Warm Tint", &settings.HighlightWarmTint, 0.0f, 0.35f, "%.2f");
+                            ImGui::SliderFloat("Contrast S-Curve", &settings.Contrast, 0.8f, 1.4f, "%.2f");
+                            ImGui::SliderFloat("Color Saturation", &settings.Saturation, 0.5f, 1.6f, "%.2f");
+                        }
                     }
 
-                    // 3. Lens Effects
-                    if (ImGui::CollapsingHeader("🎥 Lens Effects", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    // 3. Lens Effects & Organic Film Grain
+                    if (ImGui::CollapsingHeader("🎥 Lens Effects & Film Texture", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Checkbox("Enable Lens Vignette", &settings.EnableVignette);
                         if (settings.EnableVignette) {
                             ImGui::SliderFloat("Vignette Strength", &settings.VignetteStrength, 0.0f, 1.0f, "%.2f");
@@ -1216,17 +1225,32 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                             ImGui::SliderFloat("Aberration Base", &settings.ChromaticAberration, 0.0f, 0.015f, "%.4f");
                             ImGui::TextDisabled("Combat trauma dynamically amplifies aberration.");
                         }
+
+                        ImGui::Checkbox("35mm Organic Film Grain", &settings.EnableFilmGrain);
+                        if (settings.EnableFilmGrain) {
+                            ImGui::SliderFloat("Film Grain Amount", &settings.FilmGrainIntensity, 0.0f, 0.10f, "%.3f");
+                            ImGui::TextDisabled("Eliminates digital gradient banding with organic celluloid texture.");
+                        }
                     }
 
                     // 4. Screen-Space Ambient Occlusion (SSAO)
-                    if (ImGui::CollapsingHeader("🌑 Screen-Space Ambient Occlusion (SSAO)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::CollapsingHeader("🌑 Bilateral Screen-Space Ambient Occlusion", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Checkbox("Enable SSAO", &settings.EnableSSAO);
                         if (settings.EnableSSAO) {
                             ImGui::SliderFloat("SSAO Radius", &settings.SSAORadius, 0.1f, 2.0f, "%.2f m");
                             ImGui::SliderFloat("SSAO Bias", &settings.SSAOBias, 0.005f, 0.10f, "%.3f");
                             ImGui::SliderFloat("SSAO Intensity", &settings.SSAOIntensity, 0.2f, 3.0f, "%.2f");
                             ImGui::SliderFloat("SSAO Power", &settings.SSAOPower, 0.5f, 4.0f, "%.2f");
+                            ImGui::TextColored(ImVec4(0.3f, 0.85f, 0.5f, 1.0f), "Bilateral Depth Filter Active: Zero silhouette bleed!");
                         }
+                    }
+
+                    // 5. Unreal Engine PBR & PCSS Shadows Info
+                    if (ImGui::CollapsingHeader("☀️ UE5 PBR & PCSS Soft Shadows", ImGuiTreeNodeFlags_None)) {
+                        ImGui::BulletText("Contact-Hardening PCSS (16-Tap Poisson + Blocker Search)");
+                        ImGui::BulletText("Epic Games Split-Sum IBL (Karis EnvBRDF Polynomial)");
+                        ImGui::BulletText("Dual-Layer Exponential Height Fog + Sun In-Scattering");
+                        ImGui::BulletText("Physical Inverse-Square Point Light Radius Cutoff");
                     }
                 }
                 ImGui::EndTabItem();

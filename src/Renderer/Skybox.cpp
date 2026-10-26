@@ -124,13 +124,13 @@ void main() {
         skyColor = mix(baseHorizon, vec3(0.06, 0.08, 0.12), clamp(-elevation * 4.0, 0.0, 1.0));
     }
 
-    // 1. Sun Disk & Solar Corona
+    // 1. Sun Disk & Solar Corona (Physically Calibrated HDR Luminance for Cinematic Bloom)
     if (sunHeight > -0.22) {
-        float sunCorona = pow(sunDot, 96.0) * 0.9;
-        float sunGlow = pow(sunDot, 12.0) * 0.35 * sunsetFactor;
-        float sunDisk = smoothstep(0.9991, 0.9995, sunDot) * 3.2;
+        float sunCorona = pow(sunDot, 64.0) * 3.2;
+        float sunGlow = pow(sunDot, 10.0) * 0.85 * (sunsetFactor * 0.6 + 0.4);
+        float sunDisk = smoothstep(0.9992, 0.9996, sunDot) * 22.0;
 
-        vec3 sunColor = mix(vec3(1.0, 0.45, 0.10), vec3(1.0, 0.98, 0.88), clamp(sunHeight * 2.5, 0.0, 1.0));
+        vec3 sunColor = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.96, 0.88), clamp(sunHeight * 2.5, 0.0, 1.0));
         skyColor += (sunDisk + sunCorona + sunGlow) * sunColor;
     }
 

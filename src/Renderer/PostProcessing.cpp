@@ -192,17 +192,42 @@ in vec2 TexCoords;
 out float FragColor;
 
 uniform sampler2D u_SSAOTexture;
+uniform sampler2D u_DepthTexture;
 
 void main() {
     vec2 texelSize = 1.0 / vec2(textureSize(u_SSAOTexture, 0));
-    float result = 0.0;
-    for (int x = -2; x < 2; ++x) {
-        for (int y = -2; y < 2; ++y) {
+    float centerDepth = texture(u_DepthTexture, TexCoords).r;
+    float centerAO = texture(u_SSAOTexture, TexCoords).r;
+
+    if (centerDepth >= 0.9999) {
+        FragColor = 1.0;
+        return;
+    }
+
+    float totalWeight = 0.0;
+    float totalAO = 0.0;
+
+    // 5x5 Bilateral Depth-Aware Filter (Edge-Preserving Discontinuity Rejection)
+    for (int x = -2; x <= 2; ++x) {
+        for (int y = -2; y <= 2; ++y) {
             vec2 offset = vec2(float(x), float(y)) * texelSize;
-            result += texture(u_SSAOTexture, TexCoords + offset).r;
+            float sampleDepth = texture(u_DepthTexture, TexCoords + offset).r;
+            float sampleAO = texture(u_SSAOTexture, TexCoords + offset).r;
+
+            // Spatial Gaussian Weight
+            float spatialWeight = exp(-float(x * x + y * y) / 4.0);
+
+            // Bilateral Depth-Difference Weight (rejects across geometric depth edges!)
+            float depthDiff = abs(centerDepth - sampleDepth);
+            float rangeWeight = exp(-depthDiff * 450.0);
+
+            float weight = spatialWeight * rangeWeight;
+            totalAO += sampleAO * weight;
+            totalWeight += weight;
         }
     }
-    FragColor = result / 16.0;
+
+    FragColor = (totalWeight > 0.0001) ? (totalAO / totalWeight) : centerAO;
 }
 )";
 
@@ -224,6 +249,16 @@ uniform float u_VignetteStrength;
 uniform float u_ChromaticAberration;
 uniform float u_Gamma;
 
+// Unreal Cinematic Color Grading & Organic Film Grain
+uniform bool u_FilmGrainEnabled;
+uniform float u_FilmGrainIntensity;
+uniform bool u_ColorGradeEnabled;
+uniform float u_ShadowTeal;
+uniform float u_HighlightWarm;
+uniform float u_Saturation;
+uniform float u_Contrast;
+
+// High-precision ACES Film Tonemapper (Narkowicz fit with shoulder & toe compression)
 vec3 ACESFilm(vec3 x) {
     float a = 2.51;
     float b = 0.03;
@@ -243,10 +278,17 @@ vec3 Uncharted2Tonemap(vec3 x) {
     return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F;
 }
 
+// Pseudo-random hash for organic 35mm film grain
+float Hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
 void main() {
     vec2 uv = TexCoords;
 
-    // 1. Chromatic Aberration with shockwave dynamic boost
+    // 1. Chromatic Aberration with dynamic shockwave amplification
     vec3 sceneColor;
     if (u_ChromaticAberration > 0.0001) {
         vec2 dir = uv - vec2(0.5);
@@ -261,11 +303,14 @@ void main() {
         sceneColor = texture(u_SceneTexture, uv).rgb;
     }
 
-    // 2. Screen-Space Ambient Occlusion (SSAO) Contact Crevice Shadows
+    // 2. Screen-Space Ambient Occlusion (SSAO) Bilateral Crevice Shadows
     if (u_SSAOEnabled) {
         float rawAO = texture(u_SSAOTexture, uv).r;
         float ssao = clamp(pow(rawAO, u_SSAOPower), 0.0, 1.0);
-        sceneColor *= ssao;
+        // Modulate ambient darkness, preserving specular glints
+        float lum = dot(sceneColor, vec3(0.2126, 0.7152, 0.0722));
+        float aoWeight = clamp(1.0 - lum * 0.45, 0.25, 1.0);
+        sceneColor *= mix(1.0, ssao, aoWeight);
     }
 
     // 3. Multi-Scale Dual-Filter Bloom Blend
@@ -292,16 +337,44 @@ void main() {
         mapped = clamp(hdrColor, 0.0, 1.0);
     }
 
-    // 6. Film-Grade Lens Vignette
-    if (u_VignetteStrength > 0.001) {
-        vec2 vCoord = (uv - vec2(0.5)) * vec2(1.0, 0.95);
-        float vDist = length(vCoord);
-        float vig = smoothstep(0.85, 0.25, vDist * (1.0 + u_VignetteStrength * 0.7));
-        mapped *= mix(0.70, 1.0, vig);
+    // 6. Cinematic Color Grading (Hollywood Blockbuster Teal & Orange Split)
+    if (u_ColorGradeEnabled) {
+        float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+
+        // Shadows: Infuse subtle luxury cool teal / oceanic indigo undertones
+        vec3 shadowTint = vec3(0.88, 1.02, 1.14) * (1.0 - smoothstep(0.0, 0.45, luma));
+        // Highlights: Infuse rich sunlit warm gold
+        vec3 highlightTint = vec3(1.10, 1.03, 0.92) * smoothstep(0.55, 1.0, luma);
+
+        mapped = mapped * mix(vec3(1.0), shadowTint, u_ShadowTeal);
+        mapped = mapped * mix(vec3(1.0), highlightTint, u_HighlightWarm);
+
+        // Filmic Contrast S-Curve
+        mapped = clamp((mapped - 0.5) * u_Contrast + 0.5, 0.0, 1.0);
+
+        // Saturation adjustment
+        float gray = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+        mapped = mix(vec3(gray), mapped, u_Saturation);
     }
 
-    // 7. Gamma Correction (Linear -> sRGB)
-    mapped = pow(mapped, vec3(1.0 / u_Gamma));
+    // 7. Organic 35mm Filmic Grain (Eliminates digital banding in smooth sky gradients)
+    if (u_FilmGrainEnabled && u_FilmGrainIntensity > 0.0001) {
+        float noise = Hash21(uv * vec2(1920.0, 1080.0) + vec2(u_Gamma * 12.34, u_Exposure * 56.78));
+        float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+        float grainMask = (1.0 - pow(luma, 0.75)) * 0.85 + 0.15;
+        mapped += (noise - 0.5) * u_FilmGrainIntensity * grainMask;
+    }
+
+    // 8. Film-Grade Lens Vignette (Natural optical falloff)
+    if (u_VignetteStrength > 0.001) {
+        vec2 vCoord = (uv - vec2(0.5)) * vec2(1.0, 0.92);
+        float vDist = length(vCoord);
+        float vig = smoothstep(0.88, 0.22, vDist * (1.0 + u_VignetteStrength * 0.75));
+        mapped *= mix(0.68, 1.0, vig);
+    }
+
+    // 9. Gamma Correction (Linear -> sRGB)
+    mapped = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / u_Gamma));
 
     FragColor = vec4(mapped, 1.0);
 }
@@ -439,6 +512,15 @@ bool PostProcessing::CompileShaders() {
     m_LocCompChromaticAberration = glGetUniformLocation(m_CompositeShader, "u_ChromaticAberration");
     m_LocCompGamma              = glGetUniformLocation(m_CompositeShader, "u_Gamma");
 
+    // Film Grain & Color Grading Uniforms
+    m_LocCompFilmGrainEnabled   = glGetUniformLocation(m_CompositeShader, "u_FilmGrainEnabled");
+    m_LocCompFilmGrainIntensity = glGetUniformLocation(m_CompositeShader, "u_FilmGrainIntensity");
+    m_LocCompColorGradeEnabled  = glGetUniformLocation(m_CompositeShader, "u_ColorGradeEnabled");
+    m_LocCompShadowTeal         = glGetUniformLocation(m_CompositeShader, "u_ShadowTeal");
+    m_LocCompHighlightWarm      = glGetUniformLocation(m_CompositeShader, "u_HighlightWarm");
+    m_LocCompSaturation         = glGetUniformLocation(m_CompositeShader, "u_Saturation");
+    m_LocCompContrast           = glGetUniformLocation(m_CompositeShader, "u_Contrast");
+
     // SSAO Composite Uniforms
     m_LocCompSSAOTexture        = glGetUniformLocation(m_CompositeShader, "u_SSAOTexture");
     m_LocCompSSAOEnabled        = glGetUniformLocation(m_CompositeShader, "u_SSAOEnabled");
@@ -461,8 +543,9 @@ bool PostProcessing::CompileShaders() {
         m_LocSSAOSamples[i] = glGetUniformLocation(m_SSAOShader, name.c_str());
     }
 
-    // SSAO Blur Uniforms
+    // SSAO Bilateral Blur Uniforms
     m_LocSSAOBlurTexture        = glGetUniformLocation(m_SSAOBlurShader, "u_SSAOTexture");
+    m_LocSSAOBlurDepthTexture   = glGetUniformLocation(m_SSAOBlurShader, "u_DepthTexture");
 
     return true;
 }
@@ -757,7 +840,7 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
 
         glDrawArrays(GL_TRIANGLES, 0, 3);
 
-        // 1b. Bilateral Edge-Preserving Blur Pass
+        // 1b. Bilateral Depth-Aware Edge-Preserving Blur Pass
         glBindFramebuffer(GL_FRAMEBUFFER, m_SSAOBlurFBO);
         glViewport(0, 0, ssaoW, ssaoH);
         glUseProgram(m_SSAOBlurShader);
@@ -765,6 +848,10 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_SSAOColorTexture);
         glUniform1i(m_LocSSAOBlurTexture, 0);
+
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, m_HDRDepthTexture);
+        glUniform1i(m_LocSSAOBlurDepthTexture, 1);
 
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
@@ -876,6 +963,15 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
                        (m_Settings.ChromaticAberration * (1.0f + cameraTrauma * 3.5f)) : 0.0f;
     glUniform1f(m_LocCompChromaticAberration, aberration);
     glUniform1f(m_LocCompGamma, m_Settings.Gamma);
+
+    // Upload Film Grain & Color Grading Uniforms
+    glUniform1i(m_LocCompFilmGrainEnabled, m_Settings.EnableFilmGrain ? 1 : 0);
+    glUniform1f(m_LocCompFilmGrainIntensity, m_Settings.FilmGrainIntensity);
+    glUniform1i(m_LocCompColorGradeEnabled, m_Settings.EnableColorGrade ? 1 : 0);
+    glUniform1f(m_LocCompShadowTeal, m_Settings.ShadowTealTint);
+    glUniform1f(m_LocCompHighlightWarm, m_Settings.HighlightWarmTint);
+    glUniform1f(m_LocCompSaturation, m_Settings.Saturation);
+    glUniform1f(m_LocCompContrast, m_Settings.Contrast);
 
     glDrawArrays(GL_TRIANGLES, 0, 3);
 

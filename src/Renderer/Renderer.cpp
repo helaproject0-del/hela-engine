@@ -155,6 +155,15 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+// Epic Games Unreal Engine Split-Sum EnvBRDF Polynomial Approximation (Karis 2013)
+vec2 EnvBRDFApprox(float roughness, float NoV) {
+    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    return vec2(-1.04, 0.04) * a004 + r.zw;
+}
+
 // 16-Sample Poisson Disk Distribution for Cinematic Soft Shadows
 const vec2 poissonDisk[16] = vec2[](
     vec2(-0.94201624, -0.39906216),
@@ -175,18 +184,45 @@ const vec2 poissonDisk[16] = vec2[](
     vec2(0.14383161, -0.14100790)
 );
 
-float SampleCascadeShadow(sampler2D shadowMap, vec4 lightSpacePos, vec3 normal, vec3 lightDir, float filterRadius) {
+// Unreal Engine Level Contact-Hardening Percentage Closer Soft Shadows (PCSS)
+float SampleCascadeShadowPCSS(sampler2D shadowMap, vec4 lightSpacePos, vec3 normal, vec3 lightDir, float baseRadius) {
     vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w * 0.5 + 0.5;
     if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
         return 0.0;
     }
 
-    float bias = max(0.0028 * (1.0 - dot(normal, lightDir)), 0.0006);
-    vec2 texelSize = (1.0 / vec2(textureSize(shadowMap, 0))) * filterRadius;
+    float NdotL = dot(normal, lightDir);
+    float bias = max(0.0022 * (1.0 - NdotL), 0.0004);
+    vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
 
+    // STEP 1: Blocker Search (4 representative Poisson samples)
+    float blockerDepthSum = 0.0;
+    int numBlockers = 0;
+    float searchRadius = baseRadius * 1.6;
+
+    for (int i = 0; i < 4; ++i) {
+        float sampleDepth = texture(shadowMap, projCoords.xy + poissonDisk[i * 4] * texelSize * searchRadius).r;
+        if (sampleDepth < projCoords.z - bias) {
+            blockerDepthSum += sampleDepth;
+            numBlockers++;
+        }
+    }
+
+    // Completely unoccluded point
+    if (numBlockers == 0) {
+        return 0.0;
+    }
+
+    float avgBlockerDepth = blockerDepthSum / float(numBlockers);
+
+    // STEP 2: Penumbra Estimation (Contact Hardening: sharp near contact foot/base, soft far away)
+    float penumbra = (projCoords.z - avgBlockerDepth) / max(avgBlockerDepth, 0.0001);
+    float filterRadius = clamp(penumbra * 26.0 + 0.65, 0.65, 3.2) * baseRadius;
+
+    // STEP 3: 16-Tap Percentage Closer Filtering (PCF)
     float shadow = 0.0;
     for (int i = 0; i < 16; ++i) {
-        float pcfDepth = texture(shadowMap, projCoords.xy + poissonDisk[i] * texelSize).r;
+        float pcfDepth = texture(shadowMap, projCoords.xy + poissonDisk[i] * texelSize * filterRadius).r;
         shadow += (projCoords.z - bias > pcfDepth) ? 1.0 : 0.0;
     }
     return shadow / 16.0;
@@ -200,12 +236,12 @@ float CalculateCascadedShadow(vec3 worldPos, vec3 normal, vec3 lightDir, vec3 vi
     float farSplit  = 11.5;
 
     if (distToCam < nearSplit) {
-        return SampleCascadeShadow(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, 1.15);
+        return SampleCascadeShadowPCSS(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, 1.10);
     } else if (distToCam > farSplit) {
-        return SampleCascadeShadow(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, 1.45);
+        return SampleCascadeShadowPCSS(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, 1.40);
     } else {
-        float shadowNear = SampleCascadeShadow(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, 1.15);
-        float shadowFar  = SampleCascadeShadow(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, 1.45);
+        float shadowNear = SampleCascadeShadowPCSS(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, 1.10);
+        float shadowFar  = SampleCascadeShadowPCSS(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, 1.40);
         float blend = (distToCam - nearSplit) / (farSplit - nearSplit);
         return mix(shadowNear, shadowFar, blend);
     }
@@ -267,13 +303,16 @@ void main() {
     vec3 L = normalize(uLightDir);
     vec3 H = normalize(V + L);
 
+    // Clamped Roughness against specular aliasing/fireflies
+    float rough = max(uRoughness, 0.05);
+
     // Base Reflectivity F0
     vec3 F0 = vec3(0.04);
     F0 = mix(F0, albedo, uMetallic);
 
     // 2. Directional Sun/Moon Cook-Torrance BRDF
-    float NDF = DistributionGGX(N, H, uRoughness);
-    float G   = GeometrySmith(N, V, L, uRoughness);
+    float NDF = DistributionGGX(N, H, rough);
+    float G   = GeometrySmith(N, V, L, rough);
     vec3 F    = FresnelSchlick(max(dot(H, V), 0.0), F0);
 
     vec3 numerator    = NDF * G * F;
@@ -291,10 +330,10 @@ void main() {
     float microShadow = mix(0.20, 1.0, horizonFactor);
 
     float shadow = CalculateCascadedShadow(FragPos, N, L, uViewPos);
-    float totalDirectOcclusion = (1.0 - shadow * 0.88) * microShadow;
+    float totalDirectOcclusion = (1.0 - shadow) * microShadow;
     vec3 directSun = (kD * albedo / PI + specular) * uLightColor * NdotL * totalDirectOcclusion;
 
-    // 3. 8 Local Dynamic Cook-Torrance Point Lights with Smooth Horizon Micro-Shadowing
+    // 3. 8 Local Dynamic Cook-Torrance Point Lights with Unreal Engine 5 Physical Inverse-Square Falloff
     vec3 localLights = vec3(0.0);
     for (int i = 0; i < 8; ++i) {
         if (uPointLights[i].intensity <= 0.001) continue;
@@ -309,11 +348,14 @@ void main() {
             float pHorizon = clamp((pNdotL / (pGeomNdotL + 0.12)) * (pGeomNdotL * 3.2), 0.0, 1.0);
             float pMicroShadow = mix(0.25, 1.0, pHorizon);
 
-            float attenuation = 1.0 / (1.0 + 0.12 * dist + 0.05 * dist * dist);
-            vec3 radiance = uPointLights[i].color * uPointLights[i].intensity * attenuation;
+            // Smooth physical inverse-square attenuation with smooth radius window cutoff
+            float dRatio = dist / uPointLights[i].radius;
+            float smoothCutoff = clamp(1.0 - dRatio * dRatio * dRatio * dRatio, 0.0, 1.0);
+            float attenuation = (smoothCutoff * smoothCutoff) / (dist * dist + 1.0);
+            vec3 radiance = uPointLights[i].color * uPointLights[i].intensity * attenuation * 3.2;
 
-            float pNDF = DistributionGGX(N, pH, uRoughness);
-            float pG   = GeometrySmith(N, V, pLightDir, uRoughness);
+            float pNDF = DistributionGGX(N, pH, rough);
+            float pG   = GeometrySmith(N, V, pLightDir, rough);
             vec3 pF    = FresnelSchlick(max(dot(pH, V), 0.0), F0);
 
             vec3 pSpec = (pNDF * pG * pF) / (4.0 * max(dot(N, V), 0.0) * max(dot(N, pLightDir), 0.0) + 0.0001);
@@ -324,20 +366,23 @@ void main() {
         }
     }
 
-    // 4. Contact Cavity Ambient Occlusion from heightmap
-    vec3 ambient = uAmbientColor * albedo * uAO * cavityAO;
-
-    // Dynamic Image-Based Lighting (IBL) & Environment Specular Reflections
+    // 4. Epic Games Split-Sum IBL & Hemispheric Diffuse Bounce (Simulating UE5 Lumen GI)
     vec3 refDir = reflect(-V, N);
     float refSkyBlend = clamp(refDir.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 envSkyColor = mix(uAmbientColor * 0.45, uAmbientColor * 1.85 + vec3(0.06, 0.10, 0.16), refSkyBlend);
+    vec3 envSkyColor = mix(uAmbientColor * 0.55, uAmbientColor * 2.2 + vec3(0.08, 0.14, 0.22), refSkyBlend);
     float refSunDot = max(dot(refDir, L), 0.0);
-    vec3 envSunColor = uLightColor * pow(refSunDot, mix(64.0, 6.0, uRoughness)) * 1.25;
+    vec3 envSunColor = uLightColor * pow(refSunDot, mix(96.0, 8.0, rough)) * 1.5;
     vec3 envRadiance = envSkyColor + envSunColor;
 
-    vec3 Fr = F0 + (max(vec3(1.0 - uRoughness), F0) - F0) * pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 5.0);
-    vec3 iblSpecular = envRadiance * Fr * (1.0 - uRoughness) * uAO * cavityAO;
-    vec3 iblDiffuse = ambient * (vec3(1.0) - Fr) * (1.0 - uMetallic);
+    float NoV = max(dot(N, V), 0.0);
+    vec2 envBRDF = EnvBRDFApprox(rough, NoV);
+    vec3 iblSpecular = envRadiance * (F0 * envBRDF.x + vec3(envBRDF.y)) * uAO * cavityAO;
+
+    // Hemispheric Ambient Diffuse with Warm Ground Bounce (Simulating UE5 Lumen GI)
+    vec3 skyAmbient = uAmbientColor * mix(vec3(0.55, 0.65, 0.85), vec3(1.0, 1.0, 1.0), N.y * 0.5 + 0.5);
+    vec3 groundBounce = uLightColor * 0.14 * albedo * max(-N.y, 0.0);
+    vec3 totalAmbient = (skyAmbient + groundBounce) * albedo * uAO * cavityAO;
+    vec3 iblDiffuse = totalAmbient * (vec3(1.0) - F0) * (1.0 - uMetallic);
 
     // 5. Emissive Core
     vec3 emissive = albedo * uEmissive;
@@ -355,7 +400,7 @@ void main() {
     float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
 
     float cosTheta = dot(rayDir, uLightDir);
-    float g = 0.58;
+    float g = 0.60;
     float phase = (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5));
 
     vec3 volumetricLight = vec3(0.0);
@@ -372,19 +417,27 @@ void main() {
             
             float shadowDepth = texture(uShadowMapFar, projCoords.xy).r;
             if (projCoords.z - 0.0025 < shadowDepth) {
-                float heightDensity = exp(-max(samplePos.y + 0.5, 0.0) * 0.22);
-                volumetricLight += uLightColor * (phase * heightDensity * stepSize);
+                float heightDens = exp(-max(samplePos.y + 0.5, 0.0) * 0.22);
+                volumetricLight += uLightColor * (phase * heightDens * stepSize);
             }
         }
         currentDist += stepSize;
     }
 
-    color += volumetricLight * 0.055;
+    color += volumetricLight * 0.058;
 
-    // 8. Atmospheric Distance Fog
-    float dist = length(uViewPos - FragPos);
-    float fogFactor = clamp((dist - 14.0) / 48.0, 0.0, 0.60);
-    vec3 fogColor = uAmbientColor * 1.5;
+    // 8. Unreal Engine Dual-Layer Exponential Height Fog with Sun In-Scattering
+    float camDist = length(uViewPos - FragPos);
+    float heightDensity = exp(-max(FragPos.y + 0.6, 0.0) * 0.16);
+    float fogDensity = 0.016 * heightDensity;
+    float fogFactor = clamp(1.0 - exp(-camDist * fogDensity), 0.0, 0.72);
+
+    // Directional In-Scattering (warm golden glow when looking towards sun)
+    float sunScattering = pow(max(dot(-V, L), 0.0), 6.0) * 0.68;
+    vec3 fogSunColor = uLightColor * 1.35;
+    vec3 fogAmbientColor = uAmbientColor * 1.55;
+    vec3 fogColor = mix(fogAmbientColor, fogSunColor, sunScattering);
+
     color = mix(color, fogColor, fogFactor);
 
     // 9. Output Linear High-Dynamic Range (HDR) Color and World Normal for SSAO Pipeline
@@ -1114,17 +1167,17 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (sunHeight > 0.08f) {
         lightDir = sunDir;
         float dayT = std::clamp((sunHeight - 0.08f) / 0.40f, 0.0f, 1.0f);
-        lightColor = Vec3(1.0f, 0.96f, 0.88f) * (1.3f + 0.4f * dayT);
-        ambientColor = Vec3(0.18f, 0.22f, 0.32f) * (0.8f + 0.3f * dayT);
+        lightColor = Vec3(1.0f, 0.96f, 0.88f) * (2.8f + 0.8f * dayT);
+        ambientColor = Vec3(0.18f, 0.22f, 0.32f) * (0.85f + 0.25f * dayT);
     } else if (sunHeight > -0.15f) {
         lightDir = sunDir;
         float sunsetT = (sunHeight + 0.15f) / 0.23f;
-        lightColor = Vec3(1.0f, 0.46f, 0.16f) * (0.7f + 1.0f * sunsetT);
-        ambientColor = Vec3(0.26f, 0.16f, 0.15f) * (0.6f + 0.5f * sunsetT);
+        lightColor = Vec3(1.0f, 0.46f, 0.14f) * (1.8f + 1.8f * sunsetT);
+        ambientColor = Vec3(0.24f, 0.16f, 0.22f) * (0.75f + 0.35f * sunsetT);
     } else {
         lightDir = (sunDir * -1.0f).Normalized();
-        lightColor = Vec3(0.24f, 0.35f, 0.58f) * 0.55f;
-        ambientColor = Vec3(0.04f, 0.05f, 0.10f);
+        lightColor = Vec3(0.26f, 0.38f, 0.62f) * 0.95f;
+        ambientColor = Vec3(0.06f, 0.08f, 0.14f);
     }
 
     float relicPulse = std::sin(ToRadians(m_GlobalRotation * 2.5f)) * 0.6f + (m_RelicCarried ? 3.4f : 2.4f);

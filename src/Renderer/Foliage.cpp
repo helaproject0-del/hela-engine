@@ -124,18 +124,13 @@ void main() {
     }
 
     float shadow = CalculateFoliageShadow(FragPosLightSpace);
-    vec3 direct = baseColor * uLightColor * NdotL * (1.0 - shadow * 0.85);
-    vec3 ambient = uAmbientColor * baseColor * 1.40;
+    vec3 direct = baseColor * uLightColor * NdotL * (1.0 - shadow);
+    vec3 ambient = uAmbientColor * baseColor * 1.50;
 
-    vec3 finalColor = ambient + direct + subsurfaceColor * (1.0 - shadow);
+    // Foliage Subsurface Backlight Translucency
+    vec3 finalColor = ambient + direct + subsurfaceColor * (1.0 - shadow * 0.85);
 
-    // ACES Tone Map
-    float a = 2.51; float b = 0.03; float c = 2.43; float d = 0.59; float e = 0.14;
-    finalColor = clamp((finalColor * (a * finalColor + b)) / (finalColor * (c * finalColor + d) + e), 0.0, 1.0);
-
-    // Gamma correction
-    finalColor = pow(finalColor, vec3(1.0 / 2.2));
-
+    // Output pure Linear High-Dynamic Range (HDR) Color and World Normal for SSAO & Post-Processing Composite
     FragColor = vec4(finalColor, 1.0);
     FragNormal = vec4(N * 0.5 + 0.5, 1.0);
 }
