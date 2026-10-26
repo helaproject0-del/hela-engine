@@ -57,8 +57,8 @@ private:
 
     const float GRAVITY = -24.0f;
     const float JUMP_FORCE = 8.6f;
-    const float WALK_SPEED = 2.8f;
-    const float SPRINT_SPEED = 6.4f;
+    const float WALK_SPEED = 1.85f;
+    const float SPRINT_SPEED = 5.8f;
     const float EYE_HEIGHT = 1.6f;        // Human eye level
     const float PLAYER_RADIUS = 0.35f;
 
