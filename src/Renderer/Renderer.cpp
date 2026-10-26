@@ -339,7 +339,7 @@ void main() {
         N = normalize(worldNormalX * blendWeights.x + worldNormalY * blendWeights.y + worldNormalZ * blendWeights.z);
     } else {
         vec4 colSample = texture(uAlbedoMap, TexCoord);
-        albedo = colSample.rgb * Color;
+        albedo = (length(Color) > 0.05) ? (colSample.rgb * Color) : colSample.rgb;
         cavityAO = clamp(colSample.a, 0.20, 1.0);
 
         vec4 normalSample = texture(uNormalMap, TexCoord);
@@ -886,6 +886,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 glUniform1f(m_LocRoughness, 0.45f);
                 glUniform1f(m_LocAO, 1.0f);
                 glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
+                glUniform1f(m_LocUVScale, 1.0f);
                 glUniform1f(m_LocUseTriplanar, 0.0f); // Real UV mapping for model textures
                 glUniform1f(m_LocTriplanarScale, 1.0f);
             } else {

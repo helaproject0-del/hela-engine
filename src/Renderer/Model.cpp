@@ -9,6 +9,7 @@
 
 #define CGLTF_IMPLEMENTATION
 #include "../Vendor/cgltf.h"
+#include "../Vendor/ufbx.h"
 
 namespace Hela {
 
@@ -296,27 +297,51 @@ void Model::AutoDetectTextures() {
     std::filesystem::path dir = modelPath.parent_path();
     if (!std::filesystem::exists(dir)) return;
 
-    std::vector<std::filesystem::path> searchDirs = { dir, dir / "textures" };
+    std::vector<std::filesystem::path> searchDirs = { dir, dir / "textures", dir / "Textures", dir / "tex", dir / "Tex" };
+    if (dir.has_parent_path()) {
+        searchDirs.push_back(dir.parent_path() / "textures");
+    }
+
+    std::vector<std::filesystem::path> candidateImages;
 
     for (const auto& d : searchDirs) {
         if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
 
         for (const auto& entry : std::filesystem::directory_iterator(d)) {
             if (!entry.is_regular_file()) continue;
+            std::error_code ec;
+            auto fsize = std::filesystem::file_size(entry.path(), ec);
+            if (ec || fsize < 512) continue; // Skip corrupted 404 or empty files
+
             std::string ext = entry.path().extension().string();
             std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
             if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".tga" && ext != ".bmp") continue;
+
+            candidateImages.push_back(entry.path());
 
             std::string stemLower = entry.path().stem().string();
             std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
 
             if (!m_AlbedoMap && (stemLower.find("diff") != std::string::npos || stemLower.find("albedo") != std::string::npos ||
-                                 stemLower.find("basecolor") != std::string::npos || stemLower.find("col") != std::string::npos)) {
+                                 stemLower.find("basecolor") != std::string::npos || stemLower.find("col") != std::string::npos ||
+                                 stemLower.find("color") != std::string::npos || stemLower.find("d_1k") != std::string::npos)) {
                 m_AlbedoMap = Texture2D::GetOrLoad(entry.path().string());
-            } else if (!m_NormalMap && (stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos)) {
+            } else if (!m_NormalMap && (stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos || stemLower.find("nrm") != std::string::npos)) {
                 m_NormalMap = Texture2D::GetOrLoad(entry.path().string());
-            } else if (!m_RoughnessMap && (stemLower.find("rough") != std::string::npos || stemLower.find("arm") != std::string::npos || stemLower.find("metal") != std::string::npos)) {
+            } else if (!m_RoughnessMap && (stemLower.find("rough") != std::string::npos || stemLower.find("arm") != std::string::npos || stemLower.find("metal") != std::string::npos || stemLower.find("rgh") != std::string::npos)) {
                 m_RoughnessMap = Texture2D::GetOrLoad(entry.path().string());
+            }
+        }
+    }
+
+    // Fallback: If no albedo map matched by name but images exist, take the first non-normal image
+    if (!m_AlbedoMap && !candidateImages.empty()) {
+        for (const auto& p : candidateImages) {
+            std::string stem = p.stem().string();
+            std::transform(stem.begin(), stem.end(), stem.begin(), ::tolower);
+            if (stem.find("nor") == std::string::npos && stem.find("rough") == std::string::npos && stem.find("arm") == std::string::npos) {
+                m_AlbedoMap = Texture2D::GetOrLoad(p.string());
+                break;
             }
         }
     }
@@ -330,9 +355,16 @@ void Model::AutoDetectTextures() {
 void Model::BindCustomTextures() const {
     if (m_AlbedoMap) {
         m_AlbedoMap->Bind(0);
+    } else {
+        auto defWhite = Texture2D::GetDefaultWhite();
+        if (defWhite) defWhite->Bind(0);
     }
+
     if (m_NormalMap) {
         m_NormalMap->Bind(1);
+    } else {
+        auto defNormal = Texture2D::GetDefaultFlatNormal();
+        if (defNormal) defNormal->Bind(1);
     }
 }
 
@@ -484,6 +516,148 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
     return m_Loaded;
 }
 
+bool Model::LoadFromFBX(const std::string& filepath) {
+    m_FilePath = filepath;
+    m_Name = std::filesystem::path(filepath).stem().string();
+
+    ufbx_load_opts opts = { 0 };
+    opts.target_axes = ufbx_axes_right_handed_y_up;
+    opts.target_unit_meters = 1.0f;
+    opts.generate_missing_normals = true;
+
+    ufbx_error error;
+    ufbx_scene* scene = ufbx_load_file(filepath.c_str(), &opts, &error);
+    if (!scene) {
+        std::cerr << "[HELA ERROR] Failed to load FBX model '" << filepath << "': " << error.description.data << std::endl;
+        return false;
+    }
+
+    Vec3 minPos(1e9f, 1e9f, 1e9f);
+    Vec3 maxPos(-1e9f, -1e9f, -1e9f);
+
+    for (size_t m = 0; m < scene->meshes.count; ++m) {
+        ufbx_mesh* mesh = scene->meshes.data[m];
+        if (!mesh || mesh->num_triangles == 0) continue;
+
+        std::vector<ModelVertex> vertices;
+        std::vector<uint32_t> indices;
+
+        std::vector<uint32_t> tri_indices;
+        tri_indices.resize(mesh->max_face_triangles * 3 + 1);
+
+        for (size_t f = 0; f < mesh->faces.count; ++f) {
+            ufbx_face face = mesh->faces.data[f];
+            if (face.num_indices < 3) continue;
+
+            uint32_t num_tris = ufbx_triangulate_face(tri_indices.data(), tri_indices.size(), mesh, face);
+            for (uint32_t t = 0; t < num_tris * 3; ++t) {
+                uint32_t idx = tri_indices[t];
+
+                ModelVertex vert;
+                ufbx_vec3 p = ufbx_get_vertex_vec3(&mesh->vertex_position, idx);
+                vert.Position = Vec3(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z));
+
+                if (mesh->vertex_normal.exists) {
+                    ufbx_vec3 n = ufbx_get_vertex_vec3(&mesh->vertex_normal, idx);
+                    vert.Normal = Vec3(static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z));
+                } else {
+                    vert.Normal = Vec3(0.0f, 1.0f, 0.0f);
+                }
+
+                if (mesh->vertex_uv.exists) {
+                    ufbx_vec2 uv = ufbx_get_vertex_vec2(&mesh->vertex_uv, idx);
+                    vert.TexCoord = Vec2(static_cast<float>(uv.x), static_cast<float>(uv.y));
+                } else {
+                    vert.TexCoord = Vec2(vert.Position.x, vert.Position.z);
+                }
+
+                if (mesh->vertex_tangent.exists) {
+                    ufbx_vec3 tan = ufbx_get_vertex_vec3(&mesh->vertex_tangent, idx);
+                    vert.Tangent = Vec3(static_cast<float>(tan.x), static_cast<float>(tan.y), static_cast<float>(tan.z));
+                } else {
+                    vert.Tangent = Vec3(0.0f, 0.0f, 0.0f);
+                }
+
+                vert.Color = Vec3(1.0f, 1.0f, 1.0f);
+
+                minPos.x = std::min(minPos.x, vert.Position.x);
+                minPos.y = std::min(minPos.y, vert.Position.y);
+                minPos.z = std::min(minPos.z, vert.Position.z);
+
+                maxPos.x = std::max(maxPos.x, vert.Position.x);
+                maxPos.y = std::max(maxPos.y, vert.Position.y);
+                maxPos.z = std::max(maxPos.z, vert.Position.z);
+
+                indices.push_back(static_cast<uint32_t>(vertices.size()));
+                vertices.push_back(vert);
+            }
+        }
+
+        if (vertices.empty()) continue;
+
+        Submesh sub;
+        glGenVertexArrays(1, &sub.VAO);
+        glGenBuffers(1, &sub.VBO);
+        glGenBuffers(1, &sub.EBO);
+
+        glBindVertexArray(sub.VAO);
+        glBindBuffer(GL_ARRAY_BUFFER, sub.VBO);
+        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(ModelVertex), vertices.data(), GL_STATIC_DRAW);
+
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sub.EBO);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
+
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Position));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Normal));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Color));
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, TexCoord));
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Tangent));
+
+        glBindVertexArray(0);
+
+        sub.VertexCount = vertices.size();
+        sub.IndexCount = indices.size();
+        sub.HasIndices = true;
+        m_Submeshes.push_back(sub);
+
+        m_TotalVertices += vertices.size();
+        m_TotalTriangles += indices.size() / 3;
+    }
+
+    // Check material textures from FBX scene
+    for (size_t t = 0; t < scene->textures.count; ++t) {
+        ufbx_texture* tex = scene->textures.data[t];
+        if (!tex) continue;
+        std::string texFile;
+        if (tex->filename.length > 0) texFile = tex->filename.data;
+        else if (tex->relative_filename.length > 0) texFile = tex->relative_filename.data;
+        if (!texFile.empty()) {
+            std::filesystem::path tp(texFile);
+            std::filesystem::path fullTp = std::filesystem::path(filepath).parent_path() / tp.filename();
+            if (std::filesystem::exists(fullTp) && !m_AlbedoMap) {
+                m_AlbedoMap = Texture2D::GetOrLoad(fullTp.string());
+                if (m_AlbedoMap) m_HasCustomTextures = true;
+            }
+        }
+    }
+
+    ufbx_free_scene(scene);
+
+    m_BoundingBox.min = minPos;
+    m_BoundingBox.max = maxPos;
+    m_Loaded = !m_Submeshes.empty();
+    if (m_Loaded) {
+        AutoDetectTextures();
+    }
+    std::cout << "[HELA OK] FBX 3D Model Loaded: '" << m_Name << "' (" << m_TotalTriangles << " Tris, " << m_TotalVertices << " Verts) from " << filepath << std::endl;
+    return m_Loaded;
+}
+
 Model::~Model() {
     for (auto& sub : m_Submeshes) {
         if (sub.VAO) glDeleteVertexArrays(1, &sub.VAO);
@@ -498,6 +672,9 @@ std::shared_ptr<Model> ModelManager::GetOrLoadModel(const std::string& filepath)
 
     auto it = s_ModelCache.find(filepath);
     if (it != s_ModelCache.end()) {
+        if (!it->second->HasCustomTextures()) {
+            it->second->AutoDetectTextures();
+        }
         return it->second;
     }
 
@@ -508,6 +685,8 @@ std::shared_ptr<Model> ModelManager::GetOrLoadModel(const std::string& filepath)
     bool loaded = false;
     if (ext == ".gltf" || ext == ".glb") {
         loaded = model->LoadFromGLTF(filepath);
+    } else if (ext == ".fbx") {
+        loaded = model->LoadFromFBX(filepath);
     } else {
         loaded = model->LoadFromOBJ(filepath);
     }

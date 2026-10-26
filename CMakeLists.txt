@@ -55,6 +55,7 @@ add_executable(HelaEngine
     src/Vendor/imgui/imgui_widgets.cpp
     src/Vendor/imgui/backends/imgui_impl_glfw.cpp
     src/Vendor/imgui/backends/imgui_impl_opengl3.cpp
+    src/Vendor/ufbx.c
 )
 
 target_link_libraries(HelaEngine PRIVATE glfw glad wininet)

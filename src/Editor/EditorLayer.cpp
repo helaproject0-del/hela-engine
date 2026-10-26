@@ -2291,7 +2291,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                 ImGui::SameLine();
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.38f, 0.95f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.65f, 0.48f, 1.0f));
-                if (ImGui::SmallButton(" 📥 Import Any 3D Model (.obj, .gltf, .glb) ")) {
+                if (ImGui::SmallButton(" 📥 Import Any 3D Model (.fbx, .obj, .gltf, .glb) ")) {
                     m_ShowImportModelModal = true;
                 }
                 ImGui::PopStyleColor(2);
@@ -2527,7 +2527,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.38f, 0.95f));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.65f, 0.48f, 1.0f));
-                    if (ImGui::SmallButton(" 📥 Import Any 3D Model (.obj, .gltf, .glb) ")) {
+                    if (ImGui::SmallButton(" 📥 Import Any 3D Model (.fbx, .obj, .gltf, .glb) ")) {
                         m_ShowImportModelModal = true;
                     }
                     ImGui::PopStyleColor(2);
@@ -2559,7 +2559,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                         displayedCount++;
                         float cardW = 185.0f;
-                        float cardH = 205.0f;
+                        float cardH = 225.0f;
                         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
                         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
@@ -2575,12 +2575,28 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                             }
                         }
 
+                        float boxW = cardW - 16.0f;
+                        float boxH = 120.0f;
+
                         if (asset.ThumbnailTexture && asset.ThumbnailTexture->GetRendererID() != 0) {
-                            ImGui::Image((ImTextureID)(intptr_t)asset.ThumbnailTexture->GetRendererID(), ImVec2(cardW - 16.0f, 100.0f));
+                            int tw = asset.ThumbnailTexture->GetWidth();
+                            int th = asset.ThumbnailTexture->GetHeight();
+                            if (tw <= 0) tw = 1;
+                            if (th <= 0) th = 1;
+                            float scale = std::min(boxW / static_cast<float>(tw), boxH / static_cast<float>(th));
+                            float drawW = std::round(tw * scale);
+                            float drawH = std::round(th * scale);
+                            float padX = (boxW - drawW) * 0.5f;
+                            float padY = (boxH - drawH) * 0.5f;
+
+                            if (padY > 0.0f) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + padY);
+                            if (padX > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + padX);
+                            ImGui::Image((ImTextureID)(intptr_t)asset.ThumbnailTexture->GetRendererID(), ImVec2(drawW, drawH));
+                            if (padY > 0.0f) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + padY);
                         } else {
                             ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.09f, 0.11f, 1.0f));
-                            ImGui::BeginChild(("thumb_box_" + asset.ID).c_str(), ImVec2(cardW - 16.0f, 100.0f), true, ImGuiWindowFlags_NoScrollbar);
-                            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 38.0f);
+                            ImGui::BeginChild(("thumb_box_" + asset.ID).c_str(), ImVec2(boxW, boxH), true, ImGuiWindowFlags_NoScrollbar);
+                            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 45.0f);
                             if (asset.IsThumbnailLoading) {
                                 ImGui::TextColored(ImVec4(0.4f, 0.6f, 0.9f, 0.8f), "  ⏳ Loading 3D...");
                             } else {
@@ -3227,14 +3243,14 @@ void EditorLayer::DrawImportModelDialog(Scene* scene, const Camera3D& camera) {
     ImGui::SetNextWindowSize(ImVec2(560.0f, 380.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - 560.0f) * 0.5f, (io.DisplaySize.y - 380.0f) * 0.5f), ImGuiCond_FirstUseEver);
 
-    if (ImGui::Begin("📥 Import Any 3D Model (.obj, .gltf, .glb)", &m_ShowImportModelModal, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("📥 Import Any 3D Model (.fbx, .obj, .gltf, .glb)", &m_ShowImportModelModal, ImGuiWindowFlags_NoCollapse)) {
         ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Universal 3D Mesh & PBR Texture Importer");
         ImGui::TextDisabled("Import any 3D asset into Hela Engine with automatic PBR texture binding.");
         ImGui::Separator();
 
-        ImGui::Text("File Path to 3D Model (.obj, .gltf, .glb):");
+        ImGui::Text("File Path to 3D Model (.fbx, .obj, .gltf, .glb):");
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##importPath", "e.g. C:/path/to/model.gltf or assets/models/arcane_blade.obj", m_ImportModelPathBuf, sizeof(m_ImportModelPathBuf));
+        ImGui::InputTextWithHint("##importPath", "e.g. C:/path/to/character.fbx or assets/models/arcane_blade.obj", m_ImportModelPathBuf, sizeof(m_ImportModelPathBuf));
 
         ImGui::Spacing();
         ImGui::TextDisabled("Quick Sample Presets:");
@@ -3253,7 +3269,7 @@ void EditorLayer::DrawImportModelDialog(Scene* scene, const Camera3D& camera) {
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "✨ Features Supported:");
-        ImGui::BulletText("Universal Formats: Wavefront .OBJ, glTF 2.0 (.gltf ASCII), Binary glTF (.glb)");
+        ImGui::BulletText("Universal Formats: Autodesk Filmbox (.fbx), Wavefront .OBJ, glTF 2.0 (.gltf), Binary glTF (.glb)");
         ImGui::BulletText("PBR Textures: Auto-detects Diffuse/Albedo, Normal maps, Roughness/ARM in same folder");
         ImGui::BulletText("UV Mapping: Uses model's native UV texture coordinates for photo-realistic materials");
         ImGui::BulletText("Asset Library: Copies file & textures to 'assets/models/imported/' for persistent use");

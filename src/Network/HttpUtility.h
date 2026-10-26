@@ -104,6 +104,16 @@ public:
             return false;
         }
 
+        DWORD statusCode = 0;
+        DWORD statusSize = sizeof(statusCode);
+        if (HttpQueryInfoA(hUrl, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &statusCode, &statusSize, nullptr)) {
+            if (statusCode < 200 || statusCode >= 300) {
+                InternetCloseHandle(hUrl);
+                InternetCloseHandle(hInternet);
+                return false;
+            }
+        }
+
         std::ofstream outFile(destinationPath, std::ios::binary);
         if (!outFile.is_open()) {
             InternetCloseHandle(hUrl);
@@ -114,9 +124,11 @@ public:
         char buffer[8192];
         DWORD bytesRead = 0;
         bool success = true;
+        size_t totalBytes = 0;
 
         while (InternetReadFile(hUrl, buffer, sizeof(buffer), &bytesRead) && bytesRead > 0) {
             outFile.write(buffer, bytesRead);
+            totalBytes += bytesRead;
             if (!outFile.good()) {
                 success = false;
                 break;
@@ -126,7 +138,14 @@ public:
         outFile.close();
         InternetCloseHandle(hUrl);
         InternetCloseHandle(hInternet);
-        return success;
+
+        if (!success || totalBytes == 0) {
+            std::error_code ec;
+            std::filesystem::remove(destinationPath, ec);
+            return false;
+        }
+
+        return true;
     }
 
     static void HttpGetAsync(const std::string& url, std::function<void(bool success, std::string response)> callback) {

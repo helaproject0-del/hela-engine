@@ -53,6 +53,7 @@ public:
 
     bool LoadFromOBJ(const std::string& filepath);
     bool LoadFromGLTF(const std::string& filepath);
+    bool LoadFromFBX(const std::string& filepath);
     void AutoDetectTextures();
     void BindCustomTextures() const;
     void Draw() const;

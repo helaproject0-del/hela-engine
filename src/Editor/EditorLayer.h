@@ -56,7 +56,7 @@ private:
 
     // Content Drawer & Console Output Log (Unreal Engine 5 Style)
     bool m_ShowContentDrawer = true;
-    float m_ContentDrawerHeight = 280.0f;
+    float m_ContentDrawerHeight = 295.0f;
     std::string m_ContentBrowserPath = "assets/models";
 
     // Pro Viewport & Studio Settings

@@ -26,6 +26,8 @@ public:
     bool LoadFromFile(const std::string& filepath);
     bool LoadFromMemoryEncoded(const uint8_t* encodedData, size_t length, bool flipVertically = false);
     static std::shared_ptr<Texture2D> GetOrLoad(const std::string& filepath);
+    static std::shared_ptr<Texture2D> GetDefaultWhite();
+    static std::shared_ptr<Texture2D> GetDefaultFlatNormal();
     void Bind(unsigned int slot = 0) const;
     void Unbind() const;
 

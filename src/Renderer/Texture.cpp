@@ -51,6 +51,27 @@ std::shared_ptr<Texture2D> Texture2D::GetOrLoad(const std::string& filepath) {
     return nullptr;
 }
 
+static std::shared_ptr<Texture2D> s_DefaultWhite;
+static std::shared_ptr<Texture2D> s_DefaultFlatNormal;
+
+std::shared_ptr<Texture2D> Texture2D::GetDefaultWhite() {
+    if (!s_DefaultWhite) {
+        s_DefaultWhite = std::make_shared<Texture2D>();
+        uint8_t white[4] = {255, 255, 255, 255};
+        s_DefaultWhite->LoadFromMemory(1, 1, white);
+    }
+    return s_DefaultWhite;
+}
+
+std::shared_ptr<Texture2D> Texture2D::GetDefaultFlatNormal() {
+    if (!s_DefaultFlatNormal) {
+        s_DefaultFlatNormal = std::make_shared<Texture2D>();
+        uint8_t flatNormal[4] = {128, 128, 255, 255};
+        s_DefaultFlatNormal->LoadFromMemory(1, 1, flatNormal);
+    }
+    return s_DefaultFlatNormal;
+}
+
 Texture2D::~Texture2D() {
     if (m_RendererID != 0) {
         glDeleteTextures(1, &m_RendererID);
