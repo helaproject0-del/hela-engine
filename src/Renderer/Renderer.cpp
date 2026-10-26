@@ -313,12 +313,19 @@ void main() {
         vec4 colZ = texture(uAlbedoMap, uvZ);
         albedo = (colX.rgb * blendWeights.x + colY.rgb * blendWeights.y + colZ.rgb * blendWeights.z) * Color;
 
+        // Unreal Engine 5 Style Macro-Surface Variation (Eliminates obvious tiling on large ground planes)
+        float macroWarp = sin(FragPos.x * 0.12 + cos(FragPos.z * 0.16)) * 0.5 + 0.5;
+        float macroWash = sin(FragPos.z * 0.08 - sin(FragPos.x * 0.10)) * 0.5 + 0.5;
+        vec3 macroTint = mix(vec3(0.94, 0.92, 0.88), vec3(1.04, 1.02, 0.98), macroWarp);
+        albedo *= macroTint * (0.92 + 0.15 * macroWash);
+
         vec4 normX = texture(uNormalMap, uvX);
         vec4 normY = texture(uNormalMap, uvY);
         vec4 normZ = texture(uNormalMap, uvZ);
 
         cavityAO = clamp((colX.a * blendWeights.x + colY.a * blendWeights.y + colZ.a * blendWeights.z), 0.20, 1.0);
         mapRoughness = (normX.a * blendWeights.x + normY.a * blendWeights.y + normZ.a * blendWeights.z);
+        mapRoughness = clamp(mapRoughness * (0.92 + 0.16 * macroWarp), 0.04, 1.0);
 
         vec3 tnormX = normX.rgb * 2.0 - 1.0;
         vec3 tnormY = normY.rgb * 2.0 - 1.0;
@@ -894,7 +901,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
     // 1. Ground Floor Platform (World-Space Triplanar Cobblestones)
     glBindVertexArray(m_CubeVAO);
-    if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.55f);
+    if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.40f);
     {
         Mat4 model = Mat4::Translation({0.0f, -0.6f, 0.0f}) * Mat4::Scale({28.0f, 0.2f, 28.0f});
         glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());

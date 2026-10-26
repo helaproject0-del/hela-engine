@@ -156,7 +156,7 @@ void Scene::CreateDefaultCourtyardScene() {
         Entity e = CreateEntity("Ground Platform (Cobblestone)");
         e.GetTransform().Position = {0.0f, -0.6f, 0.0f};
         e.GetTransform().Scale = {28.0f, 0.2f, 28.0f};
-        e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.55f));
+        e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.40f));
     }
 
     // 2. Weathered Ancient Perimeter Walls (Sculpted Ruined Masonry with Fallen Rubble)

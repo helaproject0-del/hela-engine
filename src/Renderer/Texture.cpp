@@ -213,80 +213,168 @@ static inline float Turbulence(float x, float y, int octaves = 4) {
 }
 
 // -----------------------------------------------------------------------------
-// 1. AAA Stone Flagstone Cobblestone with Rainwater Puddles & Screen-Space Reflections
+// 1. AAA Roman Polygonal Flagstones (Opus Incertum / Basalt, Travertine & Sandstone PBR)
 // -----------------------------------------------------------------------------
 std::unique_ptr<PBRMaterial> PBRMaterial::CreateStoneFloor(int size) {
     std::vector<uint8_t> albedoBuffer(size * size * 4);
     std::vector<float> heightBuffer(size * size);
     std::vector<float> roughnessBuffer(size * size);
 
-    const int numCols = 8;
-    const int numRows = 8;
-    const float tileW = static_cast<float>(size) / numCols;
-    const float tileH = static_cast<float>(size) / numRows;
+    const int numCells = 10; // 10x10 organic stone cells per tile (authentic ~35cm Roman paving slabs)
+
+    // Precompute cell jitter seeds for periodic tiling
+    struct CellPoint {
+        float x, y; // 0..1 local inside cell
+        float seed;
+    };
+    std::vector<CellPoint> cellPoints(numCells * numCells);
+    for (int cy = 0; cy < numCells; ++cy) {
+        for (int cx = 0; cx < numCells; ++cx) {
+            float jx = PseudoNoise(cx * 17 + 5, cy * 31 + 11) * 0.28f + 0.50f;
+            float jy = PseudoNoise(cx * 29 + 13, cy * 23 + 7) * 0.28f + 0.50f;
+            float s  = (PseudoNoise(cx * 41, cy * 67) + 1.0f) * 0.5f;
+            cellPoints[cy * numCells + cx] = { jx, jy, s };
+        }
+    }
 
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {
-            int row = static_cast<int>(y / tileH);
-            float xOffset = (row % 2 == 1) ? (tileW * 0.5f) : 0.0f;
-            float adjX = std::fmod(x + xOffset, static_cast<float>(size));
-            int col = static_cast<int>(adjX / tileW);
+            float fx = static_cast<float>(x) / size;
+            float fy = static_cast<float>(y) / size;
 
-            float localX = std::fmod(adjX, tileW);
-            float localY = std::fmod(static_cast<float>(y), tileH);
+            // 1. Domain-warping for chipped, organic, hand-chiselled stone edges
+            float warpX = (SmoothNoise(fx * 28.0f, fy * 28.0f) - 0.5f) * 0.032f;
+            float warpY = (SmoothNoise(fx * 28.0f + 13.7f, fy * 28.0f + 7.1f) - 0.5f) * 0.032f;
 
-            float distToEdgeX = std::min(localX, tileW - localX);
-            float distToEdgeY = std::min(localY, tileH - localY);
-            float distToEdge = std::min(distToEdgeX, distToEdgeY);
+            float u = fx + warpX;
+            float v = fy + warpY;
+            u = u - std::floor(u);
+            v = v - std::floor(v);
 
-            float slabSeed = PseudoNoise(col, row);
-            float stoneBase = 0.52f + slabSeed * 0.14f;
+            float gridX = u * numCells;
+            float gridY = v * numCells;
+            int baseCellX = static_cast<int>(std::floor(gridX));
+            int baseCellY = static_cast<int>(std::floor(gridY));
+            float localX = gridX - baseCellX;
+            float localY = gridY - baseCellY;
 
-            float grain = SmoothNoise(x * 0.18f, y * 0.18f) * 0.12f;
-            float fineGrain = PseudoNoise(x, y) * 0.05f;
+            // 2. Voronoi Cellular Search (Find closest and second closest stone centers)
+            float minDistSq1 = 999.0f;
+            float minDistSq2 = 999.0f;
+            int bestCellX = 0, bestCellY = 0;
 
-            float r = (stoneBase + grain + fineGrain) * 0.94f;
-            float g = (stoneBase + grain + fineGrain) * 0.92f;
-            float b = (stoneBase + grain + fineGrain) * 0.88f;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    int neighborX = (baseCellX + dx + numCells) % numCells;
+                    int neighborY = (baseCellY + dy + numCells) % numCells;
 
-            float height = 0.75f + grain * 0.5f;
-            float rough = 0.76f; // Dry weathered stone
-            float cavityAO = 1.0f;
+                    const auto& cp = cellPoints[neighborY * numCells + neighborX];
+                    float featureX = dx + cp.x;
+                    float featureY = dy + cp.y;
 
-            float mortarWidth = 4.0f;
-            if (distToEdge < mortarWidth) {
-                float t = distToEdge / mortarWidth;
-                height = t * 0.35f; // Deep recessed mortar channel
-                float mortarDark = 0.16f;
-                r = r * t + mortarDark * (1.0f - t);
-                g = g * t + mortarDark * (1.0f - t);
-                b = b * t + mortarDark * (1.0f - t);
-                rough = 0.85f;
-                cavityAO = 0.20f + 0.80f * t;
-            } else if (distToEdge < mortarWidth + 5.0f) {
-                // Stone edge bevel
-                float bevel = (distToEdge - mortarWidth) / 5.0f;
-                height = 0.35f + bevel * 0.40f;
-                r *= (0.80f + 0.20f * bevel);
-                g *= (0.80f + 0.20f * bevel);
-                b *= (0.80f + 0.20f * bevel);
-                cavityAO = 0.80f + 0.20f * bevel;
+                    float vx = featureX - localX;
+                    float vy = featureY - localY;
+                    float dSq = vx * vx + vy * vy;
+
+                    if (dSq < minDistSq1) {
+                        minDistSq2 = minDistSq1;
+                        minDistSq1 = dSq;
+                        bestCellX = neighborX;
+                        bestCellY = neighborY;
+                    } else if (dSq < minDistSq2) {
+                        minDistSq2 = dSq;
+                    }
+                }
             }
 
-            // Photorealistic Rainwater Puddle Simulation (Wet reflections for SSR!)
-            float puddleNoise = SmoothNoise(x * 0.010f, y * 0.010f) + SmoothNoise(x * 0.030f, y * 0.030f) * 0.35f;
-            if (puddleNoise < 0.42f) {
-                float puddle = std::clamp((0.42f - puddleNoise) * 5.0f, 0.0f, 1.0f);
-                // Water darkens porous stone (wet saturation)
-                r *= (1.0f - puddle * 0.48f);
-                g *= (1.0f - puddle * 0.48f);
-                b *= (1.0f - puddle * 0.42f);
+            float d1 = std::sqrt(minDistSq1);
+            float d2 = std::sqrt(minDistSq2);
+            float edgeDist = (d2 - d1); // Distance to mortar joint
 
-                // Water flattens the surface into a mirror-like plane
-                height = height * (1.0f - puddle) + 0.40f * puddle;
+            // Stone-specific parameters based on the closest stone center
+            const auto& stoneData = cellPoints[bestCellY * numCells + bestCellX];
+            float stoneSeed = stoneData.seed;
 
-                // Wet liquid puddle roughness drops to 0.05 (mirror reflection!)
-                rough = rough * (1.0f - puddle) + 0.05f * puddle;
+            // 3. Classical Roman Courtyard Stone Palette (Travertine, Basalt, Sandstone, Terracotta)
+            float rTravertine = 0.84f, gTravertine = 0.78f, bTravertine = 0.70f; // Warm limestone
+            float rSandstone  = 0.76f, gSandstone  = 0.68f, bSandstone  = 0.58f; // Warm umber
+            float rBasalt     = 0.62f, gBasalt     = 0.59f, bBasalt     = 0.54f; // Volcanic basalt
+            float rOchre      = 0.78f, gOchre      = 0.64f, bOchre      = 0.50f; // Weathered terracotta
+
+            float stoneType = stoneSeed * 3.0f;
+            float rBase, gBase, bBase;
+            if (stoneType < 1.0f) {
+                float t = stoneType;
+                rBase = rTravertine * (1.0f - t) + rSandstone * t;
+                gBase = gTravertine * (1.0f - t) + gSandstone * t;
+                bBase = bTravertine * (1.0f - t) + bSandstone * t;
+            } else if (stoneType < 2.0f) {
+                float t = stoneType - 1.0f;
+                rBase = rSandstone * (1.0f - t) + rBasalt * t;
+                gBase = gSandstone * (1.0f - t) + gBasalt * t;
+                bBase = bSandstone * (1.0f - t) + bBasalt * t;
+            } else {
+                float t = stoneType - 2.0f;
+                rBase = rBasalt * (1.0f - t) + rOchre * t;
+                gBase = gBasalt * (1.0f - t) + gOchre * t;
+                bBase = bBasalt * (1.0f - t) + gOchre * t;
+            }
+
+            // Micro-surface grain and chisel dressing on stone surface
+            float stoneGrain = (SmoothNoise(x * 0.18f, y * 0.18f) + PseudoNoise(x, y) * 0.5f) * 0.045f;
+            float stoneChisel = SmoothNoise(fx * 48.0f + fy * 12.0f, fy * 48.0f) * 0.025f;
+
+            float r = rBase + stoneGrain;
+            float g = gBase + stoneGrain * 0.92f;
+            float b = bBase + stoneGrain * 0.85f;
+
+            // 4. Stone Profile & Height (Subtle Crowning / Pillow Curvature)
+            float stoneCrown = std::clamp(1.0f - d1 * 1.5f, 0.0f, 1.0f);
+            float stoneTilt = (PseudoNoise(bestCellX * 3, bestCellY * 5) - 0.5f) * 0.04f;
+            float height = 0.58f + stoneCrown * 0.16f + stoneTilt + stoneGrain * 0.5f + stoneChisel;
+            float rough = 0.44f + (1.0f - stoneCrown) * 0.18f + std::abs(stoneChisel) * 2.0f;
+            float cavityAO = 1.0f;
+
+            // 5. Deep Recessed Mortar Channel & Edge Bevel
+            float mortarWidth = 0.065f;
+            float bevelWidth = 0.055f;
+
+            if (edgeDist < mortarWidth) {
+                // Mortar Joint: Recessed channel with sand, crushed lime and moss
+                float t = edgeDist / mortarWidth;
+                height = 0.22f + t * 0.16f + stoneGrain * 0.25f;
+
+                // Dark weathered earth / gravel mortar
+                float mortarR = 0.28f, mortarG = 0.25f, mortarB = 0.22f;
+                // Moss accents in deep moist crevices
+                float mossNoise = SmoothNoise(x * 0.08f, y * 0.08f);
+                if (mossNoise > 0.55f) {
+                    mortarR = 0.20f; mortarG = 0.29f; mortarB = 0.18f; // Velvet moss
+                }
+
+                r = r * t + mortarR * (1.0f - t);
+                g = g * t + mortarG * (1.0f - t);
+                b = b * t + mortarB * (1.0f - t);
+                rough = 0.88f; // Crushed stone and dirt is completely matte
+                cavityAO = 0.25f + 0.50f * t; // Deep crevice shadow
+            } else if (edgeDist < mortarWidth + bevelWidth) {
+                // Stone Edge Bevel: Chipped rounded stone perimeter
+                float bevelT = (edgeDist - mortarWidth) / bevelWidth;
+                float smoothBevel = bevelT * bevelT * (3.0f - 2.0f * bevelT); // Smoothstep curve
+                height = (0.22f + 0.16f) * (1.0f - smoothBevel) + height * smoothBevel;
+                r *= (0.78f + 0.22f * smoothBevel);
+                g *= (0.78f + 0.22f * smoothBevel);
+                b *= (0.78f + 0.22f * smoothBevel);
+                rough = 0.65f * (1.0f - smoothBevel) + rough * smoothBevel;
+                cavityAO = 0.75f + 0.25f * smoothBevel;
+            }
+
+            // 6. Natural Moisture Retention in Deep Mortar Crevices (Subtle Wet Specular Glint)
+            if (edgeDist < mortarWidth * 0.75f && height < 0.28f) {
+                r *= 0.75f;
+                g *= 0.75f;
+                b *= 0.75f;
+                rough = 0.12f; // Wet puddle glint in deep cracks
             }
 
             int idx = y * size + x;
@@ -304,9 +392,9 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateStoneFloor(int size) {
     auto mat = std::make_unique<PBRMaterial>();
     mat->AlbedoMap = std::make_unique<Texture2D>();
     mat->AlbedoMap->LoadFromMemory(size, size, albedoBuffer.data());
-    mat->NormalMap = Texture2D::CreateNormalAndRoughness(size, size, heightBuffer.data(), roughnessBuffer.data(), 4.2f);
+    mat->NormalMap = Texture2D::CreateNormalAndRoughness(size, size, heightBuffer.data(), roughnessBuffer.data(), 3.6f);
     mat->Metallic = 0.0f;
-    mat->Roughness = 0.74f;
+    mat->Roughness = 0.48f;
     mat->AO = 0.95f;
     return mat;
 }
