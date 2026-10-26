@@ -18,54 +18,54 @@ void EditorLayer::ApplyUnrealEngineTheme() {
     ImGuiStyle& style = ImGui::GetStyle();
     ImVec4* colors = style.Colors;
 
-    // Unreal Engine 5 Iconic Dark Charcoal & Electric Blue Palette
-    colors[ImGuiCol_Text]                  = ImVec4(0.92f, 0.92f, 0.94f, 1.00f);
-    colors[ImGuiCol_TextDisabled]          = ImVec4(0.48f, 0.48f, 0.52f, 1.00f);
-    colors[ImGuiCol_WindowBg]              = ImVec4(0.12f, 0.12f, 0.13f, 0.94f);
-    colors[ImGuiCol_ChildBg]               = ImVec4(0.10f, 0.10f, 0.11f, 1.00f);
-    colors[ImGuiCol_PopupBg]               = ImVec4(0.14f, 0.14f, 0.16f, 0.98f);
-    colors[ImGuiCol_Border]                = ImVec4(0.22f, 0.22f, 0.25f, 0.85f);
+    // Modern High-End Pro Studio Theme (Slate Charcoal & Electric Blue)
+    colors[ImGuiCol_Text]                  = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);
+    colors[ImGuiCol_TextDisabled]          = ImVec4(0.50f, 0.55f, 0.62f, 1.00f);
+    colors[ImGuiCol_WindowBg]              = ImVec4(0.10f, 0.11f, 0.13f, 0.96f);
+    colors[ImGuiCol_ChildBg]               = ImVec4(0.08f, 0.09f, 0.11f, 1.00f);
+    colors[ImGuiCol_PopupBg]               = ImVec4(0.12f, 0.13f, 0.16f, 0.98f);
+    colors[ImGuiCol_Border]                = ImVec4(0.20f, 0.22f, 0.27f, 0.90f);
     colors[ImGuiCol_BorderShadow]          = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    colors[ImGuiCol_FrameBg]               = ImVec4(0.16f, 0.16f, 0.18f, 1.00f);
-    colors[ImGuiCol_FrameBgHovered]        = ImVec4(0.22f, 0.23f, 0.26f, 1.00f);
-    colors[ImGuiCol_FrameBgActive]         = ImVec4(0.26f, 0.27f, 0.31f, 1.00f);
-    colors[ImGuiCol_TitleBg]               = ImVec4(0.10f, 0.10f, 0.11f, 1.00f);
-    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
-    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.08f, 0.08f, 0.09f, 0.75f);
-    colors[ImGuiCol_MenuBarBg]             = ImVec4(0.13f, 0.13f, 0.14f, 1.00f);
-    colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.10f, 0.10f, 0.11f, 0.60f);
-    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.25f, 0.26f, 0.29f, 1.00f);
-    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.32f, 0.34f, 0.38f, 1.00f);
-    colors[ImGuiCol_ScrollbarGrabActive]   = ImVec4(0.40f, 0.42f, 0.48f, 1.00f);
-    colors[ImGuiCol_CheckMark]             = ImVec4(0.12f, 0.58f, 0.95f, 1.00f);
-    colors[ImGuiCol_SliderGrab]            = ImVec4(0.14f, 0.56f, 0.92f, 1.00f);
-    colors[ImGuiCol_SliderGrabActive]      = ImVec4(0.20f, 0.65f, 1.00f, 1.00f);
-    colors[ImGuiCol_Button]                = ImVec4(0.18f, 0.19f, 0.22f, 1.00f);
-    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.12f, 0.52f, 0.88f, 0.90f);
-    colors[ImGuiCol_ButtonActive]          = ImVec4(0.09f, 0.42f, 0.75f, 1.00f);
-    colors[ImGuiCol_Header]                = ImVec4(0.18f, 0.20f, 0.24f, 1.00f);
-    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.12f, 0.52f, 0.88f, 0.80f);
-    colors[ImGuiCol_HeaderActive]          = ImVec4(0.09f, 0.44f, 0.78f, 1.00f);
-    colors[ImGuiCol_Separator]             = ImVec4(0.22f, 0.22f, 0.25f, 0.90f);
+    colors[ImGuiCol_FrameBg]               = ImVec4(0.14f, 0.16f, 0.19f, 1.00f);
+    colors[ImGuiCol_FrameBgHovered]        = ImVec4(0.18f, 0.22f, 0.28f, 1.00f);
+    colors[ImGuiCol_FrameBgActive]         = ImVec4(0.22f, 0.26f, 0.33f, 1.00f);
+    colors[ImGuiCol_TitleBg]               = ImVec4(0.09f, 0.10f, 0.12f, 1.00f);
+    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.11f, 0.13f, 0.16f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.07f, 0.08f, 0.10f, 0.75f);
+    colors[ImGuiCol_MenuBarBg]             = ImVec4(0.11f, 0.12f, 0.15f, 1.00f);
+    colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.08f, 0.09f, 0.11f, 0.50f);
+    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.24f, 0.27f, 0.33f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.30f, 0.35f, 0.42f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive]   = ImVec4(0.38f, 0.44f, 0.52f, 1.00f);
+    colors[ImGuiCol_CheckMark]             = ImVec4(0.14f, 0.65f, 1.00f, 1.00f);
+    colors[ImGuiCol_SliderGrab]            = ImVec4(0.12f, 0.58f, 0.95f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive]      = ImVec4(0.20f, 0.70f, 1.00f, 1.00f);
+    colors[ImGuiCol_Button]                = ImVec4(0.16f, 0.18f, 0.22f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.14f, 0.55f, 0.92f, 0.90f);
+    colors[ImGuiCol_ButtonActive]          = ImVec4(0.10f, 0.45f, 0.80f, 1.00f);
+    colors[ImGuiCol_Header]                = ImVec4(0.15f, 0.18f, 0.22f, 1.00f);
+    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.14f, 0.52f, 0.88f, 0.80f);
+    colors[ImGuiCol_HeaderActive]          = ImVec4(0.10f, 0.45f, 0.80f, 1.00f);
+    colors[ImGuiCol_Separator]             = ImVec4(0.20f, 0.22f, 0.27f, 0.90f);
     colors[ImGuiCol_SeparatorHovered]      = ImVec4(0.16f, 0.55f, 0.92f, 0.78f);
     colors[ImGuiCol_SeparatorActive]       = ImVec4(0.18f, 0.60f, 0.98f, 1.00f);
     colors[ImGuiCol_ResizeGrip]            = ImVec4(0.20f, 0.20f, 0.22f, 0.25f);
     colors[ImGuiCol_ResizeGripHovered]     = ImVec4(0.14f, 0.56f, 0.92f, 0.67f);
     colors[ImGuiCol_ResizeGripActive]      = ImVec4(0.18f, 0.62f, 1.00f, 0.95f);
-    colors[ImGuiCol_Tab]                   = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
-    colors[ImGuiCol_TabHovered]            = ImVec4(0.18f, 0.52f, 0.85f, 0.80f);
-    colors[ImGuiCol_TabActive]             = ImVec4(0.10f, 0.46f, 0.80f, 1.00f);
-    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.11f, 0.11f, 0.12f, 1.00f);
-    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.14f, 0.15f, 0.18f, 1.00f);
+    colors[ImGuiCol_Tab]                   = ImVec4(0.12f, 0.14f, 0.17f, 1.00f);
+    colors[ImGuiCol_TabHovered]            = ImVec4(0.16f, 0.52f, 0.88f, 0.80f);
+    colors[ImGuiCol_TabActive]             = ImVec4(0.10f, 0.44f, 0.78f, 1.00f);
+    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.09f, 0.10f, 0.12f, 1.00f);
+    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.13f, 0.15f, 0.19f, 1.00f);
 
     // Modern Sleek Geometry & Padded Controls
-    style.WindowRounding    = 6.0f;
-    style.ChildRounding     = 5.0f;
-    style.FrameRounding     = 4.0f;
-    style.PopupRounding     = 5.0f;
+    style.WindowRounding    = 8.0f;
+    style.ChildRounding     = 6.0f;
+    style.FrameRounding     = 5.0f;
+    style.PopupRounding     = 6.0f;
     style.ScrollbarRounding = 6.0f;
-    style.GrabRounding      = 4.0f;
-    style.TabRounding       = 4.0f;
+    style.GrabRounding      = 5.0f;
+    style.TabRounding       = 5.0f;
 
     style.WindowBorderSize  = 1.0f;
     style.FrameBorderSize   = 1.0f;
@@ -363,6 +363,69 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, float deltaTime) {
     ImGui::End();
 }
 
+static void DrawVec3Control(const std::string& label, Vec3& values, float resetValue = 0.0f, float columnWidth = 72.0f, float speed = 0.05f) {
+    ImGui::PushID(label.c_str());
+
+    ImGui::Columns(2, nullptr, false);
+    ImGui::SetColumnWidth(0, columnWidth);
+    ImGui::Text("%s", label.c_str());
+    ImGui::NextColumn();
+
+    float totalWidth = ImGui::GetContentRegionAvail().x;
+    float lineHeight = ImGui::GetFontSize() + ImGui::GetStyle().FramePadding.y * 2.0f;
+    ImVec2 buttonSize = {lineHeight + 1.0f, lineHeight};
+
+    float spacing = 2.0f;
+    float itemWidth = std::max((totalWidth - (buttonSize.x * 3.0f) - (spacing * 5.0f)) / 3.0f, 38.0f);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, 0.0f));
+
+    // --- X Axis (Red) ---
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.18f, 0.20f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.98f, 0.28f, 0.30f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.70f, 0.12f, 0.14f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+    if (ImGui::Button("X", buttonSize)) values.x = resetValue;
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(3);
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(itemWidth);
+    ImGui::DragFloat("##X", &values.x, speed, 0.0f, 0.0f, "%.2f");
+    ImGui::SameLine();
+
+    // --- Y Axis (Green) ---
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.72f, 0.28f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.85f, 0.35f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.60f, 0.20f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+    if (ImGui::Button("Y", buttonSize)) values.y = resetValue;
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(3);
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(itemWidth);
+    ImGui::DragFloat("##Y", &values.y, speed, 0.0f, 0.0f, "%.2f");
+    ImGui::SameLine();
+
+    // --- Z Axis (Blue) ---
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.48f, 0.92f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.58f, 0.98f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.38f, 0.78f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+    if (ImGui::Button("Z", buttonSize)) values.z = resetValue;
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(3);
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(itemWidth);
+    ImGui::DragFloat("##Z", &values.z, speed, 0.0f, 0.0f, "%.2f");
+
+    ImGui::PopStyleVar();
+    ImGui::Columns(1);
+    ImGui::PopID();
+}
+
 void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio) {
     ImGuiIO& io = ImGui::GetIO();
     float topBarH = 26.0f;
@@ -390,8 +453,8 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 }
 
                 if (selected) {
-                    ImGui::TextColored(ImVec4(0.35f, 0.8f, 1.0f, 1.0f), "%s", selected->Tag.Tag.c_str());
-                    ImGui::TextDisabled("Entity ID: %u", selected->ID);
+                    ImGui::TextColored(ImVec4(0.35f, 0.8f, 1.0f, 1.0f), "● %s", selected->Tag.Tag.c_str());
+                    ImGui::TextDisabled("Entity ID: #%u", selected->ID);
                     ImGui::Separator();
 
                     // Tag Name & Active
@@ -407,14 +470,29 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     // Transform
                     if (ImGui::CollapsingHeader("Transform Component", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::TextDisabled("Viewport Gizmo Mode:");
-                        if (ImGui::RadioButton("✥ Move (W)", m_Gizmo.GetOperation() == GizmoOperation::Translate))
-                            m_Gizmo.SetOperation(GizmoOperation::Translate);
+                        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
+                        auto pushGizmoBtn = [&](bool active) {
+                            if (active) {
+                                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.52f, 0.92f, 1.0f));
+                                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                            } else {
+                                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.20f, 0.24f, 0.9f));
+                                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.78f, 0.85f, 1.0f));
+                            }
+                        };
+                        pushGizmoBtn(m_Gizmo.GetOperation() == GizmoOperation::Translate);
+                        if (ImGui::Button(" ✥ Move (W) ", ImVec2(78, 24))) m_Gizmo.SetOperation(GizmoOperation::Translate);
+                        ImGui::PopStyleColor(2);
                         ImGui::SameLine();
-                        if (ImGui::RadioButton("↻ Rotate (E)", m_Gizmo.GetOperation() == GizmoOperation::Rotate))
-                            m_Gizmo.SetOperation(GizmoOperation::Rotate);
+                        pushGizmoBtn(m_Gizmo.GetOperation() == GizmoOperation::Rotate);
+                        if (ImGui::Button(" ↻ Rotate (E) ", ImVec2(84, 24))) m_Gizmo.SetOperation(GizmoOperation::Rotate);
+                        ImGui::PopStyleColor(2);
                         ImGui::SameLine();
-                        if (ImGui::RadioButton("⤢ Scale (R)", m_Gizmo.GetOperation() == GizmoOperation::Scale))
-                            m_Gizmo.SetOperation(GizmoOperation::Scale);
+                        pushGizmoBtn(m_Gizmo.GetOperation() == GizmoOperation::Scale);
+                        if (ImGui::Button(" ⤢ Scale (R) ", ImVec2(78, 24))) m_Gizmo.SetOperation(GizmoOperation::Scale);
+                        ImGui::PopStyleColor(2);
+                        ImGui::PopStyleVar(2);
 
                         bool snap = m_Gizmo.IsSnapEnabled();
                         if (ImGui::Checkbox("🧲 Grid Snapping", &snap)) {
@@ -422,9 +500,10 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                         ImGui::Separator();
 
-                        ImGui::DragFloat3("Position", &selected->Transform.Position.x, 0.05f);
-                        ImGui::DragFloat3("Rotation", &selected->Transform.Rotation.x, 1.0f);
-                        ImGui::DragFloat3("Scale", &selected->Transform.Scale.x, 0.05f, 0.01f, 100.0f);
+                        // Modern Blender / UE5 Coordinate Controls with Red X, Green Y, Blue Z buttons
+                        DrawVec3Control("Position", selected->Transform.Position, 0.0f, 68.0f, 0.05f);
+                        DrawVec3Control("Rotation", selected->Transform.Rotation, 0.0f, 68.0f, 1.0f);
+                        DrawVec3Control("Scale", selected->Transform.Scale, 1.0f, 68.0f, 0.05f);
                     }
 
                     // Mesh Component
@@ -466,9 +545,18 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
 
                             const char* mats[] = { "Cobblestone Floor", "Cyber-Gold Relic", "Marble Pillar", "Teak Wood" };
                             int curMat = static_cast<int>(selected->Mesh.MaterialType);
+                            ImGui::SetNextItemWidth(180.0f);
                             if (ImGui::Combo("PBR Material", &curMat, mats, IM_ARRAYSIZE(mats))) {
                                 selected->Mesh.MaterialType = static_cast<PBRMaterialType>(curMat);
                             }
+                            ImGui::SameLine();
+                            ImVec4 matColors[] = {
+                                ImVec4(0.48f, 0.50f, 0.52f, 1.0f), // Cobblestone
+                                ImVec4(0.96f, 0.78f, 0.18f, 1.0f), // Cyber Gold
+                                ImVec4(0.88f, 0.90f, 0.94f, 1.0f), // Marble
+                                ImVec4(0.65f, 0.42f, 0.22f, 1.0f)  // Teak Wood
+                            };
+                            ImGui::ColorButton("##matpreview", matColors[curMat], ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoTooltip, ImVec2(28, 20));
 
                             ImGui::SliderFloat("Emissive Glow", &selected->Mesh.Emissive, 0.0f, 10.0f);
                             ImGui::Checkbox("Triplanar Mapping", &selected->Mesh.UseTriplanar);
@@ -649,17 +737,17 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
 
     // When In Studio Edit Mode (m_Visible == true):
     if (m_Visible) {
-        float pillW = 320.0f;
-        float pillH = 28.0f;
-        float pillX = (io.DisplaySize.x - pillW) * 0.5f;
-        float pillY = 36.0f;
+        float tagX = 324.0f;
+        float tagY = 36.0f;
+        float tagW = 230.0f;
+        float tagH = 26.0f;
 
-        drawList->AddRectFilled(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
-                                IM_COL32(14, 18, 24, 210), 6.0f);
-        drawList->AddRect(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
-                          IM_COL32(40, 160, 220, 180), 6.0f, 0, 1.0f);
-        drawList->AddText(ImVec2(pillX + 18.0f, pillY + 6.0f),
-                          IM_COL32(200, 235, 255, 240), "STUDIO MODE // PRESS [TAB] TO RESUME");
+        drawList->AddRectFilled(ImVec2(tagX, tagY), ImVec2(tagX + tagW, tagY + tagH),
+                                IM_COL32(14, 16, 20, 200), 5.0f);
+        drawList->AddRect(ImVec2(tagX, tagY), ImVec2(tagX + tagW, tagY + tagH),
+                          IM_COL32(40, 160, 240, 150), 5.0f, 0, 1.0f);
+        drawList->AddText(ImVec2(tagX + 12.0f, tagY + 5.0f),
+                          IM_COL32(200, 235, 255, 240), "VIEWPORT // [TAB] TO PLAY");
         return;
     }
 
