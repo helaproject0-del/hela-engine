@@ -394,7 +394,7 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateGoldRelic(int size) {
 }
 
 // -----------------------------------------------------------------------------
-// 3. AAA Marble & Granite Pillar (Albedo + Fluting Grooves & Polished Sheen)
+// 3. AAA Greek/Roman Pentelic & Carrara Imperial Marble (Warm Ivory Albedo + Micro-Crystalline PBR Normal)
 // -----------------------------------------------------------------------------
 std::unique_ptr<PBRMaterial> PBRMaterial::CreateMarblePillar(int size) {
     std::vector<uint8_t> albedoBuffer(size * size * 4);
@@ -406,30 +406,79 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateMarblePillar(int size) {
             float fx = static_cast<float>(x) / size;
             float fy = static_cast<float>(y) / size;
 
-            float turb = Turbulence(fx * 4.0f, fy * 4.0f, 5);
-            float vein = std::sin(fx * 12.0f + turb * 8.0f);
-            vein = (vein + 1.0f) * 0.5f;
-            vein = std::pow(vein, 1.8f);
+            // 1. Domain-Warped Metamorphic Veining (Geological Calcite Fractures)
+            float qx = SmoothNoise(fx * 3.5f, fy * 3.5f);
+            float qy = SmoothNoise(fx * 3.5f + 5.2f, fy * 3.5f + 1.3f);
+            float rx = SmoothNoise((fx + 3.0f * qx) * 3.0f, (fy + 3.0f * qy) * 3.0f);
+            float ry = SmoothNoise((fx + 3.0f * qx) * 3.0f + 1.7f, (fy + 3.0f * qy) * 3.0f + 9.2f);
 
-            // True 3D Fluting profile for columns
-            float flute = std::sin(fx * 3.14159f * 16.0f);
-            float height = 0.5f + 0.4f * flute;
+            // Primary sinuous vein trunk (runs diagonally through the stone)
+            float pCoord = (fx * 0.75f + fy * 0.70f) * 7.5f + (rx * 0.70f + ry * 0.40f) * 4.2f;
+            float primaryLine = std::abs(std::sin(pCoord));
+            float primaryVein = std::pow(std::clamp(1.0f - primaryLine, 0.0f, 1.0f), 10.0f); // Delicate hairline crack
 
-            float baseR = 0.22f + 0.55f * vein;
-            float baseG = 0.24f + 0.58f * vein;
-            float baseB = 0.30f + 0.65f * vein;
+            // Secondary branching tributary fractures
+            float bCoord = (fx * 1.35f - fy * 0.80f) * 12.0f + (ry * 0.60f - rx * 0.40f) * 4.5f;
+            float branchLine = std::abs(std::sin(bCoord));
+            float branchVein = std::pow(std::clamp(1.0f - branchLine, 0.0f, 1.0f), 12.0f) * 0.50f;
 
-            float rough = 0.16f + 0.08f * vein; // Glossy Carrara imperial marble sheen
-            float cavityAO = 0.85f + 0.15f * flute;
+            // Soft diffused mineral cloud around veins (warm amber & golden mineral oxidation)
+            float mineralCloud = std::pow(std::clamp(1.0f - std::abs(std::sin(pCoord * 0.5f)), 0.0f, 1.0f), 2.8f) * 0.38f;
+
+            // Micro-crystalline calcite grain (subtle quartz flecks)
+            float microGrain = (SmoothNoise(x * 0.15f, y * 0.15f) + PseudoNoise(x, y) * 0.5f) * 0.025f;
+
+            // 2. Authentic Mediterranean Sun-Drenched Palette (Warm Ivory / Pentelic Marble)
+            // Base Calcitic Ivory Stone: Warm, rich, light cream (Never cold bluish-grey!)
+            float baseR = 0.91f + microGrain;
+            float baseG = 0.88f + microGrain * 0.90f;
+            float baseB = 0.82f + microGrain * 0.75f;
+
+            // Warm Golden-Amber Mineral Vein Palette
+            float amberR = 0.68f, amberG = 0.56f, amberB = 0.42f;
+            // Graphite/Silvery Vein Core
+            float coreR = 0.52f, coreG = 0.48f, coreB = 0.44f;
+            // Cloud Patina Wash
+            float cloudR = 0.84f, cloudG = 0.80f, cloudB = 0.72f;
+
+            float totalVein = std::clamp(primaryVein + branchVein, 0.0f, 1.0f);
+
+            // Blend mineral clouds and veins
+            float r = baseR * (1.0f - mineralCloud) + cloudR * mineralCloud;
+            float g = baseG * (1.0f - mineralCloud) + cloudG * mineralCloud;
+            float b = baseB * (1.0f - mineralCloud) + cloudB * mineralCloud;
+
+            float veinCoreFactor = primaryVein / std::max(totalVein, 0.0001f);
+            float veinR = amberR * (1.0f - veinCoreFactor * 0.45f) + coreR * (veinCoreFactor * 0.45f);
+            float veinG = amberG * (1.0f - veinCoreFactor * 0.45f) + coreG * (veinCoreFactor * 0.45f);
+            float veinB = amberB * (1.0f - veinCoreFactor * 0.45f) + coreB * (veinCoreFactor * 0.45f);
+
+            r = r * (1.0f - totalVein) + veinR * totalVein;
+            g = g * (1.0f - totalVein) + veinG * totalVein;
+            b = b * (1.0f - totalVein) + veinB * totalVein;
+
+            // 3. Height Map (Micro-Chisel Strike Texture & Vein Erosion Recess - NO fake 16-wave sine fluting!)
+            float chisel = SmoothNoise(fx * 36.0f + fy * 6.0f, fy * 36.0f) * 0.022f;
+            float microFacet = SmoothNoise(x * 0.08f, y * 0.08f) * 0.035f + PseudoNoise(x, y) * 0.012f;
+            float veinRecess = (primaryVein * 0.06f + branchVein * 0.03f);
+            float height = 0.50f + microFacet + chisel - veinRecess;
+
+            // 4. PBR Roughness (Smooth Satin Imperial Sheen)
+            // Polished base marble: ~0.30 satin sheen; porous veins: ~0.48; chisel pits: ~0.55
+            float rough = 0.30f + totalVein * 0.18f + std::abs(chisel) * 3.5f + microGrain * 1.5f;
+            rough = std::clamp(rough, 0.26f, 0.65f);
+
+            // 5. Cavity Ambient Occlusion (Alpha channel)
+            float cavityAO = std::clamp(1.0f - totalVein * 0.28f - std::abs(chisel) * 1.5f, 0.70f, 1.0f);
 
             int idx = y * size + x;
             heightBuffer[idx] = height;
             roughnessBuffer[idx] = rough;
 
             int rgbaIdx = idx * 4;
-            albedoBuffer[rgbaIdx + 0] = static_cast<uint8_t>(std::clamp(baseR * 255.0f, 0.0f, 255.0f));
-            albedoBuffer[rgbaIdx + 1] = static_cast<uint8_t>(std::clamp(baseG * 255.0f, 0.0f, 255.0f));
-            albedoBuffer[rgbaIdx + 2] = static_cast<uint8_t>(std::clamp(baseB * 255.0f, 0.0f, 255.0f));
+            albedoBuffer[rgbaIdx + 0] = static_cast<uint8_t>(std::clamp(r * 255.0f, 0.0f, 255.0f));
+            albedoBuffer[rgbaIdx + 1] = static_cast<uint8_t>(std::clamp(g * 255.0f, 0.0f, 255.0f));
+            albedoBuffer[rgbaIdx + 2] = static_cast<uint8_t>(std::clamp(b * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 3] = static_cast<uint8_t>(std::clamp(cavityAO * 255.0f, 0.0f, 255.0f));
         }
     }
@@ -437,10 +486,10 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateMarblePillar(int size) {
     auto mat = std::make_unique<PBRMaterial>();
     mat->AlbedoMap = std::make_unique<Texture2D>();
     mat->AlbedoMap->LoadFromMemory(size, size, albedoBuffer.data());
-    mat->NormalMap = Texture2D::CreateNormalAndRoughness(size, size, heightBuffer.data(), roughnessBuffer.data(), 3.8f);
-    mat->Metallic = 0.05f;
-    mat->Roughness = 0.18f;
-    mat->AO = 0.90f;
+    mat->NormalMap = Texture2D::CreateNormalAndRoughness(size, size, heightBuffer.data(), roughnessBuffer.data(), 2.4f);
+    mat->Metallic = 0.0f; // Dielectric non-metal
+    mat->Roughness = 0.34f;
+    mat->AO = 0.95f;
     return mat;
 }
 
