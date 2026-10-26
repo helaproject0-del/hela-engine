@@ -103,7 +103,7 @@ private:
     // Settings & State
     bool m_EnableFootIK = true;
     HeroAnimState m_CurrentState = HeroAnimState::Idle;
-    CharacterMeshMode m_MeshMode = CharacterMeshMode::PhotorealImportedMannequin;
+    CharacterMeshMode m_MeshMode = CharacterMeshMode::ArticulatedMoCapRig;
     std::shared_ptr<Model> m_ImportedMannequin;
     MoCapPose m_CurrentPose;
 
