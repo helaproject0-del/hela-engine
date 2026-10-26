@@ -332,6 +332,13 @@ void ModelManager::PreloadBuiltinModels() {
     GetOrLoadModel("assets/models/crystal_obelisk.obj");
     GetOrLoadModel("assets/models/ancient_urn.obj");
     GetOrLoadModel("assets/models/target_dummy.obj");
+    // Classical Architectural 3D Assets
+    GetOrLoadModel("assets/models/greek_pillar.obj");
+    GetOrLoadModel("assets/models/broken_pillar.obj");
+    GetOrLoadModel("assets/models/roman_archway.obj");
+    GetOrLoadModel("assets/models/temple_altar.obj");
+    GetOrLoadModel("assets/models/statue_pedestal.obj");
+    GetOrLoadModel("assets/models/ruined_wall.obj");
 }
 
 void ModelManager::Clear() {

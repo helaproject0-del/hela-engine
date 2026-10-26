@@ -159,57 +159,52 @@ void Scene::CreateDefaultCourtyardScene() {
         e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.55f));
     }
 
-    // 2. Retaining Walls (North, East, West, South)
+    // 2. Weathered Ancient Perimeter Walls (Sculpted Ruined Masonry with Fallen Rubble)
     {
-        Entity n = CreateEntity("North Retaining Wall");
-        n.GetTransform().Position = {0.0f, -0.1f, -13.8f};
-        n.GetTransform().Scale = {27.6f, 0.8f, 0.6f};
-        n.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        Entity eWall = CreateEntity("East Perimeter Ruined Wall");
+        eWall.GetTransform().Position = {13.8f, -0.5f, 0.0f};
+        eWall.GetTransform().Rotation = {0.0f, 90.0f, 0.0f};
+        eWall.GetTransform().Scale = {1.8f, 1.0f, 1.0f};
+        eWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
 
-        Entity e = CreateEntity("East Retaining Wall");
-        e.GetTransform().Position = {13.8f, -0.1f, 0.0f};
-        e.GetTransform().Scale = {0.6f, 0.8f, 27.6f};
-        e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        Entity wWall = CreateEntity("West Perimeter Ruined Wall");
+        wWall.GetTransform().Position = {-13.8f, -0.5f, 0.0f};
+        wWall.GetTransform().Rotation = {0.0f, -90.0f, 0.0f};
+        wWall.GetTransform().Scale = {1.8f, 1.0f, 1.0f};
+        wWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
 
-        Entity w = CreateEntity("West Retaining Wall");
-        w.GetTransform().Position = {-13.8f, -0.1f, 0.0f};
-        w.GetTransform().Scale = {0.6f, 0.8f, 27.6f};
-        w.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        Entity nWall = CreateEntity("North Perimeter Ruined Wall");
+        nWall.GetTransform().Position = {0.0f, -0.5f, -13.8f};
+        nWall.GetTransform().Rotation = {0.0f, 0.0f, 0.0f};
+        nWall.GetTransform().Scale = {1.8f, 1.0f, 1.0f};
+        nWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
 
-        Entity s1 = CreateEntity("South Wall (Left Wing)");
-        s1.GetTransform().Position = {-8.5f, -0.1f, 13.8f};
-        s1.GetTransform().Scale = {10.5f, 0.8f, 0.6f};
-        s1.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        Entity sWallW = CreateEntity("South Wing Ruined Wall (West)");
+        sWallW.GetTransform().Position = {-8.5f, -0.5f, 13.8f};
+        sWallW.GetTransform().Rotation = {0.0f, 180.0f, 0.0f};
+        sWallW.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        sWallW.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
 
-        Entity s2 = CreateEntity("South Wall (Right Wing)");
-        s2.GetTransform().Position = {8.5f, -0.1f, 13.8f};
-        s2.GetTransform().Scale = {10.5f, 0.8f, 0.6f};
-        s2.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        Entity sWallE = CreateEntity("South Wing Ruined Wall (East)");
+        sWallE.GetTransform().Position = {8.5f, -0.5f, 13.8f};
+        sWallE.GetTransform().Rotation = {0.0f, 180.0f, 0.0f};
+        sWallE.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        sWallE.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
     }
 
-    // 3. Central Sacred Altar (3-Tier Stepped Sanctuary)
+    // 3. Central Sacred Altar (3-Tier Stepped Octagonal Sanctuary Dais with Acroteria Horns)
     {
-        Entity t1 = CreateEntity("Altar Tier 1 (Base)");
-        t1.GetTransform().Position = {0.0f, -0.38f, 0.0f};
-        t1.GetTransform().Scale = {9.5f, 0.25f, 9.5f};
-        t1.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.75f));
-
-        Entity t2 = CreateEntity("Altar Tier 2 (Middle)");
-        t2.GetTransform().Position = {0.0f, -0.15f, 0.0f};
-        t2.GetTransform().Scale = {7.2f, 0.25f, 7.2f};
-        t2.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.75f));
-
-        Entity t3 = CreateEntity("Altar Tier 3 (Carved Dais)");
-        t3.GetTransform().Position = {0.0f, 0.12f, 0.0f};
-        t3.GetTransform().Scale = {4.8f, 0.30f, 4.8f};
-        t3.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        Entity altar = CreateEntity("Ceremonial Sanctuary Temple Altar");
+        altar.GetTransform().Position = {0.0f, -0.5f, 0.0f};
+        altar.GetTransform().Scale = {1.15f, 1.0f, 1.15f};
+        altar.AddMesh(MeshComponent("assets/models/temple_altar.obj", PBRMaterialType::PillarMarble));
     }
 
     // 4. Center Hovering Cyber-Gold Relic
     {
         Entity relic = CreateEntity("Cyber-Gold Sacred Relic");
-        relic.GetTransform().Position = {0.0f, 1.4f, 0.0f};
-        relic.GetTransform().Scale = {1.25f, 1.25f, 1.25f};
+        relic.GetTransform().Position = {0.0f, 1.25f, 0.0f};
+        relic.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
         MeshComponent mesh(MeshShape::Cube, PBRMaterialType::RelicCyberGold, false, 1.0f);
         mesh.Emissive = 2.8f;
         mesh.Metallic = 0.95f;
@@ -257,37 +252,32 @@ void Scene::CreateDefaultCourtyardScene() {
         flame.AddInteractive(InteractiveComponent(InteractiveType::Brazier, i, true));
     }
 
-    // 6. 10 Imperial Marble Columns (open central processional axis)
-    static const Vec3 pillarPositions[] = {
-        {-7.0f, 1.6f, -7.0f},
-        { 7.0f, 1.6f, -7.0f},
-        {-7.0f, 1.6f,  7.0f},
-        { 7.0f, 1.6f,  7.0f},
-        {-7.0f, 1.6f,  0.0f},
-        { 7.0f, 1.6f,  0.0f},
-        {-3.5f, 1.6f, -7.0f},
-        { 3.5f, 1.6f, -7.0f},
-        {-3.5f, 1.6f,  7.0f},
-        { 3.5f, 1.6f,  7.0f},
+    // 6. Classical Sculpted Colonnade (Greek Fluted Doric/Ionic Pillars & Ruined Columns)
+    static const struct ColumnSpawnDef {
+        Vec3 pos;
+        float rotY;
+        bool isRuined;
+        const char* name;
+    } columnDefs[] = {
+        {{-7.0f, -0.5f, -7.0f},   0.0f, false, "Classical Fluted Column (NW)"},
+        {{ 7.0f, -0.5f, -7.0f},   0.0f, false, "Classical Fluted Column (NE)"},
+        {{-7.0f, -0.5f,  7.0f},   0.0f, false, "Classical Fluted Column (SW)"},
+        {{ 7.0f, -0.5f,  7.0f},   0.0f, false, "Classical Fluted Column (SE)"},
+        {{-7.0f, -0.5f,  0.0f},   0.0f, false, "Classical Fluted Column (West Flank)"},
+        {{ 7.0f, -0.5f,  0.0f},  35.0f,  true, "Ruined Fractured Column with Fallen Drums (East Flank)"},
+        {{-3.5f, -0.5f, -7.0f},   0.0f, false, "Classical Fluted Column (North Flank W)"},
+        {{ 3.5f, -0.5f, -7.0f},   0.0f, false, "Classical Fluted Column (North Flank E)"},
+        {{-3.5f, -0.5f,  7.0f},   0.0f, false, "Classical Fluted Column (South Flank W)"},
+        {{ 3.5f, -0.5f,  7.0f}, -25.0f,  true, "Ruined Fractured Column with Fallen Drums (South Flank E)"},
     };
 
     for (size_t i = 0; i < 10; ++i) {
-        Vec3 pos = pillarPositions[i];
-
-        Entity plinth = CreateEntity("Pillar Base Plinth " + std::to_string(i + 1));
-        plinth.GetTransform().Position = {pos.x, -0.35f, pos.z};
-        plinth.GetTransform().Scale = {1.3f, 0.35f, 1.3f};
-        plinth.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        Entity shaft = CreateEntity("Fluted Marble Column " + std::to_string(i + 1));
-        shaft.GetTransform().Position = {pos.x, pos.y, pos.z};
-        shaft.GetTransform().Scale = {1.0f, 3.6f, 1.0f};
-        shaft.AddMesh(MeshComponent(MeshShape::Cylinder, PBRMaterialType::PillarMarble, false, 1.0f));
-
-        Entity crown = CreateEntity("Pillar Capital Crown " + std::to_string(i + 1));
-        crown.GetTransform().Position = {pos.x, 3.55f, pos.z};
-        crown.GetTransform().Scale = {1.3f, 0.35f, 1.3f};
-        crown.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        const auto& c = columnDefs[i];
+        Entity col = CreateEntity(c.name);
+        col.GetTransform().Position = c.pos;
+        col.GetTransform().Rotation = {0.0f, c.rotY, 0.0f};
+        col.GetTransform().Scale = {0.72f, 0.72f, 0.72f};
+        col.AddMesh(MeshComponent(c.isRuined ? "assets/models/broken_pillar.obj" : "assets/models/greek_pillar.obj", PBRMaterialType::PillarMarble));
     }
 
     // 6b. Walkable Upper Balcony Galleries (360-Degree Elevated Mezzanine at Y = 3.8m)
@@ -380,83 +370,29 @@ void Scene::CreateDefaultCourtyardScene() {
         wBase.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
     }
 
-    // 6d. Monumental Classical Triumphal Archways (South Entrance & North Sanctuary)
+    // 6d. Monumental Classical Roman Triumphal Archways (Barrel Vaults, Keystone & Voussoirs)
     {
-        // --- South Triumphal Archway (Z = 7.0m) ---
-        Entity sPierL = CreateEntity("South Arch Left Pier");
-        sPierL.GetTransform().Position = {-3.5f, 4.8f, 7.0f};
-        sPierL.GetTransform().Scale = {1.2f, 2.0f, 1.2f};
-        sPierL.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        // South Grand Entrance Archway (Z = 11.5m)
+        Entity sArch = CreateEntity("Monumental Roman Triumphal Archway (South Entrance)");
+        sArch.GetTransform().Position = {0.0f, -0.5f, 11.5f};
+        sArch.GetTransform().Rotation = {0.0f, 180.0f, 0.0f};
+        sArch.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+        sArch.AddMesh(MeshComponent("assets/models/roman_archway.obj", PBRMaterialType::PillarMarble));
 
-        Entity sPierR = CreateEntity("South Arch Right Pier");
-        sPierR.GetTransform().Position = {3.5f, 4.8f, 7.0f};
-        sPierR.GetTransform().Scale = {1.2f, 2.0f, 1.2f};
-        sPierR.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        Entity sKeyLight = CreateEntity("South Arch Keystone Glow");
+        sKeyLight.GetTransform().Position = {0.0f, 5.2f, 11.5f};
+        sKeyLight.AddPointLight(PointLightComponent({1.0f, 0.85f, 0.5f}, 2.5f, 10.0f, false));
 
-        Entity sCorbelL = CreateEntity("South Arch Left Corbel");
-        sCorbelL.GetTransform().Position = {-2.4f, 5.7f, 7.0f};
-        sCorbelL.GetTransform().Scale = {1.2f, 0.45f, 1.1f};
-        sCorbelL.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        // North Sanctuary Triumphal Archway (Z = -7.0m)
+        Entity nArch = CreateEntity("Monumental Roman Triumphal Archway (North Sanctuary)");
+        nArch.GetTransform().Position = {0.0f, -0.5f, -7.0f};
+        nArch.GetTransform().Rotation = {0.0f, 0.0f, 0.0f};
+        nArch.GetTransform().Scale = {0.72f, 0.72f, 0.72f};
+        nArch.AddMesh(MeshComponent("assets/models/roman_archway.obj", PBRMaterialType::PillarMarble));
 
-        Entity sCorbelR = CreateEntity("South Arch Right Corbel");
-        sCorbelR.GetTransform().Position = {2.4f, 5.7f, 7.0f};
-        sCorbelR.GetTransform().Scale = {1.2f, 0.45f, 1.1f};
-        sCorbelR.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        Entity sLintel = CreateEntity("South Archway Entablature Lintel");
-        sLintel.GetTransform().Position = {0.0f, 6.1f, 7.0f};
-        sLintel.GetTransform().Scale = {6.2f, 0.55f, 1.1f};
-        sLintel.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        Entity sKey = CreateEntity("South Arch Sacred Keystone");
-        sKey.GetTransform().Position = {0.0f, 6.25f, 7.0f};
-        sKey.GetTransform().Scale = {0.8f, 0.8f, 1.25f};
-        MeshComponent sKeyMesh(MeshShape::Cube, PBRMaterialType::RelicCyberGold, false, 1.0f);
-        sKeyMesh.Emissive = 2.4f;
-        sKey.AddMesh(sKeyMesh);
-
-        Entity sPed = CreateEntity("South Arch Pediment Cornice");
-        sPed.GetTransform().Position = {0.0f, 6.6f, 7.0f};
-        sPed.GetTransform().Scale = {5.2f, 0.45f, 0.95f};
-        sPed.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        // --- North Sanctuary Triumphal Archway (Z = -7.0m) ---
-        Entity nPierL = CreateEntity("North Arch Left Pier");
-        nPierL.GetTransform().Position = {-3.5f, 4.8f, -7.0f};
-        nPierL.GetTransform().Scale = {1.2f, 2.0f, 1.2f};
-        nPierL.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        Entity nPierR = CreateEntity("North Arch Right Pier");
-        nPierR.GetTransform().Position = {3.5f, 4.8f, -7.0f};
-        nPierR.GetTransform().Scale = {1.2f, 2.0f, 1.2f};
-        nPierR.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        Entity nCorbelL = CreateEntity("North Arch Left Corbel");
-        nCorbelL.GetTransform().Position = {-2.4f, 5.7f, -7.0f};
-        nCorbelL.GetTransform().Scale = {1.2f, 0.45f, 1.1f};
-        nCorbelL.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        Entity nCorbelR = CreateEntity("North Arch Right Corbel");
-        nCorbelR.GetTransform().Position = {2.4f, 5.7f, -7.0f};
-        nCorbelR.GetTransform().Scale = {1.2f, 0.45f, 1.1f};
-        nCorbelR.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        Entity nLintel = CreateEntity("North Archway Entablature Lintel");
-        nLintel.GetTransform().Position = {0.0f, 6.1f, -7.0f};
-        nLintel.GetTransform().Scale = {6.2f, 0.55f, 1.1f};
-        nLintel.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
-
-        Entity nKey = CreateEntity("North Arch Sacred Keystone");
-        nKey.GetTransform().Position = {0.0f, 6.25f, -7.0f};
-        nKey.GetTransform().Scale = {0.8f, 0.8f, 1.25f};
-        MeshComponent nKeyMesh(MeshShape::Cube, PBRMaterialType::RelicCyberGold, false, 1.0f);
-        nKeyMesh.Emissive = 2.4f;
-        nKey.AddMesh(nKeyMesh);
-
-        Entity nPed = CreateEntity("North Arch Pediment Cornice");
-        nPed.GetTransform().Position = {0.0f, 6.6f, -7.0f};
-        nPed.GetTransform().Scale = {5.2f, 0.45f, 0.95f};
-        nPed.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+        Entity nKeyLight = CreateEntity("North Arch Keystone Glow");
+        nKeyLight.GetTransform().Position = {0.0f, 4.4f, -7.0f};
+        nKeyLight.AddPointLight(PointLightComponent({0.2f, 0.8f, 1.0f}, 2.0f, 8.0f, false));
     }
 
     // 7. Courtyard Teak Wood Resting Benches
@@ -511,29 +447,42 @@ void Scene::CreateDefaultCourtyardScene() {
     urn4.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
     urn4.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 3, true, 40.0f));
 
-    // 8c. Floating Arcane Cyber Blade
-    Entity blade = CreateEntity("Arcane Cyber Blade of Eternity");
-    blade.GetTransform().Position = {0.0f, 1.15f, 2.6f};
-    blade.GetTransform().Scale = {1.15f, 1.15f, 1.15f};
-    blade.GetTransform().Rotation = {15.0f, 45.0f, 0.0f};
-    auto bladeMesh = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
-    bladeMesh.Emissive = 2.2f;
-    blade.AddMesh(bladeMesh);
+    // 8c. Classical Statue Pedestals & Sanctum Sculptures
+    {
+        // West Pedestal with Guardian Mannequin
+        Entity pedW = CreateEntity("Classical Statue Pedestal (West)");
+        pedW.GetTransform().Position = {-4.8f, -0.5f, 3.5f};
+        pedW.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+        pedW.AddMesh(MeshComponent("assets/models/statue_pedestal.obj", PBRMaterialType::PillarMarble));
+
+        Entity mannequin = CreateEntity("Sanctuary Guardian Mannequin");
+        mannequin.GetTransform().Position = {-4.8f, 1.34f, 3.5f};
+        mannequin.GetTransform().Rotation = {0.0f, 25.0f, 0.0f};
+        mannequin.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        mannequin.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::PillarMarble));
+
+        // East Pedestal with Arcane Blade of Eternity
+        Entity pedE = CreateEntity("Classical Statue Pedestal (East)");
+        pedE.GetTransform().Position = {4.8f, -0.5f, 3.5f};
+        pedE.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+        pedE.AddMesh(MeshComponent("assets/models/statue_pedestal.obj", PBRMaterialType::PillarMarble));
+
+        Entity blade = CreateEntity("Arcane Cyber Blade of Eternity");
+        blade.GetTransform().Position = {4.8f, 1.55f, 3.5f};
+        blade.GetTransform().Rotation = {15.0f, 45.0f, 0.0f};
+        blade.GetTransform().Scale = {1.15f, 1.15f, 1.15f};
+        auto bladeMesh = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
+        bladeMesh.Emissive = 2.5f;
+        blade.AddMesh(bladeMesh);
+    }
 
     // 8d. Arcane Training Target Dummy (Reactive Spring-Damped Target in East Alcove)
     Entity dummy = CreateEntity("Arcane Training Target Dummy");
-    dummy.GetTransform().Position = {4.2f, -0.45f, 3.5f};
+    dummy.GetTransform().Position = {3.2f, -0.45f, 1.0f};
     dummy.GetTransform().Rotation = {0.0f, -45.0f, 0.0f};
     dummy.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
     dummy.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
     dummy.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 0, true, 1000.0f));
-
-    // 8e. Sanctuary Guardian Mannequin (Real 3D Anatomical Humanoid Mesh)
-    Entity mannequin = CreateEntity("Sanctuary Guardian Mannequin");
-    mannequin.GetTransform().Position = {-2.5f, -0.45f, 4.2f};
-    mannequin.GetTransform().Rotation = {0.0f, 25.0f, 0.0f};
-    mannequin.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
-    mannequin.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::PillarMarble));
 
     std::cout << "[HELA SCENE] Default Courtyard Scene populated with "
               << m_Entities.size() << " Data-Oriented Entities (including Custom 3D OBJ Assets)!" << std::endl;
