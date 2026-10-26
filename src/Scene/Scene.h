@@ -44,10 +44,10 @@ private:
     float m_RelicOrbitAngle = 0.0f;
     std::string m_CurrentScenePath = "assets/scenes/courtyard_benchmark.hela";
 
+public:
     EntityRecord* FindRecord(uint32_t id);
     const EntityRecord* FindRecord(uint32_t id) const;
 
-public:
     Scene() = default;
     ~Scene() = default;
 

@@ -6,6 +6,8 @@
 #include "../Renderer/Renderer.h"
 #include "../Renderer/Camera.h"
 #include "Gizmo.h"
+#include "../Asset/PolyHavenBridge.h"
+#include "../AI/GeminiBlueprintSystem.h"
 
 struct GLFWwindow;
 
@@ -81,6 +83,13 @@ private:
     };
     std::vector<LogMessage> m_LogMessages;
     bool m_LogAutoScroll = true;
+
+    // Poly Haven Asset Hub & Gemini AI Blueprint System
+    std::unique_ptr<PolyHavenBridge> m_PolyHaven;
+    std::unique_ptr<GeminiBlueprintSystem> m_GeminiAI;
+    char m_GeminiPromptBuffer[512] = "Create a rotating blade trap at the courtyard entrance with red alert warning light";
+    char m_GeminiKeyBuffer[128] = "";
+    bool m_ShowGeminiBlueprintModal = false;
 
     // Scene Level Serialization & Management
     bool m_ShowSceneDialog = false;
@@ -174,6 +183,8 @@ public:
     [[nodiscard]] Gizmo& GetGizmo() noexcept { return m_Gizmo; }
     [[nodiscard]] const Gizmo& GetGizmo() const noexcept { return m_Gizmo; }
     [[nodiscard]] uint32_t GetSelectedEntityID() const noexcept { return m_SelectedEntityID; }
+    [[nodiscard]] PolyHavenBridge* GetPolyHaven() noexcept { return m_PolyHaven.get(); }
+    [[nodiscard]] GeminiBlueprintSystem* GetGeminiAI() noexcept { return m_GeminiAI.get(); }
     void SetSelectedEntityID(uint32_t id) noexcept { m_SelectedEntityID = id; }
 
     void DuplicateEntity(Scene* scene);

@@ -45,6 +45,8 @@ add_executable(HelaEngine
     src/Combat/RogueGuardian.cpp
     src/Scene/Scene.cpp
     src/Scene/SceneSerializer.cpp
+    src/Asset/PolyHavenBridge.cpp
+    src/AI/GeminiBlueprintSystem.cpp
     src/Editor/EditorLayer.cpp
     src/Editor/Gizmo.cpp
     src/Vendor/imgui/imgui.cpp
@@ -55,7 +57,7 @@ add_executable(HelaEngine
     src/Vendor/imgui/backends/imgui_impl_opengl3.cpp
 )
 
-target_link_libraries(HelaEngine PRIVATE glfw glad)
+target_link_libraries(HelaEngine PRIVATE glfw glad wininet)
 target_include_directories(HelaEngine PRIVATE
     src
     src/Vendor/imgui

@@ -203,6 +203,19 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     AddLog("INFO", "Level 'courtyard_benchmark.hela' loaded with 8 Actors.", ImVec4(0.2f, 0.75f, 1.0f, 1.0f));
     AddLog("INFO", "Ready. Hold RMB or hover Viewport to Fly (WASD); Press [▶ PLAY] or Alt+P to test gameplay.", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
 
+    // Initialize Poly Haven Fab Bridge & Gemini Blueprint AI
+    m_PolyHaven = std::make_unique<PolyHavenBridge>();
+    m_PolyHaven->Initialize();
+    AddLog("OK", "Poly Haven 3D Asset Bridge (Fab Hub) active (CC0 Models).", ImVec4(0.2f, 0.85f, 1.0f, 1.0f));
+
+    m_GeminiAI = std::make_unique<GeminiBlueprintSystem>();
+    m_GeminiAI->Initialize();
+    if (m_GeminiAI->HasApiKey()) {
+        AddLog("OK", "Google Gemini AI Systems Architect active with API Key.", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+    } else {
+        AddLog("INFO", "Gemini Blueprint AI loaded (Local Compiler Ready).", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+    }
+
     std::cout << "[HELA OK] One UI 7.0 Clean Dark Theme Engine Editor Initialized!" << std::endl;
     return true;
 }
@@ -2465,6 +2478,211 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             }
 
             // =================================================================
+            // TAB 2: FAB ASSET HUB (POLY HAVEN FREE CC0 3D MODELS)
+            // =================================================================
+            if (ImGui::BeginTabItem("🏪 Fab Asset Hub (Poly Haven 3D)")) {
+                if (m_PolyHaven) {
+                    ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Poly Haven Free CC0 3D Models (Fab Asset Store Integration)");
+                    ImGui::SameLine();
+                    if (m_PolyHaven->IsConnected()) {
+                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "🟢 API Connected");
+                    } else {
+                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "🟡 Local Offline Cache Active");
+                    }
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 170.0f);
+                    if (ImGui::SmallButton(" 🔄 Refresh API ")) {
+                        m_PolyHaven->RefreshFromApi();
+                        ShowStatusMessage("Connecting to Poly Haven API...");
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(" ✕ Hide ")) {
+                        m_ShowContentDrawer = false;
+                    }
+
+                    // Category Filters
+                    const char* categories[] = { "All (CC0)", "Architecture", "Statues", "Props", "Furniture", "Weapons" };
+                    int& cat = m_PolyHaven->GetSelectedCategory();
+                    for (int i = 0; i < 6; ++i) {
+                        bool active = (cat == i);
+                        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.45f, 0.88f, 1.0f));
+                        else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                        if (ImGui::SmallButton(categories[i])) {
+                            cat = i;
+                        }
+                        ImGui::PopStyleColor();
+                        ImGui::SameLine();
+                    }
+                    ImGui::NewLine();
+                    ImGui::Separator();
+
+                    // Scrollable list of Poly Haven Cards
+                    ImGui::BeginChild("PolyHavenCardsScroll", ImVec2(0, 0), false);
+                    Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+                    if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+
+                    for (const auto& asset : m_PolyHaven->GetCatalog()) {
+                        if (cat != 0 && static_cast<int>(asset.Category) != cat) continue;
+
+                        float cardW = 168.0f;
+                        float cardH = 115.0f;
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
+                        ImGui::BeginChild(asset.ID.c_str(), ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+
+                        ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s %s", asset.Icon.c_str(), asset.Name.c_str());
+                        ImGui::TextDisabled("%d Tris | %s", asset.PolyCount, asset.CategoryStr.c_str());
+                        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 0.8f), "✓ CC0 License");
+                        ImGui::Spacing();
+
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.35f, 0.90f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.70f, 0.45f, 1.0f));
+                        if (ImGui::SmallButton("+ Add to Scene")) {
+                            if (scene) {
+                                m_PolyHaven->InstantiateInScene(asset, *scene, spawnPos);
+                                AddLog("OK", "Instantiated Poly Haven model: " + asset.Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                ShowStatusMessage("Spawned from Fab: " + asset.Name);
+                            }
+                        }
+                        ImGui::PopStyleColor(2);
+
+                        ImGui::EndChild();
+                        ImGui::PopStyleVar();
+                        ImGui::PopStyleColor(2);
+                        ImGui::SameLine();
+                    }
+                    ImGui::EndChild();
+                }
+                ImGui::EndTabItem();
+            }
+
+            // =================================================================
+            // TAB 3: GEMINI AI BLUEPRINT ARCHITECT
+            // =================================================================
+            if (ImGui::BeginTabItem("🧠 Gemini Blueprint AI")) {
+                if (m_GeminiAI) {
+                    ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Google Gemini AI Systems Architect (Natural Language -> Live 3D Gameplay Systems)");
+
+                    // API Key Configuration row
+                    ImGui::TextDisabled("Gemini API Key:");
+                    ImGui::SameLine();
+                    char keyBuf[128] = "";
+                    strncpy_s(keyBuf, m_GeminiAI->GetApiKey().c_str(), sizeof(keyBuf));
+                    ImGui::SetNextItemWidth(260.0f);
+                    if (ImGui::InputText("##GeminiApiKey", keyBuf, sizeof(keyBuf), ImGuiInputTextFlags_Password)) {
+                        m_GeminiAI->SetApiKey(keyBuf);
+                    }
+                    ImGui::SameLine();
+                    if (m_GeminiAI->HasApiKey()) {
+                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "🟢 Key Active");
+                    } else {
+                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "🟡 Local Compiler Active");
+                    }
+
+                    ImGui::Separator();
+
+                    // Prompt Input
+                    ImGui::Text("Enter System Prompt (Sinhala or English):");
+                    ImGui::SetNextItemWidth(-170.0f);
+                    ImGui::InputText("##GeminiPromptInput", m_GeminiPromptBuffer, sizeof(m_GeminiPromptBuffer));
+                    ImGui::SameLine();
+                    if (m_GeminiAI->IsGenerating()) {
+                        ImGui::Button("⏳ Generating...", ImVec2(-1, 0));
+                    } else {
+                        if (ImGui::Button("✨ Generate System", ImVec2(-1, 0))) {
+                            if (scene) {
+                                m_GeminiAI->GenerateSystemFromPrompt(m_GeminiPromptBuffer, *scene, camera, [this](bool success, std::string msg) {
+                                    if (success) {
+                                        AddLog("OK", "Gemini Blueprint: " + msg, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                        ShowStatusMessage(msg);
+                                    } else {
+                                        AddLog("ERROR", "Gemini Blueprint: " + msg, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+                                    }
+                                });
+                            }
+                        }
+                    }
+
+                    // Quick Preset Buttons
+                    ImGui::TextDisabled("Quick Presets:");
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("⚔️ Blade Trap")) {
+                        strcpy_s(m_GeminiPromptBuffer, "Create a rotating blade trap at the courtyard entrance with red alert warning light");
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("🌀 Tri-Orbital Shield")) {
+                        strcpy_s(m_GeminiPromptBuffer, "Create 3 floating mystical wisps that orbit around a crystal anchor");
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("✨ Holy Water Blessing")) {
+                        strcpy_s(m_GeminiPromptBuffer, "Create a sacred water sanctuary that emits divine healing sparkles when player enters");
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("🏮 Day-Night Controller")) {
+                        strcpy_s(m_GeminiPromptBuffer, "Create an automated celestial day-night cycle modulating sun and torch lights");
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::Separator();
+
+                    // Active Systems & Blueprint Node Graph Viewer
+                    ImGui::BeginChild("GeminiSystemsChild", ImVec2(0, 0), false);
+                    auto& systems = m_GeminiAI->GetActiveSystems();
+                    if (systems.empty()) {
+                        ImGui::TextDisabled("No active AI blueprint systems yet. Type a prompt above or click a preset to generate one live!");
+                    } else {
+                        for (size_t sIdx = 0; sIdx < systems.size(); ++sIdx) {
+                            auto& sys = systems[sIdx];
+                            ImGui::PushID(static_cast<int>(sIdx));
+
+                            ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "⚡ System #%zu: %s", sIdx + 1, sys.SystemName.c_str());
+                            ImGui::SameLine();
+                            ImGui::Checkbox("Active", &sys.IsActive);
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("🗑 Remove")) {
+                                if (scene) m_GeminiAI->RemoveSystem(sIdx, *scene);
+                                ImGui::PopID();
+                                break;
+                            }
+                            ImGui::TextDisabled("Prompt: \"%s\" | %zu ECS Actors", sys.OriginalPrompt.c_str(), sys.EntityIDs.size());
+
+                            // Visual Blueprint Flow Nodes
+                            ImGui::Spacing();
+                            ImGui::TextColored(ImVec4(0.2f, 0.75f, 1.0f, 1.0f), "📐 Live Blueprint Graph:");
+                            for (size_t nIdx = 0; nIdx < sys.VisualNodes.size(); ++nIdx) {
+                                const auto& node = sys.VisualNodes[nIdx];
+                                ImVec4 nodeColor = ImVec4(0.18f, 0.20f, 0.25f, 1.0f);
+                                if (node.Type == BlueprintNodeType::Event) nodeColor = ImVec4(0.55f, 0.15f, 0.15f, 1.0f);
+                                else if (node.Type == BlueprintNodeType::Sensor) nodeColor = ImVec4(0.15f, 0.45f, 0.55f, 1.0f);
+                                else if (node.Type == BlueprintNodeType::Action) nodeColor = ImVec4(0.15f, 0.50f, 0.25f, 1.0f);
+                                else if (node.Type == BlueprintNodeType::VFX) nodeColor = ImVec4(0.50f, 0.25f, 0.60f, 1.0f);
+
+                                ImGui::PushStyleColor(ImGuiCol_ChildBg, nodeColor);
+                                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.3f, 0.8f, 1.0f, 0.5f));
+                                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
+                                ImGui::BeginChild(std::to_string(nIdx).c_str(), ImVec2(175.0f, 65.0f), true, ImGuiWindowFlags_NoScrollbar);
+                                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", node.Title.c_str());
+                                ImGui::TextDisabled("%s", node.Description.c_str());
+                                ImGui::EndChild();
+                                ImGui::PopStyleVar();
+                                ImGui::PopStyleColor(2);
+
+                                if (nIdx + 1 < sys.VisualNodes.size()) {
+                                    ImGui::SameLine();
+                                    ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), " ➔ ");
+                                    ImGui::SameLine();
+                                }
+                            }
+                            ImGui::Separator();
+                            ImGui::PopID();
+                        }
+                    }
+                    ImGui::EndChild();
+                }
+                ImGui::EndTabItem();
+            }
+
+            // =================================================================
             // TAB 2: GODOT 4 OUTPUT LOG WITH SEVERITY FILTERS & MONO FONT
             // =================================================================
             if (ImGui::BeginTabItem("📜 Output")) {
@@ -2540,7 +2758,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             }
 
             // =================================================================
-            // TAB 3: GODOT 4 ENGINE PROFILER & MONITOR
+            // TAB 4: GODOT 4 ENGINE PROFILER & MONITOR
             // =================================================================
             if (ImGui::BeginTabItem("📊 Profiler")) {
                 m_AverageFPS = (deltaTime > 0.0f) ? (1.0f / deltaTime) : 60.0f;
@@ -2926,6 +3144,11 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
 
 void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio, Scene* scene) {
     DrawHUD(renderer, camera, scene);
+
+    // Update Active Gemini AI Dynamic Blueprint Systems (Physics, Oscillators & Proximity Sensors)
+    if (scene && m_GeminiAI) {
+        m_GeminiAI->Update(deltaTime, *scene, camera, audio, renderer.GetParticleSystem());
+    }
 
     // Update & draw Status Toast Notification Banner
     if (m_StatusMessageTimer > 0.0f && !m_StatusMessage.empty()) {
