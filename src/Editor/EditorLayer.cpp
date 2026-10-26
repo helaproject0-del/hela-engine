@@ -1530,6 +1530,18 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                     }
 
+                    if (ImGui::CollapsingHeader("✨ Screen-Space Reflections (SSR)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::Checkbox("Enable SSR", &settings.EnableSSR);
+                        if (settings.EnableSSR) {
+                            ImGui::SliderFloat("SSR Intensity", &settings.SSRIntensity, 0.0f, 2.0f, "%.2f");
+                            ImGui::SliderInt("Ray Steps", &settings.SSRMaxSteps, 16, 96);
+                            ImGui::SliderInt("Binary Steps", &settings.SSRBinarySteps, 2, 8);
+                            ImGui::SliderFloat("Step Size", &settings.SSRRayStep, 0.04f, 0.35f, "%.3f");
+                            ImGui::SliderFloat("Surface Thickness", &settings.SSRThickness, 0.05f, 1.20f, "%.2f m");
+                            ImGui::TextColored(ImVec4(0.2f, 0.75f, 1.0f, 1.0f), "Real-time wet puddle & specular reflections active!");
+                        }
+                    }
+
                     if (ImGui::CollapsingHeader("🎥 Lens Vignette & Organic Film Grain", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Checkbox("Lens Vignette", &settings.EnableVignette);
                         if (settings.EnableVignette) {

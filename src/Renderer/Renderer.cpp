@@ -262,6 +262,7 @@ void main() {
     vec3 N;
     float cavityAO = 1.0;
 
+    float mapRoughness = 0.0;
     if (uUseTriplanar > 0.5) {
         // World-Space Triplanar PBR Mapping (Guaranteed 0% Stretching on ALL architecture!)
         vec3 blendWeights = pow(abs(geomN), vec3(8.0));
@@ -271,16 +272,17 @@ void main() {
         vec2 uvY = FragPos.xz * uTriplanarScale;
         vec2 uvZ = FragPos.xy * uTriplanarScale;
 
-        vec3 colX = texture(uAlbedoMap, uvX).rgb;
-        vec3 colY = texture(uAlbedoMap, uvY).rgb;
-        vec3 colZ = texture(uAlbedoMap, uvZ).rgb;
-        albedo = (colX * blendWeights.x + colY * blendWeights.y + colZ * blendWeights.z) * Color;
+        vec4 colX = texture(uAlbedoMap, uvX);
+        vec4 colY = texture(uAlbedoMap, uvY);
+        vec4 colZ = texture(uAlbedoMap, uvZ);
+        albedo = (colX.rgb * blendWeights.x + colY.rgb * blendWeights.y + colZ.rgb * blendWeights.z) * Color;
 
         vec4 normX = texture(uNormalMap, uvX);
         vec4 normY = texture(uNormalMap, uvY);
         vec4 normZ = texture(uNormalMap, uvZ);
 
-        cavityAO = clamp((normX.a * blendWeights.x + normY.a * blendWeights.y + normZ.a * blendWeights.z) * 1.30 + 0.15, 0.25, 1.0);
+        cavityAO = clamp((colX.a * blendWeights.x + colY.a * blendWeights.y + colZ.a * blendWeights.z), 0.20, 1.0);
+        mapRoughness = (normX.a * blendWeights.x + normY.a * blendWeights.y + normZ.a * blendWeights.z);
 
         vec3 tnormX = normX.rgb * 2.0 - 1.0;
         vec3 tnormY = normY.rgb * 2.0 - 1.0;
@@ -292,11 +294,16 @@ void main() {
 
         N = normalize(worldNormalX * blendWeights.x + worldNormalY * blendWeights.y + worldNormalZ * blendWeights.z);
     } else {
-        albedo = texture(uAlbedoMap, TexCoord).rgb * Color;
+        vec4 colSample = texture(uAlbedoMap, TexCoord);
+        albedo = colSample.rgb * Color;
+        cavityAO = clamp(colSample.a, 0.20, 1.0);
+
         vec4 normalSample = texture(uNormalMap, TexCoord);
         vec3 tangentNormal = normalSample.rgb * 2.0 - 1.0;
-        N = normalize(TBN * tangentNormal);
-        cavityAO = clamp(normalSample.a * 1.30 + 0.15, 0.25, 1.0);
+        if (length(tangentNormal) > 0.1) {
+            N = normalize(TBN * tangentNormal);
+        }
+        mapRoughness = normalSample.a;
     }
 
     vec3 V = normalize(uViewPos - FragPos);
@@ -304,7 +311,7 @@ void main() {
     vec3 H = normalize(V + L);
 
     // Clamped Roughness against specular aliasing/fireflies
-    float rough = max(uRoughness, 0.05);
+    float rough = (mapRoughness > 0.01) ? clamp(mapRoughness, 0.04, 1.0) : max(uRoughness, 0.04);
 
     // Base Reflectivity F0
     vec3 F0 = vec3(0.04);
@@ -442,9 +449,9 @@ void main() {
 
     color = mix(color, fogColor, fogFactor);
 
-    // 9. Output Linear High-Dynamic Range (HDR) Color and World Normal for SSAO Pipeline
+    // 9. Output Linear High-Dynamic Range (HDR) Color and World Normal + Roughness for SSAO & SSR
     FragColor = vec4(color, 1.0);
-    FragNormal = vec4(N * 0.5 + 0.5, 1.0);
+    FragNormal = vec4(N * 0.5 + 0.5, rough);
 }
 )";
 
@@ -695,11 +702,11 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         createShadowMap(m_ShadowFBOFar, m_ShadowMapFar);
     }
 
-    // Initialize 1024x1024 High-Resolution Materials
-    m_FloorMaterial = PBRMaterial::CreateStoneFloor(1024);
-    m_RelicMaterial = PBRMaterial::CreateGoldRelic(1024);
-    m_PillarMaterial = PBRMaterial::CreateMarblePillar(1024);
-    m_WoodMaterial = PBRMaterial::CreateWoodPlank(1024);
+    // Initialize 2048x2048 Ultra-High-Resolution PBR Materials with Rain Puddles & Screen-Space Reflections
+    m_FloorMaterial = PBRMaterial::CreateStoneFloor(2048);
+    m_RelicMaterial = PBRMaterial::CreateGoldRelic(2048);
+    m_PillarMaterial = PBRMaterial::CreateMarblePillar(2048);
+    m_WoodMaterial = PBRMaterial::CreateWoodPlank(2048);
 
     m_Skybox = std::make_unique<Skybox>();
     if (!m_Skybox->Initialize()) {

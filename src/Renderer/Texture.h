@@ -31,6 +31,7 @@ public:
     [[nodiscard]] int GetHeight() const { return m_Height; }
 
     static std::unique_ptr<Texture2D> CreateFromHeightmapToNormal(int width, int height, const float* heightmap, float strength = 3.5f);
+    static std::unique_ptr<Texture2D> CreateNormalAndRoughness(int width, int height, const float* heightmap, const float* roughnessMap, float strength = 3.5f);
 };
 
 // AAA Physically Based Rendering Material

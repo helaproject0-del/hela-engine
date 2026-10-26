@@ -231,6 +231,193 @@ void main() {
 }
 )";
 
+// -----------------------------------------------------------------------------
+// Unreal Engine 5 Real-Time Screen-Space Reflections (SSR) Shader
+// -----------------------------------------------------------------------------
+static const char* s_SSRFS = R"(
+#version 330 core
+in vec2 TexCoords;
+layout (location = 0) out vec4 FragColor;
+
+uniform sampler2D u_DepthTexture;
+uniform sampler2D u_NormalTexture;
+uniform sampler2D u_SceneTexture;
+uniform sampler2D u_NoiseTexture;
+
+uniform mat4 u_Projection;
+uniform mat4 u_InvProjection;
+uniform mat4 u_View;
+
+uniform int   u_MaxSteps;
+uniform int   u_BinarySteps;
+uniform float u_RayStep;
+uniform float u_Thickness;
+uniform float u_Intensity;
+uniform vec2  u_NoiseScale;
+
+vec3 ReconstructViewPos(vec2 uv, float depth) {
+    vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 viewPos = u_InvProjection * clip;
+    return viewPos.xyz / viewPos.w;
+}
+
+void main() {
+    float depth = texture(u_DepthTexture, TexCoords).r;
+    if (depth >= 0.9999) {
+        FragColor = vec4(0.0);
+        return;
+    }
+
+    vec4 normSample = texture(u_NormalTexture, TexCoords);
+    vec3 worldNormal = normSample.rgb * 2.0 - 1.0;
+    float roughness = normSample.a;
+
+    // Skip reflection on very rough surfaces (roughness > 0.65)
+    if (roughness > 0.65) {
+        FragColor = vec4(0.0);
+        return;
+    }
+
+    vec3 viewPos = ReconstructViewPos(TexCoords, depth);
+    vec3 viewNormal = normalize(mat3(u_View) * worldNormal);
+
+    vec3 viewDir = normalize(viewPos);
+    vec3 reflectDir = normalize(reflect(viewDir, viewNormal));
+
+    // Jitter ray starting position with 4x4 dither noise to eliminate banding
+    float dither = texture(u_NoiseTexture, TexCoords * u_NoiseScale).r;
+
+    float stepSize = u_RayStep;
+    vec3 currentPos = viewPos + reflectDir * (stepSize * (1.0 + dither * 0.45));
+
+    vec2 hitUV = vec2(0.0);
+    bool hitFound = false;
+
+    for (int i = 0; i < u_MaxSteps; ++i) {
+        vec4 projPos = u_Projection * vec4(currentPos, 1.0);
+        vec3 ndc = projPos.xyz / projPos.w;
+        vec2 sampleUV = ndc.xy * 0.5 + 0.5;
+
+        // Screen boundaries check
+        if (sampleUV.x < 0.002 || sampleUV.x > 0.998 || sampleUV.y < 0.002 || sampleUV.y > 0.998) {
+            break;
+        }
+
+        float sampleDepth = texture(u_DepthTexture, sampleUV).r;
+        if (sampleDepth < 0.9999) {
+            vec3 sampleViewPos = ReconstructViewPos(sampleUV, sampleDepth);
+
+            float depthDiff = sampleViewPos.z - currentPos.z;
+
+            // Hit test: Ray is behind front surface and within thickness
+            if (depthDiff >= 0.0 && depthDiff < u_Thickness) {
+                // Binary refinement for sub-pixel precision
+                vec3 startPos = currentPos - reflectDir * stepSize;
+                vec3 endPos = currentPos;
+
+                for (int b = 0; b < u_BinarySteps; ++b) {
+                    vec3 midPos = (startPos + endPos) * 0.5;
+                    vec4 pMid = u_Projection * vec4(midPos, 1.0);
+                    vec2 midUV = (pMid.xy / pMid.w) * 0.5 + 0.5;
+
+                    float midDepth = texture(u_DepthTexture, midUV).r;
+                    vec3 midViewPos = ReconstructViewPos(midUV, midDepth);
+                    float diff = midViewPos.z - midPos.z;
+
+                    if (diff >= 0.0 && diff < u_Thickness) {
+                        endPos = midPos;
+                        hitUV = midUV;
+                        hitFound = true;
+                    } else {
+                        startPos = midPos;
+                    }
+                }
+                break;
+            }
+        }
+
+        currentPos += reflectDir * stepSize;
+        stepSize *= 1.030; // Exponential step growth for distant objects
+    }
+
+    if (!hitFound) {
+        FragColor = vec4(0.0);
+        return;
+    }
+
+    // Screen border falloff
+    vec2 borderFactor = smoothstep(vec2(0.0), vec2(0.12), hitUV) * (1.0 - smoothstep(vec2(0.88), vec2(1.0), hitUV));
+    float screenFade = clamp(borderFactor.x * borderFactor.y, 0.0, 1.0);
+
+    // Fresnel reflectance factor
+    float NdotV = max(dot(viewNormal, -viewDir), 0.0);
+    float fresnel = 0.04 + (1.0 - 0.04) * pow(1.0 - NdotV, 5.0);
+
+    // Camera facing rejection (rays pointing straight at camera)
+    float cameraFacingFade = clamp(1.0 - max(dot(-viewDir, reflectDir), 0.0), 0.0, 1.0);
+
+    vec3 reflectedColor = texture(u_SceneTexture, hitUV).rgb;
+    float smoothness = 1.0 - roughness;
+    float weight = screenFade * cameraFacingFade * smoothness * u_Intensity;
+
+    FragColor = vec4(reflectedColor * fresnel, weight);
+}
+)";
+
+// -----------------------------------------------------------------------------
+// Bilateral Blur for Screen-Space Reflections
+// -----------------------------------------------------------------------------
+static const char* s_SSRBlurFS = R"(
+#version 330 core
+in vec2 TexCoords;
+out vec4 FragColor;
+
+uniform sampler2D u_SSRTexture;
+uniform sampler2D u_DepthTexture;
+uniform sampler2D u_NormalTexture;
+
+void main() {
+    vec2 texelSize = 1.0 / vec2(textureSize(u_SSRTexture, 0));
+    float centerDepth = texture(u_DepthTexture, TexCoords).r;
+    vec4 centerSSR = texture(u_SSRTexture, TexCoords);
+
+    if (centerDepth >= 0.9999 || centerSSR.a <= 0.001) {
+        FragColor = centerSSR;
+        return;
+    }
+
+    vec3 centerNormal = texture(u_NormalTexture, TexCoords).rgb * 2.0 - 1.0;
+
+    vec4 totalSSR = vec4(0.0);
+    float totalWeight = 0.0;
+
+    // 5x5 Bilateral Depth & Normal Edge-Preserving Blur
+    for (int y = -2; y <= 2; ++y) {
+        for (int x = -2; x <= 2; ++x) {
+            vec2 offset = vec2(float(x), float(y)) * texelSize;
+            float sampleDepth = texture(u_DepthTexture, TexCoords + offset).r;
+            vec3 sampleNormal = texture(u_NormalTexture, TexCoords + offset).rgb * 2.0 - 1.0;
+            vec4 sampleSSR = texture(u_SSRTexture, TexCoords + offset);
+
+            float spatialDistSq = float(x * x + y * y);
+            float spatialWeight = exp(-spatialDistSq * 0.35);
+
+            float depthDiff = abs(centerDepth - sampleDepth);
+            float depthWeight = exp(-depthDiff * 450.0);
+
+            float normalWeight = clamp(dot(centerNormal, sampleNormal), 0.0, 1.0);
+            normalWeight = pow(normalWeight, 16.0);
+
+            float weight = spatialWeight * depthWeight * normalWeight;
+            totalSSR += sampleSSR * weight;
+            totalWeight += weight;
+        }
+    }
+
+    FragColor = (totalWeight > 0.0001) ? (totalSSR / totalWeight) : centerSSR;
+}
+)";
+
 static const char* s_CompositeFS = R"(
 #version 330 core
 in vec2 TexCoords;
@@ -239,8 +426,11 @@ out vec4 FragColor;
 uniform sampler2D u_SceneTexture;
 uniform sampler2D u_BloomTexture;
 uniform sampler2D u_SSAOTexture;
+uniform sampler2D u_SSRTexture;
 uniform bool u_SSAOEnabled;
+uniform bool u_SSREnabled;
 uniform float u_SSAOPower;
+uniform float u_SSRIntensity;
 uniform float u_BloomIntensity;
 uniform bool u_BloomEnabled;
 uniform float u_Exposure;
@@ -313,7 +503,13 @@ void main() {
         sceneColor *= mix(1.0, ssao, aoWeight);
     }
 
-    // 3. Multi-Scale Dual-Filter Bloom Blend
+    // 3. Screen-Space Reflections (SSR) Real-Time Wet & Mirror Reflections
+    if (u_SSREnabled) {
+        vec4 ssr = texture(u_SSRTexture, uv);
+        sceneColor += ssr.rgb * ssr.a * u_SSRIntensity;
+    }
+
+    // 4. Multi-Scale Dual-Filter Bloom Blend
     vec3 bloomColor = vec3(0.0);
     if (u_BloomEnabled) {
         bloomColor = texture(u_BloomTexture, uv).rgb * u_BloomIntensity;
@@ -438,6 +634,8 @@ PostProcessing::~PostProcessing() {
     if (m_CompositeShader != 0) glDeleteProgram(m_CompositeShader);
     if (m_SSAOShader != 0) glDeleteProgram(m_SSAOShader);
     if (m_SSAOBlurShader != 0) glDeleteProgram(m_SSAOBlurShader);
+    if (m_SSRShader != 0) glDeleteProgram(m_SSRShader);
+    if (m_SSRBlurShader != 0) glDeleteProgram(m_SSRBlurShader);
     if (m_EmptyVAO != 0) glDeleteVertexArrays(1, &m_EmptyVAO);
 }
 
@@ -467,6 +665,20 @@ void PostProcessing::DestroyBuffers() {
         m_SSAOBlurTexture = 0;
     }
 
+    if (m_SSRFBO != 0) {
+        glDeleteFramebuffers(1, &m_SSRFBO);
+        glDeleteTextures(1, &m_SSRColorTexture);
+        m_SSRFBO = 0;
+        m_SSRColorTexture = 0;
+    }
+
+    if (m_SSRBlurFBO != 0) {
+        glDeleteFramebuffers(1, &m_SSRBlurFBO);
+        glDeleteTextures(1, &m_SSRBlurTexture);
+        m_SSRBlurFBO = 0;
+        m_SSRBlurTexture = 0;
+    }
+
     if (m_SSAONoiseTexture != 0) {
         glDeleteTextures(1, &m_SSAONoiseTexture);
         m_SSAONoiseTexture = 0;
@@ -485,8 +697,10 @@ bool PostProcessing::CompileShaders() {
     m_CompositeShader  = CreateProgram(s_FullscreenVS, s_CompositeFS);
     m_SSAOShader       = CreateProgram(s_FullscreenVS, s_SSAOFS);
     m_SSAOBlurShader   = CreateProgram(s_FullscreenVS, s_SSAOBlurFS);
+    m_SSRShader        = CreateProgram(s_FullscreenVS, s_SSRFS);
+    m_SSRBlurShader    = CreateProgram(s_FullscreenVS, s_SSRBlurFS);
 
-    if (!m_DownsampleShader || !m_UpsampleShader || !m_CompositeShader || !m_SSAOShader || !m_SSAOBlurShader) {
+    if (!m_DownsampleShader || !m_UpsampleShader || !m_CompositeShader || !m_SSAOShader || !m_SSAOBlurShader || !m_SSRShader || !m_SSRBlurShader) {
         return false;
     }
 
@@ -526,6 +740,11 @@ bool PostProcessing::CompileShaders() {
     m_LocCompSSAOEnabled        = glGetUniformLocation(m_CompositeShader, "u_SSAOEnabled");
     m_LocCompSSAOPower          = glGetUniformLocation(m_CompositeShader, "u_SSAOPower");
 
+    // SSR Composite Uniforms
+    m_LocCompSSRTexture         = glGetUniformLocation(m_CompositeShader, "u_SSRTexture");
+    m_LocCompSSREnabled         = glGetUniformLocation(m_CompositeShader, "u_SSREnabled");
+    m_LocCompSSRIntensity       = glGetUniformLocation(m_CompositeShader, "u_SSRIntensity");
+
     // SSAO Kernel & Geometry Uniforms
     m_LocSSAODepthTexture       = glGetUniformLocation(m_SSAOShader, "u_DepthTexture");
     m_LocSSAONormalTexture      = glGetUniformLocation(m_SSAOShader, "u_NormalTexture");
@@ -546,6 +765,26 @@ bool PostProcessing::CompileShaders() {
     // SSAO Bilateral Blur Uniforms
     m_LocSSAOBlurTexture        = glGetUniformLocation(m_SSAOBlurShader, "u_SSAOTexture");
     m_LocSSAOBlurDepthTexture   = glGetUniformLocation(m_SSAOBlurShader, "u_DepthTexture");
+
+    // SSR Uniforms
+    m_LocSSRDepthTexture        = glGetUniformLocation(m_SSRShader, "u_DepthTexture");
+    m_LocSSRNormalTexture       = glGetUniformLocation(m_SSRShader, "u_NormalTexture");
+    m_LocSSRSceneTexture        = glGetUniformLocation(m_SSRShader, "u_SceneTexture");
+    m_LocSSRNoiseTexture        = glGetUniformLocation(m_SSRShader, "u_NoiseTexture");
+    m_LocSSRProjection          = glGetUniformLocation(m_SSRShader, "u_Projection");
+    m_LocSSRInvProjection       = glGetUniformLocation(m_SSRShader, "u_InvProjection");
+    m_LocSSRView                = glGetUniformLocation(m_SSRShader, "u_View");
+    m_LocSSRNoiseScale          = glGetUniformLocation(m_SSRShader, "u_NoiseScale");
+    m_LocSSRMaxSteps            = glGetUniformLocation(m_SSRShader, "u_MaxSteps");
+    m_LocSSRBinarySteps         = glGetUniformLocation(m_SSRShader, "u_BinarySteps");
+    m_LocSSRRayStep             = glGetUniformLocation(m_SSRShader, "u_RayStep");
+    m_LocSSRThickness           = glGetUniformLocation(m_SSRShader, "u_Thickness");
+    m_LocSSRIntensity           = glGetUniformLocation(m_SSRShader, "u_Intensity");
+
+    // SSR Bilateral Blur Uniforms
+    m_LocSSRBlurTexture         = glGetUniformLocation(m_SSRBlurShader, "u_SSRTexture");
+    m_LocSSRBlurDepthTexture    = glGetUniformLocation(m_SSRBlurShader, "u_DepthTexture");
+    m_LocSSRBlurNormalTexture   = glGetUniformLocation(m_SSRBlurShader, "u_NormalTexture");
 
     return true;
 }
@@ -682,6 +921,60 @@ void PostProcessing::CreateSSAOBuffers(int width, int height) {
     }
 }
 
+void PostProcessing::CreateSSRBuffers(int width, int height) {
+    if (m_SSRFBO != 0) {
+        glDeleteFramebuffers(1, &m_SSRFBO);
+        glDeleteTextures(1, &m_SSRColorTexture);
+        m_SSRFBO = 0;
+        m_SSRColorTexture = 0;
+    }
+    if (m_SSRBlurFBO != 0) {
+        glDeleteFramebuffers(1, &m_SSRBlurFBO);
+        glDeleteTextures(1, &m_SSRBlurTexture);
+        m_SSRBlurFBO = 0;
+        m_SSRBlurTexture = 0;
+    }
+
+    int ssrW = width;
+    int ssrH = height;
+
+    // 1. Raw SSR Framebuffer (Full-Res RGBA16F for HDR Specular Reflections)
+    glGenFramebuffers(1, &m_SSRFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_SSRFBO);
+
+    glGenTextures(1, &m_SSRColorTexture);
+    glBindTexture(GL_TEXTURE_2D, m_SSRColorTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, ssrW, ssrH, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_SSRColorTexture, 0);
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        std::cerr << "[HELA ERROR] Failed to create SSR Framebuffer!" << std::endl;
+    }
+
+    // 2. Blurred SSR Framebuffer (Full-Res RGBA16F)
+    glGenFramebuffers(1, &m_SSRBlurFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_SSRBlurFBO);
+
+    glGenTextures(1, &m_SSRBlurTexture);
+    glBindTexture(GL_TEXTURE_2D, m_SSRBlurTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, ssrW, ssrH, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_SSRBlurTexture, 0);
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        std::cerr << "[HELA ERROR] Failed to create SSR Blur Framebuffer!" << std::endl;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 void PostProcessing::GenerateSSAOKernel() {
     if (!m_SSAOKernel.empty()) return;
 
@@ -761,6 +1054,7 @@ bool PostProcessing::Initialize(int width, int height) {
     GenerateSSAOKernel();
     CreateHDRFramebuffer(m_Width, m_Height);
     CreateSSAOBuffers(m_Width, m_Height);
+    CreateSSRBuffers(m_Width, m_Height);
     CreateBloomChain(m_Width, m_Height);
 
     // Upload 32 Hemisphere Kernel Samples to SSAO Shader
@@ -783,6 +1077,7 @@ void PostProcessing::Resize(int width, int height) {
 
     CreateHDRFramebuffer(m_Width, m_Height);
     CreateSSAOBuffers(m_Width, m_Height);
+    CreateSSRBuffers(m_Width, m_Height);
     CreateBloomChain(m_Width, m_Height);
 }
 
@@ -857,7 +1152,69 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     }
 
     // -------------------------------------------------------------------------
-    // PASS 2: Dual-Filter Bloom Downsample & Progressive Upsample Chain
+    // PASS 2: Unreal Engine Screen-Space Reflections (SSR) & Bilateral Blur
+    // -------------------------------------------------------------------------
+    if (m_Settings.EnableSSR && m_SSRFBO != 0) {
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+
+        // 2a. Raw SSR Raymarching Pass
+        glBindFramebuffer(GL_FRAMEBUFFER, m_SSRFBO);
+        glViewport(0, 0, m_Width, m_Height);
+        glUseProgram(m_SSRShader);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_HDRDepthTexture);
+        glUniform1i(m_LocSSRDepthTexture, 0);
+
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, m_HDRNormalTexture);
+        glUniform1i(m_LocSSRNormalTexture, 1);
+
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, m_HDRColorTexture);
+        glUniform1i(m_LocSSRSceneTexture, 2);
+
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, m_SSAONoiseTexture);
+        glUniform1i(m_LocSSRNoiseTexture, 3);
+
+        glUniformMatrix4fv(m_LocSSRProjection, 1, GL_FALSE, projection.Data());
+        Mat4 invProj = projection.Inverse();
+        glUniformMatrix4fv(m_LocSSRInvProjection, 1, GL_FALSE, invProj.Data());
+        glUniformMatrix4fv(m_LocSSRView, 1, GL_FALSE, view.Data());
+
+        glUniform2f(m_LocSSRNoiseScale, static_cast<float>(m_Width) / 4.0f, static_cast<float>(m_Height) / 4.0f);
+        glUniform1i(m_LocSSRMaxSteps, m_Settings.SSRMaxSteps);
+        glUniform1i(m_LocSSRBinarySteps, m_Settings.SSRBinarySteps);
+        glUniform1f(m_LocSSRRayStep, m_Settings.SSRRayStep);
+        glUniform1f(m_LocSSRThickness, m_Settings.SSRThickness);
+        glUniform1f(m_LocSSRIntensity, m_Settings.SSRIntensity);
+
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        // 2b. Bilateral Edge-Preserving Blur Pass
+        glBindFramebuffer(GL_FRAMEBUFFER, m_SSRBlurFBO);
+        glViewport(0, 0, m_Width, m_Height);
+        glUseProgram(m_SSRBlurShader);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_SSRColorTexture);
+        glUniform1i(m_LocSSRBlurTexture, 0);
+
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, m_HDRDepthTexture);
+        glUniform1i(m_LocSSRBlurDepthTexture, 1);
+
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, m_HDRNormalTexture);
+        glUniform1i(m_LocSSRBlurNormalTexture, 2);
+
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 3: Dual-Filter Bloom Downsample & Progressive Upsample Chain
     // -------------------------------------------------------------------------
     if (m_Settings.EnableBloom && !m_BloomMips.empty()) {
         glDisable(GL_DEPTH_TEST);
@@ -950,8 +1307,15 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     glBindTexture(GL_TEXTURE_2D, m_Settings.EnableSSAO ? m_SSAOBlurTexture : 0);
     glUniform1i(m_LocCompSSAOTexture, 2);
 
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, m_Settings.EnableSSR ? m_SSRBlurTexture : 0);
+    glUniform1i(m_LocCompSSRTexture, 3);
+
     glUniform1i(m_LocCompSSAOEnabled, m_Settings.EnableSSAO ? 1 : 0);
     glUniform1f(m_LocCompSSAOPower, m_Settings.SSAOPower);
+
+    glUniform1i(m_LocCompSSREnabled, m_Settings.EnableSSR ? 1 : 0);
+    glUniform1f(m_LocCompSSRIntensity, m_Settings.SSRIntensity);
 
     glUniform1f(m_LocCompBloomIntensity, m_Settings.BloomIntensity);
     glUniform1i(m_LocCompBloomEnabled, m_Settings.EnableBloom ? 1 : 0);

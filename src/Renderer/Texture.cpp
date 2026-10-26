@@ -118,6 +118,56 @@ std::unique_ptr<Texture2D> Texture2D::CreateFromHeightmapToNormal(int width, int
     return tex;
 }
 
+// Convert heightmap and physical roughness into packed Tangent-Space Normal + Roughness Map
+std::unique_ptr<Texture2D> Texture2D::CreateNormalAndRoughness(int width, int height, const float* heightmap, const float* roughnessMap, float strength) {
+    std::vector<uint8_t> normalData(width * height * 4);
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            int xPrev = (x - 1 + width) % width;
+            int xNext = (x + 1) % width;
+            int yPrev = (y - 1 + height) % height;
+            int yNext = (y + 1) % height;
+
+            // Sobel Filter gradient for smooth, noise-free tangent normals
+            float tl = heightmap[yPrev * width + xPrev];
+            float l  = heightmap[y     * width + xPrev];
+            float bl = heightmap[yNext * width + xPrev];
+            float tr = heightmap[yPrev * width + xNext];
+            float r  = heightmap[y     * width + xNext];
+            float br = heightmap[yNext * width + xNext];
+            float t  = heightmap[yPrev * width + x];
+            float b  = heightmap[yNext * width + x];
+
+            float dx = (tr + 2.0f * r + br) - (tl + 2.0f * l + bl);
+            float dy = (bl + 2.0f * b + br) - (tl + 2.0f * t + tr);
+
+            float nx = -dx * strength;
+            float ny = -dy * strength;
+            float nz = 1.0f;
+
+            float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (len > 0.0001f) {
+                nx /= len;
+                ny /= len;
+                nz /= len;
+            }
+
+            int idx = (y * width + x) * 4;
+            normalData[idx + 0] = static_cast<uint8_t>(std::clamp((nx * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+            normalData[idx + 1] = static_cast<uint8_t>(std::clamp((ny * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+            normalData[idx + 2] = static_cast<uint8_t>(std::clamp((nz * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+            // Store physical PBR roughness directly in Alpha channel for Screen-Space Reflections (SSR)!
+            float rough = roughnessMap ? roughnessMap[y * width + x] : 0.5f;
+            normalData[idx + 3] = static_cast<uint8_t>(std::clamp(rough * 255.0f, 0.0f, 255.0f));
+        }
+    }
+
+    auto tex = std::make_unique<Texture2D>();
+    tex->LoadFromMemory(width, height, normalData.data());
+    return tex;
+}
+
 // Pseudo noise
 static inline float PseudoNoise(int x, int y) {
     uint32_t ux = static_cast<uint32_t>(x);
@@ -163,11 +213,12 @@ static inline float Turbulence(float x, float y, int octaves = 4) {
 }
 
 // -----------------------------------------------------------------------------
-// 1. AAA Stone Flagstone Cobblestone (Albedo + 3D Crevice Normal Map)
+// 1. AAA Stone Flagstone Cobblestone with Rainwater Puddles & Screen-Space Reflections
 // -----------------------------------------------------------------------------
 std::unique_ptr<PBRMaterial> PBRMaterial::CreateStoneFloor(int size) {
     std::vector<uint8_t> albedoBuffer(size * size * 4);
     std::vector<float> heightBuffer(size * size);
+    std::vector<float> roughnessBuffer(size * size);
 
     const int numCols = 8;
     const int numRows = 8;
@@ -199,15 +250,19 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateStoneFloor(int size) {
             float b = (stoneBase + grain + fineGrain) * 0.88f;
 
             float height = 0.75f + grain * 0.5f;
+            float rough = 0.76f; // Dry weathered stone
+            float cavityAO = 1.0f;
 
             float mortarWidth = 4.0f;
             if (distToEdge < mortarWidth) {
                 float t = distToEdge / mortarWidth;
                 height = t * 0.35f; // Deep recessed mortar channel
-                float mortarDark = 0.18f;
+                float mortarDark = 0.16f;
                 r = r * t + mortarDark * (1.0f - t);
                 g = g * t + mortarDark * (1.0f - t);
                 b = b * t + mortarDark * (1.0f - t);
+                rough = 0.85f;
+                cavityAO = 0.20f + 0.80f * t;
             } else if (distToEdge < mortarWidth + 5.0f) {
                 // Stone edge bevel
                 float bevel = (distToEdge - mortarWidth) / 5.0f;
@@ -215,35 +270,54 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateStoneFloor(int size) {
                 r *= (0.80f + 0.20f * bevel);
                 g *= (0.80f + 0.20f * bevel);
                 b *= (0.80f + 0.20f * bevel);
+                cavityAO = 0.80f + 0.20f * bevel;
+            }
+
+            // Photorealistic Rainwater Puddle Simulation (Wet reflections for SSR!)
+            float puddleNoise = SmoothNoise(x * 0.010f, y * 0.010f) + SmoothNoise(x * 0.030f, y * 0.030f) * 0.35f;
+            if (puddleNoise < 0.42f) {
+                float puddle = std::clamp((0.42f - puddleNoise) * 5.0f, 0.0f, 1.0f);
+                // Water darkens porous stone (wet saturation)
+                r *= (1.0f - puddle * 0.48f);
+                g *= (1.0f - puddle * 0.48f);
+                b *= (1.0f - puddle * 0.42f);
+
+                // Water flattens the surface into a mirror-like plane
+                height = height * (1.0f - puddle) + 0.40f * puddle;
+
+                // Wet liquid puddle roughness drops to 0.05 (mirror reflection!)
+                rough = rough * (1.0f - puddle) + 0.05f * puddle;
             }
 
             int idx = y * size + x;
             heightBuffer[idx] = height;
+            roughnessBuffer[idx] = rough;
 
             int rgbaIdx = idx * 4;
             albedoBuffer[rgbaIdx + 0] = static_cast<uint8_t>(std::clamp(r * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 1] = static_cast<uint8_t>(std::clamp(g * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 2] = static_cast<uint8_t>(std::clamp(b * 255.0f, 0.0f, 255.0f));
-            albedoBuffer[rgbaIdx + 3] = 255;
+            albedoBuffer[rgbaIdx + 3] = static_cast<uint8_t>(std::clamp(cavityAO * 255.0f, 0.0f, 255.0f));
         }
     }
 
     auto mat = std::make_unique<PBRMaterial>();
     mat->AlbedoMap = std::make_unique<Texture2D>();
     mat->AlbedoMap->LoadFromMemory(size, size, albedoBuffer.data());
-    mat->NormalMap = Texture2D::CreateFromHeightmapToNormal(size, size, heightBuffer.data(), 4.2f);
-    mat->Metallic = 0.0f;    // Pure non-metal stone
-    mat->Roughness = 0.74f;  // Weathered stone microfacet roughness
+    mat->NormalMap = Texture2D::CreateNormalAndRoughness(size, size, heightBuffer.data(), roughnessBuffer.data(), 4.2f);
+    mat->Metallic = 0.0f;
+    mat->Roughness = 0.74f;
     mat->AO = 0.95f;
     return mat;
 }
 
 // -----------------------------------------------------------------------------
-// 2. AAA Ancient Cyber Gold Relic (Albedo + Embossed Runic Bevel Normal Map)
+// 2. AAA Ancient Cyber Gold Relic (Albedo + Embossed Runic Bevel Normal & SSR Mirror Roughness)
 // -----------------------------------------------------------------------------
 std::unique_ptr<PBRMaterial> PBRMaterial::CreateGoldRelic(int size) {
     std::vector<uint8_t> albedoBuffer(size * size * 4);
     std::vector<float> heightBuffer(size * size);
+    std::vector<float> roughnessBuffer(size * size);
 
     float cx = size * 0.5f;
     float cy = size * 0.5f;
@@ -260,6 +334,8 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateGoldRelic(int size) {
             float goldB = 0.18f + metallicGrain * 0.3f;
 
             float height = 0.60f;
+            float rough = 0.10f; // Ultra-glossy mirror gold!
+            float cavityAO = 1.0f;
 
             int border = 20;
             bool isBorder = (x < border || x >= size - border || y < border || y >= size - border);
@@ -277,44 +353,53 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateGoldRelic(int size) {
             bool isDiamondCore = (diamondDist < size * 0.08f);
 
             if (isDiamondCore) {
-                goldR = 0.08f; goldG = 0.98f; goldB = 0.88f; // Glowing Cyan Core
-                height = 0.95f; // Raised gemstone
+                goldR = 0.08f; goldG = 0.98f; goldB = 0.88f; // Glowing Cyan Gemstone Core
+                height = 0.95f;
+                rough = 0.04f; // Flawless crystalline reflection!
             } else if (isRuneRing || isCircuit) {
                 goldR = 0.05f; goldG = 0.92f; goldB = 0.96f; // Glowing Neon Inlay
-                height = 0.35f; // Chiseled into gold
+                height = 0.35f;
+                rough = 0.25f;
+                cavityAO = 0.65f;
             } else if (isBorder) {
                 goldR = 0.72f; goldG = 0.52f; goldB = 0.16f;
-                height = 0.80f; // Raised bevel border
-                if (isInnerBorder) height = 0.40f;
+                height = 0.80f;
+                rough = 0.14f;
+                if (isInnerBorder) {
+                    height = 0.40f;
+                    cavityAO = 0.35f;
+                }
             }
 
             int idx = y * size + x;
             heightBuffer[idx] = height;
+            roughnessBuffer[idx] = rough;
 
             int rgbaIdx = idx * 4;
             albedoBuffer[rgbaIdx + 0] = static_cast<uint8_t>(std::clamp(goldR * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 1] = static_cast<uint8_t>(std::clamp(goldG * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 2] = static_cast<uint8_t>(std::clamp(goldB * 255.0f, 0.0f, 255.0f));
-            albedoBuffer[rgbaIdx + 3] = 255;
+            albedoBuffer[rgbaIdx + 3] = static_cast<uint8_t>(std::clamp(cavityAO * 255.0f, 0.0f, 255.0f));
         }
     }
 
     auto mat = std::make_unique<PBRMaterial>();
     mat->AlbedoMap = std::make_unique<Texture2D>();
     mat->AlbedoMap->LoadFromMemory(size, size, albedoBuffer.data());
-    mat->NormalMap = Texture2D::CreateFromHeightmapToNormal(size, size, heightBuffer.data(), 5.0f);
-    mat->Metallic = 0.96f;   // 96% Highly metallic PBR reflection!
-    mat->Roughness = 0.18f;  // Polished glossy mirror sheen
+    mat->NormalMap = Texture2D::CreateNormalAndRoughness(size, size, heightBuffer.data(), roughnessBuffer.data(), 5.0f);
+    mat->Metallic = 0.96f;
+    mat->Roughness = 0.12f;
     mat->AO = 1.0f;
     return mat;
 }
 
 // -----------------------------------------------------------------------------
-// 3. AAA Marble & Granite Pillar (Albedo + Fluting Grooves Normal Map)
+// 3. AAA Marble & Granite Pillar (Albedo + Fluting Grooves & Polished Sheen)
 // -----------------------------------------------------------------------------
 std::unique_ptr<PBRMaterial> PBRMaterial::CreateMarblePillar(int size) {
     std::vector<uint8_t> albedoBuffer(size * size * 4);
     std::vector<float> heightBuffer(size * size);
+    std::vector<float> roughnessBuffer(size * size);
 
     for (int y = 0; y < size; ++y) {
         for (int x = 0; x < size; ++x) {
@@ -334,23 +419,27 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateMarblePillar(int size) {
             float baseG = 0.24f + 0.58f * vein;
             float baseB = 0.30f + 0.65f * vein;
 
+            float rough = 0.16f + 0.08f * vein; // Glossy Carrara imperial marble sheen
+            float cavityAO = 0.85f + 0.15f * flute;
+
             int idx = y * size + x;
             heightBuffer[idx] = height;
+            roughnessBuffer[idx] = rough;
 
             int rgbaIdx = idx * 4;
             albedoBuffer[rgbaIdx + 0] = static_cast<uint8_t>(std::clamp(baseR * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 1] = static_cast<uint8_t>(std::clamp(baseG * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 2] = static_cast<uint8_t>(std::clamp(baseB * 255.0f, 0.0f, 255.0f));
-            albedoBuffer[rgbaIdx + 3] = 255;
+            albedoBuffer[rgbaIdx + 3] = static_cast<uint8_t>(std::clamp(cavityAO * 255.0f, 0.0f, 255.0f));
         }
     }
 
     auto mat = std::make_unique<PBRMaterial>();
     mat->AlbedoMap = std::make_unique<Texture2D>();
     mat->AlbedoMap->LoadFromMemory(size, size, albedoBuffer.data());
-    mat->NormalMap = Texture2D::CreateFromHeightmapToNormal(size, size, heightBuffer.data(), 3.8f);
-    mat->Metallic = 0.05f;   // Slight crystalline sheen
-    mat->Roughness = 0.26f;  // Polished imperial marble smoothness
+    mat->NormalMap = Texture2D::CreateNormalAndRoughness(size, size, heightBuffer.data(), roughnessBuffer.data(), 3.8f);
+    mat->Metallic = 0.05f;
+    mat->Roughness = 0.18f;
     mat->AO = 0.90f;
     return mat;
 }
@@ -361,6 +450,7 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateMarblePillar(int size) {
 std::unique_ptr<PBRMaterial> PBRMaterial::CreateWoodPlank(int size) {
     std::vector<uint8_t> albedoBuffer(size * size * 4);
     std::vector<float> heightBuffer(size * size);
+    std::vector<float> roughnessBuffer(size * size);
 
     const int numPlanks = 6;
     const float plankHeight = static_cast<float>(size) / numPlanks;
@@ -379,6 +469,8 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateWoodPlank(int size) {
             grain = (grain + 1.0f) * 0.5f;
 
             float height = 0.65f + grain * 0.25f;
+            float rough = 0.42f; // Satin lacquer
+            float cavityAO = 1.0f;
 
             float baseR = 0.52f + plankVariation * 0.08f + grain * 0.12f;
             float baseG = 0.26f + plankVariation * 0.05f + grain * 0.08f;
@@ -390,25 +482,28 @@ std::unique_ptr<PBRMaterial> PBRMaterial::CreateWoodPlank(int size) {
                 baseR *= (0.3f + 0.7f * t);
                 baseG *= (0.3f + 0.7f * t);
                 baseB *= (0.3f + 0.7f * t);
+                rough = 0.82f;
+                cavityAO = 0.30f + 0.70f * t;
             }
 
             int idx = y * size + x;
             heightBuffer[idx] = height;
+            roughnessBuffer[idx] = rough;
 
             int rgbaIdx = idx * 4;
             albedoBuffer[rgbaIdx + 0] = static_cast<uint8_t>(std::clamp(baseR * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 1] = static_cast<uint8_t>(std::clamp(baseG * 255.0f, 0.0f, 255.0f));
             albedoBuffer[rgbaIdx + 2] = static_cast<uint8_t>(std::clamp(baseB * 255.0f, 0.0f, 255.0f));
-            albedoBuffer[rgbaIdx + 3] = 255;
+            albedoBuffer[rgbaIdx + 3] = static_cast<uint8_t>(std::clamp(cavityAO * 255.0f, 0.0f, 255.0f));
         }
     }
 
     auto mat = std::make_unique<PBRMaterial>();
     mat->AlbedoMap = std::make_unique<Texture2D>();
     mat->AlbedoMap->LoadFromMemory(size, size, albedoBuffer.data());
-    mat->NormalMap = Texture2D::CreateFromHeightmapToNormal(size, size, heightBuffer.data(), 3.5f);
+    mat->NormalMap = Texture2D::CreateNormalAndRoughness(size, size, heightBuffer.data(), roughnessBuffer.data(), 3.5f);
     mat->Metallic = 0.0f;
-    mat->Roughness = 0.62f;  // Warm satin wood sheen
+    mat->Roughness = 0.45f;
     mat->AO = 0.88f;
     return mat;
 }

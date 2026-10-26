@@ -36,6 +36,14 @@ struct PostProcessSettings {
     float SSAOIntensity = 1.35f;
     float SSAOPower = 1.8f;
 
+    // Screen-Space Reflections (SSR) - Unreal Engine Real-Time Reflections
+    bool EnableSSR = true;
+    float SSRIntensity = 0.85f;
+    int SSRMaxSteps = 48;
+    int SSRBinarySteps = 5;
+    float SSRRayStep = 0.14f;
+    float SSRThickness = 0.40f;
+
     // Cinematic Film Grain & Unreal Color Grading (Disabled by default for 100% crystal-clear visuals)
     bool EnableFilmGrain = false;
     float FilmGrainIntensity = 0.020f;
@@ -95,11 +103,43 @@ private:
     int m_LocSSAOBlurTexture = -1;
     int m_LocSSAOBlurDepthTexture = -1;
 
-    // Composite SSAO Uniforms
+    // Screen-Space Reflections (SSR) Subsystem
+    unsigned int m_SSRFBO = 0;
+    unsigned int m_SSRColorTexture = 0;
+    unsigned int m_SSRBlurFBO = 0;
+    unsigned int m_SSRBlurTexture = 0;
+
+    unsigned int m_SSRShader = 0;
+    unsigned int m_SSRBlurShader = 0;
+
+    // SSR Uniforms
+    int m_LocSSRDepthTexture = -1;
+    int m_LocSSRNormalTexture = -1;
+    int m_LocSSRSceneTexture = -1;
+    int m_LocSSRNoiseTexture = -1;
+    int m_LocSSRProjection = -1;
+    int m_LocSSRInvProjection = -1;
+    int m_LocSSRView = -1;
+    int m_LocSSRNoiseScale = -1;
+    int m_LocSSRMaxSteps = -1;
+    int m_LocSSRBinarySteps = -1;
+    int m_LocSSRRayStep = -1;
+    int m_LocSSRThickness = -1;
+    int m_LocSSRIntensity = -1;
+
+    // SSR Blur Uniforms
+    int m_LocSSRBlurTexture = -1;
+    int m_LocSSRBlurDepthTexture = -1;
+    int m_LocSSRBlurNormalTexture = -1;
+
+    // Composite SSAO & SSR Uniforms
     int m_LocCompSSAOTexture = -1;
     int m_LocCompSSAOEnabled = -1;
     int m_LocCompSSAOIntensity = -1;
     int m_LocCompSSAOPower = -1;
+    int m_LocCompSSRTexture = -1;
+    int m_LocCompSSREnabled = -1;
+    int m_LocCompSSRIntensity = -1;
 
     // Dual-Filter Bloom Downsample & Upsample Mip Pyramid
     std::vector<BloomMip> m_BloomMips;
@@ -148,6 +188,7 @@ private:
     void CreateHDRFramebuffer(int width, int height);
     void CreateBloomChain(int width, int height);
     void CreateSSAOBuffers(int width, int height);
+    void CreateSSRBuffers(int width, int height);
     void GenerateSSAOKernel();
     bool CompileShaders();
     void DestroyBuffers();
