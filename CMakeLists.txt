@@ -38,6 +38,7 @@ add_executable(HelaEngine
     src/Renderer/Character.cpp
     src/Renderer/SpellSystem.cpp
     src/Renderer/Model.cpp
+    src/Renderer/PostProcessing.cpp
     src/Audio/AudioEngine.cpp
     src/Combat/CombatSystem.cpp
     src/Scene/Scene.cpp

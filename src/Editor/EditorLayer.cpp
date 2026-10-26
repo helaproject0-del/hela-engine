@@ -662,6 +662,52 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 ImGui::EndTabItem();
             }
 
+            if (ImGui::BeginTabItem("🎬 Post-Process")) {
+                auto* pp = renderer.GetPostProcessing();
+                if (pp) {
+                    auto& settings = pp->GetSettings();
+                    ImGui::TextColored(ImVec4(0.14f, 0.65f, 0.95f, 1.0f), "Cinematic HDR Post-Processing");
+                    ImGui::Separator();
+
+                    // 1. Dual-Filter Multi-Scale Bloom
+                    if (ImGui::CollapsingHeader("✨ Dual-Filter Bloom Pyramid", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::Checkbox("Enable Bloom", &settings.EnableBloom);
+                        if (settings.EnableBloom) {
+                            ImGui::SliderFloat("Bloom Intensity", &settings.BloomIntensity, 0.0f, 0.60f, "%.3f");
+                            ImGui::SliderFloat("Luminance Threshold", &settings.BloomThreshold, 0.5f, 2.5f, "%.2f");
+                            ImGui::SliderFloat("Soft Knee", &settings.BloomSoftKnee, 0.0f, 1.0f, "%.2f");
+                        }
+                    }
+
+                    // 2. Tonemapping & Exposure
+                    if (ImGui::CollapsingHeader("🎞️ Tonemapping & Color Grading", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        const char* tonemappers[] = { "ACES Filmic (Cinematic)", "Reinhard (Standard)", "Uncharted 2 (Filmic)", "Linear / Off (Raw)" };
+                        int currentTm = static_cast<int>(settings.Tonemapper);
+                        if (ImGui::Combo("Tonemapper", &currentTm, tonemappers, IM_ARRAYSIZE(tonemappers))) {
+                            settings.Tonemapper = static_cast<TonemapperType>(currentTm);
+                        }
+
+                        ImGui::SliderFloat("Exposure", &settings.Exposure, 0.2f, 3.0f, "%.2f EV");
+                        ImGui::SliderFloat("Gamma", &settings.Gamma, 1.6f, 2.6f, "%.2f");
+                    }
+
+                    // 3. Lens Effects
+                    if (ImGui::CollapsingHeader("🎥 Lens Effects", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::Checkbox("Enable Lens Vignette", &settings.EnableVignette);
+                        if (settings.EnableVignette) {
+                            ImGui::SliderFloat("Vignette Strength", &settings.VignetteStrength, 0.0f, 1.0f, "%.2f");
+                        }
+
+                        ImGui::Checkbox("Chromatic Aberration", &settings.EnableChromaticAberration);
+                        if (settings.EnableChromaticAberration) {
+                            ImGui::SliderFloat("Aberration Base", &settings.ChromaticAberration, 0.0f, 0.015f, "%.4f");
+                            ImGui::TextDisabled("Combat trauma dynamically amplifies aberration.");
+                        }
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+
             if (ImGui::BeginTabItem("🔊 Audio")) {
                 if (audio) {
                     ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), "3D Spatial Audio Mixer");

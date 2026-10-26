@@ -201,6 +201,7 @@ public:
     void AddScreenShake(float trauma) noexcept {
         m_Trauma = std::clamp(m_Trauma + trauma, 0.0f, 1.0f);
     }
+    [[nodiscard]] float GetTrauma() const noexcept { return m_Trauma; }
 
     [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_CameraEyePos; }
     [[nodiscard]] Vec3 GetPlayerPosition() const noexcept {

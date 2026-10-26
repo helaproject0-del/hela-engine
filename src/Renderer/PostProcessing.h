@@ -1,0 +1,117 @@
+#pragma once
+
+#include <vector>
+#include <memory>
+#include "../Math/HelaMath.h"
+
+namespace Hela {
+
+enum class TonemapperType {
+    ACESFilm = 0,
+    Reinhard,
+    Uncharted2,
+    Linear
+};
+
+struct PostProcessSettings {
+    bool EnableBloom = true;
+    float BloomIntensity = 0.16f;
+    float BloomThreshold = 1.05f;
+    float BloomSoftKnee = 0.50f;
+
+    TonemapperType Tonemapper = TonemapperType::ACESFilm;
+    float Exposure = 1.05f;
+    float Gamma = 2.2f;
+
+    bool EnableVignette = true;
+    float VignetteStrength = 0.28f;
+
+    bool EnableChromaticAberration = true;
+    float ChromaticAberration = 0.0022f; // Dynamically amplified by camera trauma!
+};
+
+struct BloomMip {
+    unsigned int Texture = 0;
+    int Width = 0;
+    int Height = 0;
+    unsigned int FBO = 0;
+};
+
+class PostProcessing {
+private:
+    static constexpr size_t BLOOM_MIP_COUNT = 5;
+
+    int m_Width = 0;
+    int m_Height = 0;
+
+    // HDR Framebuffer & Color / Depth Targets
+    unsigned int m_HDRFBO = 0;
+    unsigned int m_HDRColorTexture = 0; // GL_RGBA16F
+    unsigned int m_HDRDepthRBO = 0;     // GL_DEPTH24_STENCIL8
+
+    // Dual-Filter Bloom Downsample & Upsample Mip Pyramid
+    std::vector<BloomMip> m_BloomMips;
+
+    // Shader Programs
+    unsigned int m_DownsampleShader = 0;
+    unsigned int m_UpsampleShader = 0;
+    unsigned int m_CompositeShader = 0;
+
+    // Downsample Uniforms
+    int m_LocDownSrcTexture = -1;
+    int m_LocDownSrcResolution = -1;
+    int m_LocDownMipLevel = -1;
+    int m_LocDownThreshold = -1;
+    int m_LocDownSoftKnee = -1;
+
+    // Upsample Uniforms
+    int m_LocUpSrcTexture = -1;
+    int m_LocUpFilterRadius = -1;
+
+    // Composite Uniforms
+    int m_LocCompSceneTexture = -1;
+    int m_LocCompBloomTexture = -1;
+    int m_LocCompBloomIntensity = -1;
+    int m_LocCompBloomEnabled = -1;
+    int m_LocCompExposure = -1;
+    int m_LocCompTonemapper = -1;
+    int m_LocCompVignette = -1;
+    int m_LocCompChromaticAberration = -1;
+    int m_LocCompGamma = -1;
+
+    // Zero-VBO Fullscreen Triangle VAO (Core Profile requirement)
+    unsigned int m_EmptyVAO = 0;
+
+    PostProcessSettings m_Settings;
+
+    void CreateHDRFramebuffer(int width, int height);
+    void CreateBloomChain(int width, int height);
+    bool CompileShaders();
+    void DestroyBuffers();
+
+public:
+    PostProcessing() = default;
+    ~PostProcessing();
+
+    PostProcessing(const PostProcessing&) = delete;
+    PostProcessing& operator=(const PostProcessing&) = delete;
+
+    bool Initialize(int width, int height);
+    void Resize(int width, int height);
+
+    // Binds the HDR Framebuffer and sets up viewport & clear
+    void BeginScene(float r = 0.0f, float g = 0.0f, float b = 0.0f, float a = 1.0f);
+
+    // Unbinds HDR Framebuffer, executes Bloom passes, and composites directly to target (screen / default FBO)
+    void EndSceneAndComposite(float cameraTrauma = 0.0f);
+
+    [[nodiscard]] PostProcessSettings& GetSettings() noexcept { return m_Settings; }
+    [[nodiscard]] const PostProcessSettings& GetSettings() const noexcept { return m_Settings; }
+
+    [[nodiscard]] unsigned int GetHDRTexture() const noexcept { return m_HDRColorTexture; }
+    [[nodiscard]] unsigned int GetHDRFBO() const noexcept { return m_HDRFBO; }
+    [[nodiscard]] int GetWidth() const noexcept { return m_Width; }
+    [[nodiscard]] int GetHeight() const noexcept { return m_Height; }
+};
+
+} // namespace Hela

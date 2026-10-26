@@ -326,24 +326,7 @@ void main() {
     vec3 fogColor = uAmbientColor * 1.5;
     color = mix(color, fogColor, fogFactor);
 
-    // 8. Soft HDR Bloom Radiance
-    float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    if (lum > 1.1) {
-        color += (lum - 1.1) * 0.38 * vec3(1.0, 0.95, 0.88);
-    }
-
-    // 9. Smooth Circular Lens Vignette (Resolution-Independent)
-    vec2 screenUV = (gl_FragCoord.xy / uResolution) - 0.5;
-    float vigDist = length(screenUV);
-    float vig = smoothstep(0.78, 0.28, vigDist);
-    color *= mix(0.72, 1.0, vig);
-
-    // 10. ACES Filmic Tone Mapping Curve
-    color = ACESFilm(color * 1.18);
-
-    // 11. Linear to sRGB Gamma Correction (2.2)
-    color = pow(color, vec3(1.0 / 2.2));
-
+    // 8. Output Linear High-Dynamic Range (HDR) Color for Post-Processing Pipeline
     FragColor = vec4(color, 1.0);
 }
 )";
@@ -624,7 +607,13 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
 
     m_CombatSystem = std::make_unique<CombatSystem>();
 
-    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 2500 GPU Particles, Spells, Combat System & 3rd-Person Hero Initialized!" << std::endl;
+    m_PostProcessing = std::make_unique<PostProcessing>();
+    if (!m_PostProcessing->Initialize(1280, 720)) {
+        std::cerr << "[HELA ERROR] Failed to initialize PostProcessing Pipeline!" << std::endl;
+        return false;
+    }
+
+    std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 2500 GPU Particles, Spells, Combat System, Post-Processing (ACES + Bloom) & 3rd-Person Hero Initialized!" << std::endl;
     return true;
 }
 
@@ -1006,10 +995,15 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     // -------------------------------------------------------------------------
-    // PASS 2: Render Main Scene with Skybox, PBR, Horizon Micro-Shadows & Point Lights
+    // PASS 2: Render Main Scene with Skybox, PBR, Horizon Micro-Shadows & Point Lights into HDR FBO
     // -------------------------------------------------------------------------
-    glViewport(0, 0, windowWidth, windowHeight);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (m_PostProcessing) {
+        m_PostProcessing->Resize(windowWidth, windowHeight);
+        m_PostProcessing->BeginScene(0.0f, 0.0f, 0.0f, 1.0f);
+    } else {
+        glViewport(0, 0, windowWidth, windowHeight);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
 
     Mat4 view = camera.GetViewMatrix();
     float aspect = (windowHeight > 0) ? (static_cast<float>(windowWidth) / static_cast<float>(windowHeight)) : 1.777f;
@@ -1076,7 +1070,14 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     }
 
     // -------------------------------------------------------------------------
-    // PASS 6: Render 3D Floating Combat Damage Numbers in Viewport
+    // PASS 6: Post-Processing Composite (Dual-Filter Bloom, ACES Tonemapping, Vignette & Chromatic Aberration)
+    // -------------------------------------------------------------------------
+    if (m_PostProcessing) {
+        m_PostProcessing->EndSceneAndComposite(camera.GetTrauma());
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 7: Render 3D Floating Combat Damage Numbers in Viewport (Directly on Target Screen FBO 0)
     // -------------------------------------------------------------------------
     if (m_CombatSystem) {
         m_CombatSystem->RenderDamageNumbers(camera, view, projection, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
