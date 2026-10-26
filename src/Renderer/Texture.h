@@ -23,6 +23,9 @@ public:
     Texture2D& operator=(Texture2D&& other) noexcept;
 
     bool LoadFromMemory(int width, int height, const uint8_t* rgbaData);
+    bool LoadFromFile(const std::string& filepath);
+    bool LoadFromMemoryEncoded(const uint8_t* encodedData, size_t length, bool flipVertically = false);
+    static std::shared_ptr<Texture2D> GetOrLoad(const std::string& filepath);
     void Bind(unsigned int slot = 0) const;
     void Unbind() const;
 

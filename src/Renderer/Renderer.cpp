@@ -880,16 +880,26 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 glBindVertexArray(m_CubeVAO);
             }
 
-            PBRMaterial* mat = nullptr;
-            switch (entity.Mesh.MaterialType) {
-                case PBRMaterialType::FloorCobblestone: mat = m_FloorMaterial.get(); break;
-                case PBRMaterialType::RelicCyberGold:   mat = m_RelicMaterial.get(); break;
-                case PBRMaterialType::PillarMarble:     mat = m_PillarMaterial.get(); break;
-                case PBRMaterialType::TeakWood:         mat = m_WoodMaterial.get(); break;
-            }
+            if (customModel && customModel->HasCustomTextures() && !isShadowPass) {
+                customModel->BindCustomTextures();
+                glUniform1f(m_LocMetallic, 0.15f);
+                glUniform1f(m_LocRoughness, 0.45f);
+                glUniform1f(m_LocAO, 1.0f);
+                glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
+                glUniform1f(m_LocUseTriplanar, 0.0f); // Real UV mapping for model textures
+                glUniform1f(m_LocTriplanarScale, 1.0f);
+            } else {
+                PBRMaterial* mat = nullptr;
+                switch (entity.Mesh.MaterialType) {
+                    case PBRMaterialType::FloorCobblestone: mat = m_FloorMaterial.get(); break;
+                    case PBRMaterialType::RelicCyberGold:   mat = m_RelicMaterial.get(); break;
+                    case PBRMaterialType::PillarMarble:     mat = m_PillarMaterial.get(); break;
+                    case PBRMaterialType::TeakWood:         mat = m_WoodMaterial.get(); break;
+                }
 
-            if (mat && !isShadowPass) {
-                applyMat(*mat, 1.0f, 1.0f, entity.Mesh.Emissive, entity.Mesh.UseTriplanar ? 1.0f : 0.0f, entity.Mesh.TriplanarScale);
+                if (mat && !isShadowPass) {
+                    applyMat(*mat, 1.0f, 1.0f, entity.Mesh.Emissive, entity.Mesh.UseTriplanar ? 1.0f : 0.0f, entity.Mesh.TriplanarScale);
+                }
             }
 
             // Only draw lit flames

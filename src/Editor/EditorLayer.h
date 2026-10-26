@@ -56,7 +56,7 @@ private:
 
     // Content Drawer & Console Output Log (Unreal Engine 5 Style)
     bool m_ShowContentDrawer = true;
-    float m_ContentDrawerHeight = 220.0f;
+    float m_ContentDrawerHeight = 280.0f;
     std::string m_ContentBrowserPath = "assets/models";
 
     // Pro Viewport & Studio Settings
@@ -91,6 +91,10 @@ private:
     char m_GeminiKeyBuffer[128] = "";
     bool m_ShowGeminiBlueprintModal = false;
 
+    // Universal 3D Model Importer (.obj, .gltf, .glb)
+    bool m_ShowImportModelModal = false;
+    char m_ImportModelPathBuf[512] = "";
+
     // Scene Level Serialization & Management
     bool m_ShowSceneDialog = false;
     char m_SceneSaveNameBuf[64] = "my_custom_level.hela";
@@ -120,6 +124,7 @@ private:
     void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
     void DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
+    void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
 
 public:
     EditorLayer() = default;

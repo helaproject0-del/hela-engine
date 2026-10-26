@@ -7,6 +7,7 @@
 #include <glad/glad.h>
 #include "../Math/HelaMath.h"
 #include "Camera.h" // For AABB
+#include "Texture.h"
 
 namespace Hela {
 
@@ -38,6 +39,11 @@ private:
     AABB m_BoundingBox;
     bool m_Loaded = false;
 
+    std::shared_ptr<Texture2D> m_AlbedoMap;
+    std::shared_ptr<Texture2D> m_NormalMap;
+    std::shared_ptr<Texture2D> m_RoughnessMap;
+    bool m_HasCustomTextures = false;
+
 public:
     Model() = default;
     ~Model();
@@ -47,7 +53,21 @@ public:
 
     bool LoadFromOBJ(const std::string& filepath);
     bool LoadFromGLTF(const std::string& filepath);
+    void AutoDetectTextures();
+    void BindCustomTextures() const;
     void Draw() const;
+
+    void SetTextures(std::shared_ptr<Texture2D> albedo, std::shared_ptr<Texture2D> normal = nullptr, std::shared_ptr<Texture2D> roughness = nullptr) {
+        m_AlbedoMap = albedo;
+        m_NormalMap = normal;
+        m_RoughnessMap = roughness;
+        m_HasCustomTextures = (m_AlbedoMap != nullptr);
+    }
+
+    [[nodiscard]] bool HasCustomTextures() const noexcept { return m_HasCustomTextures; }
+    [[nodiscard]] Texture2D* GetAlbedoMap() const noexcept { return m_AlbedoMap.get(); }
+    [[nodiscard]] Texture2D* GetNormalMap() const noexcept { return m_NormalMap.get(); }
+    [[nodiscard]] Texture2D* GetRoughnessMap() const noexcept { return m_RoughnessMap.get(); }
 
     [[nodiscard]] bool IsLoaded() const noexcept { return m_Loaded; }
     [[nodiscard]] const std::string& GetFilePath() const noexcept { return m_FilePath; }

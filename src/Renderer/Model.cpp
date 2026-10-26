@@ -284,10 +284,56 @@ bool Model::LoadFromOBJ(const std::string& filepath) {
     m_TotalTriangles = indices.size() / 3;
     m_BoundingBox = {minPos, maxPos};
     m_Loaded = true;
+    AutoDetectTextures();
 
     std::cout << "[HELA OK] 3D Model Loaded: '" << m_Name << "' (" << m_TotalTriangles << " Tris, "
               << m_TotalVertices << " Verts) from " << filepath << std::endl;
     return true;
+}
+
+void Model::AutoDetectTextures() {
+    std::filesystem::path modelPath(m_FilePath);
+    std::filesystem::path dir = modelPath.parent_path();
+    if (!std::filesystem::exists(dir)) return;
+
+    std::vector<std::filesystem::path> searchDirs = { dir, dir / "textures" };
+
+    for (const auto& d : searchDirs) {
+        if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
+
+        for (const auto& entry : std::filesystem::directory_iterator(d)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".tga" && ext != ".bmp") continue;
+
+            std::string stemLower = entry.path().stem().string();
+            std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
+
+            if (!m_AlbedoMap && (stemLower.find("diff") != std::string::npos || stemLower.find("albedo") != std::string::npos ||
+                                 stemLower.find("basecolor") != std::string::npos || stemLower.find("col") != std::string::npos)) {
+                m_AlbedoMap = Texture2D::GetOrLoad(entry.path().string());
+            } else if (!m_NormalMap && (stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos)) {
+                m_NormalMap = Texture2D::GetOrLoad(entry.path().string());
+            } else if (!m_RoughnessMap && (stemLower.find("rough") != std::string::npos || stemLower.find("arm") != std::string::npos || stemLower.find("metal") != std::string::npos)) {
+                m_RoughnessMap = Texture2D::GetOrLoad(entry.path().string());
+            }
+        }
+    }
+
+    if (m_AlbedoMap) {
+        m_HasCustomTextures = true;
+        std::cout << "[HELA MODEL] Auto-detected PBR Textures for '" << m_Name << "' (Albedo: " << m_AlbedoMap->GetWidth() << "x" << m_AlbedoMap->GetHeight() << ")!" << std::endl;
+    }
+}
+
+void Model::BindCustomTextures() const {
+    if (m_AlbedoMap) {
+        m_AlbedoMap->Bind(0);
+    }
+    if (m_NormalMap) {
+        m_NormalMap->Bind(1);
+    }
 }
 
 void Model::Draw() const {
@@ -431,6 +477,9 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
     m_BoundingBox.min = minPos;
     m_BoundingBox.max = maxPos;
     m_Loaded = !m_Submeshes.empty();
+    if (m_Loaded) {
+        AutoDetectTextures();
+    }
     std::cout << "[HELA OK] glTF 3D Model Loaded: '" << m_Name << "' (" << m_TotalTriangles << " Tris, " << m_TotalVertices << " Verts) from " << filepath << std::endl;
     return m_Loaded;
 }

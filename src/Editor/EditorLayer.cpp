@@ -2288,6 +2288,14 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                 }
                 ImGui::PopStyleColor(2);
 
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.38f, 0.95f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.65f, 0.48f, 1.0f));
+                if (ImGui::SmallButton(" 📥 Import Any 3D Model (.obj, .gltf, .glb) ")) {
+                    m_ShowImportModelModal = true;
+                }
+                ImGui::PopStyleColor(2);
+
                 // Minimize button on right
                 float minBtnW = 65.0f;
                 ImGui::SameLine(ImGui::GetWindowWidth() - minBtnW - 12.0f);
@@ -2516,6 +2524,14 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         ImGui::PopStyleColor();
                         ImGui::SameLine();
                     }
+
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.38f, 0.95f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.65f, 0.48f, 1.0f));
+                    if (ImGui::SmallButton(" 📥 Import Any 3D Model (.obj, .gltf, .glb) ")) {
+                        m_ShowImportModelModal = true;
+                    }
+                    ImGui::PopStyleColor(2);
+
                     ImGui::NewLine();
                     ImGui::Separator();
 
@@ -2542,28 +2558,56 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
 
                         displayedCount++;
-                        float cardW = 175.0f;
-                        float cardH = 118.0f;
+                        float cardW = 185.0f;
+                        float cardH = 205.0f;
                         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
                         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
                         ImGui::BeginChild(asset.ID.c_str(), ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
 
-                        ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s %s", asset.Icon.c_str(), asset.Name.c_str());
-                        ImGui::TextDisabled("ID: %s", asset.ID.c_str());
-                        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 0.85f), "✓ CC0 Public Domain");
+                        // 3D Model Preview Thumbnail (from api.polyhaven.com / local cache)
+                        if (!asset.ThumbnailTexture) {
+                            std::string thumbLocal = "assets/models/polyhaven/thumbs/" + asset.ID + ".png";
+                            if (std::filesystem::exists(thumbLocal)) {
+                                asset.ThumbnailTexture = Texture2D::GetOrLoad(thumbLocal);
+                            } else if (!asset.IsThumbnailLoading) {
+                                m_PolyHaven->LoadThumbnailAsync(asset);
+                            }
+                        }
+
+                        if (asset.ThumbnailTexture && asset.ThumbnailTexture->GetRendererID() != 0) {
+                            ImGui::Image((ImTextureID)(intptr_t)asset.ThumbnailTexture->GetRendererID(), ImVec2(cardW - 16.0f, 100.0f));
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.09f, 0.11f, 1.0f));
+                            ImGui::BeginChild(("thumb_box_" + asset.ID).c_str(), ImVec2(cardW - 16.0f, 100.0f), true, ImGuiWindowFlags_NoScrollbar);
+                            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 38.0f);
+                            if (asset.IsThumbnailLoading) {
+                                ImGui::TextColored(ImVec4(0.4f, 0.6f, 0.9f, 0.8f), "  ⏳ Loading 3D...");
+                            } else {
+                                ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 0.8f), "  🖼️ Preview Image");
+                            }
+                            ImGui::EndChild();
+                            ImGui::PopStyleColor();
+                        }
+
+                        ImGui::Spacing();
+                        std::string shortName = asset.Name;
+                        if (shortName.length() > 20) shortName = shortName.substr(0, 18) + "..";
+                        ImGui::TextColored(ImVec4(0.92f, 0.95f, 1.0f, 1.0f), "%s %s", asset.Icon.c_str(), shortName.c_str());
+                        ImGui::TextDisabled("%s | CC0", asset.CategoryStr.c_str());
                         ImGui::Spacing();
 
                         if (asset.IsDownloading) {
-                            ImGui::Button("⏳ Downloading...", ImVec2(-1, 0));
+                            ImGui::Button("⏳ Downloading...", ImVec2(-1, 24.0f));
                         } else {
-                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.35f, 0.90f));
-                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.70f, 0.45f, 1.0f));
-                            if (ImGui::SmallButton(asset.IsDownloaded ? "🚀 Spawn in Scene" : "📥 Download & Add")) {
+                            ImGui::PushStyleColor(ImGuiCol_Button, asset.IsDownloaded ? ImVec4(0.18f, 0.45f, 0.88f, 0.90f) : ImVec4(0.15f, 0.55f, 0.35f, 0.90f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, asset.IsDownloaded ? ImVec4(0.24f, 0.55f, 0.98f, 1.0f) : ImVec4(0.20f, 0.70f, 0.45f, 1.0f));
+                            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                            if (ImGui::Button(asset.IsDownloaded ? "🚀 Spawn in Scene" : "📥 Download & Add", ImVec2(-1, 24.0f))) {
                                 if (scene) {
                                     m_PolyHaven->DownloadAndInstantiateAsset(asset, *scene, spawnPos, [this, &asset](bool success, Entity) {
                                         if (success) {
-                                            AddLog("OK", "Downloaded & Added Poly Haven glTF model: " + asset.Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                            AddLog("OK", "Downloaded & Added Poly Haven PBR model: " + asset.Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
                                             ShowStatusMessage("Added from Poly Haven: " + asset.Name);
                                         } else {
                                             AddLog("INFO", "Spawned Poly Haven Actor: " + asset.Name, ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
@@ -2572,6 +2616,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                     });
                                 }
                             }
+                            ImGui::PopStyleVar();
                             ImGui::PopStyleColor(2);
                         }
 
@@ -3175,6 +3220,76 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
     ImGui::End();
 }
 
+void EditorLayer::DrawImportModelDialog(Scene* scene, const Camera3D& camera) {
+    if (!m_ShowImportModelModal) return;
+
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowSize(ImVec2(560.0f, 380.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - 560.0f) * 0.5f, (io.DisplaySize.y - 380.0f) * 0.5f), ImGuiCond_FirstUseEver);
+
+    if (ImGui::Begin("📥 Import Any 3D Model (.obj, .gltf, .glb)", &m_ShowImportModelModal, ImGuiWindowFlags_NoCollapse)) {
+        ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Universal 3D Mesh & PBR Texture Importer");
+        ImGui::TextDisabled("Import any 3D asset into Hela Engine with automatic PBR texture binding.");
+        ImGui::Separator();
+
+        ImGui::Text("File Path to 3D Model (.obj, .gltf, .glb):");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##importPath", "e.g. C:/path/to/model.gltf or assets/models/arcane_blade.obj", m_ImportModelPathBuf, sizeof(m_ImportModelPathBuf));
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("Quick Sample Presets:");
+        if (ImGui::SmallButton("Sword (assets/models/arcane_blade.obj)")) {
+            strncpy_s(m_ImportModelPathBuf, "assets/models/arcane_blade.obj", sizeof(m_ImportModelPathBuf) - 1);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Target Dummy (assets/models/target_dummy.obj)")) {
+            strncpy_s(m_ImportModelPathBuf, "assets/models/target_dummy.obj", sizeof(m_ImportModelPathBuf) - 1);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Urn (assets/models/ancient_urn.obj)")) {
+            strncpy_s(m_ImportModelPathBuf, "assets/models/ancient_urn.obj", sizeof(m_ImportModelPathBuf) - 1);
+        }
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "✨ Features Supported:");
+        ImGui::BulletText("Universal Formats: Wavefront .OBJ, glTF 2.0 (.gltf ASCII), Binary glTF (.glb)");
+        ImGui::BulletText("PBR Textures: Auto-detects Diffuse/Albedo, Normal maps, Roughness/ARM in same folder");
+        ImGui::BulletText("UV Mapping: Uses model's native UV texture coordinates for photo-realistic materials");
+        ImGui::BulletText("Asset Library: Copies file & textures to 'assets/models/imported/' for persistent use");
+
+        ImGui::Spacing();
+        ImGui::Separator();
+
+        Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+        if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.35f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.70f, 0.45f, 1.0f));
+        if (ImGui::Button(" 🚀 Import & Instantiate into Scene ", ImVec2(250.0f, 32.0f))) {
+            if (strlen(m_ImportModelPathBuf) > 0 && scene && m_PolyHaven) {
+                Entity e = m_PolyHaven->ImportCustomModel(m_ImportModelPathBuf, *scene, spawnPos);
+                if (e.IsValid()) {
+                    m_SelectedEntityID = e.GetID();
+                    AddLog("OK", "Imported and instantiated custom 3D model: " + std::string(m_ImportModelPathBuf), ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                    ShowStatusMessage("Successfully Imported 3D Model!");
+                    m_ShowImportModelModal = false;
+                } else {
+                    AddLog("ERROR", "Failed to import model from: " + std::string(m_ImportModelPathBuf), ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+                    ShowStatusMessage("Import Failed! Check file path.");
+                }
+            }
+        }
+        ImGui::PopStyleColor(2);
+
+        ImGui::SameLine();
+        if (ImGui::Button(" Cancel ", ImVec2(90.0f, 32.0f))) {
+            m_ShowImportModelModal = false;
+        }
+    }
+    ImGui::End();
+}
+
 void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio, Scene* scene) {
     DrawHUD(renderer, camera, scene);
 
@@ -3306,6 +3421,9 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     // Draw Scene Level Management Dialog
     DrawSceneDialog(scene);
+
+    // Draw Universal 3D Model Importer Modal
+    DrawImportModelDialog(scene, camera);
 }
 
 void EditorLayer::EndFrame() {

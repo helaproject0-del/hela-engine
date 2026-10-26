@@ -8,6 +8,7 @@
 #include "../Math/HelaMath.h"
 #include "../Scene/Scene.h"
 #include "../Renderer/Camera.h"
+#include "../Renderer/Texture.h"
 
 namespace Hela {
 
@@ -37,6 +38,11 @@ struct PolyHavenAsset {
     bool IsDownloading = false;
     PBRMaterialType DefaultMaterial = PBRMaterialType::FloorCobblestone;
     Vec3 DefaultScale = {1.0f, 1.0f, 1.0f};
+
+    // 3D Model Thumbnail Image Preview
+    std::shared_ptr<Texture2D> ThumbnailTexture;
+    std::string ThumbnailUrl;
+    bool IsThumbnailLoading = false;
 };
 
 class PolyHavenBridge {
@@ -71,6 +77,8 @@ public:
     Entity InstantiateInScene(const PolyHavenAsset& asset, Scene& scene, const Vec3& spawnPosition);
     void DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& scene, const Vec3& spawnPosition,
                                     std::function<void(bool success, Entity spawned)> onComplete = nullptr);
+    void LoadThumbnailAsync(PolyHavenAsset& asset);
+    Entity ImportCustomModel(const std::string& sourceFilePath, Scene& scene, const Vec3& spawnPosition);
 };
 
 } // namespace Hela
