@@ -420,47 +420,64 @@ bool CharacterModel::Initialize() {
 // =============================================================================
 // Biomechanically Authentic MoCap Keyframe Sampling Curves
 // =============================================================================
+float CharacterModel::SolveHipPitch(float zFoot, float kneeFlex, float L1, float L2) noexcept {
+    // kneeFlex is positive (backward knee flexion)
+    float D_sq = L1 * L1 + L2 * L2 + 2.0f * L1 * L2 * std::cos(kneeFlex);
+    float D = std::sqrt(std::max(0.001f, D_sq));
+
+    float sinAlpha = std::clamp(zFoot / D, -0.999f, 0.999f);
+    float alpha = std::asin(sinAlpha);
+
+    float sinBeta = std::clamp((L2 * std::sin(kneeFlex)) / D, -0.999f, 0.999f);
+    float beta = std::asin(sinBeta);
+
+    // In our coordinate convention: negative pitch swings thigh forward (+Z)
+    return -(alpha + beta);
+}
+
 MoCapPose CharacterModel::SampleMoCapIdle(float time) const noexcept {
     MoCapPose pose = MoCapPose::Identity();
 
-    // 1. Respiration Cycle (Breathing rate ~ 0.32 Hz, period ~ 3.1s)
-    float breathe = std::sin(time * 2.05f);
-    float chestPitch = breathe * -0.018f; // Chest subtly rises and tilts back
-    float spinePitch = breathe * 0.008f;
+    // 1. Respiration Cycle (Breathing rate ~ 0.30 Hz, period ~ 3.3s)
+    float breathe = std::sin(time * 1.90f);
+    float chestPitch = breathe * -0.022f; // Chest subtly expands & rises
+    float spinePitch = breathe * 0.010f;
 
-    // 2. Continuous Biomechanical Weight Shift (Period ~ 4.8s)
-    float sway = std::sin(time * 1.30f);
-    float swayX = sway * 0.022f;          // Lateral center-of-mass sway (2.2 cm)
-    float swayRoll = sway * 0.032f;       // Pelvis frontal tilt (Trendelenburg response)
-    float swayYaw = std::cos(time * 1.30f) * 0.020f; // Subtle pelvic micro-turn
+    // 2. Living Biomechanical Asymmetric Weight Shift (Period ~ 6.2s)
+    // Real humans rarely stand with symmetric weight; weight rests predominantly on one leg
+    float sway = std::sin(time * 1.05f);
+    float swaySmooth = sway * std::abs(sway); // Dwells naturally on the loaded side
+    float swayX = swaySmooth * 0.024f;        // 2.4 cm lateral center-of-mass shift
+    float swayRoll = swaySmooth * 0.038f;     // Pelvic roll (cocked hip on loaded side)
+    float swayYaw = std::cos(time * 1.05f) * 0.018f;
 
-    pose.RootOffset = {swayX, std::abs(breathe) * 0.006f, 0.0f};
-    pose.RootRot    = Quat::FromEuler(0.0f, swayYaw, swayRoll);
-    pose.SpineRot   = Quat::FromEuler(spinePitch, -swayYaw * 0.5f, -swayRoll * 0.85f);
-    pose.ChestRot   = Quat::FromEuler(chestPitch, -swayYaw * 0.5f, -swayRoll * 0.15f);
-    pose.HeadRot    = Quat::FromEuler(-chestPitch * 0.7f, 0.0f, -swayRoll * 0.1f);
+    pose.RootOffset = {swayX, std::abs(breathe) * 0.005f, 0.0f};
+    pose.RootRot    = Quat::FromEuler(0.015f, swayYaw, swayRoll);
+    pose.SpineRot   = Quat::FromEuler(spinePitch, -swayYaw * 0.55f, -swayRoll * 0.85f);
+    pose.ChestRot   = Quat::FromEuler(chestPitch, -swayYaw * 0.45f, -swayRoll * 0.15f);
+    pose.HeadRot    = Quat::FromEuler(-chestPitch * 0.65f, 0.0f, -swayRoll * 0.08f);
 
-    // 3. Natural Human Arm Resting Hang
-    // Shoulder clavicles rest slightly forward; elbows flexed ~16 degrees forward; forearms relaxed
-    pose.LeftClavicle  = Quat::FromEuler(0.02f, 0.0f, -0.03f);
-    pose.LeftArm       = Quat::FromEuler(-0.06f, 0.03f, -0.12f - breathe * 0.012f);
-    pose.LeftForearm   = Quat::FromEuler(-0.28f, 0.0f, 0.0f); // Forward elbow flexion!
-    pose.LeftHand      = Quat::FromEuler(-0.06f, 0.0f, -0.04f);
+    // 3. Natural Human Arm Resting Hang (Relaxed Gauntlets & Clavicles)
+    float clavElev = 0.02f + breathe * 0.008f;
+    pose.LeftClavicle  = Quat::FromEuler(clavElev, 0.0f, -0.025f);
+    pose.LeftArm       = Quat::FromEuler(-0.06f, 0.03f, -0.12f - breathe * 0.010f);
+    pose.LeftForearm   = Quat::FromEuler(-0.32f, 0.0f, 0.0f); // ~18.3 deg relaxed forward bend!
+    pose.LeftHand      = Quat::FromEuler(-0.05f, 0.0f, -0.04f);
 
-    pose.RightClavicle = Quat::FromEuler(0.02f, 0.0f, 0.03f);
-    pose.RightArm      = Quat::FromEuler(-0.06f, -0.03f, 0.12f + breathe * 0.012f);
-    pose.RightForearm  = Quat::FromEuler(-0.28f, 0.0f, 0.0f); // Forward elbow flexion!
-    pose.RightHand     = Quat::FromEuler(-0.06f, 0.0f, 0.04f);
+    pose.RightClavicle = Quat::FromEuler(clavElev, 0.0f, 0.025f);
+    pose.RightArm      = Quat::FromEuler(-0.06f, -0.03f, 0.12f + breathe * 0.010f);
+    pose.RightForearm  = Quat::FromEuler(-0.32f, 0.0f, 0.0f); // ~18.3 deg relaxed forward bend!
+    pose.RightHand     = Quat::FromEuler(-0.05f, 0.0f, 0.04f);
 
     // 4. Relaxed Standing Leg Micro-Flexion on Unloaded Leg
-    float leftKneeFlex  = (sway > 0.0f) ? 0.04f : 0.08f;
-    float rightKneeFlex = (sway > 0.0f) ? 0.08f : 0.04f;
+    float leftKneeFlex  = (swaySmooth > 0.0f) ? 0.095f : 0.035f;
+    float rightKneeFlex = (swaySmooth > 0.0f) ? 0.035f : 0.095f;
 
-    pose.LeftHip    = Quat::FromEuler(0.02f, 0.0f, -swayRoll * 0.6f);
+    pose.LeftHip    = Quat::FromEuler(0.015f, 0.0f, -swayRoll * 0.6f);
     pose.LeftKnee   = Quat::FromEuler(leftKneeFlex, 0.0f, 0.0f);
     pose.LeftAnkle  = Quat::FromEuler(-leftKneeFlex * 0.5f, 0.0f, 0.0f);
 
-    pose.RightHip   = Quat::FromEuler(0.02f, 0.0f, -swayRoll * 0.6f);
+    pose.RightHip   = Quat::FromEuler(0.015f, 0.0f, -swayRoll * 0.6f);
     pose.RightKnee  = Quat::FromEuler(rightKneeFlex, 0.0f, 0.0f);
     pose.RightAnkle = Quat::FromEuler(-rightKneeFlex * 0.5f, 0.0f, 0.0f);
 
@@ -470,94 +487,125 @@ MoCapPose CharacterModel::SampleMoCapIdle(float time) const noexcept {
 MoCapPose CharacterModel::SampleMoCapWalk(float phase) const noexcept {
     MoCapPose pose = MoCapPose::Identity();
 
-    // 8-Phase Human Gait Biomechanics:
-    // Vertical bouncing: lowest at double-support (legs split at phase 0, PI), highest at mid-stance (phase 0.5*PI, 1.5*PI)
+    // 1. Pelvic 3D Inverted-Pendulum Gait Kinematics
+    // Vertical bounce: lowest at heel strikes (phi = 0, PI), highest at mid-stance (phi = 0.5*PI, 1.5*PI)
     float vertBounce = -std::cos(2.0f * phase) * 0.022f;
 
-    // Lateral pelvic weight shift toward planted stance foot
-    float latShift = std::sin(phase) * 0.020f;
+    // Lateral pelvic weight shift toward planted stance foot (2.2 cm)
+    float latShift = std::sin(phase) * 0.022f;
 
-    // Pelvic transverse rotation (yaw) and frontal tilt (roll)
-    // When Right leg swings forward, right hip pulls forward (negative yaw)
-    float pelvisYaw = -std::sin(phase) * 0.080f;
-    float pelvisRoll = std::sin(phase) * 0.032f;
-    float forwardLean = 0.055f; // Slight athletic forward torso lean
+    // Pelvic transverse rotation (yaw): POSITIVE when Left leg swings forward!
+    float pelvisYaw = std::sin(phase) * 0.070f;
+    // Pelvic frontal tilt (roll): unsupported swing hip drops downward
+    float pelvisRoll = std::sin(phase) * 0.035f;
+    // Athletic forward torso posture (~3.2 deg)
+    float forwardLean = 0.055f;
 
     pose.RootOffset = {latShift, vertBounce, 0.0f};
     pose.RootRot    = Quat::FromEuler(forwardLean, pelvisYaw, pelvisRoll);
 
     // Thorax & Spine counter-twist for angular momentum conservation
-    // Shoulders rotate OPPOSITE to pelvis (+yaw)
-    pose.SpineRot   = Quat::FromEuler(0.015f, -pelvisYaw * 0.70f, -pelvisRoll * 0.70f);
-    pose.ChestRot   = Quat::FromEuler(0.015f, -pelvisYaw * 0.55f, -pelvisRoll * 0.30f);
-    pose.HeadRot    = Quat::FromEuler(-forwardLean * 0.5f, -pelvisYaw * 0.20f, 0.0f);
+    pose.SpineRot   = Quat::FromEuler(0.018f, -pelvisYaw * 0.65f, -pelvisRoll * 0.75f);
+    pose.ChestRot   = Quat::FromEuler(0.015f, -pelvisYaw * 0.50f, -pelvisRoll * 0.25f);
+    pose.HeadRot    = Quat::FromEuler(-forwardLean * 0.60f, -pelvisYaw * 0.15f, 0.0f);
 
-    // Leg Kinetics:
-    // Right Leg: phase in [0, 2*PI]
-    // Stance phase: phase in [0, PI] (pushing backward)
-    // Swing phase: phase in [PI, 2*PI] (swinging forward to heel-strike)
-    float pR = std::fmod(phase, 2.0f * PI);
-    if (pR < 0.0f) pR += 2.0f * PI;
+    // 2. Physical Zero-Sliding Ground Drive Kinematics
+    const float zStrike = 0.36f; // Forward foot reach at heel strike
+    const float zPush   = 0.32f; // Backward foot reach at toe-off
 
-    float hipPitchR = -std::cos(pR) * 0.42f + 0.035f;
-    float kneeFlexR = 0.0f;
-    float anklePitchR = 0.0f;
+    auto evaluateLeg = [](float legPhase, const float zStk, const float zPsh,
+                          float& outHipPitch, float& outKneeFlex, float& outAnklePitch, float& outHipRoll) {
+        float p = std::fmod(legPhase, 2.0f * PI);
+        if (p < 0.0f) p += 2.0f * PI;
 
-    if (pR < PI) {
-        // Stance Phase (Foot on ground):
-        // Early stance shock absorption flex, then extends to push-off
-        kneeFlexR = 0.06f + 0.12f * std::pow(std::sin(pR), 2.0f);
-        // Ankle: heel-strike dorsiflexion (-0.16), rolls to neutral, push-off (+0.22)
-        anklePitchR = -0.16f * std::cos(pR) + 0.10f * std::sin(pR);
-    } else {
-        // Swing Phase (Foot swinging forward through air):
-        // Mid-swing peak knee flexion (lifts foot to clear floor), extends before heel-strike
-        float swingP = pR - PI;
-        kneeFlexR = 0.06f + 0.78f * std::pow(std::sin(swingP), 1.5f);
-        // Ankle: toe clearance dorsiflexion returning to heel strike
-        anklePitchR = -0.12f * std::sin(swingP) - 0.16f * std::cos(pR);
-    }
+        if (p < PI) {
+            // STANCE PHASE (Foot planted, moving backward at constant linear ground velocity)
+            float t = p / PI; // Normalized stance time [0, 1]
+            float zFoot = zStk - t * (zStk + zPsh);
 
-    // Left Leg: 180 degrees (PI radians) out of phase
-    float pL = std::fmod(phase + PI, 2.0f * PI);
-    if (pL < 0.0f) pL += 2.0f * PI;
+            // Double-Knee Bump: loading absorption at t=0.18, extension at mid-stance, flexion into toe-off
+            float shockAbsorb = 0.20f * std::exp(-std::pow((t - 0.18f) / 0.12f, 2.0f));
+            float toeOffPrep  = 0.26f * std::pow(t, 2.5f);
+            outKneeFlex = 0.06f + shockAbsorb + toeOffPrep;
 
-    float hipPitchL = -std::cos(pL) * 0.42f + 0.035f;
-    float kneeFlexL = 0.0f;
-    float anklePitchL = 0.0f;
+            outHipPitch = SolveHipPitch(zFoot, outKneeFlex);
 
-    if (pL < PI) {
-        kneeFlexL = 0.06f + 0.12f * std::pow(std::sin(pL), 2.0f);
-        anklePitchL = -0.16f * std::cos(pL) + 0.10f * std::sin(pL);
-    } else {
-        float swingP = pL - PI;
-        kneeFlexL = 0.06f + 0.78f * std::pow(std::sin(swingP), 1.5f);
-        anklePitchL = -0.12f * std::sin(swingP) - 0.16f * std::cos(pL);
-    }
+            // Authentic Foot Roll:
+            float calfPitch = outHipPitch + outKneeFlex;
+            float ankleFlat = -calfPitch;
+            if (t < 0.18f) {
+                // Heel strike dorsiflexion (-0.22 rad) relaxing to flat sole
+                outAnklePitch = ankleFlat - 0.22f * (1.0f - t / 0.18f);
+            } else if (t > 0.65f) {
+                // Push-off plantarflexion up to +0.35 rad (+20 deg)
+                float push = 0.35f * std::pow((t - 0.65f) / 0.35f, 1.5f);
+                outAnklePitch = ankleFlat + push;
+            } else {
+                outAnklePitch = ankleFlat; // 100% flat on cobblestones!
+            }
+            outHipRoll = 0.02f;
+        } else {
+            // SWING PHASE (Foot in air, swinging smoothly forward from -zPush to +zStrike)
+            float t = (p - PI) / PI; // Normalized swing time [0, 1]
+            float s = 3.0f * t * t - 2.0f * t * t * t; // Smooth cubic hermite
+            float zFoot = -zPsh + s * (zStk + zPsh);
 
-    pose.RightHip   = Quat::FromEuler(hipPitchR, 0.0f, 0.02f);
-    pose.RightKnee  = Quat::FromEuler(kneeFlexR, 0.0f, 0.0f);
-    pose.RightAnkle = Quat::FromEuler(anklePitchR, 0.0f, 0.0f);
+            // Ground clearance knee curve (peaks at 56 deg, smoothly straightens to 4.6 deg at strike)
+            float base = 0.32f * std::pow(1.0f - t, 1.5f) + 0.06f * std::pow(t, 1.5f);
+            float peak = 0.85f * std::pow(std::sin(t * PI), 1.2f);
+            outKneeFlex = base + peak;
 
-    pose.LeftHip    = Quat::FromEuler(hipPitchL, 0.0f, -0.02f);
-    pose.LeftKnee   = Quat::FromEuler(kneeFlexL, 0.0f, 0.0f);
-    pose.LeftAnkle  = Quat::FromEuler(anklePitchL, 0.0f, 0.0f);
+            outHipPitch = SolveHipPitch(zFoot, outKneeFlex);
 
-    // Arm Counter-Swings:
-    // Left arm swings forward with Right leg (phase)
-    // Forearms MUST flex FORWARD (-X pitch) instead of backward!
-    float armPitchL = -std::cos(phase) * 0.35f;
-    float elbowFlexL = 0.22f + std::max(0.0f, -std::cos(phase)) * 0.30f;
-    pose.LeftArm     = Quat::FromEuler(armPitchL, 0.02f, -0.12f);
-    pose.LeftForearm = Quat::FromEuler(-elbowFlexL, 0.0f, 0.0f); // NEGATIVE = FORWARD FLEX!
-    pose.LeftHand    = Quat::FromEuler(-0.06f, 0.0f, -0.03f);
+            // Toe clearance dorsiflexion
+            if (t < 0.25f) {
+                float u = t / 0.25f;
+                outAnklePitch = 0.25f * (1.0f - u) - 0.16f * u;
+            } else {
+                outAnklePitch = -0.16f; // Held in dorsiflexion to clear floor
+            }
 
-    // Right arm swings forward with Left leg (phase + PI)
-    float armPitchR = -std::cos(phase + PI) * 0.35f;
-    float elbowFlexR = 0.22f + std::max(0.0f, -std::cos(phase + PI)) * 0.30f;
-    pose.RightArm     = Quat::FromEuler(armPitchR, -0.02f, 0.12f);
-    pose.RightForearm = Quat::FromEuler(-elbowFlexR, 0.0f, 0.0f); // NEGATIVE = FORWARD FLEX!
-    pose.RightHand    = Quat::FromEuler(-0.06f, 0.0f, 0.03f);
+            // Slight adduction tracking as foot swings past the standing leg
+            outHipRoll = 0.02f - 0.025f * std::sin(t * PI);
+        }
+    };
+
+    float hipR = 0, kneeR = 0, ankleR = 0, rollR = 0;
+    float hipL = 0, kneeL = 0, ankleL = 0, rollL = 0;
+
+    evaluateLeg(phase, zStrike, zPush, hipR, kneeR, ankleR, rollR);
+    evaluateLeg(phase + PI, zStrike, zPush, hipL, kneeL, ankleL, rollL);
+
+    pose.RightHip   = Quat::FromEuler(hipR, 0.0f, rollR);
+    pose.RightKnee  = Quat::FromEuler(kneeR, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(ankleR, 0.0f, 0.0f);
+
+    pose.LeftHip    = Quat::FromEuler(hipL, 0.0f, -rollL);
+    pose.LeftKnee   = Quat::FromEuler(kneeL, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(ankleL, 0.0f, 0.0f);
+
+    // 3. Fluid Organic 3D Arm Pendulum Swings with Clavicle Articulation
+    // Left arm swings forward in anti-phase to Left leg (in sync with Right leg stance, phase)
+    pose.LeftClavicle  = Quat::FromEuler(0.025f, 0.035f * std::cos(phase), -0.035f * std::sin(phase));
+    float armPitchL    = -std::cos(phase) * 0.42f;
+    float armYawL      = 0.04f + std::max(0.0f, -std::cos(phase)) * 0.08f;
+    float armRollL     = -0.12f + std::cos(phase) * 0.04f;
+    float elbowL       = 0.42f - std::cos(phase) * 0.20f;
+
+    pose.LeftArm       = Quat::FromEuler(armPitchL, armYawL, armRollL);
+    pose.LeftForearm   = Quat::FromEuler(-elbowL, 0.0f, 0.0f); // NEGATIVE = FORWARD!
+    pose.LeftHand      = Quat::FromEuler(0.05f * std::cos(phase), 0.0f, -0.03f);
+
+    // Right arm swings forward with Left leg stance (phase + PI)
+    pose.RightClavicle = Quat::FromEuler(0.025f, -0.035f * std::cos(phase), 0.035f * std::sin(phase));
+    float armPitchR    = -std::cos(phase + PI) * 0.42f;
+    float armYawR      = -0.04f - std::max(0.0f, -std::cos(phase + PI)) * 0.08f;
+    float armRollR     = 0.12f - std::cos(phase + PI) * 0.04f;
+    float elbowR       = 0.42f - std::cos(phase + PI) * 0.20f;
+
+    pose.RightArm      = Quat::FromEuler(armPitchR, armYawR, armRollR);
+    pose.RightForearm  = Quat::FromEuler(-elbowR, 0.0f, 0.0f); // NEGATIVE = FORWARD!
+    pose.RightHand     = Quat::FromEuler(0.05f * std::cos(phase + PI), 0.0f, 0.03f);
 
     return pose;
 }
@@ -565,72 +613,86 @@ MoCapPose CharacterModel::SampleMoCapWalk(float phase) const noexcept {
 MoCapPose CharacterModel::SampleMoCapSprint(float phase) const noexcept {
     MoCapPose pose = MoCapPose::Identity();
 
-    // Athletic Sprint Biomechanics:
-    // Pelvic vertical bounce: lowest at double support split, highest at flight/mid-stance
-    float vertBounce = -std::cos(2.0f * phase) * 0.040f;
-    float latShift = std::sin(phase) * 0.025f;
-    float pelvisYaw = -std::sin(phase) * 0.12f;
-    float pelvisRoll = std::sin(phase) * 0.050f;
-    float forwardLean = 0.18f; // ~10.3 deg forward athletic drive
+    // 1. High-Performance Athletic Sprint Biomechanics
+    // Powerful vertical flight oscillation (4.5 cm amplitude)
+    float vertBounce = -std::cos(2.0f * phase) * 0.045f;
+    float latShift = std::sin(phase) * 0.028f;
+    float pelvisYaw = std::sin(phase) * 0.13f;
+    float pelvisRoll = std::sin(phase) * 0.055f;
+    float forwardLean = 0.26f; // ~15 deg aggressive athletic torso drive!
 
     pose.RootOffset = {latShift, vertBounce, 0.0f};
     pose.RootRot    = Quat::FromEuler(forwardLean, pelvisYaw, pelvisRoll);
 
-    pose.SpineRot   = Quat::FromEuler(0.02f, -pelvisYaw * 0.75f, 0.0f);
-    pose.ChestRot   = Quat::FromEuler(0.02f, -pelvisYaw * 0.60f, 0.0f);
-    pose.HeadRot    = Quat::FromEuler(-forwardLean * 0.7f, 0.0f, 0.0f);
+    pose.SpineRot   = Quat::FromEuler(0.025f, -pelvisYaw * 0.70f, 0.0f);
+    pose.ChestRot   = Quat::FromEuler(0.020f, -pelvisYaw * 0.55f, 0.0f);
+    pose.HeadRot    = Quat::FromEuler(-forwardLean * 0.75f, 0.0f, 0.0f);
 
-    // Leg Kinetics: High hip drive & high heel recovery
-    float pR = std::fmod(phase, 2.0f * PI);
-    if (pR < 0.0f) pR += 2.0f * PI;
+    // 2. Sprint Leg Kinetics: High Knee Lift & Butt-Kick Heel Recovery
+    const float zStrike = 0.50f;
+    const float zPush   = 0.44f;
 
-    float hipPitchR = -std::cos(pR) * 0.62f + 0.05f;
-    float kneeFlexR = 0.0f;
-    float anklePitchR = 0.0f;
+    auto evaluateSprintLeg = [](float legPhase, const float zStk, const float zPsh,
+                                float& outHipPitch, float& outKneeFlex, float& outAnklePitch, float& outHipRoll) {
+        float p = std::fmod(legPhase, 2.0f * PI);
+        if (p < 0.0f) p += 2.0f * PI;
 
-    if (pR < PI) {
-        kneeFlexR = 0.10f + 0.20f * std::pow(std::sin(pR), 2.0f);
-        anklePitchR = -0.22f * std::cos(pR) + 0.18f * std::sin(pR);
-    } else {
-        float swingP = pR - PI;
-        kneeFlexR = 0.10f + 1.25f * std::pow(std::sin(swingP), 1.5f);
-        anklePitchR = -0.15f * std::sin(swingP) - 0.22f * std::cos(pR);
-    }
+        if (p < PI) {
+            // SPRINT STANCE (Forefoot strike, explosive push-off)
+            float t = p / PI;
+            float zFoot = zStk - t * (zStk + zPsh);
 
-    float pL = std::fmod(phase + PI, 2.0f * PI);
-    if (pL < 0.0f) pL += 2.0f * PI;
+            float kneeAbsorb = 0.28f * std::exp(-std::pow((t - 0.20f) / 0.14f, 2.0f));
+            float toeOffExt  = 0.35f * (t * t);
+            outKneeFlex = 0.08f + kneeAbsorb + toeOffExt;
+            outHipPitch = SolveHipPitch(zFoot, outKneeFlex);
 
-    float hipPitchL = -std::cos(pL) * 0.62f + 0.05f;
-    float kneeFlexL = 0.0f;
-    float anklePitchL = 0.0f;
+            // Forefoot push-off plantarflexion
+            float calfPitch = outHipPitch + outKneeFlex;
+            float ankleFlat = -calfPitch;
+            outAnklePitch = (t < 0.20f) ? (ankleFlat - 0.10f) : (ankleFlat + 0.45f * t);
+            outHipRoll = 0.03f;
+        } else {
+            // SPRINT SWING (High knee lift & glute heel recovery up to 105 degrees!)
+            float t = (p - PI) / PI;
+            float s = 3.0f * t * t - 2.0f * t * t * t;
+            float zFoot = -zPsh + s * (zStk + zPsh);
 
-    if (pL < PI) {
-        kneeFlexL = 0.10f + 0.20f * std::pow(std::sin(pL), 2.0f);
-        anklePitchL = -0.22f * std::cos(pL) + 0.18f * std::sin(pL);
-    } else {
-        float swingP = pL - PI;
-        kneeFlexL = 0.10f + 1.25f * std::pow(std::sin(swingP), 1.5f);
-        anklePitchL = -0.15f * std::sin(swingP) - 0.22f * std::cos(pL);
-    }
+            // Explosive heel recovery bend (1.70 rad ~ 97 deg)
+            outKneeFlex = 0.08f + 1.70f * std::pow(std::sin(t * PI), 1.25f);
+            outHipPitch = SolveHipPitch(zFoot, outKneeFlex);
 
-    pose.RightHip   = Quat::FromEuler(hipPitchR, 0.0f, 0.03f);
-    pose.RightKnee  = Quat::FromEuler(kneeFlexR, 0.0f, 0.0f);
-    pose.RightAnkle = Quat::FromEuler(anklePitchR, 0.0f, 0.0f);
+            outAnklePitch = -0.18f; // Held in tight dorsiflexion
+            outHipRoll = 0.03f - 0.035f * std::sin(t * PI);
+        }
+    };
 
-    pose.LeftHip    = Quat::FromEuler(hipPitchL, 0.0f, -0.03f);
-    pose.LeftKnee   = Quat::FromEuler(kneeFlexL, 0.0f, 0.0f);
-    pose.LeftAnkle  = Quat::FromEuler(anklePitchL, 0.0f, 0.0f);
+    float hipR = 0, kneeR = 0, ankleR = 0, rollR = 0;
+    float hipL = 0, kneeL = 0, ankleL = 0, rollL = 0;
 
-    // Powerful Athletic Locked-Elbow Arm Pumping (Arms driving forward at ~80 deg forward elbow flex)
-    float armPitchL = -std::cos(phase) * 0.68f;
-    pose.LeftArm     = Quat::FromEuler(armPitchL, 0.0f, -0.15f);
-    pose.LeftForearm = Quat::FromEuler(-1.38f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
-    pose.LeftHand    = Quat::FromEuler(-0.10f, 0.0f, 0.0f);
+    evaluateSprintLeg(phase, zStrike, zPush, hipR, kneeR, ankleR, rollR);
+    evaluateSprintLeg(phase + PI, zStrike, zPush, hipL, kneeL, ankleL, rollL);
 
-    float armPitchR = -std::cos(phase + PI) * 0.68f;
-    pose.RightArm     = Quat::FromEuler(armPitchR, 0.0f, 0.15f);
-    pose.RightForearm = Quat::FromEuler(-1.38f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
-    pose.RightHand    = Quat::FromEuler(-0.10f, 0.0f, 0.0f);
+    pose.RightHip   = Quat::FromEuler(hipR, 0.0f, rollR);
+    pose.RightKnee  = Quat::FromEuler(kneeR, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(ankleR, 0.0f, 0.0f);
+
+    pose.LeftHip    = Quat::FromEuler(hipL, 0.0f, -rollL);
+    pose.LeftKnee   = Quat::FromEuler(kneeL, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(ankleL, 0.0f, 0.0f);
+
+    // 3. Locked-Elbow Power Sprint Arm Drive (80-degree locked elbows pumping past hips)
+    pose.LeftClavicle  = Quat::FromEuler(0.04f, 0.06f * std::cos(phase), -0.05f * std::sin(phase));
+    float armPitchL    = -std::cos(phase) * 0.85f;
+    pose.LeftArm       = Quat::FromEuler(armPitchL, 0.0f, -0.15f);
+    pose.LeftForearm   = Quat::FromEuler(-1.40f, 0.0f, 0.0f); // ~80.2 deg locked bend!
+    pose.LeftHand      = Quat::FromEuler(-0.10f, 0.0f, 0.0f);
+
+    pose.RightClavicle = Quat::FromEuler(0.04f, -0.06f * std::cos(phase), 0.05f * std::sin(phase));
+    float armPitchR    = -std::cos(phase + PI) * 0.85f;
+    pose.RightArm      = Quat::FromEuler(armPitchR, 0.0f, 0.15f);
+    pose.RightForearm  = Quat::FromEuler(-1.40f, 0.0f, 0.0f); // ~80.2 deg locked bend!
+    pose.RightHand     = Quat::FromEuler(-0.10f, 0.0f, 0.0f);
 
     return pose;
 }
@@ -640,25 +702,30 @@ MoCapPose CharacterModel::SampleMoCapJump(float airWeight) const noexcept {
 
     // Airborne Ballistics Pose
     pose.RootOffset = {0.0f, 0.04f, 0.0f};
-    pose.RootRot    = Quat::FromEuler(0.15f, 0.0f, 0.0f);
-    pose.SpineRot   = Quat::FromEuler(-0.05f, 0.0f, 0.0f);
-    pose.ChestRot   = Quat::FromEuler(-0.05f, 0.0f, 0.0f);
-    pose.HeadRot    = Quat::FromEuler(-0.10f, 0.0f, 0.0f);
+    pose.RootRot    = Quat::FromEuler(0.12f, 0.0f, 0.0f);
+    pose.SpineRot   = Quat::FromEuler(-0.04f, 0.0f, 0.0f);
+    pose.ChestRot   = Quat::FromEuler(-0.04f, 0.0f, 0.0f);
+    pose.HeadRot    = Quat::FromEuler(-0.08f, 0.0f, 0.0f);
 
     // Legs tucked up in mid-air
-    pose.LeftHip    = Quat::FromEuler(0.35f, 0.0f, -0.05f);
-    pose.LeftKnee   = Quat::FromEuler(0.75f, 0.0f, 0.0f);
-    pose.LeftAnkle  = Quat::FromEuler(-0.35f, 0.0f, 0.0f);
+    pose.LeftHip    = Quat::FromEuler(-0.35f, 0.0f, -0.06f);
+    pose.LeftKnee   = Quat::FromEuler(0.78f, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(0.25f, 0.0f, 0.0f);
 
-    pose.RightHip   = Quat::FromEuler(0.20f, 0.0f, 0.05f);
+    pose.RightHip   = Quat::FromEuler(-0.25f, 0.0f, 0.06f);
     pose.RightKnee  = Quat::FromEuler(0.65f, 0.0f, 0.0f);
-    pose.RightAnkle = Quat::FromEuler(-0.30f, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(0.20f, 0.0f, 0.0f);
 
     // Arms flared outwards for aerial balance
-    pose.LeftArm     = Quat::FromEuler(-0.25f, 0.15f, -0.45f);
-    pose.LeftForearm = Quat::FromEuler(-0.45f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
-    pose.RightArm    = Quat::FromEuler(-0.25f, -0.15f, 0.45f);
-    pose.RightForearm= Quat::FromEuler(-0.45f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
+    pose.LeftClavicle  = Quat::FromEuler(0.05f, 0.0f, -0.06f);
+    pose.LeftArm       = Quat::FromEuler(-0.25f, 0.15f, -0.42f);
+    pose.LeftForearm   = Quat::FromEuler(-0.55f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
+    pose.LeftHand      = Quat::FromEuler(-0.10f, 0.0f, 0.0f);
+
+    pose.RightClavicle = Quat::FromEuler(0.05f, 0.0f, 0.06f);
+    pose.RightArm      = Quat::FromEuler(-0.25f, -0.15f, 0.42f);
+    pose.RightForearm  = Quat::FromEuler(-0.55f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
+    pose.RightHand     = Quat::FromEuler(-0.10f, 0.0f, 0.0f);
 
     return pose;
 }
@@ -670,30 +737,32 @@ MoCapPose CharacterModel::SampleMoCapCast(float recoil, const Camera3D& camera) 
     float castPitch = ToRadians(-camera.GetPitch() * 0.85f);
 
     pose.RootOffset = {0.0f, -0.045f, 0.0f}; // Lower center of gravity
-    pose.RootRot    = Quat::FromEuler(0.08f, 0.22f, 0.0f); // Torso angled into stance
+    pose.RootRot    = Quat::FromEuler(0.08f, 0.22f, 0.0f); // Torso angled into martial combat stance
     pose.SpineRot   = Quat::FromEuler(0.04f, 0.12f, 0.0f);
     pose.ChestRot   = Quat::FromEuler(0.02f, 0.10f, 0.0f);
-    pose.HeadRot    = Quat::FromEuler(0.0f, -0.32f, 0.0f); // Head locked forward on crosshair
+    pose.HeadRot    = Quat::FromEuler(0.0f, -0.32f, 0.0f); // Head locked forward on target crosshair
 
     // Wide braced leg stance
-    pose.LeftHip    = Quat::FromEuler(0.12f, 0.0f, -0.14f);
+    pose.LeftHip    = Quat::FromEuler(-0.12f, 0.0f, -0.14f);
     pose.LeftKnee   = Quat::FromEuler(0.24f, 0.0f, 0.0f);
-    pose.LeftAnkle  = Quat::FromEuler(-0.15f, 0.0f, 0.0f);
+    pose.LeftAnkle  = Quat::FromEuler(-0.12f, 0.0f, 0.0f);
 
-    pose.RightHip   = Quat::FromEuler(-0.18f, 0.0f, 0.14f);
+    pose.RightHip   = Quat::FromEuler(0.18f, 0.0f, 0.14f);
     pose.RightKnee  = Quat::FromEuler(0.32f, 0.0f, 0.0f);
-    pose.RightAnkle = Quat::FromEuler(-0.18f, 0.0f, 0.0f);
+    pose.RightAnkle = Quat::FromEuler(-0.16f, 0.0f, 0.0f);
 
     // Left arm in martial fencing balance guard
-    pose.LeftArm     = Quat::FromEuler(-0.15f, 0.25f, -0.45f);
-    pose.LeftForearm = Quat::FromEuler(-1.15f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
-    pose.LeftHand    = Quat::FromEuler(-0.20f, 0.0f, 0.0f);
+    pose.LeftClavicle  = Quat::FromEuler(0.04f, 0.0f, -0.06f);
+    pose.LeftArm       = Quat::FromEuler(-0.15f, 0.25f, -0.45f);
+    pose.LeftForearm   = Quat::FromEuler(-1.15f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
+    pose.LeftHand      = Quat::FromEuler(-0.20f, 0.0f, 0.0f);
 
     // Right Arm raises into precise arcane targeting conduit aim!
     float recoilKick = recoil * 0.45f;
-    pose.RightArm     = Quat::FromEuler(castPitch - 0.85f + recoilKick, -0.18f, 0.12f);
-    pose.RightForearm = Quat::FromEuler(-0.25f - recoilKick * 0.5f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
-    pose.RightHand    = Quat::FromEuler(-0.15f, 0.0f, 0.0f);
+    pose.RightClavicle = Quat::FromEuler(0.06f, 0.0f, 0.04f);
+    pose.RightArm      = Quat::FromEuler(castPitch - 0.85f + recoilKick, -0.18f, 0.12f);
+    pose.RightForearm  = Quat::FromEuler(-0.25f - recoilKick * 0.5f, 0.0f, 0.0f); // NEGATIVE = FORWARD!
+    pose.RightHand     = Quat::FromEuler(-0.15f, 0.0f, 0.0f);
 
     return pose;
 }
@@ -734,13 +803,14 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     if (isMoving && isGrounded) {
         float speed = camera.GetMovementSpeed();
         // Stride length for one complete 2-step cycle (2 * PI radians of phase)
-        // Walk stride cycle: 1.40m (0.70m per step). Sprint stride cycle: 2.30m (1.15m per step).
-        float cycleStrideLen = std::lerp(1.40f, 2.30f, m_SprintWeight);
+        // Walk: 2 * (0.36 + 0.32) = 1.36m. Sprint: 2 * (0.50 + 0.44) = 1.88m.
+        float cycleStrideLen = std::lerp(1.36f, 1.88f, m_SprintWeight);
         float cadence = (cycleStrideLen > 0.01f) ? ((2.0f * PI * speed) / cycleStrideLen) : 7.5f;
-        cadence = std::clamp(cadence, 4.5f, 16.0f);
+        cadence = std::clamp(cadence, 4.0f, 22.0f);
         m_StrideTimer += deltaTime * cadence;
     } else {
-        float targetStride = std::round(m_StrideTimer / (2.0f * PI)) * (2.0f * PI);
+        // When stopping, smoothly settle the planted feet to the nearest stride rest phase
+        float targetStride = std::round(m_StrideTimer / PI) * PI;
         m_StrideTimer += (targetStride - m_StrideTimer) * std::min(deltaTime * 8.0f, 1.0f);
     }
 
@@ -759,6 +829,10 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     float turnSpeed = isSprinting ? 14.0f : 10.5f;
     m_CharacterYaw += diff * std::min(deltaTime * turnSpeed, 1.0f);
 
+    // Dynamic Turning Bank / Lean into Curves
+    float targetBank = std::clamp(diff / 45.0f, -1.0f, 1.0f) * (isSprinting ? 0.14f : 0.06f);
+    m_TurnLeanAngle += (targetBank - m_TurnLeanAngle) * std::min(deltaTime * 10.0f, 1.0f);
+
     // Sample MoCap Poses
     MoCapPose idlePose   = SampleMoCapIdle(m_IdleTimer);
     MoCapPose walkPose   = SampleMoCapWalk(m_StrideTimer);
@@ -772,6 +846,12 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     locPose = MoCapPose::Slerp(locPose, jumpPose, m_JumpWeight);
     m_CurrentPose = MoCapPose::Slerp(locPose, castPose, m_CastWeight);
 
+    // Dynamic Banking into Curves
+    if (std::abs(m_TurnLeanAngle) > 0.005f) {
+        m_CurrentPose.RootRot  = m_CurrentPose.RootRot * Quat::FromEuler(0.0f, 0.0f, m_TurnLeanAngle);
+        m_CurrentPose.SpineRot = m_CurrentPose.SpineRot * Quat::FromEuler(0.0f, 0.0f, m_TurnLeanAngle * 0.5f);
+    }
+
     Vec3 playerBase = camera.GetPlayerPosition();
     float yawRad = ToRadians(m_CharacterYaw);
     Vec3 forward = {std::sin(yawRad), 0.0f, std::cos(yawRad)};
@@ -779,6 +859,7 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
 
     // 1. Landing Impact Detection (Transition from Airborne to Grounded)
     if (!m_WasGrounded && isGrounded) {
+        m_LandTimer = 0.28f; // 280ms dynamic landing spring compression!
         SurfaceMaterial landMat = camera.GetSurfaceMaterial(playerBase.x, playerBase.z, playerBase.y);
         if (audio) {
             audio->PlayLanding(playerBase, landMat);
@@ -787,6 +868,18 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
             particles->SpawnShockwaveRing(playerBase, Vec3(0, 1, 0), Vec4(0.85f, 0.88f, 0.95f, 0.60f));
             particles->SpawnFootstepPuff(playerBase, Vec3(0, 0, 0), true, landMat);
         }
+    }
+    m_WasGrounded = isGrounded;
+
+    // Heavy Landing Spring Compression Recovery
+    if (m_LandTimer > 0.0f) {
+        m_LandTimer = std::max(0.0f, m_LandTimer - deltaTime);
+        float t = m_LandTimer / 0.28f;
+        float comp = std::sin(t * PI);
+        m_CurrentPose.RootOffset.y -= comp * 0.065f;
+        m_CurrentPose.LeftKnee  = m_CurrentPose.LeftKnee * Quat::FromEuler(comp * 0.35f, 0.0f, 0.0f);
+        m_CurrentPose.RightKnee = m_CurrentPose.RightKnee * Quat::FromEuler(comp * 0.35f, 0.0f, 0.0f);
+        m_CurrentPose.SpineRot  = m_CurrentPose.SpineRot * Quat::FromEuler(comp * 0.08f, 0.0f, 0.0f);
     }
 
     // 2. Biomechanical Heel-Strike Triggers Synchronized with MoCap Gait Cycle
@@ -1119,7 +1212,8 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 5. Left Arm Articulation (Shoulder -> Bicep -> Elbow -> Forearm -> Hand)
     // -------------------------------------------------------------------------
-    Mat4 shoulderL = chestMat * Mat4::Translation({-0.1770f, 0.2277f, 0.0819f}) * m_CurrentPose.LeftArm.ToMat4();
+    Mat4 clavicleMatL = chestMat * Mat4::Translation({-0.1770f, 0.2277f, 0.0819f}) * m_CurrentPose.LeftClavicle.ToMat4();
+    Mat4 shoulderL = clavicleMatL * m_CurrentPose.LeftArm.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshUpperArmL && m_MeshUpperArmL->IsLoaded()) {
         DrawMeshPart(m_MeshUpperArmL, shoulderL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
     } else {
@@ -1162,7 +1256,8 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 6. Right Arm Articulation (Walk Swing + Arcane Spell Conduit Stance)
     // -------------------------------------------------------------------------
-    Mat4 shoulderR = chestMat * Mat4::Translation({0.1770f, 0.2277f, 0.0819f}) * m_CurrentPose.RightArm.ToMat4();
+    Mat4 clavicleMatR = chestMat * Mat4::Translation({0.1770f, 0.2277f, 0.0819f}) * m_CurrentPose.RightClavicle.ToMat4();
+    Mat4 shoulderR = clavicleMatR * m_CurrentPose.RightArm.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshUpperArmR && m_MeshUpperArmR->IsLoaded()) {
         DrawMeshPart(m_MeshUpperArmR, shoulderR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
     } else {

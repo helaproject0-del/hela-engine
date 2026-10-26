@@ -97,6 +97,8 @@ private:
     float m_SprintWeight = 0.0f;
     float m_JumpWeight = 0.0f;
     float m_CastWeight = 0.0f;
+    float m_LandTimer = 0.0f;
+    float m_TurnLeanAngle = 0.0f;
     bool m_WasGrounded = true;
 
     // Procedural Foot IK Elevation & Damping
@@ -157,6 +159,7 @@ private:
 
     [[nodiscard]] float GetGroundElevation(float x, float z) const noexcept;
     [[nodiscard]] TwoBoneIKResult SolveTwoBoneIK(float hipY, float footY, float forwardZ, float L1, float L2) const noexcept;
+    [[nodiscard]] static float SolveHipPitch(float zFoot, float kneeFlex, float L1 = 0.4255f, float L2 = 0.3970f) noexcept;
 
     // MoCap Keyframe Sampling Routines
     [[nodiscard]] MoCapPose SampleMoCapIdle(float time) const noexcept;
