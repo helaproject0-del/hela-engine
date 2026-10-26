@@ -376,15 +376,44 @@ bool CharacterModel::Initialize() {
     m_TexCapeVelvet = std::make_unique<Texture2D>();
     m_TexCapeVelvet->LoadFromMemory(4, 4, capeData);
 
-    m_ImportedMannequin = ModelManager::GetOrLoadModel("assets/models/mannequin.obj");
-    if (m_ImportedMannequin && m_ImportedMannequin->IsLoaded()) {
-        std::cout << "[HELA OK] Imported Real Mannequin OBJ Loaded Successfully! ("
-                  << m_ImportedMannequin->GetTriangleCount() << " Tris, "
-                  << m_ImportedMannequin->GetVertexCount() << " Verts)" << std::endl;
-    } else {
-        std::cerr << "[HELA WARN] assets/models/mannequin.obj will be loaded upon render." << std::endl;
-    }
-    std::cout << "[HELA OK] Authentic Unreal Engine Manny (SK_Mannequin) Rig Initialized!" << std::endl;
+    // Load 16 Authentic High-Poly Unreal Engine 4 SK_Mannequin Parts
+    m_MeshHead      = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/head.obj");
+    m_MeshChest     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/chest.obj");
+    m_MeshSpine     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/spine.obj");
+    m_MeshPelvis    = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/pelvis.obj");
+    m_MeshUpperArmL = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/upperarm_l.obj");
+    m_MeshLowerArmL = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/lowerarm_l.obj");
+    m_MeshHandL     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/hand_l.obj");
+    m_MeshUpperArmR = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/upperarm_r.obj");
+    m_MeshLowerArmR = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/lowerarm_r.obj");
+    m_MeshHandR     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/hand_r.obj");
+    m_MeshThighL    = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/thigh_l.obj");
+    m_MeshCalfL     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/calf_l.obj");
+    m_MeshFootL     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/foot_l.obj");
+    m_MeshThighR    = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/thigh_r.obj");
+    m_MeshCalfR     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/calf_r.obj");
+    m_MeshFootR     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/foot_r.obj");
+
+    size_t totalTris = 0;
+    if (m_MeshHead && m_MeshHead->IsLoaded()) totalTris += m_MeshHead->GetTriangleCount();
+    if (m_MeshChest && m_MeshChest->IsLoaded()) totalTris += m_MeshChest->GetTriangleCount();
+    if (m_MeshSpine && m_MeshSpine->IsLoaded()) totalTris += m_MeshSpine->GetTriangleCount();
+    if (m_MeshPelvis && m_MeshPelvis->IsLoaded()) totalTris += m_MeshPelvis->GetTriangleCount();
+    if (m_MeshUpperArmL && m_MeshUpperArmL->IsLoaded()) totalTris += m_MeshUpperArmL->GetTriangleCount();
+    if (m_MeshLowerArmL && m_MeshLowerArmL->IsLoaded()) totalTris += m_MeshLowerArmL->GetTriangleCount();
+    if (m_MeshHandL && m_MeshHandL->IsLoaded()) totalTris += m_MeshHandL->GetTriangleCount();
+    if (m_MeshUpperArmR && m_MeshUpperArmR->IsLoaded()) totalTris += m_MeshUpperArmR->GetTriangleCount();
+    if (m_MeshLowerArmR && m_MeshLowerArmR->IsLoaded()) totalTris += m_MeshLowerArmR->GetTriangleCount();
+    if (m_MeshHandR && m_MeshHandR->IsLoaded()) totalTris += m_MeshHandR->GetTriangleCount();
+    if (m_MeshThighL && m_MeshThighL->IsLoaded()) totalTris += m_MeshThighL->GetTriangleCount();
+    if (m_MeshCalfL && m_MeshCalfL->IsLoaded()) totalTris += m_MeshCalfL->GetTriangleCount();
+    if (m_MeshFootL && m_MeshFootL->IsLoaded()) totalTris += m_MeshFootL->GetTriangleCount();
+    if (m_MeshThighR && m_MeshThighR->IsLoaded()) totalTris += m_MeshThighR->GetTriangleCount();
+    if (m_MeshCalfR && m_MeshCalfR->IsLoaded()) totalTris += m_MeshCalfR->GetTriangleCount();
+    if (m_MeshFootR && m_MeshFootR->IsLoaded()) totalTris += m_MeshFootR->GetTriangleCount();
+
+    std::cout << "[HELA OK] Authentic High-Poly Unreal Engine 4 SK_Mannequin Rig Initialized ("
+              << totalTris << " Triangles across 16 Anatomical Joints)!" << std::endl;
     return true;
 }
 
@@ -833,6 +862,15 @@ void CharacterModel::DrawBox(const Mat4& transform, const Vec3& scale, int locMo
     glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
 }
 
+void CharacterModel::DrawMeshPart(const std::shared_ptr<Model>& model, const Mat4& transform,
+                                  int locModel, int locMetallic, int locRoughness, int locAO, int locEmissive,
+                                  MannequinMaterialType matType) {
+    if (!model || !model->IsLoaded()) return;
+    ApplyMaterial(matType, locMetallic, locRoughness, locAO, locEmissive);
+    glUniformMatrix4fv(locModel, 1, GL_FALSE, transform.Data());
+    model->Draw();
+}
+
 // =============================================================================
 // Render Function: Sleek Unreal Engine 5 Style Anatomical Mannequin
 // =============================================================================
@@ -902,285 +940,316 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     }
 
     // -------------------------------------------------------------------------
-    // 1. Pelvis Core & Mechanical Hip Belt (UE Manny Hip Chassis)
+    // 1. Pelvis Core & Mechanical Hip Belt (UE4 SK_Mannequin Pelvis)
     // -------------------------------------------------------------------------
-    Mat4 pelvisMat = root * Mat4::Translation({0.0f, 0.96f, 0.0f});
-    // White Hip Armor Shell
-    DrawLimb(pelvisMat, {0.34f, 0.16f, 0.22f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, true);
-    // Dark Carbon Mechanical Hip Belt Ring
-    DrawLimb(pelvisMat, {0.35f, 0.06f, 0.23f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, false);
-    // Glowing Cyan Hip Accent Notches
-    DrawLimb(pelvisMat * Mat4::Translation({-0.16f, 0.0f, 0.08f}), {0.035f, 0.03f, 0.035f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
-    DrawLimb(pelvisMat * Mat4::Translation({ 0.16f, 0.0f, 0.08f}), {0.035f, 0.03f, 0.035f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    Mat4 pelvisMat = root * Mat4::Translation({0.0f, 0.9675f, 0.0f});
+    if (m_UseHighPolyMeshes && m_MeshPelvis && m_MeshPelvis->IsLoaded()) {
+        DrawMeshPart(m_MeshPelvis, pelvisMat, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+        // Cyan hip accent notches
+        DrawLimb(pelvisMat * Mat4::Translation({-0.16f, 0.0f, 0.08f}), {0.035f, 0.03f, 0.035f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+        DrawLimb(pelvisMat * Mat4::Translation({ 0.16f, 0.0f, 0.08f}), {0.035f, 0.03f, 0.035f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    } else {
+        DrawLimb(pelvisMat, {0.34f, 0.16f, 0.22f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, true);
+        DrawLimb(pelvisMat, {0.35f, 0.06f, 0.23f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, false);
+        DrawLimb(pelvisMat * Mat4::Translation({-0.16f, 0.0f, 0.08f}), {0.035f, 0.03f, 0.035f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+        DrawLimb(pelvisMat * Mat4::Translation({ 0.16f, 0.0f, 0.08f}), {0.035f, 0.03f, 0.035f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    }
 
     // -------------------------------------------------------------------------
     // 2. Lumbar Spine & Segmented Abdominal Core
     // -------------------------------------------------------------------------
-    Mat4 spineMat = pelvisMat * Mat4::Translation({0.0f, 0.12f, 0.0f}) * m_CurrentPose.SpineRot.ToMat4();
-    // Segmented Dark Carbon Vertebrae Discs (flex and articulate with posture)
-    DrawLimb(spineMat * Mat4::Translation({0.0f, 0.04f, 0.0f}), {0.24f, 0.06f, 0.18f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
-    DrawLimb(spineMat * Mat4::Translation({0.0f, 0.11f, 0.0f}), {0.26f, 0.06f, 0.19f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
-    // White Abdominal Front Guard
-    DrawLimb(spineMat * Mat4::Translation({0.0f, 0.075f, 0.065f}), {0.18f, 0.09f, 0.06f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
-
-    // -------------------------------------------------------------------------
-    // 3. Thoracic Ribcage & Sculpted Pectoral Cuirass (UE Manny Carapace)
-    // -------------------------------------------------------------------------
-    Mat4 chestMat = spineMat * Mat4::Translation({0.0f, 0.16f, 0.0f}) * m_CurrentPose.ChestRot.ToMat4();
-    // White Pectoral / Chest Cuirass Plates
-    DrawLimb(chestMat * Mat4::Translation({0.0f, 0.10f, 0.01f}), {0.42f, 0.28f, 0.24f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
-    // Dark Spinal Column Flange (Back Structure)
-    DrawLimb(chestMat * Mat4::Translation({0.0f, 0.10f, -0.09f}), {0.12f, 0.26f, 0.08f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
-
-    // Dual Glowing Cyan Ribcage Accent Conduits (Left & Right Flanks)
-    DrawLimb(chestMat * Mat4::Translation({-0.12f, 0.08f, 0.09f}), {0.04f, 0.025f, 0.04f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
-    DrawLimb(chestMat * Mat4::Translation({ 0.12f, 0.08f, 0.09f}), {0.04f, 0.025f, 0.04f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
-
-    // Iconic Glowing Circular Unreal Chest Power Core (Center Sternum)
-    // Outer Dark Chrome Bezel Ring
-    DrawLimb(chestMat * Mat4::Translation({0.0f, 0.12f, 0.122f}), {0.10f, 0.10f, 0.024f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, true);
-    // Inner High-Dynamic-Range Electric Cyan Reactor Core
-    DrawLimb(chestMat * Mat4::Translation({0.0f, 0.12f, 0.134f}), {0.065f, 0.065f, 0.018f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
-
-    // Rear Dorsal Carapace (Viewed in 3rd Person from behind)
-    if (!m_ShowCape) {
-        // White Scapular Dorsal Armor Plates
-        DrawLimb(chestMat * Mat4::Translation({0.0f, 0.14f, -0.10f}), {0.36f, 0.18f, 0.05f},
+    Mat4 spineMat = pelvisMat * Mat4::Translation({0.0f, 0.1081f, 0.0f}) * m_CurrentPose.SpineRot.ToMat4();
+    if (m_UseHighPolyMeshes && m_MeshSpine && m_MeshSpine->IsLoaded()) {
+        DrawMeshPart(m_MeshSpine, spineMat, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        DrawLimb(spineMat * Mat4::Translation({0.0f, 0.04f, 0.0f}), {0.24f, 0.06f, 0.18f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
+        DrawLimb(spineMat * Mat4::Translation({0.0f, 0.11f, 0.0f}), {0.26f, 0.06f, 0.19f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
+        DrawLimb(spineMat * Mat4::Translation({0.0f, 0.075f, 0.065f}), {0.18f, 0.09f, 0.06f},
                  locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
-        // Central Glowing Cyan Spine Conduit
-        DrawLimb(chestMat * Mat4::Translation({0.0f, 0.10f, -0.118f}), {0.024f, 0.24f, 0.024f},
-                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
-        // Dual Lower-Back Exhaust Couplers
-        DrawLimb(chestMat * Mat4::Translation({-0.09f, 0.02f, -0.105f}), {0.05f, 0.06f, 0.04f},
-                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
-        DrawLimb(chestMat * Mat4::Translation({ 0.09f, 0.02f, -0.105f}), {0.05f, 0.06f, 0.04f},
-                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
     }
 
     // -------------------------------------------------------------------------
-    // 4. Cervical Neck & Sculpted Aerodynamic Helmet Dome (UE Manny Cranium)
+    // 3. Thoracic Ribcage & Sculpted Pectoral Cuirass (UE4 SK_Mannequin Chest)
     // -------------------------------------------------------------------------
-    Mat4 neckMat = chestMat * Mat4::Translation({0.0f, 0.26f, 0.01f});
-    // Dark Carbon Neck Cylinder
-    DrawLimb(neckMat, {0.13f, 0.09f, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, false);
+    Mat4 chestMat = spineMat * Mat4::Translation({0.0f, 0.1920f, 0.0135f}) * m_CurrentPose.ChestRot.ToMat4();
+    if (m_UseHighPolyMeshes && m_MeshChest && m_MeshChest->IsLoaded()) {
+        DrawMeshPart(m_MeshChest, chestMat, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
 
-    // Head / Cyber Helmet with Pitch stabilization
+        // Iconic Glowing Circular Unreal Chest Power Core (Center Sternum)
+        DrawLimb(chestMat * Mat4::Translation({0.0f, 0.11f, 0.155f}), {0.09f, 0.09f, 0.022f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, true);
+        DrawLimb(chestMat * Mat4::Translation({0.0f, 0.11f, 0.166f}), {0.06f, 0.06f, 0.016f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+
+        // Dual Glowing Cyan Ribcage Accent Conduits
+        DrawLimb(chestMat * Mat4::Translation({-0.125f, 0.08f, 0.10f}), {0.035f, 0.025f, 0.035f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+        DrawLimb(chestMat * Mat4::Translation({ 0.125f, 0.08f, 0.10f}), {0.035f, 0.025f, 0.035f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    } else {
+        DrawLimb(chestMat * Mat4::Translation({0.0f, 0.10f, 0.01f}), {0.42f, 0.28f, 0.24f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
+        DrawLimb(chestMat * Mat4::Translation({0.0f, 0.10f, -0.09f}), {0.12f, 0.26f, 0.08f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
+        DrawLimb(chestMat * Mat4::Translation({-0.12f, 0.08f, 0.09f}), {0.04f, 0.025f, 0.04f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+        DrawLimb(chestMat * Mat4::Translation({ 0.12f, 0.08f, 0.09f}), {0.04f, 0.025f, 0.04f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+        DrawLimb(chestMat * Mat4::Translation({0.0f, 0.12f, 0.122f}), {0.10f, 0.10f, 0.024f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, true);
+        DrawLimb(chestMat * Mat4::Translation({0.0f, 0.12f, 0.134f}), {0.065f, 0.065f, 0.018f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+
+        if (!m_ShowCape) {
+            DrawLimb(chestMat * Mat4::Translation({0.0f, 0.14f, -0.10f}), {0.36f, 0.18f, 0.05f},
+                     locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
+            DrawLimb(chestMat * Mat4::Translation({0.0f, 0.10f, -0.118f}), {0.024f, 0.24f, 0.024f},
+                     locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+            DrawLimb(chestMat * Mat4::Translation({-0.09f, 0.02f, -0.105f}), {0.05f, 0.06f, 0.04f},
+                     locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
+            DrawLimb(chestMat * Mat4::Translation({ 0.09f, 0.02f, -0.105f}), {0.05f, 0.06f, 0.04f},
+                     locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Cervical Neck & Sculpted Aerodynamic Helmet (UE4 SK_Mannequin Head)
+    // -------------------------------------------------------------------------
     float pitchClamp = std::clamp(camera.GetPitch() * 0.45f, -30.0f, 30.0f);
-    Mat4 headMat = neckMat * Mat4::Translation({0.0f, 0.14f, 0.01f}) *
-                   m_CurrentPose.HeadRot.ToMat4() *
-                   Mat4::RotateX(ToRadians(pitchClamp));
+    Mat4 neckMat = chestMat * Mat4::Translation({0.0f, 0.2966f, 0.0435f});
+    Mat4 headMat = neckMat * m_CurrentPose.HeadRot.ToMat4() * Mat4::RotateX(ToRadians(pitchClamp));
 
-    // Cranial Dome (Smooth White Satin Sphere)
-    DrawLimb(headMat, {0.24f, 0.26f, 0.25f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, true);
-    // Tapered White Jawline Plating
-    DrawLimb(headMat * Mat4::Translation({0.0f, -0.07f, 0.02f}), {0.18f, 0.12f, 0.18f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
-    // Dark Visor Recessed Housing
-    DrawLimb(headMat * Mat4::Translation({0.0f, 0.02f, 0.115f}), {0.20f, 0.055f, 0.035f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
-    // Sleek Cyan Visor Slot (High Dynamic Range Emissive Neon!)
-    DrawLimb(headMat * Mat4::Translation({0.0f, 0.02f, 0.130f}), {0.17f, 0.032f, 0.032f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    if (m_UseHighPolyMeshes && m_MeshHead && m_MeshHead->IsLoaded()) {
+        DrawMeshPart(m_MeshHead, headMat, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+        // Sleek Cyan Visor Slot (High Dynamic Range Emissive Neon!)
+        DrawLimb(headMat * Mat4::Translation({0.0f, 0.088f, 0.096f}), {0.14f, 0.022f, 0.022f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    } else {
+        DrawLimb(neckMat, {0.13f, 0.09f, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, false);
+        DrawLimb(headMat, {0.24f, 0.26f, 0.25f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, true);
+        DrawLimb(headMat * Mat4::Translation({0.0f, -0.07f, 0.02f}), {0.18f, 0.12f, 0.18f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
+        DrawLimb(headMat * Mat4::Translation({0.0f, 0.02f, 0.115f}), {0.20f, 0.055f, 0.035f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, false);
+        DrawLimb(headMat * Mat4::Translation({0.0f, 0.02f, 0.130f}), {0.17f, 0.032f, 0.032f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    }
 
     // -------------------------------------------------------------------------
-    // 5. Left Arm Articulation (Shoulder Ball -> Bicep -> Elbow -> Forearm -> Hand)
+    // 5. Left Arm Articulation (Shoulder -> Bicep -> Elbow -> Forearm -> Hand)
     // -------------------------------------------------------------------------
-    Mat4 clavicleL = chestMat * Mat4::Translation({-0.18f, 0.22f, 0.0f}) * m_CurrentPose.LeftClavicle.ToMat4();
-    // Shoulder Ball Joint
-    DrawLimb(clavicleL, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
+    Mat4 shoulderL = chestMat * Mat4::Translation({-0.1770f, 0.2277f, 0.0819f}) * m_CurrentPose.LeftArm.ToMat4();
+    if (m_UseHighPolyMeshes && m_MeshUpperArmL && m_MeshUpperArmL->IsLoaded()) {
+        DrawMeshPart(m_MeshUpperArmL, shoulderL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        Mat4 clavicleL = chestMat * Mat4::Translation({-0.18f, 0.22f, 0.0f}) * m_CurrentPose.LeftClavicle.ToMat4();
+        DrawLimb(clavicleL, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        DrawLimb(shoulderL, {0.16f, 0.16f, 0.16f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, true);
+        DrawLimb(shoulderL * Mat4::Translation({-0.07f, 0.0f, 0.0f}), {0.03f, 0.09f, 0.09f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+        Mat4 upperArmL = shoulderL * Mat4::Translation({0.0f, -0.13f, 0.0f});
+        DrawLimb(upperArmL, {0.11f, 0.22f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, false);
+    }
 
-    Mat4 shoulderL = clavicleL * Mat4::Translation({-0.08f, -0.04f, 0.0f}) * m_CurrentPose.LeftArm.ToMat4();
-    // White Deltoid Cap (UE Manny Shoulder Armor)
-    DrawLimb(shoulderL, {0.16f, 0.16f, 0.16f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, true);
-    // Glowing Cyan Shoulder Edge Ring
-    DrawLimb(shoulderL * Mat4::Translation({-0.07f, 0.0f, 0.0f}), {0.03f, 0.09f, 0.09f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    Mat4 elbowL = shoulderL * Mat4::Translation({0.0f, -0.3033f, 0.0f}) * m_CurrentPose.LeftForearm.ToMat4();
+    if (m_UseHighPolyMeshes && m_MeshLowerArmL && m_MeshLowerArmL->IsLoaded()) {
+        DrawMeshPart(m_MeshLowerArmL, elbowL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        DrawLimb(elbowL, {0.09f, 0.09f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        Mat4 foreArmL = elbowL * Mat4::Translation({0.0f, -0.13f, 0.0f});
+        DrawLimb(foreArmL, {0.095f, 0.22f, 0.095f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, false);
+    }
 
-    // Contoured Bicep/Upper Arm (Tapered Smooth Cylinder)
-    Mat4 upperArmL = shoulderL * Mat4::Translation({0.0f, -0.13f, 0.0f});
-    DrawLimb(upperArmL, {0.11f, 0.22f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, false);
-
-    // Elbow Mechanical Knuckle
-    Mat4 elbowL = shoulderL * Mat4::Translation({0.0f, -0.25f, 0.0f}) * m_CurrentPose.LeftForearm.ToMat4();
-    DrawLimb(elbowL, {0.09f, 0.09f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
-
-    // Sculpted Forearm
-    Mat4 foreArmL = elbowL * Mat4::Translation({0.0f, -0.13f, 0.0f});
-    DrawLimb(foreArmL, {0.095f, 0.22f, 0.095f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, false);
-
-    // Left Gauntlet / Hand
-    Mat4 handL = elbowL * Mat4::Translation({0.0f, -0.26f, 0.0f}) * m_CurrentPose.LeftHand.ToMat4();
-    DrawLimb(handL, {0.075f, 0.10f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
-
-    // Embedded Arcane Palm Conduit Focus Jewel (Glowing Element Matrix)
-    DrawLimb(handL * Mat4::Translation({0.0f, -0.035f, 0.042f}), {0.036f, 0.036f, 0.036f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::CyanGlow, true);
+    Mat4 handL = elbowL * Mat4::Translation({0.0f, -0.2699f, 0.0f}) * m_CurrentPose.LeftHand.ToMat4();
+    if (m_UseHighPolyMeshes && m_MeshHandL && m_MeshHandL->IsLoaded()) {
+        DrawMeshPart(m_MeshHandL, handL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint);
+        // Embedded Arcane Palm Conduit Focus Jewel
+        DrawLimb(handL * Mat4::Translation({0.02f, -0.06f, 0.015f}), {0.032f, 0.032f, 0.032f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    } else {
+        DrawLimb(handL, {0.075f, 0.10f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        DrawLimb(handL * Mat4::Translation({0.0f, -0.035f, 0.042f}), {0.036f, 0.036f, 0.036f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    }
 
     // -------------------------------------------------------------------------
     // 6. Right Arm Articulation (Walk Swing + Arcane Spell Conduit Stance)
     // -------------------------------------------------------------------------
-    Mat4 clavicleR = chestMat * Mat4::Translation({ 0.18f, 0.22f, 0.0f}) * m_CurrentPose.RightClavicle.ToMat4();
-    DrawLimb(clavicleR, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
+    Mat4 shoulderR = chestMat * Mat4::Translation({0.1770f, 0.2277f, 0.0819f}) * m_CurrentPose.RightArm.ToMat4();
+    if (m_UseHighPolyMeshes && m_MeshUpperArmR && m_MeshUpperArmR->IsLoaded()) {
+        DrawMeshPart(m_MeshUpperArmR, shoulderR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        Mat4 clavicleR = chestMat * Mat4::Translation({ 0.18f, 0.22f, 0.0f}) * m_CurrentPose.RightClavicle.ToMat4();
+        DrawLimb(clavicleR, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        DrawLimb(shoulderR, {0.16f, 0.16f, 0.16f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, true);
+        DrawLimb(shoulderR * Mat4::Translation({ 0.07f, 0.0f, 0.0f}), {0.03f, 0.09f, 0.09f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+        Mat4 upperArmR = shoulderR * Mat4::Translation({0.0f, -0.13f, 0.0f});
+        DrawLimb(upperArmR, {0.11f, 0.22f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, false);
+    }
 
-    Mat4 shoulderR = clavicleR * Mat4::Translation({ 0.08f, -0.04f, 0.0f}) * m_CurrentPose.RightArm.ToMat4();
-    // White Deltoid Cap (UE Manny Shoulder Armor)
-    DrawLimb(shoulderR, {0.16f, 0.16f, 0.16f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, true);
-    DrawLimb(shoulderR * Mat4::Translation({ 0.07f, 0.0f, 0.0f}), {0.03f, 0.09f, 0.09f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    Mat4 elbowR = shoulderR * Mat4::Translation({0.0f, -0.3033f, 0.0f}) * m_CurrentPose.RightForearm.ToMat4();
+    if (m_UseHighPolyMeshes && m_MeshLowerArmR && m_MeshLowerArmR->IsLoaded()) {
+        DrawMeshPart(m_MeshLowerArmR, elbowR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        DrawLimb(elbowR, {0.09f, 0.09f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        Mat4 foreArmR = elbowR * Mat4::Translation({0.0f, -0.13f, 0.0f});
+        DrawLimb(foreArmR, {0.095f, 0.22f, 0.095f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, false);
+    }
 
-    Mat4 upperArmR = shoulderR * Mat4::Translation({0.0f, -0.13f, 0.0f});
-    DrawLimb(upperArmR, {0.11f, 0.22f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, false);
-
-    Mat4 elbowR = shoulderR * Mat4::Translation({0.0f, -0.25f, 0.0f}) * m_CurrentPose.RightForearm.ToMat4();
-    DrawLimb(elbowR, {0.09f, 0.09f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
-
-    Mat4 foreArmR = elbowR * Mat4::Translation({0.0f, -0.13f, 0.0f});
-    DrawLimb(foreArmR, {0.095f, 0.22f, 0.095f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, false);
-
-    // Right Gauntlet / Hand
-    Mat4 handR = elbowR * Mat4::Translation({0.0f, -0.26f, 0.0f}) * m_CurrentPose.RightHand.ToMat4();
-    DrawLimb(handR, {0.075f, 0.10f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
-
-    // Embedded Arcane Palm Conduit Focus Jewel (Glowing Element Matrix)
-    DrawLimb(handR * Mat4::Translation({0.0f, -0.035f, 0.042f}), {0.036f, 0.036f, 0.036f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::CyanGlow, true);
+    Mat4 handR = elbowR * Mat4::Translation({0.0f, -0.2699f, 0.0f}) * m_CurrentPose.RightHand.ToMat4();
+    if (m_UseHighPolyMeshes && m_MeshHandR && m_MeshHandR->IsLoaded()) {
+        DrawMeshPart(m_MeshHandR, handR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint);
+        DrawLimb(handR * Mat4::Translation({-0.02f, -0.06f, 0.015f}), {0.032f, 0.032f, 0.032f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    } else {
+        DrawLimb(handR, {0.075f, 0.10f, 0.09f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        DrawLimb(handR * Mat4::Translation({0.0f, -0.035f, 0.042f}), {0.036f, 0.036f, 0.036f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, true);
+    }
 
     // -------------------------------------------------------------------------
     // 7. Left Leg Articulation (Hip -> Thigh -> Patella -> Shin -> Ankle -> Boot)
     // -------------------------------------------------------------------------
-    const float L1 = 0.44f;
-    const float L2 = 0.44f;
+    const float L1 = 0.4255f;
+    const float L2 = 0.3970f;
 
-    // Dark Hip Ball Socket
-    Mat4 hipSocketL = pelvisMat * Mat4::Translation({-0.15f, -0.06f, 0.0f});
-    DrawLimb(hipSocketL, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
-
-    // Base MoCap Rotation + Two-Bone Foot IK Ground Correction
-    TwoBoneIKResult ikL = SolveTwoBoneIK(0.90f, m_LeftFootIKOffset, 0.0f, L1, L2);
+    Mat4 hipSocketL = pelvisMat * Mat4::Translation({-0.0901f, -0.0145f, -0.0053f});
+    TwoBoneIKResult ikL = SolveTwoBoneIK(0.9530f, m_LeftFootIKOffset, 0.0f, L1, L2);
     Mat4 hipL = hipSocketL * m_CurrentPose.LeftHip.ToMat4();
     if (m_EnableFootIK && ikL.Solved) {
         hipL = hipL * Mat4::RotateX(ikL.HipPitch * 0.45f);
     }
 
-    // Contoured Athletic Thigh (White Shell Cylinder)
-    Mat4 thighL = hipL * Mat4::Translation({0.0f, -0.22f, 0.0f});
-    DrawLimb(thighL, {0.15f, L1, 0.15f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, false);
+    if (m_UseHighPolyMeshes && m_MeshThighL && m_MeshThighL->IsLoaded()) {
+        DrawMeshPart(m_MeshThighL, hipL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        DrawLimb(hipSocketL, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        Mat4 thighL = hipL * Mat4::Translation({0.0f, -0.22f, 0.0f});
+        DrawLimb(thighL, {0.15f, L1, 0.15f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, false);
+    }
 
-    // Articulated Patella Kneecap Guard
     Mat4 kneeL = hipL * Mat4::Translation({0.0f, -L1, 0.0f}) * m_CurrentPose.LeftKnee.ToMat4();
     if (m_EnableFootIK && ikL.Solved) {
         kneeL = kneeL * Mat4::RotateX(ikL.KneePitch * 0.45f);
     }
-    // Dark Knee Hinge
-    DrawLimb(kneeL, {0.11f, 0.11f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
-    // Patella Shield Plate
-    DrawLimb(kneeL * Mat4::Translation({0.0f, 0.01f, 0.06f}), {0.10f, 0.11f, 0.05f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, true);
-    // Glowing Cyan Patella Accent Seam
-    DrawLimb(kneeL * Mat4::Translation({0.0f, 0.01f, 0.082f}), {0.05f, 0.025f, 0.02f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
 
-    // Sculpted Shin Greave & Calf
-    Mat4 shinL = kneeL * Mat4::Translation({0.0f, -0.22f, 0.0f});
-    DrawLimb(shinL, {0.12f, L2, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, false);
+    if (m_UseHighPolyMeshes && m_MeshCalfL && m_MeshCalfL->IsLoaded()) {
+        DrawMeshPart(m_MeshCalfL, kneeL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+        DrawLimb(kneeL * Mat4::Translation({0.0f, 0.01f, 0.065f}), {0.04f, 0.02f, 0.02f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    } else {
+        DrawLimb(kneeL, {0.11f, 0.11f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        DrawLimb(kneeL * Mat4::Translation({0.0f, 0.01f, 0.06f}), {0.10f, 0.11f, 0.05f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
+        DrawLimb(kneeL * Mat4::Translation({0.0f, 0.01f, 0.082f}), {0.05f, 0.025f, 0.02f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+        Mat4 shinL = kneeL * Mat4::Translation({0.0f, -0.22f, 0.0f});
+        DrawLimb(shinL, {0.12f, L2, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, false);
+    }
 
-    // Ankle Joint & Ergonomic Sabaton Boot
     Mat4 ankleL = kneeL * Mat4::Translation({0.0f, -L2, 0.0f}) * m_CurrentPose.LeftAnkle.ToMat4();
     if (m_EnableFootIK && ikL.Solved) {
         ankleL = ankleL * Mat4::RotateX(ikL.FootPitch * 0.45f);
     }
-    // Dark Ankle Joint
-    DrawLimb(ankleL, {0.10f, 0.08f, 0.10f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
 
-    // Robotic Sabaton Boot (White Upper Armor + Dark Carbon Flat Sole + Cyan Ankle Trim)
-    DrawBox(ankleL * Mat4::Translation({0.0f, -0.04f, 0.05f}), {0.12f, 0.08f, 0.24f},
-            locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
-    DrawBox(ankleL * Mat4::Translation({0.0f, -0.075f, 0.05f}), {0.125f, 0.025f, 0.25f},
-            locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint);
-    DrawLimb(ankleL * Mat4::Translation({0.0f, 0.0f, 0.055f}), {0.08f, 0.02f, 0.02f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    if (m_UseHighPolyMeshes && m_MeshFootL && m_MeshFootL->IsLoaded()) {
+        DrawMeshPart(m_MeshFootL, ankleL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        DrawLimb(ankleL, {0.10f, 0.08f, 0.10f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        DrawBox(ankleL * Mat4::Translation({0.0f, -0.04f, 0.05f}), {0.12f, 0.08f, 0.24f},
+                locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+        DrawBox(ankleL * Mat4::Translation({0.0f, -0.075f, 0.05f}), {0.125f, 0.025f, 0.25f},
+                locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint);
+        DrawLimb(ankleL * Mat4::Translation({0.0f, 0.0f, 0.055f}), {0.08f, 0.02f, 0.02f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    }
 
     // -------------------------------------------------------------------------
     // 8. Right Leg Articulation (Hip -> Thigh -> Patella -> Shin -> Ankle -> Boot)
     // -------------------------------------------------------------------------
-    Mat4 hipSocketR = pelvisMat * Mat4::Translation({ 0.15f, -0.06f, 0.0f});
-    DrawLimb(hipSocketR, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
-
-    TwoBoneIKResult ikR = SolveTwoBoneIK(0.90f, m_RightFootIKOffset, 0.0f, L1, L2);
+    Mat4 hipSocketR = pelvisMat * Mat4::Translation({0.0901f, -0.0145f, -0.0053f});
+    TwoBoneIKResult ikR = SolveTwoBoneIK(0.9530f, m_RightFootIKOffset, 0.0f, L1, L2);
     Mat4 hipR = hipSocketR * m_CurrentPose.RightHip.ToMat4();
     if (m_EnableFootIK && ikR.Solved) {
         hipR = hipR * Mat4::RotateX(ikR.HipPitch * 0.45f);
     }
 
-    Mat4 thighR = hipR * Mat4::Translation({0.0f, -0.22f, 0.0f});
-    DrawLimb(thighR, {0.15f, L1, 0.15f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, false);
+    if (m_UseHighPolyMeshes && m_MeshThighR && m_MeshThighR->IsLoaded()) {
+        DrawMeshPart(m_MeshThighR, hipR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        DrawLimb(hipSocketR, {0.12f, 0.12f, 0.12f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        Mat4 thighR = hipR * Mat4::Translation({0.0f, -0.22f, 0.0f});
+        DrawLimb(thighR, {0.15f, L1, 0.15f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, false);
+    }
 
     Mat4 kneeR = hipR * Mat4::Translation({0.0f, -L1, 0.0f}) * m_CurrentPose.RightKnee.ToMat4();
     if (m_EnableFootIK && ikR.Solved) {
         kneeR = kneeR * Mat4::RotateX(ikR.KneePitch * 0.45f);
     }
-    DrawLimb(kneeR, {0.11f, 0.11f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
-    DrawLimb(kneeR * Mat4::Translation({0.0f, 0.01f, 0.06f}), {0.10f, 0.11f, 0.05f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, true);
-    DrawLimb(kneeR * Mat4::Translation({0.0f, 0.01f, 0.082f}), {0.05f, 0.025f, 0.02f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
 
-    Mat4 shinR = kneeR * Mat4::Translation({0.0f, -0.22f, 0.0f});
-    DrawLimb(shinR, {0.12f, L2, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::WhiteArmor, false);
+    if (m_UseHighPolyMeshes && m_MeshCalfR && m_MeshCalfR->IsLoaded()) {
+        DrawMeshPart(m_MeshCalfR, kneeR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+        DrawLimb(kneeR * Mat4::Translation({0.0f, 0.01f, 0.065f}), {0.04f, 0.02f, 0.02f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    } else {
+        DrawLimb(kneeR, {0.11f, 0.11f, 0.11f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        DrawLimb(kneeR * Mat4::Translation({0.0f, 0.01f, 0.06f}), {0.10f, 0.11f, 0.05f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor, true);
+        DrawLimb(kneeR * Mat4::Translation({0.0f, 0.01f, 0.082f}), {0.05f, 0.025f, 0.02f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+        Mat4 shinR = kneeR * Mat4::Translation({0.0f, -0.22f, 0.0f});
+        DrawLimb(shinR, {0.12f, L2, 0.13f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::WhiteArmor, false);
+    }
 
     Mat4 ankleR = kneeR * Mat4::Translation({0.0f, -L2, 0.0f}) * m_CurrentPose.RightAnkle.ToMat4();
     if (m_EnableFootIK && ikR.Solved) {
         ankleR = ankleR * Mat4::RotateX(ikR.FootPitch * 0.45f);
     }
-    DrawLimb(ankleR, {0.10f, 0.08f, 0.10f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
-             MannequinMaterialType::DarkJoint, true);
 
-    DrawBox(ankleR * Mat4::Translation({0.0f, -0.04f, 0.05f}), {0.12f, 0.08f, 0.24f},
-            locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
-    DrawBox(ankleR * Mat4::Translation({0.0f, -0.075f, 0.05f}), {0.125f, 0.025f, 0.25f},
-            locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint);
-    DrawLimb(ankleR * Mat4::Translation({0.0f, 0.0f, 0.055f}), {0.08f, 0.02f, 0.02f},
-             locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    if (m_UseHighPolyMeshes && m_MeshFootR && m_MeshFootR->IsLoaded()) {
+        DrawMeshPart(m_MeshFootR, ankleR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+    } else {
+        DrawLimb(ankleR, {0.10f, 0.08f, 0.10f}, locModel, locMetallic, locRoughness, locAO, locEmissive,
+                 MannequinMaterialType::DarkJoint, true);
+        DrawBox(ankleR * Mat4::Translation({0.0f, -0.04f, 0.05f}), {0.12f, 0.08f, 0.24f},
+                locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
+        DrawBox(ankleR * Mat4::Translation({0.0f, -0.075f, 0.05f}), {0.125f, 0.025f, 0.25f},
+                locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint);
+        DrawLimb(ankleR * Mat4::Translation({0.0f, 0.0f, 0.055f}), {0.08f, 0.02f, 0.02f},
+                 locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::CyanGlow, false);
+    }
 
     // -------------------------------------------------------------------------
     // 9. Dynamic Articulated Royal Cape (Optional)

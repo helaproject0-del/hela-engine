@@ -327,11 +327,23 @@ void main() {
     // 4. Contact Cavity Ambient Occlusion from heightmap
     vec3 ambient = uAmbientColor * albedo * uAO * cavityAO;
 
+    // Dynamic Image-Based Lighting (IBL) & Environment Specular Reflections
+    vec3 refDir = reflect(-V, N);
+    float refSkyBlend = clamp(refDir.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 envSkyColor = mix(uAmbientColor * 0.45, uAmbientColor * 1.85 + vec3(0.06, 0.10, 0.16), refSkyBlend);
+    float refSunDot = max(dot(refDir, L), 0.0);
+    vec3 envSunColor = uLightColor * pow(refSunDot, mix(64.0, 6.0, uRoughness)) * 1.25;
+    vec3 envRadiance = envSkyColor + envSunColor;
+
+    vec3 Fr = F0 + (max(vec3(1.0 - uRoughness), F0) - F0) * pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 5.0);
+    vec3 iblSpecular = envRadiance * Fr * (1.0 - uRoughness) * uAO * cavityAO;
+    vec3 iblDiffuse = ambient * (vec3(1.0) - Fr) * (1.0 - uMetallic);
+
     // 5. Emissive Core
     vec3 emissive = albedo * uEmissive;
 
     // 6. Total HDR Radiance
-    vec3 color = ambient + directSun + localLights + emissive;
+    vec3 color = iblDiffuse + iblSpecular + directSun + localLights + emissive;
 
     // 7. Real-Time Volumetric God Rays (Light In-Scattering through Shadow Map Far)
     vec3 rayVector = FragPos - uViewPos;

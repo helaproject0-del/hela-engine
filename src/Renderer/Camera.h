@@ -278,7 +278,7 @@ public:
         // 6. Default Courtyard Cobblestones
         return SurfaceMaterial::Cobblestone;
     }
-    Camera3D(Vec3 position = {0.0f, 1.1f, 5.5f}, Vec3 up = {0.0f, 1.0f, 0.0f})
+    Camera3D(Vec3 position = {0.0f, 1.85f, 0.0f}, Vec3 up = {0.0f, 1.0f, 0.0f})
         : m_Position(position), m_WorldUp(up), m_Front({0.0f, 0.0f, -1.0f}) {
         UpdateCameraVectors();
         BuildSceneColliders();

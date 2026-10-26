@@ -126,6 +126,26 @@ private:
     HeroAnimState m_CurrentState = HeroAnimState::Idle;
     CharacterMeshMode m_MeshMode = CharacterMeshMode::ArticulatedMoCapRig;
     std::shared_ptr<Model> m_ImportedMannequin;
+
+    // Authentic High-Poly Unreal Engine 4 SK_Mannequin Anatomical Meshes
+    std::shared_ptr<Model> m_MeshHead;
+    std::shared_ptr<Model> m_MeshChest;
+    std::shared_ptr<Model> m_MeshSpine;
+    std::shared_ptr<Model> m_MeshPelvis;
+    std::shared_ptr<Model> m_MeshUpperArmL;
+    std::shared_ptr<Model> m_MeshLowerArmL;
+    std::shared_ptr<Model> m_MeshHandL;
+    std::shared_ptr<Model> m_MeshUpperArmR;
+    std::shared_ptr<Model> m_MeshLowerArmR;
+    std::shared_ptr<Model> m_MeshHandR;
+    std::shared_ptr<Model> m_MeshThighL;
+    std::shared_ptr<Model> m_MeshCalfL;
+    std::shared_ptr<Model> m_MeshFootL;
+    std::shared_ptr<Model> m_MeshThighR;
+    std::shared_ptr<Model> m_MeshCalfR;
+    std::shared_ptr<Model> m_MeshFootR;
+    bool m_UseHighPolyMeshes = true;
+
     MoCapPose m_CurrentPose;
 
     void BuildMannequinMeshes();
@@ -151,6 +171,9 @@ private:
     void DrawBox(const Mat4& transform, const Vec3& scale, int locModel,
                  int locMetallic, int locRoughness, int locAO, int locEmissive,
                  MannequinMaterialType matType);
+    void DrawMeshPart(const std::shared_ptr<Model>& model, const Mat4& transform,
+                      int locModel, int locMetallic, int locRoughness, int locAO, int locEmissive,
+                      MannequinMaterialType matType);
 
 public:
     CharacterModel() = default;
@@ -171,6 +194,8 @@ public:
     [[nodiscard]] const char* GetStateName() const noexcept;
     [[nodiscard]] CharacterMeshMode GetMeshMode() const noexcept { return m_MeshMode; }
     void SetMeshMode(CharacterMeshMode mode) noexcept { m_MeshMode = mode; }
+    [[nodiscard]] bool IsHighPolyMeshesEnabled() const noexcept { return m_UseHighPolyMeshes; }
+    void SetHighPolyMeshesEnabled(bool enabled) noexcept { m_UseHighPolyMeshes = enabled; }
     [[nodiscard]] bool IsFootIKEnabled() const noexcept { return m_EnableFootIK; }
     void SetFootIKEnabled(bool enabled) noexcept { m_EnableFootIK = enabled; }
     [[nodiscard]] bool IsCapeEnabled() const noexcept { return m_ShowCape; }
