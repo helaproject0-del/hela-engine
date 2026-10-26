@@ -418,11 +418,13 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
             const cgltf_accessor* posAcc = nullptr;
             const cgltf_accessor* normAcc = nullptr;
             const cgltf_accessor* uvAcc = nullptr;
+            const cgltf_accessor* tanAcc = nullptr;
 
             for (cgltf_size aIdx = 0; aIdx < prim.attributes_count; ++aIdx) {
                 if (prim.attributes[aIdx].type == cgltf_attribute_type_position) posAcc = prim.attributes[aIdx].data;
                 else if (prim.attributes[aIdx].type == cgltf_attribute_type_normal) normAcc = prim.attributes[aIdx].data;
                 else if (prim.attributes[aIdx].type == cgltf_attribute_type_texcoord) uvAcc = prim.attributes[aIdx].data;
+                else if (prim.attributes[aIdx].type == cgltf_attribute_type_tangent) tanAcc = prim.attributes[aIdx].data;
             }
 
             if (!posAcc) continue;
@@ -456,7 +458,14 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
                 } else {
                     vertices[v].TexCoord = Vec2(0, 0);
                 }
-                vertices[v].Tangent = Vec3(1.0f, 0.0f, 0.0f);
+
+                if (tanAcc) {
+                    float tan[4] = {1, 0, 0, 1};
+                    cgltf_accessor_read_float(tanAcc, v, tan, 4);
+                    vertices[v].Tangent = Vec3(tan[0], tan[1], tan[2]);
+                } else {
+                    vertices[v].Tangent = Vec3(0.0f, 0.0f, 0.0f);
+                }
             }
 
             std::vector<uint32_t> indices;
@@ -468,6 +477,37 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
             } else {
                 indices.resize(vertices.size());
                 for (size_t i = 0; i < vertices.size(); ++i) indices[i] = static_cast<uint32_t>(i);
+            }
+
+            if (!tanAcc && indices.size() >= 3) {
+                for (size_t i = 0; i < indices.size(); i += 3) {
+                    ModelVertex& v0 = vertices[indices[i]];
+                    ModelVertex& v1 = vertices[indices[i + 1]];
+                    ModelVertex& v2 = vertices[indices[i + 2]];
+
+                    Vec3 edge1 = v1.Position - v0.Position;
+                    Vec3 edge2 = v2.Position - v0.Position;
+                    float deltaU1 = v1.TexCoord.x - v0.TexCoord.x;
+                    float deltaV1 = v1.TexCoord.y - v0.TexCoord.y;
+                    float deltaU2 = v2.TexCoord.x - v0.TexCoord.x;
+                    float deltaV2 = v2.TexCoord.y - v0.TexCoord.y;
+
+                    float f = deltaU1 * deltaV2 - deltaU2 * deltaV1;
+                    Vec3 tangent;
+                    if (std::abs(f) > 0.00001f) {
+                        float invF = 1.0f / f;
+                        tangent.x = invF * (deltaV2 * edge1.x - deltaV1 * edge2.x);
+                        tangent.y = invF * (deltaV2 * edge1.y - deltaV1 * edge2.y);
+                        tangent.z = invF * (deltaV2 * edge1.z - deltaV1 * edge2.z);
+                        tangent = tangent.Normalized();
+                    } else {
+                        tangent = Vec3(1.0f, 0.0f, 0.0f);
+                    }
+
+                    v0.Tangent = (v0.Tangent + tangent).Normalized();
+                    v1.Tangent = (v1.Tangent + tangent).Normalized();
+                    v2.Tangent = (v2.Tangent + tangent).Normalized();
+                }
             }
 
             Submesh sub;
@@ -594,6 +634,37 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         }
 
         if (vertices.empty()) continue;
+
+        if (!mesh->vertex_tangent.exists && indices.size() >= 3) {
+            for (size_t i = 0; i < indices.size(); i += 3) {
+                ModelVertex& v0 = vertices[indices[i]];
+                ModelVertex& v1 = vertices[indices[i + 1]];
+                ModelVertex& v2 = vertices[indices[i + 2]];
+
+                Vec3 edge1 = v1.Position - v0.Position;
+                Vec3 edge2 = v2.Position - v0.Position;
+                float deltaU1 = v1.TexCoord.x - v0.TexCoord.x;
+                float deltaV1 = v1.TexCoord.y - v0.TexCoord.y;
+                float deltaU2 = v2.TexCoord.x - v0.TexCoord.x;
+                float deltaV2 = v2.TexCoord.y - v0.TexCoord.y;
+
+                float f = deltaU1 * deltaV2 - deltaU2 * deltaV1;
+                Vec3 tangent;
+                if (std::abs(f) > 0.00001f) {
+                    float invF = 1.0f / f;
+                    tangent.x = invF * (deltaV2 * edge1.x - deltaV1 * edge2.x);
+                    tangent.y = invF * (deltaV2 * edge1.y - deltaV1 * edge2.y);
+                    tangent.z = invF * (deltaV2 * edge1.z - deltaV1 * edge2.z);
+                    tangent = tangent.Normalized();
+                } else {
+                    tangent = Vec3(1.0f, 0.0f, 0.0f);
+                }
+
+                v0.Tangent = (v0.Tangent + tangent).Normalized();
+                v1.Tangent = (v1.Tangent + tangent).Normalized();
+                v2.Tangent = (v2.Tangent + tangent).Normalized();
+            }
+        }
 
         Submesh sub;
         glGenVertexArrays(1, &sub.VAO);

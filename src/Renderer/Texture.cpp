@@ -15,7 +15,7 @@ static std::unordered_map<std::string, std::shared_ptr<Texture2D>> s_TextureCach
 
 bool Texture2D::LoadFromFile(const std::string& filepath) {
     int w, h, channels;
-    stbi_set_flip_vertically_on_load(1);
+    stbi_set_flip_vertically_on_load(0);
     unsigned char* data = stbi_load(filepath.c_str(), &w, &h, &channels, 4);
     if (!data) {
         return false;
