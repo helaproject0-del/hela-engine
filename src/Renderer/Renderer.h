@@ -155,6 +155,7 @@ public:
     void CastSpell(Camera3D& camera, AudioEngine* audio = nullptr);
     [[nodiscard]] SpellSystem* GetSpellSystem() const noexcept { return m_SpellSystem.get(); }
     [[nodiscard]] CombatSystem* GetCombatSystem() const noexcept { return m_CombatSystem.get(); }
+    [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
 

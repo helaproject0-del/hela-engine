@@ -765,6 +765,37 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 }
                 ImGui::EndTabItem();
             }
+
+            if (ImGui::BeginTabItem("🏃 Hero & IK")) {
+                CharacterModel* hero = renderer.GetCharacter();
+                if (hero) {
+                    ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.5f, 1.0f), "Skeletal Hero & Procedural IK Rig");
+                    ImGui::Separator();
+
+                    // Current Animation State
+                    ImGui::Text("Animation State: %s", hero->GetStateName());
+
+                    // State Blending Weights
+                    ImGui::TextDisabled("Animation Blending Weights:");
+                    ImGui::ProgressBar(hero->GetWalkWeight(), ImVec2(-1, 15), "Walk Weight");
+                    ImGui::ProgressBar(hero->GetSprintWeight(), ImVec2(-1, 15), "Sprint Weight");
+                    ImGui::ProgressBar(hero->GetCastWeight(), ImVec2(-1, 15), "Spell Cast Aim Weight");
+
+                    ImGui::Separator();
+                    // Procedural Foot IK
+                    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "🦶 Procedural Two-Bone Foot IK");
+                    bool enableIK = hero->IsFootIKEnabled();
+                    if (ImGui::Checkbox("Enable Terrain Ground IK", &enableIK)) {
+                        hero->SetFootIKEnabled(enableIK);
+                    }
+                    if (enableIK) {
+                        ImGui::Text("Left Foot Elevation:  %+.2f m", hero->GetLeftFootIKOffset());
+                        ImGui::Text("Right Foot Elevation: %+.2f m", hero->GetRightFootIKOffset());
+                        ImGui::TextDisabled("Two-bone analytical solver adapts feet to steps & altar.");
+                    }
+                }
+                ImGui::EndTabItem();
+            }
             ImGui::EndTabBar();
         }
     }
