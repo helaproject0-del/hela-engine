@@ -53,6 +53,13 @@ struct PostProcessSettings {
     float HighlightWarmTint = 0.08f;
     float Saturation = 1.05f;
     float Contrast = 1.05f;
+
+    // Cinematic Anamorphic Lens Flare & Sun Glare System
+    bool EnableLensFlare = true;
+    float LensFlareIntensity = 0.85f;
+    float AnamorphicStreakStrength = 0.90f;
+    float LensGhostIntensity = 0.75f;
+    float LensStarburstIntensity = 0.70f;
 };
 
 struct BloomMip {
@@ -180,6 +187,17 @@ private:
     int m_LocCompSaturation = -1;
     int m_LocCompContrast = -1;
 
+    // Cinematic Anamorphic Lens Flare & Sun Glare Uniforms
+    int m_LocCompDepthTexture = -1;
+    int m_LocCompLensFlareEnabled = -1;
+    int m_LocCompSunOnScreen = -1;
+    int m_LocCompSunScreenPos = -1;
+    int m_LocCompSunColor = -1;
+    int m_LocCompLensFlareIntensity = -1;
+    int m_LocCompAnamorphicStreak = -1;
+    int m_LocCompLensGhostIntensity = -1;
+    int m_LocCompLensStarburst = -1;
+
     // Zero-VBO Fullscreen Triangle VAO (Core Profile requirement)
     unsigned int m_EmptyVAO = 0;
 
@@ -209,7 +227,8 @@ public:
     // Unbinds HDR Framebuffer, executes SSAO + Bloom passes, and composites directly to target (screen / default FBO)
     void EndSceneAndComposite(float cameraTrauma = 0.0f, const Mat4& projection = Mat4::Identity(), const Mat4& view = Mat4::Identity(),
                               int targetWindowWidth = -1, int targetWindowHeight = -1,
-                              float vpX = 0.0f, float vpY = 0.0f, float vpW = -1.0f, float vpH = -1.0f);
+                              float vpX = 0.0f, float vpY = 0.0f, float vpW = -1.0f, float vpH = -1.0f,
+                              const Vec3& sunDir = Vec3(0.0f, 1.0f, 0.0f), const Vec3& sunColor = Vec3(1.0f, 1.0f, 1.0f));
 
     [[nodiscard]] PostProcessSettings& GetSettings() noexcept { return m_Settings; }
     [[nodiscard]] const PostProcessSettings& GetSettings() const noexcept { return m_Settings; }

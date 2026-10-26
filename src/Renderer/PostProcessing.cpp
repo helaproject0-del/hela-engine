@@ -439,6 +439,17 @@ uniform float u_VignetteStrength;
 uniform float u_ChromaticAberration;
 uniform float u_Gamma;
 
+// Cinematic Anamorphic Lens Flare & Sun Glare
+uniform sampler2D u_DepthTexture;
+uniform bool u_LensFlareEnabled;
+uniform bool u_SunOnScreen;
+uniform vec2 u_SunScreenPos;
+uniform vec3 u_SunColor;
+uniform float u_LensFlareIntensity;
+uniform float u_AnamorphicStreak;
+uniform float u_LensGhostIntensity;
+uniform float u_LensStarburst;
+
 // Unreal Cinematic Color Grading & Organic Film Grain
 uniform bool u_FilmGrainEnabled;
 uniform float u_FilmGrainIntensity;
@@ -473,6 +484,18 @@ float Hash21(vec2 p) {
     p = fract(p * vec2(234.34, 435.345));
     p += dot(p, p + 34.23);
     return fract(p.x * p.y);
+}
+
+// Hexagonal aperture iris blade shape for optical ghost flares
+float HexBlade(vec2 p, float rad) {
+    vec2 ap = abs(p);
+    float d = max(ap.x * 0.866025 + ap.y * 0.5, ap.y);
+    return smoothstep(rad, rad * 0.75, d);
+}
+
+// Donut ring for chromatic optical diffraction
+float LensDonut(vec2 p, float rad, float thick) {
+    return smoothstep(thick, 0.0, abs(length(p) - rad));
 }
 
 void main() {
@@ -514,7 +537,101 @@ void main() {
     if (u_BloomEnabled) {
         bloomColor = texture(u_BloomTexture, uv).rgb * u_BloomIntensity;
     }
-    vec3 hdrColor = sceneColor + bloomColor;
+
+    // 5. Procedural Cinematic Anamorphic Lens Flare & Sun Glare
+    vec3 lensFlareTotal = vec3(0.0);
+    if (u_LensFlareEnabled && u_SunOnScreen) {
+        vec2 sunUV = u_SunScreenPos;
+        vec2 texelSize = 1.0 / vec2(textureSize(u_DepthTexture, 0));
+        float visibilitySum = 0.0;
+
+        // 9-tap occlusion test against hardware depth buffer
+        for (int ox = -1; ox <= 1; ++ox) {
+            for (int oy = -1; oy <= 1; ++oy) {
+                vec2 sampleUV = clamp(sunUV + vec2(float(ox), float(oy)) * texelSize * 6.0, 0.0, 1.0);
+                float d = texture(u_DepthTexture, sampleUV).r;
+                visibilitySum += (d >= 0.9998) ? 1.0 : 0.0;
+            }
+        }
+        float sunVisibility = visibilitySum / 9.0;
+
+        // Smooth screen edge fade
+        vec2 edgeDist = abs(sunUV - vec2(0.5));
+        float screenFade = 1.0 - smoothstep(0.40, 0.70, max(edgeDist.x, edgeDist.y));
+        float totalVisibility = sunVisibility * screenFade;
+
+        if (totalVisibility > 0.001) {
+            vec2 toSun = uv - sunUV;
+            vec2 toSunAspect = toSun * vec2(1.777, 1.0);
+            float distToSun = length(toSunAspect);
+
+            // Vector from sun through screen center (0.5, 0.5) to opposite side
+            vec2 opticalAxis = (vec2(0.5) - sunUV);
+
+            // A. 2.39:1 Hollywood Anamorphic Horizontal Streak Flare (Ice Blue with Warm Sun Core)
+            float dy = abs(toSun.y);
+            float dx = abs(toSun.x);
+            float sharpStreak = exp(-dy * 300.0) * exp(-dx * 1.5) * 1.8;
+            float broadStreak = exp(-dy * 60.0)  * exp(-dx * 3.0) * 0.45;
+            vec3 anamorphicColor = mix(vec3(0.30, 0.70, 1.0), u_SunColor, 0.35);
+            vec3 streakFlare = (sharpStreak + broadStreak) * anamorphicColor * u_AnamorphicStreak;
+
+            // B. Solar Starburst Diffraction Spikes (8-point celestial rays radiating from sun)
+            float sunAngle = atan(toSun.y, toSun.x);
+            float spike1 = pow(abs(cos(sunAngle * 4.0)), 14.0);
+            float spike2 = pow(abs(sin(sunAngle * 4.0 + 0.39)), 10.0);
+            float starburst = (spike1 * 0.75 + spike2 * 0.45) * exp(-distToSun * 4.0);
+            vec3 starColor = mix(u_SunColor, vec3(1.0, 0.96, 0.88), 0.5) * starburst * u_LensStarburst;
+
+            // C. Central Solar Corona & Chromatic Diffraction Ring
+            float corona = exp(-distToSun * 5.0) * 0.60;
+            float ringDist = abs(distToSun - 0.28);
+            float haloRing = smoothstep(0.04, 0.0, ringDist) * 0.22;
+            vec3 haloColor = vec3(
+                smoothstep(0.04, 0.0, abs(distToSun - 0.27)),
+                smoothstep(0.04, 0.0, abs(distToSun - 0.28)),
+                smoothstep(0.04, 0.0, abs(distToSun - 0.29))
+            ) * 0.25;
+
+            // D. Hexagonal Lens Ghost Reflections along Optical Axis
+            vec3 ghostTotal = vec3(0.0);
+
+            // Ghost 1: Small sharp cyan hexagon at scale = 0.40
+            vec2 gPos1 = (uv - (sunUV + opticalAxis * 0.40)) * vec2(1.777, 1.0);
+            float g1 = HexBlade(gPos1, 0.065);
+            ghostTotal += vec3(0.25, 0.75, 1.0) * g1 * 0.45;
+
+            // Ghost 2: Warm golden halo ring at scale = 0.75
+            vec2 gPos2 = (uv - (sunUV + opticalAxis * 0.75)) * vec2(1.777, 1.0);
+            float g2 = LensDonut(gPos2, 0.12, 0.035);
+            ghostTotal += vec3(1.0, 0.65, 0.20) * g2 * 0.50;
+
+            // Ghost 3: Large soft emerald orb at scale = 1.15
+            vec2 gPos3 = (uv - (sunUV + opticalAxis * 1.15)) * vec2(1.777, 1.0);
+            float g3 = HexBlade(gPos3, 0.18);
+            ghostTotal += vec3(0.35, 1.0, 0.55) * g3 * 0.25;
+
+            // Ghost 4: Deep magenta/violet ring at scale = 1.55
+            vec2 gPos4 = (uv - (sunUV + opticalAxis * 1.55)) * vec2(1.777, 1.0);
+            float g4 = LensDonut(gPos4, 0.08, 0.025);
+            ghostTotal += vec3(0.85, 0.35, 1.0) * g4 * 0.40;
+
+            // Ghost 5: Opposite corner glint at scale = 1.95
+            vec2 gPos5 = (uv - (sunUV + opticalAxis * 1.95)) * vec2(1.777, 1.0);
+            float g5 = HexBlade(gPos5, 0.045);
+            ghostTotal += vec3(0.40, 0.85, 1.0) * g5 * 0.60;
+
+            // Ghost 6: Retro-reflective star glint on sun side at scale = -0.35
+            vec2 gPos6 = (uv - (sunUV - opticalAxis * 0.35)) * vec2(1.777, 1.0);
+            float g6 = HexBlade(gPos6, 0.055);
+            ghostTotal += vec3(1.0, 0.85, 0.40) * g6 * 0.35;
+
+            lensFlareTotal = (streakFlare + starColor + (corona + haloRing) * u_SunColor + haloColor + ghostTotal * u_LensGhostIntensity)
+                             * totalVisibility * u_LensFlareIntensity;
+        }
+    }
+
+    vec3 hdrColor = sceneColor + bloomColor + lensFlareTotal;
 
     // 4. Exposure Adjustment
     hdrColor *= u_Exposure;
@@ -744,6 +861,17 @@ bool PostProcessing::CompileShaders() {
     m_LocCompSSRTexture         = glGetUniformLocation(m_CompositeShader, "u_SSRTexture");
     m_LocCompSSREnabled         = glGetUniformLocation(m_CompositeShader, "u_SSREnabled");
     m_LocCompSSRIntensity       = glGetUniformLocation(m_CompositeShader, "u_SSRIntensity");
+
+    // Anamorphic Lens Flare Uniforms
+    m_LocCompDepthTexture       = glGetUniformLocation(m_CompositeShader, "u_DepthTexture");
+    m_LocCompLensFlareEnabled   = glGetUniformLocation(m_CompositeShader, "u_LensFlareEnabled");
+    m_LocCompSunOnScreen        = glGetUniformLocation(m_CompositeShader, "u_SunOnScreen");
+    m_LocCompSunScreenPos       = glGetUniformLocation(m_CompositeShader, "u_SunScreenPos");
+    m_LocCompSunColor           = glGetUniformLocation(m_CompositeShader, "u_SunColor");
+    m_LocCompLensFlareIntensity = glGetUniformLocation(m_CompositeShader, "u_LensFlareIntensity");
+    m_LocCompAnamorphicStreak   = glGetUniformLocation(m_CompositeShader, "u_AnamorphicStreak");
+    m_LocCompLensGhostIntensity = glGetUniformLocation(m_CompositeShader, "u_LensGhostIntensity");
+    m_LocCompLensStarburst      = glGetUniformLocation(m_CompositeShader, "u_LensStarburst");
 
     // SSAO Kernel & Geometry Uniforms
     m_LocSSAODepthTexture       = glGetUniformLocation(m_SSAOShader, "u_DepthTexture");
@@ -1093,8 +1221,30 @@ void PostProcessing::BeginScene(float r, float g, float b, float a) {
 
 void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projection, const Mat4& view,
                                           int targetWindowWidth, int targetWindowHeight,
-                                          float vpX, float vpY, float vpW, float vpH) {
+                                          float vpX, float vpY, float vpW, float vpH,
+                                          const Vec3& sunDir, const Vec3& sunColor) {
     glBindVertexArray(m_EmptyVAO);
+
+    // Calculate Sun Screen-Space Position for Anamorphic Lens Flare
+    Vec3 sunViewDir = view.TransformVector(sunDir).Normalized();
+    bool isSunInFront = (sunViewDir.z < -0.02f);
+    Vec2 sunScreenUV = {0.5f, 0.5f};
+    bool isSunOnScreen = false;
+
+    if (isSunInFront) {
+        Vec3 sunViewPos = sunViewDir * 100.0f;
+        Vec4 sunClip = projection * Vec4(sunViewPos.x, sunViewPos.y, sunViewPos.z, 1.0f);
+        if (sunClip.w > 0.001f) {
+            float ndcX = sunClip.x / sunClip.w;
+            float ndcY = sunClip.y / sunClip.w;
+            sunScreenUV.x = ndcX * 0.5f + 0.5f;
+            sunScreenUV.y = ndcY * 0.5f + 0.5f;
+            if (sunScreenUV.x >= -0.35f && sunScreenUV.x <= 1.35f &&
+                sunScreenUV.y >= -0.35f && sunScreenUV.y <= 1.35f) {
+                isSunOnScreen = true;
+            }
+        }
+    }
 
     // -------------------------------------------------------------------------
     // PASS 1: Screen-Space Ambient Occlusion (SSAO) Half-Res Generation & Blur
@@ -1311,11 +1461,26 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     glBindTexture(GL_TEXTURE_2D, m_Settings.EnableSSR ? m_SSRBlurTexture : 0);
     glUniform1i(m_LocCompSSRTexture, 3);
 
+    // Texture Unit 4: Hardware Scene Depth Texture for Lens Flare Occlusion
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, m_HDRDepthTexture);
+    glUniform1i(m_LocCompDepthTexture, 4);
+
     glUniform1i(m_LocCompSSAOEnabled, m_Settings.EnableSSAO ? 1 : 0);
     glUniform1f(m_LocCompSSAOPower, m_Settings.SSAOPower);
 
     glUniform1i(m_LocCompSSREnabled, m_Settings.EnableSSR ? 1 : 0);
     glUniform1f(m_LocCompSSRIntensity, m_Settings.SSRIntensity);
+
+    // Upload Anamorphic Lens Flare Uniforms
+    glUniform1i(m_LocCompLensFlareEnabled, m_Settings.EnableLensFlare ? 1 : 0);
+    glUniform1i(m_LocCompSunOnScreen, isSunOnScreen ? 1 : 0);
+    glUniform2f(m_LocCompSunScreenPos, sunScreenUV.x, sunScreenUV.y);
+    glUniform3f(m_LocCompSunColor, sunColor.x, sunColor.y, sunColor.z);
+    glUniform1f(m_LocCompLensFlareIntensity, m_Settings.LensFlareIntensity);
+    glUniform1f(m_LocCompAnamorphicStreak, m_Settings.AnamorphicStreakStrength);
+    glUniform1f(m_LocCompLensGhostIntensity, m_Settings.LensGhostIntensity);
+    glUniform1f(m_LocCompLensStarburst, m_Settings.LensStarburstIntensity);
 
     glUniform1f(m_LocCompBloomIntensity, m_Settings.BloomIntensity);
     glUniform1i(m_LocCompBloomEnabled, m_Settings.EnableBloom ? 1 : 0);

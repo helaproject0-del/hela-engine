@@ -1491,7 +1491,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     // PASS 6: Post-Processing Composite (SSAO, Dual-Filter Bloom, ACES Tonemapping, Vignette & Chromatic Aberration)
     // -------------------------------------------------------------------------
     if (m_PostProcessing) {
-        m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view, windowWidth, windowHeight, vpX, vpY, vpW, vpH);
+        m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view, windowWidth, windowHeight, vpX, vpY, vpW, vpH, sunDir, lightColor);
     }
 
     // -------------------------------------------------------------------------

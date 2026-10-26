@@ -1525,6 +1525,17 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                     }
 
+                    if (ImGui::CollapsingHeader("☀️ Anamorphic Lens Flare & Sun Glare", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::Checkbox("Enable Lens Flare", &settings.EnableLensFlare);
+                        if (settings.EnableLensFlare) {
+                            ImGui::SliderFloat("Flare Intensity", &settings.LensFlareIntensity, 0.0f, 2.5f, "%.2f");
+                            ImGui::SliderFloat("Anamorphic Blue Streak", &settings.AnamorphicStreakStrength, 0.0f, 2.0f, "%.2f");
+                            ImGui::SliderFloat("Hexagonal Iris Ghosts", &settings.LensGhostIntensity, 0.0f, 2.0f, "%.2f");
+                            ImGui::SliderFloat("Celestial Starburst", &settings.LensStarburstIntensity, 0.0f, 2.0f, "%.2f");
+                            ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Dynamic 9-Tap Depth Occlusion: Dims behind pillars & arches!");
+                        }
+                    }
+
                     if (ImGui::CollapsingHeader("🎞️ Tonemapping & Color Grading", ImGuiTreeNodeFlags_DefaultOpen)) {
                         const char* tonemappers[] = { "ACES Filmic (Cinematic)", "Reinhard (Standard)", "Uncharted 2 (Filmic)", "Linear / Off (Raw)" };
                         int currentTm = static_cast<int>(settings.Tonemapper);
