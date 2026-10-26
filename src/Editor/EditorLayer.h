@@ -88,14 +88,18 @@ private:
     std::string m_StatusMessage = "";
     float m_StatusMessageTimer = 0.0f;
 
-    // Modern High-DPI Fonts (Samsung One UI Standard)
+    // Modern High-DPI Fonts (Godot & Unreal Studio Standard)
     ImFont* m_FontRegular = nullptr;
     ImFont* m_FontBold = nullptr;
     ImFont* m_FontHeader = nullptr;
     ImFont* m_FontMono = nullptr;
 
-    void ApplyOneUITheme();
-    void ApplyUnrealEngineTheme() { ApplyOneUITheme(); } // Backwards-compatible alias
+    int m_LogFilterLevel = 0; // 0: All, 1: OK, 2: INFO, 3: WARN, 4: ERROR
+    int m_ActiveWorkspaceTab = 0; // 0: 3D Scene, 1: Script, 2: AssetLib, 3: NodeGraph
+
+    void ApplyGodotStudioTheme();
+    void ApplyOneUITheme() { ApplyGodotStudioTheme(); }
+    void ApplyUnrealEngineTheme() { ApplyGodotStudioTheme(); }
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime);
     void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
