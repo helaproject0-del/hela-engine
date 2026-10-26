@@ -88,7 +88,14 @@ private:
     std::string m_StatusMessage = "";
     float m_StatusMessageTimer = 0.0f;
 
-    void ApplyUnrealEngineTheme();
+    // Modern High-DPI Fonts (Samsung One UI Standard)
+    ImFont* m_FontRegular = nullptr;
+    ImFont* m_FontBold = nullptr;
+    ImFont* m_FontHeader = nullptr;
+    ImFont* m_FontMono = nullptr;
+
+    void ApplyOneUITheme();
+    void ApplyUnrealEngineTheme() { ApplyOneUITheme(); } // Backwards-compatible alias
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime);
     void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
@@ -122,10 +129,10 @@ public:
             m_ViewportH = windowHeight;
             return;
         }
-        float topBarH = 26.0f;
-        float botBarH = 26.0f;
-        float leftSideW = 310.0f;
-        float rightSideW = 340.0f;
+        float topBarH = 32.0f;
+        float botBarH = 28.0f;
+        float leftSideW = 320.0f;
+        float rightSideW = 350.0f;
         float drawerH = m_ShowContentDrawer ? m_ContentDrawerHeight : 0.0f;
 
         m_ViewportX = leftSideW;
