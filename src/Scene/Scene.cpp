@@ -356,6 +356,13 @@ void Scene::CreateDefaultCourtyardScene() {
     dummy.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
     dummy.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 0, true, 1000.0f));
 
+    // 8e. Sanctuary Guardian Mannequin (Real 3D Anatomical Humanoid Mesh)
+    Entity mannequin = CreateEntity("Sanctuary Guardian Mannequin");
+    mannequin.GetTransform().Position = {-2.5f, -0.45f, 4.2f};
+    mannequin.GetTransform().Rotation = {0.0f, 25.0f, 0.0f};
+    mannequin.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+    mannequin.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::PillarMarble));
+
     std::cout << "[HELA SCENE] Default Courtyard Scene populated with "
               << m_Entities.size() << " Data-Oriented Entities (including Custom 3D OBJ Assets)!" << std::endl;
 }

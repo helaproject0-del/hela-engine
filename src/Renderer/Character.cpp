@@ -318,6 +318,13 @@ bool CharacterModel::Initialize() {
     BuildMannequinMeshes();
     m_CurrentPose = MoCapPose::Identity();
     m_ImportedMannequin = ModelManager::GetOrLoadModel("assets/models/mannequin.obj");
+    if (m_ImportedMannequin && m_ImportedMannequin->IsLoaded()) {
+        std::cout << "[HELA OK] Imported Real Mannequin OBJ Loaded Successfully! ("
+                  << m_ImportedMannequin->GetTriangleCount() << " Tris, "
+                  << m_ImportedMannequin->GetVertexCount() << " Verts)" << std::endl;
+    } else {
+        std::cerr << "[HELA WARN] assets/models/mannequin.obj will be loaded upon render." << std::endl;
+    }
     std::cout << "[HELA OK] Realistic Mannequin & MoCap Animation Engine Initialized! (Cylinders: "
               << m_CylinderVertexCount << ", Spheres: " << m_SphereVertexCount << ")" << std::endl;
     return true;
@@ -717,6 +724,33 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
             Mat4 modelMat = root * Mat4::Translation({0.0f, -0.02f, 0.0f}) * Mat4::Scale({1.0f, 1.0f, 1.0f});
             glUniformMatrix4fv(locModel, 1, GL_FALSE, modelMat.Data());
             m_ImportedMannequin->Draw();
+
+            // Render Dynamic Royal Cape behind the Mannequin
+            glBindVertexArray(m_BoxVAO);
+            if (locMetallic >= 0)  glUniform1f(locMetallic, 0.05f);
+            if (locRoughness >= 0) glUniform1f(locRoughness, 0.82f);
+            if (locAO >= 0)        glUniform1f(locAO, 1.0f);
+            if (locEmissive >= 0)  glUniform1f(locEmissive, 0.0f);
+
+            Mat4 capeTop = root * Mat4::Translation({0.0f, 1.40f, -0.12f}) *
+                           Mat4::RotateX(0.12f + m_CapeMidAngle * 0.4f);
+            Mat4 c1 = capeTop * Mat4::Translation({0.0f, -0.15f, 0.0f}) * Mat4::Scale({0.44f, 0.30f, 0.024f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, c1.Data());
+            glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
+
+            Mat4 capeMid = capeTop * Mat4::Translation({0.0f, -0.30f, 0.0f}) *
+                           Mat4::RotateX(m_CapeMidAngle * 0.6f);
+            Mat4 c2 = capeMid * Mat4::Translation({0.0f, -0.16f, 0.0f}) * Mat4::Scale({0.48f, 0.32f, 0.022f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, c2.Data());
+            glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
+
+            Mat4 capeLow = capeMid * Mat4::Translation({0.0f, -0.32f, 0.0f}) *
+                           Mat4::RotateX(m_CapeLowAngle * 0.7f);
+            Mat4 c3 = capeLow * Mat4::Translation({0.0f, -0.16f, 0.0f}) * Mat4::Scale({0.52f, 0.32f, 0.020f});
+            glUniformMatrix4fv(locModel, 1, GL_FALSE, c3.Data());
+            glDrawArrays(GL_TRIANGLES, 0, m_BoxVertexCount);
+
+            glBindVertexArray(0);
             return;
         }
     }
