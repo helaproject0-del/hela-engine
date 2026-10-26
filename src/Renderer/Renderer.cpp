@@ -426,16 +426,18 @@ void main() {
 
     color += volumetricLight * 0.058;
 
-    // 8. Unreal Engine Dual-Layer Exponential Height Fog with Sun In-Scattering
+    // 8. Unreal Engine Exponential Atmospheric Fog (Crystal-Clear Courtyard with Horizon Falloff)
     float camDist = length(uViewPos - FragPos);
-    float heightDensity = exp(-max(FragPos.y + 0.6, 0.0) * 0.16);
-    float fogDensity = 0.016 * heightDensity;
-    float fogFactor = clamp(1.0 - exp(-camDist * fogDensity), 0.0, 0.72);
+    float fogStart = 45.0; // Zero fog inside courtyard - razor-sharp 100% clarity!
+    float effectiveDist = max(camDist - fogStart, 0.0);
+    float heightDensity = exp(-max(FragPos.y + 0.6, 0.0) * 0.12);
+    float fogDensity = 0.0075 * heightDensity;
+    float fogFactor = clamp(1.0 - exp(-effectiveDist * fogDensity), 0.0, 0.50);
 
     // Directional In-Scattering (warm golden glow when looking towards sun)
-    float sunScattering = pow(max(dot(-V, L), 0.0), 6.0) * 0.68;
-    vec3 fogSunColor = uLightColor * 1.35;
-    vec3 fogAmbientColor = uAmbientColor * 1.55;
+    float sunScattering = pow(max(dot(-V, L), 0.0), 6.0) * 0.50;
+    vec3 fogSunColor = uLightColor * 1.15;
+    vec3 fogAmbientColor = uAmbientColor;
     vec3 fogColor = mix(fogAmbientColor, fogSunColor, sunScattering);
 
     color = mix(color, fogColor, fogFactor);

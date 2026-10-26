@@ -410,17 +410,17 @@ namespace Hela {
                     g_Camera.SetFlyMode(true);
                 }
 
-                // Movement is active whenever holding RMB OR when hovering the Viewport (and not holding Ctrl)
-                bool inViewport = editor ? editor->IsViewportHovered() : true;
-                bool canFly = g_RightMouseDown || (inViewport && !io.KeyCtrl);
+                // Unreal Engine 5 Navigation Standard:
+                // Holding RMB engages free-flight mode (WASD + Q/E + Mouse Look)
+                bool canFly = g_RightMouseDown;
 
                 if (canFly) {
                     if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
                     if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
                     if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;
                     if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) rightInput -= 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_PAGE_UP) == GLFW_PRESS) flyUp = true;
-                    if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_PAGE_DOWN) == GLFW_PRESS) flyDown = true;
+                    if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) flyUp = true;
+                    if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
 
                     float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
                     g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed);

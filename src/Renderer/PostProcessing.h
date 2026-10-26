@@ -24,10 +24,10 @@ struct PostProcessSettings {
     float Gamma = 2.2f;
 
     bool EnableVignette = true;
-    float VignetteStrength = 0.28f;
+    float VignetteStrength = 0.15f;
 
     bool EnableChromaticAberration = true;
-    float ChromaticAberration = 0.0022f; // Dynamically amplified by camera trauma!
+    float ChromaticAberration = 0.0015f; // Dynamically amplified by camera trauma!
 
     // Screen-Space Ambient Occlusion (SSAO)
     bool EnableSSAO = true;
@@ -36,15 +36,15 @@ struct PostProcessSettings {
     float SSAOIntensity = 1.35f;
     float SSAOPower = 1.8f;
 
-    // Cinematic Film Grain & Unreal Color Grading
-    bool EnableFilmGrain = true;
-    float FilmGrainIntensity = 0.035f;
+    // Cinematic Film Grain & Unreal Color Grading (Disabled by default for 100% crystal-clear visuals)
+    bool EnableFilmGrain = false;
+    float FilmGrainIntensity = 0.020f;
 
-    bool EnableColorGrade = true;
-    float ShadowTealTint = 0.12f;
-    float HighlightWarmTint = 0.10f;
-    float Saturation = 1.08f;
-    float Contrast = 1.08f;
+    bool EnableColorGrade = false;
+    float ShadowTealTint = 0.10f;
+    float HighlightWarmTint = 0.08f;
+    float Saturation = 1.05f;
+    float Contrast = 1.05f;
 };
 
 struct BloomMip {
