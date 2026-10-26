@@ -15,12 +15,12 @@ enum class TonemapperType {
 
 struct PostProcessSettings {
     bool EnableBloom = true;
-    float BloomIntensity = 0.22f;
-    float BloomThreshold = 0.95f;
+    float BloomIntensity = 0.08f;
+    float BloomThreshold = 1.20f;
     float BloomSoftKnee = 0.50f;
 
     TonemapperType Tonemapper = TonemapperType::ACESFilm;
-    float Exposure = 1.18f;
+    float Exposure = 0.95f;
     float Gamma = 2.2f;
 
     bool EnableVignette = true;

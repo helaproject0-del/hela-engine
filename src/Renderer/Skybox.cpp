@@ -126,9 +126,9 @@ void main() {
 
     // 1. Sun Disk & Solar Corona (Physically Calibrated HDR Luminance for Cinematic Bloom)
     if (sunHeight > -0.22) {
-        float sunCorona = pow(sunDot, 64.0) * 3.2;
-        float sunGlow = pow(sunDot, 10.0) * 0.85 * (sunsetFactor * 0.6 + 0.4);
-        float sunDisk = smoothstep(0.9992, 0.9996, sunDot) * 22.0;
+        float sunCorona = pow(sunDot, 128.0) * 1.5;
+        float sunGlow = pow(sunDot, 36.0) * 0.40 * (sunsetFactor * 0.6 + 0.4);
+        float sunDisk = smoothstep(0.9992, 0.9996, sunDot) * 12.0;
 
         vec3 sunColor = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.96, 0.88), clamp(sunHeight * 2.5, 0.0, 1.0));
         skyColor += (sunDisk + sunCorona + sunGlow) * sunColor;
@@ -186,7 +186,7 @@ void main() {
         currentDist += stepSize;
     }
 
-    skyColor += volumetricSkyRays * 0.055;
+    skyColor += volumetricSkyRays * 0.035;
 
     FragColor = vec4(skyColor, 1.0);
 }

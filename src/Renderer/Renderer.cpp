@@ -130,6 +130,7 @@ uniform float uLumenBounceIntensity;
 uniform float uLumenGroundBounce;
 uniform float uLumenWallBleed;
 uniform float uShadowSoftness;
+uniform float uVolumetricRayIntensity;
 
 uniform float uMetallic;
 uniform float uRoughness;
@@ -493,7 +494,7 @@ void main() {
         currentDist += stepSize;
     }
 
-    color += volumetricLight * 0.32;
+    color += clamp(volumetricLight, vec3(0.0), vec3(1.2)) * uVolumetricRayIntensity;
 
     // 8. Unreal Engine Exponential Atmospheric Fog (Crystal-Clear Courtyard with Horizon Falloff)
     float camDist = length(uViewPos - FragPos);
@@ -714,6 +715,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocLumenGroundBounce    = glGetUniformLocation(m_ShaderProgram, "uLumenGroundBounce");
         m_LocLumenWallBleed       = glGetUniformLocation(m_ShaderProgram, "uLumenWallBleed");
         m_LocShadowSoftness       = glGetUniformLocation(m_ShaderProgram, "uShadowSoftness");
+        m_LocVolumetricRayIntensity = glGetUniformLocation(m_ShaderProgram, "uVolumetricRayIntensity");
 
         for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
             std::string base = "uPointLights[" + std::to_string(i) + "].";
@@ -1246,17 +1248,17 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (sunHeight > 0.08f) {
         lightDir = sunDir;
         float dayT = std::clamp((sunHeight - 0.08f) / 0.40f, 0.0f, 1.0f);
-        lightColor = Vec3(1.0f, 0.96f, 0.88f) * (2.8f + 0.8f * dayT);
-        ambientColor = Vec3(0.18f, 0.22f, 0.32f) * (0.85f + 0.25f * dayT);
+        lightColor = Vec3(1.0f, 0.95f, 0.88f) * ((1.25f + 0.35f * dayT) * m_SunIntensityMultiplier);
+        ambientColor = Vec3(0.14f, 0.18f, 0.26f) * (0.65f + 0.20f * dayT);
     } else if (sunHeight > -0.15f) {
         lightDir = sunDir;
         float sunsetT = (sunHeight + 0.15f) / 0.23f;
-        lightColor = Vec3(1.0f, 0.46f, 0.14f) * (1.8f + 1.8f * sunsetT);
-        ambientColor = Vec3(0.24f, 0.16f, 0.22f) * (0.75f + 0.35f * sunsetT);
+        lightColor = Vec3(1.0f, 0.58f, 0.24f) * ((0.95f + 0.55f * sunsetT) * m_SunIntensityMultiplier);
+        ambientColor = Vec3(0.16f, 0.12f, 0.18f) * (0.60f + 0.25f * sunsetT);
     } else {
         lightDir = (sunDir * -1.0f).Normalized();
-        lightColor = Vec3(0.26f, 0.38f, 0.62f) * 0.95f;
-        ambientColor = Vec3(0.06f, 0.08f, 0.14f);
+        lightColor = Vec3(0.22f, 0.32f, 0.52f) * (0.70f * m_SunIntensityMultiplier);
+        ambientColor = Vec3(0.04f, 0.06f, 0.10f);
     }
 
     float relicPulse = std::sin(ToRadians(m_GlobalRotation * 2.5f)) * 0.6f + (m_RelicCarried ? 3.4f : 2.4f);
@@ -1448,6 +1450,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniform1f(m_LocLumenGroundBounce,    m_LumenGroundBounce);
     glUniform1f(m_LocLumenWallBleed,       m_LumenWallBleed);
     glUniform1f(m_LocShadowSoftness,       m_ShadowSoftness);
+    glUniform1f(m_LocVolumetricRayIntensity, m_VolumetricRayIntensity);
     glUniform1i(m_LocShadowMap, 3); // legacy compat
 
     RenderSceneGeometry(m_ShaderProgram, false);

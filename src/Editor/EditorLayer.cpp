@@ -1474,11 +1474,18 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 }
 
                 ImGui::SliderFloat("Wind Strength", &m_CustomWindStrength, 0.0f, 3.0f);
-                ImGui::SliderFloat("God Ray Density", &m_CustomGodRayDensity, 0.01f, 0.20f);
+                float godRays = renderer.GetVolumetricRayIntensity();
+                if (ImGui::SliderFloat("Volumetric God Rays", &godRays, 0.0f, 0.25f, "%.3f")) {
+                    renderer.SetVolumetricRayIntensity(godRays);
+                }
                 ImGui::Separator();
 
                 // 2. Unreal Engine 5 Lumen GI & 3-Cascade PCSS Shadows
                 if (ImGui::CollapsingHeader("☀️ UE5 Lumen GI & 3-Cascade Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    float sunIntensity = renderer.GetSunIntensityMultiplier();
+                    if (ImGui::SliderFloat("☀️ Direct Sun Intensity", &sunIntensity, 0.2f, 2.5f, "%.2fx")) {
+                        renderer.SetSunIntensityMultiplier(sunIntensity);
+                    }
                     float lumenBounce = renderer.GetLumenBounceIntensity();
                     if (ImGui::SliderFloat("Lumen Indirect GI", &lumenBounce, 0.0f, 3.0f, "%.2f")) {
                         renderer.SetLumenBounceIntensity(lumenBounce);
