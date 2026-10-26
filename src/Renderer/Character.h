@@ -6,6 +6,7 @@
 #include "Camera.h"
 #include "SpellSystem.h"
 #include "Model.h"
+#include "Texture.h"
 
 namespace Hela {
 
@@ -20,6 +21,13 @@ enum class HeroAnimState {
 enum class CharacterMeshMode {
     ArticulatedMoCapRig,
     PhotorealImportedMannequin
+};
+
+enum class MannequinMaterialType {
+    WhiteArmor,
+    DarkJoint,
+    CyanGlow,
+    CrimsonCape
 };
 
 // =============================================================================
@@ -92,9 +100,17 @@ private:
     float m_LeftFootIKOffset = 0.0f;
     float m_RightFootIKOffset = 0.0f;
 
-    // Multi-Segment Dynamic Royal Cape Physics
+    // Dynamic Royal Cape & Settings
     float m_CapeMidAngle = 0.0f;
     float m_CapeLowAngle = 0.0f;
+    bool m_ShowCape = false;
+
+    // Dedicated Unreal Engine Manny 4x4 PBR Textures
+    std::unique_ptr<Texture2D> m_TexWhiteArmor;
+    std::unique_ptr<Texture2D> m_TexDarkJoint;
+    std::unique_ptr<Texture2D> m_TexCyanGlow;
+    std::unique_ptr<Texture2D> m_TexFlatNormal;
+    std::unique_ptr<Texture2D> m_TexCapeVelvet;
 
     // Active Spell Conduit & Recoil
     SpellElement m_ActiveElement = SpellElement::CyberArcane;
@@ -123,9 +139,13 @@ private:
     [[nodiscard]] MoCapPose SampleMoCapCast(float recoil, const Camera3D& camera) const noexcept;
 
     // Render Helpers for Anatomical Mannequin Body Parts
+    void ApplyMaterial(MannequinMaterialType matType, int locMetallic, int locRoughness, int locAO, int locEmissive);
     void DrawLimb(const Mat4& transform, const Vec3& scale, int locModel,
                   int locMetallic, int locRoughness, int locAO, int locEmissive,
-                  float metal, float rough, float ao, float emissive, bool isSphere = false);
+                  MannequinMaterialType matType, bool isSphere = false);
+    void DrawBox(const Mat4& transform, const Vec3& scale, int locModel,
+                 int locMetallic, int locRoughness, int locAO, int locEmissive,
+                 MannequinMaterialType matType);
 
 public:
     CharacterModel() = default;
@@ -146,6 +166,8 @@ public:
     void SetMeshMode(CharacterMeshMode mode) noexcept { m_MeshMode = mode; }
     [[nodiscard]] bool IsFootIKEnabled() const noexcept { return m_EnableFootIK; }
     void SetFootIKEnabled(bool enabled) noexcept { m_EnableFootIK = enabled; }
+    [[nodiscard]] bool IsCapeEnabled() const noexcept { return m_ShowCape; }
+    void SetCapeEnabled(bool enabled) noexcept { m_ShowCape = enabled; }
     [[nodiscard]] float GetWalkWeight() const noexcept { return m_WalkWeight; }
     [[nodiscard]] float GetSprintWeight() const noexcept { return m_SprintWeight; }
     [[nodiscard]] float GetCastWeight() const noexcept { return m_CastWeight; }

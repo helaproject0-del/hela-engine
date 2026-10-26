@@ -811,11 +811,20 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     }
 
                     ImGui::Separator();
-                    ImGui::TextDisabled("PBR Mannequin Architecture:");
-                    ImGui::BulletText("Titanium White Satin Shell (M:0.22, R:0.32)");
-                    ImGui::BulletText("Dark Carbon-Fiber Flex Joints (M:0.88, R:0.20)");
-                    ImGui::BulletText("High-Luminance Cyber Visor (Emissive 4.5)");
-                    ImGui::BulletText("Arcane Palm Conduit Focus Jewel (Emissive 5.5)");
+                    // Optional Cape Toggle
+                    bool showCape = hero->IsCapeEnabled();
+                    if (ImGui::Checkbox("Render Royal Cape", &showCape)) {
+                        hero->SetCapeEnabled(showCape);
+                    }
+
+                    ImGui::Separator();
+                    ImGui::TextDisabled("Unreal Engine Manny Architecture:");
+                    ImGui::BulletText("Titanium White Pearlescent Carapace (M:0.20, R:0.28)");
+                    ImGui::BulletText("Dark Carbon-Fiber Joint Spheres & Vertebrae Discs (M:0.88, R:0.18)");
+                    ImGui::BulletText("Iconic Glowing Unreal Chest Power Core (Sternum)");
+                    ImGui::BulletText("Recessed Visor Housing with Electric Cyan LED Slit");
+                    ImGui::BulletText("Dual Ribcage, Shoulder & Knee Cyan Accent Conduits");
+                    ImGui::BulletText("Pure Flat Normal Maps (Silky smooth, zero stone bumps)");
                 }
                 ImGui::EndTabItem();
             }
