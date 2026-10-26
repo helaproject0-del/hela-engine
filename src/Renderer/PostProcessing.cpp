@@ -538,7 +538,7 @@ void main() {
         bloomColor = texture(u_BloomTexture, uv).rgb * u_BloomIntensity;
     }
 
-    // 5. Procedural Cinematic Anamorphic Lens Flare & Sun Glare
+    // 5. Physically-Based Camera Solar Glare & Veiling Diffusion (Unreal Engine 5 style)
     vec3 lensFlareTotal = vec3(0.0);
     if (u_LensFlareEnabled && u_SunOnScreen) {
         vec2 sunUV = u_SunScreenPos;
@@ -565,69 +565,22 @@ void main() {
             vec2 toSunAspect = toSun * vec2(1.777, 1.0);
             float distToSun = length(toSunAspect);
 
-            // Vector from sun through screen center (0.5, 0.5) to opposite side
-            vec2 opticalAxis = (vec2(0.5) - sunUV);
+            // A. Natural Solar In-Camera Glare (Soft photographic halo surrounding sun)
+            float coreGlow = exp(-distToSun * 6.5) * 0.40;
+            float wideGlow = exp(-distToSun * 1.8) * 0.12;
 
-            // A. 2.39:1 Hollywood Anamorphic Horizontal Streak Flare (Ice Blue with Warm Sun Core)
+            // B. Subtle Anamorphic Optical Diffusion (Warm golden horizontal bloom, not neon blue!)
             float dy = abs(toSun.y);
             float dx = abs(toSun.x);
-            float sharpStreak = exp(-dy * 300.0) * exp(-dx * 1.5) * 1.8;
-            float broadStreak = exp(-dy * 60.0)  * exp(-dx * 3.0) * 0.45;
-            vec3 anamorphicColor = mix(vec3(0.30, 0.70, 1.0), u_SunColor, 0.35);
-            vec3 streakFlare = (sharpStreak + broadStreak) * anamorphicColor * u_AnamorphicStreak;
+            float anamorphicStreak = exp(-dy * 120.0) * exp(-dx * 2.2) * 0.35 * u_AnamorphicStreak;
 
-            // B. Solar Starburst Diffraction Spikes (8-point celestial rays radiating from sun)
-            float sunAngle = atan(toSun.y, toSun.x);
-            float spike1 = pow(abs(cos(sunAngle * 4.0)), 14.0);
-            float spike2 = pow(abs(sin(sunAngle * 4.0 + 0.39)), 10.0);
-            float starburst = (spike1 * 0.75 + spike2 * 0.45) * exp(-distToSun * 4.0);
-            vec3 starColor = mix(u_SunColor, vec3(1.0, 0.96, 0.88), 0.5) * starburst * u_LensStarburst;
+            // C. Fine Optical Starburst (Delicate golden micro-diffraction)
+            float angle = atan(toSun.y, toSun.x);
+            float rays = pow(abs(cos(angle * 5.0)), 28.0) * exp(-distToSun * 5.0) * 0.20 * u_LensStarburst;
 
-            // C. Central Solar Corona & Chromatic Diffraction Ring
-            float corona = exp(-distToSun * 5.0) * 0.60;
-            float ringDist = abs(distToSun - 0.28);
-            float haloRing = smoothstep(0.04, 0.0, ringDist) * 0.22;
-            vec3 haloColor = vec3(
-                smoothstep(0.04, 0.0, abs(distToSun - 0.27)),
-                smoothstep(0.04, 0.0, abs(distToSun - 0.28)),
-                smoothstep(0.04, 0.0, abs(distToSun - 0.29))
-            ) * 0.25;
-
-            // D. Hexagonal Lens Ghost Reflections along Optical Axis
-            vec3 ghostTotal = vec3(0.0);
-
-            // Ghost 1: Small sharp cyan hexagon at scale = 0.40
-            vec2 gPos1 = (uv - (sunUV + opticalAxis * 0.40)) * vec2(1.777, 1.0);
-            float g1 = HexBlade(gPos1, 0.065);
-            ghostTotal += vec3(0.25, 0.75, 1.0) * g1 * 0.45;
-
-            // Ghost 2: Warm golden halo ring at scale = 0.75
-            vec2 gPos2 = (uv - (sunUV + opticalAxis * 0.75)) * vec2(1.777, 1.0);
-            float g2 = LensDonut(gPos2, 0.12, 0.035);
-            ghostTotal += vec3(1.0, 0.65, 0.20) * g2 * 0.50;
-
-            // Ghost 3: Large soft emerald orb at scale = 1.15
-            vec2 gPos3 = (uv - (sunUV + opticalAxis * 1.15)) * vec2(1.777, 1.0);
-            float g3 = HexBlade(gPos3, 0.18);
-            ghostTotal += vec3(0.35, 1.0, 0.55) * g3 * 0.25;
-
-            // Ghost 4: Deep magenta/violet ring at scale = 1.55
-            vec2 gPos4 = (uv - (sunUV + opticalAxis * 1.55)) * vec2(1.777, 1.0);
-            float g4 = LensDonut(gPos4, 0.08, 0.025);
-            ghostTotal += vec3(0.85, 0.35, 1.0) * g4 * 0.40;
-
-            // Ghost 5: Opposite corner glint at scale = 1.95
-            vec2 gPos5 = (uv - (sunUV + opticalAxis * 1.95)) * vec2(1.777, 1.0);
-            float g5 = HexBlade(gPos5, 0.045);
-            ghostTotal += vec3(0.40, 0.85, 1.0) * g5 * 0.60;
-
-            // Ghost 6: Retro-reflective star glint on sun side at scale = -0.35
-            vec2 gPos6 = (uv - (sunUV - opticalAxis * 0.35)) * vec2(1.777, 1.0);
-            float g6 = HexBlade(gPos6, 0.055);
-            ghostTotal += vec3(1.0, 0.85, 0.40) * g6 * 0.35;
-
-            lensFlareTotal = (streakFlare + starColor + (corona + haloRing) * u_SunColor + haloColor + ghostTotal * u_LensGhostIntensity)
-                             * totalVisibility * u_LensFlareIntensity;
+            // Blend with warm sun spectrum
+            vec3 sunTone = mix(u_SunColor, vec3(1.0, 0.92, 0.78), 0.45);
+            lensFlareTotal = (coreGlow + wideGlow + anamorphicStreak + rays) * sunTone * totalVisibility * (u_LensFlareIntensity * 0.50);
         }
     }
 

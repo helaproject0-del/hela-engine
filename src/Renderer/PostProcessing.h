@@ -54,12 +54,12 @@ struct PostProcessSettings {
     float Saturation = 1.05f;
     float Contrast = 1.05f;
 
-    // Cinematic Anamorphic Lens Flare & Sun Glare System
-    bool EnableLensFlare = true;
-    float LensFlareIntensity = 0.85f;
-    float AnamorphicStreakStrength = 0.90f;
-    float LensGhostIntensity = 0.75f;
-    float LensStarburstIntensity = 0.70f;
+    // Cinematic Optical Sun Glare & Camera Veiling Diffusion
+    bool EnableLensFlare = false; // Disabled by default for pure natural photorealism
+    float LensFlareIntensity = 0.65f;
+    float AnamorphicStreakStrength = 0.50f;
+    float LensGhostIntensity = 0.40f;
+    float LensStarburstIntensity = 0.45f;
 };
 
 struct BloomMip {
