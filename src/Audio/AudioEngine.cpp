@@ -26,13 +26,29 @@ struct AudioEngine::Impl {
     ma_audio_buffer windBuffer;
     ma_sound windSound;
 
-    std::vector<float> footstepStoneSamples;
-    ma_audio_buffer footstepStoneBuffer;
-    ma_sound footstepStoneSound;
+    std::vector<float> footstepCobbleSamples;
+    ma_audio_buffer footstepCobbleBuffer;
+    ma_sound footstepCobbleSound;
+
+    std::vector<float> footstepMarbleSamples;
+    ma_audio_buffer footstepMarbleBuffer;
+    ma_sound footstepMarbleSound;
+
+    std::vector<float> footstepWoodSamples;
+    ma_audio_buffer footstepWoodBuffer;
+    ma_sound footstepWoodSound;
 
     std::vector<float> footstepGrassSamples;
     ma_audio_buffer footstepGrassBuffer;
     ma_sound footstepGrassSound;
+
+    std::vector<float> footstepMetalSamples;
+    ma_audio_buffer footstepMetalBuffer;
+    ma_sound footstepMetalSound;
+
+    std::vector<float> landingThudSamples;
+    ma_audio_buffer landingThudBuffer;
+    ma_sound landingThudSound;
 
     // Interactive Gameplay SFX
     std::vector<float> igniteSamples;
@@ -177,26 +193,116 @@ static std::vector<float> SynthesizeWindLoop(size_t sampleRate, float durationSe
     return samples;
 }
 
-static std::vector<float> SynthesizeFootstep(size_t sampleRate, bool isStone) {
-    float duration = isStone ? 0.11f : 0.14f;
+static std::vector<float> SynthesizeFootstepCobblestone(size_t sampleRate) {
+    float duration = 0.12f;
     size_t totalSamples = static_cast<size_t>(sampleRate * duration);
     std::vector<float> samples(totalSamples, 0.0f);
-    std::mt19937 gen(777);
+    std::mt19937 gen(771);
     std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
-
     const float twoPi = 6.2831853f;
-    float thudFreq = isStone ? 115.0f : 85.0f;
 
     for (size_t i = 0; i < totalSamples; ++i) {
         float t = static_cast<float>(i) / static_cast<float>(sampleRate);
-        float env = std::exp(-t * (isStone ? 48.0f : 36.0f));
-
-        float thud = std::sin(twoPi * thudFreq * (1.0f - t * 4.0f) * t) * 0.70f;
-        float crispScuff = noiseDis(gen) * (isStone ? 0.35f : 0.55f);
-
-        samples[i] = (thud + crispScuff) * env * 0.85f;
+        float env = std::exp(-t * 46.0f);
+        float thud = std::sin(twoPi * 115.0f * (1.0f - t * 4.0f) * t) * 0.70f;
+        float crispGrit = noiseDis(gen) * 0.45f;
+        samples[i] = std::clamp((thud + crispGrit) * env * 0.85f, -1.0f, 1.0f);
     }
+    return samples;
+}
 
+static std::vector<float> SynthesizeFootstepMarble(size_t sampleRate) {
+    float duration = 0.13f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(772);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    const float twoPi = 6.2831853f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float env = std::exp(-t * 52.0f);
+        float click = (t < 0.005f) ? (noiseDis(gen) * 0.90f) : 0.0f;
+        float solidThump = std::sin(twoPi * 145.0f * (1.0f - t * 3.5f) * t) * 0.65f;
+        float stoneChirp = std::sin(twoPi * 1180.0f * t) * std::exp(-t * 90.0f) * 0.28f;
+        samples[i] = std::clamp((solidThump + click + stoneChirp) * env * 0.90f, -1.0f, 1.0f);
+    }
+    return samples;
+}
+
+static std::vector<float> SynthesizeFootstepWood(size_t sampleRate) {
+    float duration = 0.15f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(773);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    const float twoPi = 6.2831853f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float env = std::exp(-t * 32.0f);
+        float wood1 = std::sin(twoPi * 175.0f * (1.0f - t * 2.0f) * t) * 0.65f;
+        float wood2 = std::sin(twoPi * 360.0f * t) * 0.28f;
+        float scuff = noiseDis(gen) * 0.25f;
+        samples[i] = std::clamp((wood1 + wood2 + scuff) * env * 0.92f, -1.0f, 1.0f);
+    }
+    return samples;
+}
+
+static std::vector<float> SynthesizeFootstepGrass(size_t sampleRate) {
+    float duration = 0.14f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(774);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    const float twoPi = 6.2831853f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float env = std::exp(-t * 35.0f);
+        float softThud = std::sin(twoPi * 75.0f * t) * 0.40f;
+        float rustle = noiseDis(gen) * 0.60f;
+        samples[i] = std::clamp((softThud + rustle) * env * 0.82f, -1.0f, 1.0f);
+    }
+    return samples;
+}
+
+static std::vector<float> SynthesizeFootstepMetal(size_t sampleRate) {
+    float duration = 0.17f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(775);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    const float twoPi = 6.2831853f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float env = std::exp(-t * 26.0f);
+        float ironThud = std::sin(twoPi * 220.0f * t) * 0.50f;
+        float ping1 = std::sin(twoPi * 920.0f * t) * 0.30f * std::exp(-t * 35.0f);
+        float ping2 = std::sin(twoPi * 1840.0f * t) * 0.20f * std::exp(-t * 45.0f);
+        float clank = (t < 0.008f) ? (noiseDis(gen) * 0.70f) : 0.0f;
+        samples[i] = std::clamp((ironThud + ping1 + ping2 + clank) * env * 0.88f, -1.0f, 1.0f);
+    }
+    return samples;
+}
+
+static std::vector<float> SynthesizeLandingThud(size_t sampleRate) {
+    float duration = 0.32f;
+    size_t totalSamples = static_cast<size_t>(sampleRate * duration);
+    std::vector<float> samples(totalSamples, 0.0f);
+    std::mt19937 gen(776);
+    std::uniform_real_distribution<float> noiseDis(-1.0f, 1.0f);
+    const float twoPi = 6.2831853f;
+
+    for (size_t i = 0; i < totalSamples; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(sampleRate);
+        float env = std::exp(-t * 14.0f);
+        float freq = 32.0f + 33.0f * std::exp(-t * 18.0f);
+        float subThud = std::sin(twoPi * freq * t) * 0.85f;
+        float floorImpact = noiseDis(gen) * std::exp(-t * 40.0f) * 0.55f;
+        samples[i] = std::clamp((subThud + floorImpact) * env * 0.98f, -1.0f, 1.0f);
+    }
     return samples;
 }
 
@@ -455,8 +561,12 @@ bool AudioEngine::Initialize() {
     m_Impl->fireSamples = SynthesizeFireLoop(sampleRate, 3.5f);
     m_Impl->relicSamples = SynthesizeRelicHum(sampleRate, 3.0f);
     m_Impl->windSamples = SynthesizeWindLoop(sampleRate, 4.0f);
-    m_Impl->footstepStoneSamples = SynthesizeFootstep(sampleRate, true);
-    m_Impl->footstepGrassSamples = SynthesizeFootstep(sampleRate, false);
+    m_Impl->footstepCobbleSamples = SynthesizeFootstepCobblestone(sampleRate);
+    m_Impl->footstepMarbleSamples = SynthesizeFootstepMarble(sampleRate);
+    m_Impl->footstepWoodSamples   = SynthesizeFootstepWood(sampleRate);
+    m_Impl->footstepGrassSamples  = SynthesizeFootstepGrass(sampleRate);
+    m_Impl->footstepMetalSamples  = SynthesizeFootstepMetal(sampleRate);
+    m_Impl->landingThudSamples    = SynthesizeLandingThud(sampleRate);
     m_Impl->igniteSamples = SynthesizeIgniteWhoosh(sampleRate);
     m_Impl->extinguishSamples = SynthesizeExtinguishHiss(sampleRate);
     m_Impl->relicChimeSamples = SynthesizeRelicChime(sampleRate);
@@ -525,9 +635,30 @@ bool AudioEngine::Initialize() {
     ma_sound_set_volume(&m_Impl->windSound, m_AmbianceVolume * 0.65f);
     ma_sound_start(&m_Impl->windSound);
 
-    // 5. Initialize Player Footsteps (Stone & Grass)
-    initBuffer(m_Impl->footstepStoneSamples, m_Impl->footstepStoneBuffer, m_Impl->footstepStoneSound, false, false);
-    initBuffer(m_Impl->footstepGrassSamples, m_Impl->footstepGrassBuffer, m_Impl->footstepGrassSound, false, false);
+    // 5. Initialize 3D Spatial Footsteps & Landings
+    initBuffer(m_Impl->footstepCobbleSamples, m_Impl->footstepCobbleBuffer, m_Impl->footstepCobbleSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->footstepCobbleSound, 0.8f);
+    ma_sound_set_max_distance(&m_Impl->footstepCobbleSound, 22.0f);
+
+    initBuffer(m_Impl->footstepMarbleSamples, m_Impl->footstepMarbleBuffer, m_Impl->footstepMarbleSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->footstepMarbleSound, 0.8f);
+    ma_sound_set_max_distance(&m_Impl->footstepMarbleSound, 22.0f);
+
+    initBuffer(m_Impl->footstepWoodSamples, m_Impl->footstepWoodBuffer, m_Impl->footstepWoodSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->footstepWoodSound, 0.8f);
+    ma_sound_set_max_distance(&m_Impl->footstepWoodSound, 22.0f);
+
+    initBuffer(m_Impl->footstepGrassSamples, m_Impl->footstepGrassBuffer, m_Impl->footstepGrassSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->footstepGrassSound, 0.8f);
+    ma_sound_set_max_distance(&m_Impl->footstepGrassSound, 22.0f);
+
+    initBuffer(m_Impl->footstepMetalSamples, m_Impl->footstepMetalBuffer, m_Impl->footstepMetalSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->footstepMetalSound, 0.8f);
+    ma_sound_set_max_distance(&m_Impl->footstepMetalSound, 22.0f);
+
+    initBuffer(m_Impl->landingThudSamples, m_Impl->landingThudBuffer, m_Impl->landingThudSound, true, false);
+    ma_sound_set_min_distance(&m_Impl->landingThudSound, 1.2f);
+    ma_sound_set_max_distance(&m_Impl->landingThudSound, 25.0f);
 
     // 6. Initialize Gameplay Interaction Sound FX
     initBuffer(m_Impl->igniteSamples, m_Impl->igniteBuffer, m_Impl->igniteSound, true, false);
@@ -598,40 +729,62 @@ void AudioEngine::Update(const Camera3D& camera, float deltaTime, float timeOfDa
 
     ma_sound_set_pitch(&m_Impl->windSound, windPitch);
     ma_sound_set_volume(&m_Impl->windSound, m_Muted ? 0.0f : windVol * m_MasterVolume);
+}
 
-    // 3. Cadence-based Footstep Audio Trigger
-    if (camera.IsGrounded() && camera.IsMoving()) {
-        m_StepTimer += deltaTime;
-        float cadence = camera.IsSprinting() ? 0.33f : 0.50f;
+void AudioEngine::PlayFootstep(const Vec3& pos, SurfaceMaterial material, bool isSprinting, bool isLeftFoot) {
+    if (!m_Impl->initialized) return;
 
-        if (m_StepTimer >= cadence) {
-            m_StepTimer = 0.0f;
+    ma_sound* targetSound = nullptr;
+    switch (material) {
+        case SurfaceMaterial::Cobblestone: targetSound = &m_Impl->footstepCobbleSound; break;
+        case SurfaceMaterial::Marble:      targetSound = &m_Impl->footstepMarbleSound; break;
+        case SurfaceMaterial::Wood:        targetSound = &m_Impl->footstepWoodSound;   break;
+        case SurfaceMaterial::Grass:       targetSound = &m_Impl->footstepGrassSound;  break;
+        case SurfaceMaterial::Metal:       targetSound = &m_Impl->footstepMetalSound;  break;
+    }
+    if (!targetSound) return;
 
-            Vec3 playerPos = camera.GetPlayerPosition();
-            float distFromCenter = std::sqrt(playerPos.x * playerPos.x + playerPos.z * playerPos.z);
-            bool onStoneAltar = (std::abs(playerPos.x) < 4.8f && std::abs(playerPos.z) < 4.8f);
+    // Subtle pitch micro-variation + Left/Right foot pitch difference for natural human gait
+    std::uniform_real_distribution<float> microPitch(0.97f, 1.03f);
+    float footMod = isLeftFoot ? 0.96f : 1.04f;
+    float finalPitch = footMod * microPitch(m_Impl->rng);
 
-            // Subtle pitch variation for realistic step feel
-            std::uniform_real_distribution<float> pitchDis(0.92f, 1.08f);
-            float stepPitch = pitchDis(m_Impl->rng);
-            float stepVolume = m_SFXVolume * m_MasterVolume * (camera.IsSprinting() ? 0.85f : 0.60f);
+    float baseVolume = isSprinting ? 0.85f : 0.60f;
+    float finalVol = m_Muted ? 0.0f : baseVolume * m_SFXVolume * m_MasterVolume;
 
-            if (onStoneAltar || distFromCenter > 11.5f) {
-                // Stone Flagstone Step
-                ma_sound_seek_to_pcm_frame(&m_Impl->footstepStoneSound, 0);
-                ma_sound_set_pitch(&m_Impl->footstepStoneSound, stepPitch);
-                ma_sound_set_volume(&m_Impl->footstepStoneSound, m_Muted ? 0.0f : stepVolume);
-                ma_sound_start(&m_Impl->footstepStoneSound);
-            } else {
-                // Courtyard Grass / Vegetation Step
-                ma_sound_seek_to_pcm_frame(&m_Impl->footstepGrassSound, 0);
-                ma_sound_set_pitch(&m_Impl->footstepGrassSound, stepPitch);
-                ma_sound_set_volume(&m_Impl->footstepGrassSound, m_Muted ? 0.0f : stepVolume);
-                ma_sound_start(&m_Impl->footstepGrassSound);
-            }
-        }
-    } else {
-        m_StepTimer = 0.0f;
+    ma_sound_set_position(targetSound, pos.x, pos.y, pos.z);
+    ma_sound_seek_to_pcm_frame(targetSound, 0);
+    ma_sound_set_pitch(targetSound, finalPitch);
+    ma_sound_set_volume(targetSound, finalVol);
+    ma_sound_start(targetSound);
+}
+
+void AudioEngine::PlayLanding(const Vec3& pos, SurfaceMaterial material) {
+    if (!m_Impl->initialized) return;
+
+    float landVol = m_Muted ? 0.0f : 1.0f * m_SFXVolume * m_MasterVolume;
+
+    // 1. Heavy sub-bass landing thump
+    ma_sound_set_position(&m_Impl->landingThudSound, pos.x, pos.y, pos.z);
+    ma_sound_seek_to_pcm_frame(&m_Impl->landingThudSound, 0);
+    ma_sound_set_volume(&m_Impl->landingThudSound, landVol);
+    ma_sound_start(&m_Impl->landingThudSound);
+
+    // 2. Simultaneous surface impact resonance
+    ma_sound* surfaceSound = nullptr;
+    switch (material) {
+        case SurfaceMaterial::Cobblestone: surfaceSound = &m_Impl->footstepCobbleSound; break;
+        case SurfaceMaterial::Marble:      surfaceSound = &m_Impl->footstepMarbleSound; break;
+        case SurfaceMaterial::Wood:        surfaceSound = &m_Impl->footstepWoodSound;   break;
+        case SurfaceMaterial::Grass:       surfaceSound = &m_Impl->footstepGrassSound;  break;
+        case SurfaceMaterial::Metal:       surfaceSound = &m_Impl->footstepMetalSound;  break;
+    }
+    if (surfaceSound) {
+        ma_sound_set_position(surfaceSound, pos.x, pos.y, pos.z);
+        ma_sound_seek_to_pcm_frame(surfaceSound, 0);
+        ma_sound_set_pitch(surfaceSound, 0.90f);
+        ma_sound_set_volume(surfaceSound, landVol * 0.85f);
+        ma_sound_start(surfaceSound);
     }
 }
 

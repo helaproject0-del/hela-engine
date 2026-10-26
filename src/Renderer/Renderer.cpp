@@ -1243,7 +1243,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_Character) {
         float recoil = m_SpellSystem ? m_SpellSystem->GetRecoilIntensity() : 0.0f;
         SpellElement elem = m_SpellSystem ? m_SpellSystem->GetElement() : SpellElement::CyberArcane;
-        m_Character->Update(deltaTime, camera, recoil, elem);
+        m_Character->Update(deltaTime, camera, recoil, elem, audio, m_ParticleSystem.get());
         m_Character->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera);
     }
 

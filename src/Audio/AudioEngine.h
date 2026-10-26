@@ -34,6 +34,8 @@ public:
     void Shutdown();
 
     // Interactive Gameplay & Combat Spell Sound Triggers
+    void PlayFootstep(const Vec3& pos, SurfaceMaterial material, bool isSprinting, bool isLeftFoot = false);
+    void PlayLanding(const Vec3& pos, SurfaceMaterial material);
     void PlayBrazierIgnite(const Vec3& pos);
     void PlayBrazierExtinguish(const Vec3& pos);
     void PlayRelicCommune();

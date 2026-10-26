@@ -12,7 +12,8 @@ enum class ParticleType {
     DustMote,
     SpellTrail,
     SpellSpark,
-    Shockwave
+    Shockwave,
+    FootstepDust
 };
 
 struct Particle {
@@ -72,6 +73,7 @@ public:
     void SpawnImpactSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count = 35);
     void SpawnShockwaveRing(const Vec3& pos, const Vec3& normal, const Vec4& color);
     void TriggerBrazierEmberBlast(const Vec3& pos, int count = 40);
+    void SpawnFootstepPuff(const Vec3& pos, const Vec3& moveDir, bool isSprinting, SurfaceMaterial material = SurfaceMaterial::Cobblestone);
 };
 
 } // namespace Hela

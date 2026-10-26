@@ -16,6 +16,15 @@ enum class CameraMovement {
     Down
 };
 
+// Physical Surface Material Types for Procedural Audio & Particle Dust FX
+enum class SurfaceMaterial {
+    Cobblestone = 0,
+    Marble,
+    Wood,
+    Grass,
+    Metal
+};
+
 // 3D Axis-Aligned Bounding Box for Real-time Collision Detection
 struct AABB {
     Vec3 min;
@@ -164,6 +173,38 @@ private:
         m_SceneColliders.push_back({{ 5.2f, 3.8f, -5.5f}, { 5.5f, 4.8f,  5.5f}}); // East Inner
     }
 
+    [[nodiscard]] AABB GetPlayerAABB(const Vec3& pos) const noexcept {
+        return {
+            {pos.x - PLAYER_RADIUS, pos.y - EYE_HEIGHT, pos.z - PLAYER_RADIUS},
+            {pos.x + PLAYER_RADIUS, pos.y + 0.15f,      pos.z + PLAYER_RADIUS}
+        };
+    }
+
+    [[nodiscard]] bool CheckCollision(const Vec3& pos) const noexcept {
+        AABB playerBox = GetPlayerAABB(pos);
+        for (const auto& col : m_SceneColliders) {
+            if (playerBox.Intersects(col)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void UpdateCameraVectors() {
+        Vec3 front;
+        float radYaw = ToRadians(m_Yaw);
+        float radPitch = ToRadians(m_Pitch);
+
+        front.x = std::cos(radYaw) * std::cos(radPitch);
+        front.y = std::sin(radPitch);
+        front.z = std::sin(radYaw) * std::cos(radPitch);
+
+        m_Front = front.Normalized();
+        m_Right = Vec3::Cross(m_Front, m_WorldUp).Normalized();
+        m_Up = Vec3::Cross(m_Right, m_Front).Normalized();
+    }
+
+public:
     [[nodiscard]] float GetGroundElevation(float x, float z, float currentFeetY) const noexcept {
         float absX = std::abs(x);
         float absZ = std::abs(z);
@@ -200,38 +241,43 @@ private:
         return -0.5f;
     }
 
-    [[nodiscard]] AABB GetPlayerAABB(const Vec3& pos) const noexcept {
-        return {
-            {pos.x - PLAYER_RADIUS, pos.y - EYE_HEIGHT, pos.z - PLAYER_RADIUS},
-            {pos.x + PLAYER_RADIUS, pos.y + 0.15f,      pos.z + PLAYER_RADIUS}
-        };
-    }
+    [[nodiscard]] SurfaceMaterial GetSurfaceMaterial(float x, float z, float feetY) const noexcept {
+        float absX = std::abs(x);
+        float absZ = std::abs(z);
 
-    [[nodiscard]] bool CheckCollision(const Vec3& pos) const noexcept {
-        AABB playerBox = GetPlayerAABB(pos);
-        for (const auto& col : m_SceneColliders) {
-            if (playerBox.Intersects(col)) {
-                return true;
+        // 1. Walkable Upper Balcony Gallery -> Polished Marble
+        if (feetY >= 2.0f) {
+            bool inOuterBounds = (absX <= 8.8f && absZ <= 8.8f);
+            bool inInnerOpening= (absX < 5.3f && absZ < 5.3f);
+            if (inOuterBounds && !inInnerOpening) {
+                return SurfaceMaterial::Marble;
             }
         }
-        return false;
+
+        // 2. Twin Grand Ascending Staircases -> Polished Marble
+        if (absX >= 8.5f && absX <= 11.2f && z >= -4.5f && z <= 4.5f) {
+            return SurfaceMaterial::Marble;
+        }
+
+        // 3. Central Sacred Altar (3-Tier Stepped Dais) -> Carved Marble
+        if (absX <= 4.75f && absZ <= 4.75f) {
+            return SurfaceMaterial::Marble;
+        }
+
+        // 4. Wooden Sanctuary Benches
+        if ((absX <= 1.2f && (std::abs(z - 4.5f) <= 0.6f || std::abs(z + 4.5f) <= 0.6f)) ||
+            (absZ <= 1.2f && (std::abs(x - 4.5f) <= 0.6f || std::abs(x + 4.5f) <= 0.6f))) {
+            return SurfaceMaterial::Wood;
+        }
+
+        // 5. Perimeter Courtyard Garden Foliage Beds
+        if (absX >= 11.5f && absZ >= 11.5f) {
+            return SurfaceMaterial::Grass;
+        }
+
+        // 6. Default Courtyard Cobblestones
+        return SurfaceMaterial::Cobblestone;
     }
-
-    void UpdateCameraVectors() {
-        Vec3 front;
-        float radYaw = ToRadians(m_Yaw);
-        float radPitch = ToRadians(m_Pitch);
-
-        front.x = std::cos(radYaw) * std::cos(radPitch);
-        front.y = std::sin(radPitch);
-        front.z = std::sin(radYaw) * std::cos(radPitch);
-
-        m_Front = front.Normalized();
-        m_Right = Vec3::Cross(m_Front, m_WorldUp).Normalized();
-        m_Up = Vec3::Cross(m_Right, m_Front).Normalized();
-    }
-
-public:
     Camera3D(Vec3 position = {0.0f, 1.1f, 5.5f}, Vec3 up = {0.0f, 1.0f, 0.0f})
         : m_Position(position), m_WorldUp(up), m_Front({0.0f, 0.0f, -1.0f}) {
         UpdateCameraVectors();

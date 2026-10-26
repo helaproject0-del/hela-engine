@@ -317,6 +317,15 @@ void ParticleSystem::Update(float deltaTime, const bool braziersLit[4]) {
             p.Size += 7.0f * deltaTime;
             float alpha = lifeFrac * lifeFrac * 0.85f;
             p.Color = {p.BaseColor.x, p.BaseColor.y, p.BaseColor.z, alpha};
+        } else if (p.Type == ParticleType::FootstepDust) {
+            // Rising and expanding dust puff
+            p.Velocity.y -= 0.65f * deltaTime;
+            p.Velocity.x *= (1.0f - 2.8f * deltaTime);
+            p.Velocity.z *= (1.0f - 2.8f * deltaTime);
+            p.Position += p.Velocity * deltaTime;
+            p.Size += 0.09f * deltaTime;
+            float fade = std::sin(lifeFrac * 3.14159f);
+            p.Color = {p.BaseColor.x, p.BaseColor.y, p.BaseColor.z, p.BaseColor.w * fade};
         } else if (p.Type == ParticleType::FireEmber) {
             // Ejected Brazier Embers
             p.Velocity.y -= 3.5f * deltaTime;
@@ -399,6 +408,60 @@ void ParticleSystem::TriggerBrazierEmberBlast(const Vec3& pos, int count) {
         p.BaseColor = {1.0f, 0.5f, 0.1f, 1.0f};
         p.Size = RandomFloat(0.06f, 0.11f);
         p.MaxLife = RandomFloat(1.2f, 2.2f);
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
+    }
+}
+
+void ParticleSystem::SpawnFootstepPuff(const Vec3& pos, const Vec3& moveDir, bool isSprinting, SurfaceMaterial material) {
+    int count = isSprinting ? 9 : 5;
+    Vec4 baseCol;
+    float baseSize = isSprinting ? 0.08f : 0.05f;
+    float maxLife = isSprinting ? 0.42f : 0.32f;
+
+    switch (material) {
+        case SurfaceMaterial::Cobblestone:
+            baseCol = {0.72f, 0.68f, 0.62f, 0.55f}; // Pale stone grit motes
+            break;
+        case SurfaceMaterial::Marble:
+            baseCol = {0.92f, 0.94f, 0.98f, 0.45f}; // Fine white/silver mineral powder
+            break;
+        case SurfaceMaterial::Wood:
+            baseCol = {0.62f, 0.48f, 0.32f, 0.50f}; // Warm brown wood fiber motes
+            break;
+        case SurfaceMaterial::Grass:
+            baseCol = {0.45f, 0.55f, 0.28f, 0.60f}; // Organic green-brown earth debris
+            break;
+        case SurfaceMaterial::Metal:
+            baseCol = {1.0f, 0.85f, 0.4f, 0.85f};   // Tiny metallic sparks
+            break;
+    }
+
+    // Direction opposite to movement + slight outward radial scatter
+    Vec3 backDir = (moveDir.LengthSquared() > 0.001f) ? (moveDir.Normalized() * -1.0f) : Vec3(0, 0, 0);
+
+    for (int i = 0; i < count; ++i) {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+
+        p.Type = ParticleType::FootstepDust;
+        p.Position = {
+            pos.x + RandomFloat(-0.06f, 0.06f),
+            pos.y + 0.02f,
+            pos.z + RandomFloat(-0.06f, 0.06f)
+        };
+
+        float speed = isSprinting ? RandomFloat(0.8f, 1.8f) : RandomFloat(0.3f, 0.9f);
+        Vec3 kickDir = backDir * speed + Vec3(RandomFloat(-0.35f, 0.35f), RandomFloat(0.2f, 0.7f), RandomFloat(-0.35f, 0.35f));
+        if (material == SurfaceMaterial::Metal) {
+            kickDir.y += 0.8f; // sparks bounce higher
+        }
+
+        p.Velocity = kickDir;
+        p.Color = baseCol;
+        p.BaseColor = baseCol;
+        p.Size = RandomFloat(baseSize * 0.8f, baseSize * 1.3f);
+        p.MaxLife = RandomFloat(maxLife * 0.8f, maxLife * 1.2f);
         p.Life = p.MaxLife;
         p.Seed = RandomFloat(0.0f, 100.0f);
     }

@@ -10,6 +10,9 @@
 
 namespace Hela {
 
+class AudioEngine;
+class ParticleSystem;
+
 enum class HeroAnimState {
     Idle,
     Walk,
@@ -88,11 +91,13 @@ private:
 
     // Animation Timers & State Blending Weights
     float m_StrideTimer = 0.0f;
+    float m_LastStridePhase = 0.0f;
     float m_IdleTimer = 0.0f;
     float m_WalkWeight = 0.0f;
     float m_SprintWeight = 0.0f;
     float m_JumpWeight = 0.0f;
     float m_CastWeight = 0.0f;
+    bool m_WasGrounded = true;
 
     // Procedural Foot IK Elevation & Damping
     float m_LeftFootTargetY = -0.45f;
@@ -155,7 +160,9 @@ public:
     CharacterModel& operator=(const CharacterModel&) = delete;
 
     bool Initialize();
-    void Update(float deltaTime, const Camera3D& camera, float spellRecoil = 0.0f, SpellElement activeElement = SpellElement::CyberArcane);
+    void Update(float deltaTime, const Camera3D& camera, float spellRecoil = 0.0f,
+                SpellElement activeElement = SpellElement::CyberArcane,
+                AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
     void Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                 int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera);
 

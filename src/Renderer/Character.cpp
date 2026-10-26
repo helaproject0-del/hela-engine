@@ -1,4 +1,6 @@
 #include "Character.h"
+#include "../Audio/AudioEngine.h"
+#include "ParticleSystem.h"
 #include <vector>
 #include <cmath>
 #include <algorithm>
@@ -619,7 +621,8 @@ MoCapPose CharacterModel::SampleMoCapCast(float recoil, const Camera3D& camera) 
 // =============================================================================
 // Update Loop & MoCap State Machine Blending
 // =============================================================================
-void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spellRecoil, SpellElement activeElement) {
+void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spellRecoil, SpellElement activeElement,
+                           AudioEngine* audio, ParticleSystem* particles) {
     m_ActiveElement = activeElement;
     m_CastRecoil = spellRecoil;
 
@@ -669,13 +672,63 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     locPose = MoCapPose::Slerp(locPose, jumpPose, m_JumpWeight);
     m_CurrentPose = MoCapPose::Slerp(locPose, castPose, m_CastWeight);
 
-    // Procedural Foot IK Raycasts for Ground Adaptation
-    if (m_EnableFootIK) {
-        Vec3 playerBase = camera.GetPlayerPosition();
-        float yawRad = ToRadians(-camera.GetYaw() - 90.0f);
-        Vec3 right = {std::cos(yawRad), 0.0f, -std::sin(yawRad)};
-        Vec3 forward = {std::sin(yawRad), 0.0f, std::cos(yawRad)};
+    Vec3 playerBase = camera.GetPlayerPosition();
+    float yawRad = ToRadians(-camera.GetYaw() - 90.0f);
+    Vec3 right = {std::cos(yawRad), 0.0f, -std::sin(yawRad)};
+    Vec3 forward = {std::sin(yawRad), 0.0f, std::cos(yawRad)};
 
+    // 1. Landing Impact Detection (Transition from Airborne to Grounded)
+    if (!m_WasGrounded && isGrounded) {
+        SurfaceMaterial landMat = camera.GetSurfaceMaterial(playerBase.x, playerBase.z, playerBase.y);
+        if (audio) {
+            audio->PlayLanding(playerBase, landMat);
+        }
+        if (particles) {
+            particles->SpawnShockwaveRing(playerBase, Vec3(0, 1, 0), Vec4(0.85f, 0.88f, 0.95f, 0.60f));
+            particles->SpawnFootstepPuff(playerBase, Vec3(0, 0, 0), true, landMat);
+        }
+    }
+
+    // 2. Biomechanical Heel-Strike Triggers Synchronized with MoCap Gait Cycle
+    if (isMoving && isGrounded) {
+        const float twoPi = 2.0f * PI;
+        // Right foot heel-strike phase occurs at phi = 0.5 * PI
+        int prevCycleR = static_cast<int>(std::floor((m_LastStridePhase - 0.5f * PI) / twoPi));
+        int currCycleR = static_cast<int>(std::floor((m_StrideTimer - 0.5f * PI) / twoPi));
+
+        // Left foot heel-strike phase occurs at phi = 1.5 * PI
+        int prevCycleL = static_cast<int>(std::floor((m_LastStridePhase - 1.5f * PI) / twoPi));
+        int currCycleL = static_cast<int>(std::floor((m_StrideTimer - 1.5f * PI) / twoPi));
+
+        float strideReach = std::lerp(0.32f, 0.54f, m_SprintWeight);
+
+        if (currCycleR > prevCycleR) {
+            Vec3 posR = playerBase + right * 0.16f + forward * strideReach;
+            posR.y = camera.GetGroundElevation(posR.x, posR.z, playerBase.y);
+            SurfaceMaterial matR = camera.GetSurfaceMaterial(posR.x, posR.z, posR.y);
+            if (audio) {
+                audio->PlayFootstep(posR, matR, isSprinting, false);
+            }
+            if (particles) {
+                particles->SpawnFootstepPuff(posR, forward, isSprinting, matR);
+            }
+        }
+
+        if (currCycleL > prevCycleL) {
+            Vec3 posL = playerBase - right * 0.16f + forward * strideReach;
+            posL.y = camera.GetGroundElevation(posL.x, posL.z, playerBase.y);
+            SurfaceMaterial matL = camera.GetSurfaceMaterial(posL.x, posL.z, posL.y);
+            if (audio) {
+                audio->PlayFootstep(posL, matL, isSprinting, true);
+            }
+            if (particles) {
+                particles->SpawnFootstepPuff(posL, forward, isSprinting, matL);
+            }
+        }
+    }
+
+    // Procedural Foot IK Raycasts for Ground Adaptation (Multi-Level Balconies, Stairs & Altar)
+    if (m_EnableFootIK) {
         float strideLen = std::lerp(0.32f, 0.54f, m_SprintWeight) * m_WalkWeight;
         float zNominalL = std::sin(m_StrideTimer) * strideLen;
         float zNominalR = -std::sin(m_StrideTimer) * strideLen;
@@ -683,8 +736,8 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
         Vec3 posL = playerBase - right * 0.16f + forward * zNominalL;
         Vec3 posR = playerBase + right * 0.16f + forward * zNominalR;
 
-        float groundL = GetGroundElevation(posL.x, posL.z);
-        float groundR = GetGroundElevation(posR.x, posR.z);
+        float groundL = camera.GetGroundElevation(posL.x, posL.z, playerBase.y);
+        float groundR = camera.GetGroundElevation(posR.x, posR.z, playerBase.y);
 
         float targetOffsetL = groundL - playerBase.y;
         float targetOffsetR = groundR - playerBase.y;
@@ -703,6 +756,9 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
 
     m_CapeMidAngle += (baseCapeAngle + windRipple - m_CapeMidAngle) * std::min(deltaTime * 12.0f, 1.0f);
     m_CapeLowAngle += (m_CapeMidAngle * 1.35f + windRipple * 1.4f - m_CapeLowAngle) * std::min(deltaTime * 9.0f, 1.0f);
+
+    m_LastStridePhase = m_StrideTimer;
+    m_WasGrounded = isGrounded;
 }
 
 // =============================================================================
