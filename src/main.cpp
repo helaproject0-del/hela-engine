@@ -154,6 +154,12 @@ namespace Hela {
             Logger::Log(LogLevel::Success, "RHI Pipeline Active: " + std::string(Hela::RHI::GraphicsAPIToString(Hela::RHI::RHIManager::Get().GetActiveAPI())));
             Logger::Log(LogLevel::Success, "GPU Detected: " + rhiCaps.DeviceName + " (" + std::to_string(rhiCaps.DedicatedVideoMemory / (1024*1024)) + " MB Dedicated VRAM)");
 
+            glfwSetFramebufferSizeCallback(m_Window, [](GLFWwindow*, int width, int height) {
+                if (width > 0 && height > 0) {
+                    Hela::RHI::RHIManager::Get().Resize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+                }
+            });
+
             Logger::Log(LogLevel::Success, "OpenGL Context initialized successfully!");
             Logger::Log(LogLevel::Success, "Window created: '" + m_Title + "' (" + std::to_string(m_Width) + "x" + std::to_string(m_Height) + ")");
             Logger::Log(LogLevel::Info, "Player Physics Active: Walk [W, A, S, D], Sprint [Shift], Jump [Space], Look [Mouse].");
@@ -607,30 +613,46 @@ namespace Hela {
                 float vpW = m_Editor ? m_Editor->GetViewportWidth(static_cast<float>(w)) : static_cast<float>(w);
                 float vpH = m_Editor ? m_Editor->GetViewportHeight(static_cast<float>(h)) : static_cast<float>(h);
 
-                // Draw the full 3D interactive world, shadows, atmospheric sky & combat spell VFX directly inside Viewport
-                m_Renderer->DrawScene(g_Camera, dt, w, h, m_Audio.get(), vpX, vpY, vpW, vpH);
+                bool isD3D12 = (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12 &&
+                                Hela::RHI::RHIManager::Get().GetDevice() &&
+                                Hela::RHI::RHIManager::Get().GetDevice()->IsInitialized());
 
-                // Draw Unreal-Style Dark Theme Engine Editor Overlay & Gameplay HUD
-                if (m_Editor) {
-                    m_Editor->BeginFrame();
-                    m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get(), m_Scene.get());
-                    m_Editor->EndFrame();
-
-                    // Synchronize mouse cursor capture with scene state & editor visibility
+                if (isD3D12) {
+                    // Direct3D 12 Native Explicit Low-Overhead Render Pass
+                    Hela::RHI::RHIManager::Get().BeginFrame();
                     if (m_Scene) {
-                        if (m_Scene->IsPlaying() && !g_CursorCaptured) {
-                            g_CursorCaptured = true;
-                            glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                            g_FirstMouse = true;
-                        } else if (!m_Scene->IsPlaying() && g_CursorCaptured && !g_RightMouseDown) {
-                            g_CursorCaptured = false;
-                            glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                            g_FirstMouse = true;
-                        }
+                        Hela::RHI::RHIManager::Get().RenderScene(m_Scene.get(), &g_Camera, dt);
                     }
+                    if (m_Editor) {
+                        m_Editor->BeginFrame();
+                        m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get(), m_Scene.get());
+                        m_Editor->EndFrame();
+                        Hela::RHI::RHIManager::Get().RenderUI();
+                    }
+                    Hela::RHI::RHIManager::Get().EndFrame();
+                } else {
+                    // OpenGL Compatible Fallback Pass
+                    m_Renderer->DrawScene(g_Camera, dt, w, h, m_Audio.get(), vpX, vpY, vpW, vpH);
+                    if (m_Editor) {
+                        m_Editor->BeginFrame();
+                        m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get(), m_Scene.get());
+                        m_Editor->EndFrame();
+                    }
+                    m_Window->SwapBuffers();
                 }
 
-                m_Window->SwapBuffers();
+                // Synchronize mouse cursor capture with scene state & editor visibility
+                if (m_Editor && m_Scene) {
+                    if (m_Scene->IsPlaying() && !g_CursorCaptured) {
+                        g_CursorCaptured = true;
+                        glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                        g_FirstMouse = true;
+                    } else if (!m_Scene->IsPlaying() && g_CursorCaptured && !g_RightMouseDown) {
+                        g_CursorCaptured = false;
+                        glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                        g_FirstMouse = true;
+                    }
+                }
 
                 // Live dynamic window title update
                 titleUpdateTimer += deltaTime;
@@ -657,6 +679,7 @@ namespace Hela {
                 m_Editor->Shutdown();
                 m_Editor.reset();
             }
+            Hela::RHI::RHIManager::Get().Shutdown();
             m_Renderer.reset();
             m_Window.reset();
             m_FrameArena.Reset();

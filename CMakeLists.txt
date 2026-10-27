@@ -57,6 +57,7 @@ add_executable(HelaEngine
     src/Vendor/imgui/imgui_widgets.cpp
     src/Vendor/imgui/backends/imgui_impl_glfw.cpp
     src/Vendor/imgui/backends/imgui_impl_opengl3.cpp
+    src/Vendor/imgui/backends/imgui_impl_dx12.cpp
     src/Vendor/ufbx.c
 )
 

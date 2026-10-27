@@ -15,6 +15,8 @@ public:
     virtual void BeginFrame() = 0;
     virtual void EndFrame() = 0;
     virtual void Resize(uint32_t width, uint32_t height) = 0;
+    virtual void RenderScene(const void* scene, const void* camera, float deltaTime) = 0;
+    virtual void RenderUI() {}
 
     [[nodiscard]] virtual GraphicsAPI GetAPI() const noexcept = 0;
     [[nodiscard]] virtual const RHIDeviceCaps& GetCaps() const noexcept = 0;

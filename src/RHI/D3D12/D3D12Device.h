@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RHI/RHIDevice.h"
+#include "../../Math/HelaMath.h"
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -11,9 +12,43 @@
 
 namespace Hela::RHI::D3D12 {
 
+struct D3D12MeshBuffer {
+    Microsoft::WRL::ComPtr<ID3D12Resource> VertexBuffer;
+    D3D12_VERTEX_BUFFER_VIEW VertexBufferView = {};
+    Microsoft::WRL::ComPtr<ID3D12Resource> IndexBuffer;
+    D3D12_INDEX_BUFFER_VIEW IndexBufferView = {};
+    uint32_t VertexCount = 0;
+    uint32_t IndexCount = 0;
+    uint32_t Stride = 0;
+};
+
+struct alignas(256) D3D12SceneConstants {
+    Mat4 ViewProj;
+    Vec3 CameraPos = {0.0f, 2.5f, 9.0f};
+    float Time = 0.0f;
+    Vec3 SunDir = {0.4f, 0.8f, 0.4f};
+    float SunIntensity = 3.5f;
+    Vec3 SunColor = {1.0f, 0.95f, 0.85f};
+    float Pad0 = 0.0f;
+    Vec3 AmbientColor = {0.18f, 0.22f, 0.32f};
+    float Pad1 = 0.0f;
+    uint8_t Padding[128]; // Pad to 256 bytes exactly
+};
+
+struct alignas(256) D3D12ObjectConstants {
+    Mat4 World;
+    Vec4 Albedo = {1.0f, 1.0f, 1.0f, 1.0f};
+    float Metallic = 0.0f;
+    float Roughness = 0.5f;
+    float Emissive = 0.0f;
+    float Pad0 = 0.0f;
+    uint8_t Padding[160]; // Pad to 256 bytes exactly
+};
+
 class D3D12Device final : public RHIDevice {
 public:
     static constexpr uint32_t FRAME_COUNT = 2; // Modern Double-Buffering Swapchain
+    static constexpr uint32_t MAX_D3D12_OBJECTS = 512;
 
     D3D12Device();
     ~D3D12Device() override;
@@ -24,6 +59,8 @@ public:
     void BeginFrame() override;
     void EndFrame() override;
     void Resize(uint32_t width, uint32_t height) override;
+    void RenderScene(const void* scene, const void* camera, float deltaTime) override;
+    void RenderUI() override;
 
     [[nodiscard]] GraphicsAPI GetAPI() const noexcept override { return GraphicsAPI::DirectX12; }
     [[nodiscard]] const RHIDeviceCaps& GetCaps() const noexcept override { return m_Caps; }
@@ -33,12 +70,19 @@ public:
     [[nodiscard]] ID3D12GraphicsCommandList* GetCommandList() const noexcept { return m_CommandList.Get(); }
     [[nodiscard]] ID3D12CommandQueue* GetCommandQueue() const noexcept { return m_CommandQueue.Get(); }
     [[nodiscard]] IDXGISwapChain4* GetSwapChain() const noexcept { return m_SwapChain.Get(); }
+    [[nodiscard]] ID3D12DescriptorHeap* GetSrvHeap() const noexcept { return m_SrvHeap.Get(); }
+
+    D3D12MeshBuffer CreateMeshBuffer(const void* vertices, size_t vertSize, size_t stride, const uint32_t* indices = nullptr, uint32_t indexCount = 0);
 
 private:
     bool CreateDeviceAndQueue();
     bool CreateSwapChain(HWND hwnd, uint32_t width, uint32_t height);
     bool CreateDescriptorHeaps();
     bool CreateRenderTargets();
+    bool CreateDepthStencilBuffer(uint32_t width, uint32_t height);
+    bool CreateConstantBuffers();
+    bool CreateRootSignatureAndPipelines();
+    bool CreatePrimitiveMeshes();
     bool CreateCommandListAndSync();
     void WaitForPreviousFrame();
 
@@ -53,10 +97,36 @@ private:
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_CommandQueue;
     Microsoft::WRL::ComPtr<IDXGISwapChain4> m_SwapChain;
 
+    // Render Targets (RTV)
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_RtvHeap;
     uint32_t m_RtvDescriptorSize = 0;
     Microsoft::WRL::ComPtr<ID3D12Resource> m_RenderTargets[FRAME_COUNT];
 
+    // Depth Stencil (DSV)
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_DsvHeap;
+    uint32_t m_DsvDescriptorSize = 0;
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_DepthStencilBuffer;
+
+    // Shader Resources (SRV) for ImGui & Textures
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_SrvHeap;
+    uint32_t m_SrvDescriptorSize = 0;
+
+    // Root Signature & Pipeline State Object
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_RootSignature;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_PbrPSO;
+
+    // Dynamic Constant Buffers (Upload Heap)
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_SceneConstantBuffer[FRAME_COUNT];
+    void* m_SceneConstantBufferMapped[FRAME_COUNT] = { nullptr, nullptr };
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_ObjectConstantBuffer[FRAME_COUNT];
+    void* m_ObjectConstantBufferMapped[FRAME_COUNT] = { nullptr, nullptr };
+
+    // Standard 3D Primitive Meshes
+    D3D12MeshBuffer m_CubeMesh;
+    D3D12MeshBuffer m_FloorMesh;
+
+    // Command Allocation & Recording
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_CommandAllocators[FRAME_COUNT];
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_CommandList;
 

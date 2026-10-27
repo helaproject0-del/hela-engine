@@ -4,9 +4,11 @@
 #include "../Scene/SceneSerializer.h"
 #include "../Renderer/Model.h"
 #include "../RHI/RHIManager.h"
+#include "../RHI/D3D12/D3D12Device.h"
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_opengl3.h>
+#include <backends/imgui_impl_dx12.h>
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <iomanip>
@@ -194,9 +196,29 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         return false;
     }
 
-    if (!ImGui_ImplOpenGL3_Init("#version 330")) {
-        std::cerr << "[HELA ERROR] Failed to initialize ImGui OpenGL3 backend!" << std::endl;
-        return false;
+    auto* rhiDev = Hela::RHI::RHIManager::Get().GetDevice();
+    if (rhiDev && rhiDev->GetAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+        auto* d3d12Dev = static_cast<Hela::RHI::D3D12::D3D12Device*>(rhiDev);
+        auto* d3d12 = d3d12Dev->GetD3D12Device();
+        auto* srvHeap = d3d12Dev->GetSrvHeap();
+        if (d3d12 && srvHeap) {
+            D3D12_CPU_DESCRIPTOR_HANDLE fontSrvCpu = srvHeap->GetCPUDescriptorHandleForHeapStart();
+            D3D12_GPU_DESCRIPTOR_HANDLE fontSrvGpu = srvHeap->GetGPUDescriptorHandleForHeapStart();
+            ImGui_ImplDX12_Init(
+                d3d12,
+                Hela::RHI::D3D12::D3D12Device::FRAME_COUNT,
+                DXGI_FORMAT_R8G8B8A8_UNORM,
+                srvHeap,
+                fontSrvCpu,
+                fontSrvGpu
+            );
+            std::cout << "[EditorLayer] ImGui DirectX 12 native backend initialized successfully!" << std::endl;
+        }
+    } else {
+        if (!ImGui_ImplOpenGL3_Init("#version 330")) {
+            std::cerr << "[HELA ERROR] Failed to initialize ImGui OpenGL3 backend!" << std::endl;
+            return false;
+        }
     }
 
     // Populate initial One UI Engine boot log entries
@@ -374,7 +396,11 @@ void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
 }
 
 void EditorLayer::BeginFrame() {
-    ImGui_ImplOpenGL3_NewFrame();
+    if (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+        ImGui_ImplDX12_NewFrame();
+    } else {
+        ImGui_ImplOpenGL3_NewFrame();
+    }
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 }
@@ -384,8 +410,11 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         // ---------------------------------------------------------------------
         // 1. HELA MONOCHROME BRANDING & LION LOGO
         // ---------------------------------------------------------------------
-        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0) {
+        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0 && Hela::RHI::RHIManager::Get().GetActiveAPI() != Hela::RHI::GraphicsAPI::DirectX12) {
             ImGui::Image((ImTextureID)(intptr_t)m_LogoTexture->GetRendererID(), ImVec2(20.0f, 20.0f));
+            ImGui::SameLine(0.0f, 6.0f);
+        } else if (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "🦁");
             ImGui::SameLine(0.0f, 6.0f);
         }
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.13f, 0.15f, 0.95f));
@@ -3397,7 +3426,7 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - 500.0f) * 0.5f, (io.DisplaySize.y - 410.0f) * 0.5f), ImGuiCond_FirstUseEver);
 
     if (ImGui::Begin("HELA Studio // Project & Level Manager", &m_ShowSceneDialog, ImGuiWindowFlags_NoCollapse)) {
-        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0) {
+        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0 && Hela::RHI::RHIManager::Get().GetActiveAPI() != Hela::RHI::GraphicsAPI::DirectX12) {
             float logoDim = 64.0f;
             ImGui::SetCursorPosX((ImGui::GetWindowWidth() - logoDim) * 0.5f);
             ImGui::Image((ImTextureID)(intptr_t)m_LogoTexture->GetRendererID(), ImVec2(logoDim, logoDim));
@@ -3794,7 +3823,7 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
         // HEADER BAR WITH LION LOGO
         // ---------------------------------------------------------------------
         float headerIconSz = 38.0f;
-        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0) {
+        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0 && Hela::RHI::RHIManager::Get().GetActiveAPI() != Hela::RHI::GraphicsAPI::DirectX12) {
             ImGui::Image((ImTextureID)(intptr_t)m_LogoTexture->GetRendererID(), ImVec2(headerIconSz, headerIconSz));
             ImGui::SameLine(0.0f, 10.0f);
         }
@@ -4301,11 +4330,17 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
 void EditorLayer::EndFrame() {
     ImGui::Render();
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    if (Hela::RHI::RHIManager::Get().GetActiveAPI() != Hela::RHI::GraphicsAPI::DirectX12) {
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    }
 }
 
 void EditorLayer::Shutdown() {
-    ImGui_ImplOpenGL3_Shutdown();
+    if (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+        ImGui_ImplDX12_Shutdown();
+    } else {
+        ImGui_ImplOpenGL3_Shutdown();
+    }
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
 }

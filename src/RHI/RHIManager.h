@@ -16,6 +16,12 @@ public:
     bool Initialize(GraphicsAPI api, void* windowHandle, uint32_t width, uint32_t height);
     void Shutdown();
 
+    void BeginFrame();
+    void EndFrame();
+    void Resize(uint32_t width, uint32_t height);
+    void RenderScene(const void* scene, const void* camera, float deltaTime);
+    void RenderUI();
+
     [[nodiscard]] RHIDevice* GetDevice() const noexcept { return m_ActiveDevice.get(); }
     [[nodiscard]] GraphicsAPI GetActiveAPI() const noexcept { return m_ActiveAPI; }
     [[nodiscard]] const RHIDeviceCaps& GetCaps() const noexcept;

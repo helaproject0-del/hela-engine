@@ -83,6 +83,26 @@ void RHIManager::Shutdown() {
     }
 }
 
+void RHIManager::BeginFrame() {
+    if (m_ActiveDevice) m_ActiveDevice->BeginFrame();
+}
+
+void RHIManager::EndFrame() {
+    if (m_ActiveDevice) m_ActiveDevice->EndFrame();
+}
+
+void RHIManager::Resize(uint32_t width, uint32_t height) {
+    if (m_ActiveDevice) m_ActiveDevice->Resize(width, height);
+}
+
+void RHIManager::RenderScene(const void* scene, const void* camera, float deltaTime) {
+    if (m_ActiveDevice) m_ActiveDevice->RenderScene(scene, camera, deltaTime);
+}
+
+void RHIManager::RenderUI() {
+    if (m_ActiveDevice) m_ActiveDevice->RenderUI();
+}
+
 const RHIDeviceCaps& RHIManager::GetCaps() const noexcept {
     if (m_ActiveDevice) {
         return m_ActiveDevice->GetCaps();
