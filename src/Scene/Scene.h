@@ -71,6 +71,9 @@ public:
     void CreateDefaultCourtyardScene();
     void CreateEmptySandboxScene();
     void CreateMonolithSanctuaryScene();
+    void CreateActionRPGTemplate();
+    void CreateArchVizShowcaseTemplate();
+    void CreateFirstPersonDungeonTemplate();
 
     [[nodiscard]] const std::string& GetCurrentScenePath() const noexcept { return m_CurrentScenePath; }
     void SetCurrentScenePath(const std::string& path) { m_CurrentScenePath = path; }

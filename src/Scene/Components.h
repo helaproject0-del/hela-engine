@@ -74,8 +74,8 @@ struct PointLightComponent {
     float FlickerSpeed = 8.0f;
 
     PointLightComponent() = default;
-    PointLightComponent(const Vec3& color, float intensity, float radius, bool flickers = false)
-        : Color(color), Intensity(intensity), Radius(radius), Flickers(flickers) {}
+    PointLightComponent(const Vec3& color, float intensity, float radius, bool flickers = false, float flickerSpeed = 8.0f)
+        : Color(color), Intensity(intensity), Radius(radius), Flickers(flickers), FlickerSpeed(flickerSpeed) {}
 };
 
 enum class InteractiveType {

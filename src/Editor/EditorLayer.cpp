@@ -3918,19 +3918,31 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
                 ImGui::PopID();
             };
 
-            // Project 1: Flagship Courtyard Benchmark
+            // Project 1: Flagship Action RPG Spartan Boss Arena
+            drawProjectCard("⚔️ Action RPG Spartan Arena",
+                            "assets/scenes/gemini_spartan_boss_arena.hela",
+                            "High-intensity Colosseum boss arena with Spartan Rogue Guardian, dodges, and arcane weapons.",
+                            "[ Games / Action RPG ] [ Boss Arena ] [ DirectX 12 ] [ 60+ FPS ]", 4);
+
+            // Project 2: Flagship Courtyard Benchmark
             drawProjectCard("🏛️ Sacred Sanctuary Benchmark",
                             "assets/scenes/courtyard_benchmark.hela",
                             "AAA ArchViz Courtyard Benchmark with PBR materials, PCSS shadows, and 4K skybox.",
                             "[ PBR Pipeline ] [ DirectX 12 ] [ 60+ FPS ] [ ArchViz ]", 4);
 
-            // Project 2: Monolith Sanctuary
+            // Project 3: Monolith Sanctuary
             drawProjectCard("🗿 Monolith Sanctuary",
                             "assets/scenes/monolith_sanctuary.hela",
                             "Atmospheric ancient stone monoliths with volumetric lighting and mystical fog.",
                             "[ Atmospheric ] [ High-Poly ] [ Cinematic ]", 6);
 
-            // Project 3: Empty Sandbox
+            // Project 4: First-Person Dungeon Crypt
+            drawProjectCard("🔦 First-Person Dungeon Crypt",
+                            "assets/scenes/dungeon_horror_template.hela",
+                            "Atmospheric claustrophobic dungeon with flickering torches and ruined labyrinth corridors.",
+                            "[ Games / Horror ] [ Flickering Torches ] [ Labyrinth ]", 5);
+
+            // Project 5: Empty Sandbox
             drawProjectCard("📦 Empty C++ Sandbox",
                             "assets/scenes/empty_sandbox.hela",
                             "Clean minimal sandbox with direction light and infinite 3D grid ready for building.",
@@ -3940,7 +3952,9 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             auto available = SceneSerializer::GetAvailableScenes("assets/scenes");
             for (const auto& scenePath : available) {
                 if (scenePath.find("courtyard_benchmark") != std::string::npos ||
+                    scenePath.find("gemini_spartan_boss_arena") != std::string::npos ||
                     scenePath.find("monolith_sanctuary") != std::string::npos ||
+                    scenePath.find("dungeon_horror_template") != std::string::npos ||
                     scenePath.find("empty_sandbox") != std::string::npos) {
                     continue; // Already displayed above
                 }
@@ -3955,83 +3969,132 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             ImGui::EndChild();
 
         } else if (m_ProjectManagerTab == 1) {
-            // TAB 1: NEW PROJECT & TEMPLATES
+            // TAB 1: UNREAL ENGINE 5 STYLE NEW PROJECT & TEMPLATES
             ImGui::TextColored(ImVec4(0.85f, 0.88f, 0.92f, 1.0f), "SELECT A PROJECT TEMPLATE");
-            ImGui::TextDisabled("Choose a foundation for your new real-time 3D simulation or game.");
+            ImGui::TextDisabled("Choose a production-grade template tailored for your next real-time 3D game, cinematic virtual production, or simulation.");
             ImGui::Spacing();
-
-            // 3 Template Cards side by side
-            float cardSpacing = 12.0f;
-            float totalW = ImGui::GetContentRegionAvail().x;
-            float tmplCardW = (totalW - cardSpacing * 2.0f) / 3.0f;
-            float tmplCardH = 140.0f;
 
             struct TemplateDef {
                 const char* title;
+                const char* category;
                 const char* desc;
-                const char* tag;
-            } templates[3] = {
-                { "🏛️ Action RPG Sanctuary", "Courtyard Benchmark with PBR materials, lighting, and courtyard ruins.", "[ Flagship PBR ]" },
-                { "🗿 Ancient Monolith World", "Atmospheric mystical stone monoliths with dynamic lighting & fog.", "[ Atmospheric ]" },
-                { "📦 Blank C++ Sandbox", "Ultra-clean blank slate with directional light and infinite 3D floor grid.", "[ Blank Slate ]" }
+                const char* techTags;
+                const char* cameraMode;
+                const char* lightingType;
+                const char* defaultName;
+                ImVec4 tagCol;
+            } templates[4] = {
+                {
+                    "⚔️ Third-Person Action RPG",
+                    "[ GAMES / ACTION RPG ]",
+                    "Over-the-shoulder 3rd-person camera, UE4 Mannequin locomotion, stamina & health HUD, dodge roll, and Rogue Guardian Spartan Boss arena.",
+                    "🎮 3rd-Person Camera • ⚔️ Boss AI • 🏃 Mannequin Locomotion • 🛡️ Dodge Roll",
+                    "3rd-Person Over-the-Shoulder Camera",
+                    "DirectX 12 PCF Cascaded Soft Shadows + Atmospheric Sky",
+                    "ActionRPG_Adventure",
+                    ImVec4(0.22f, 0.74f, 0.98f, 1.0f) // Electric Cyan
+                },
+                {
+                    "🎬 Cinematic ArchViz Showcase",
+                    "[ ARCHVIZ / VIRTUAL PRODUCTION ]",
+                    "Photorealistic Ancient Classical Greek Sanctuary with 32-segment smooth columns, Roman archways, ceremonial altars, dynamic procedural sky, and PolyHaven props.",
+                    "🏛️ High-Poly Architecture • ☀️ Rayleigh Atmosphere • 🌅 Cook-Torrance GGX • 🌿 PolyHaven Props",
+                    "Free Orbit & Cinematic Dolly Camera",
+                    "High-Fidelity AAA Cascades + Rayleigh & Mie Scattering",
+                    "ArchViz_Sanctuary",
+                    ImVec4(0.96f, 0.65f, 0.12f, 1.0f) // Gold Amber
+                },
+                {
+                    "🔦 First-Person Dungeon / Horror",
+                    "[ GAMES / SURVIVAL HORROR ]",
+                    "Atmospheric claustrophobic dungeon ruins, dynamic shadow-casting flickering torches, point lights, fog haze, and spooky ambient exploration.",
+                    "👀 1st-Person Perspective • 🔥 Dynamic Flickering Torches • 🏰 Ruined Labyrinth • 👻 Spooky Atmosphere",
+                    "1st-Person Immersive Eye Camera",
+                    "Point-Light Shadow Cast + Night Ambient Skybox",
+                    "DungeonHorror_Experience",
+                    ImVec4(0.68f, 0.35f, 0.98f, 1.0f) // Spooky Violet
+                },
+                {
+                    "📦 Blank C++ Sandbox",
+                    "[ CORE / CLEAN SLATE ]",
+                    "Ultra-clean minimalist blank slate with infinite ground plane, directional sun light, physics ready, for developers building custom worlds from scratch.",
+                    "⚡ Maximum 60+ FPS • 🧹 Zero Bloat • 🎯 Pristine Canvas • 🛠️ Fast Prototyping",
+                    "Standard Editor Viewport Camera",
+                    "Clean Sun Light + Infinite 3D Plane",
+                    "BlankSandbox_Project",
+                    ImVec4(0.18f, 0.85f, 0.52f, 1.0f) // Emerald Green
+                }
             };
 
-            for (int i = 0; i < 3; ++i) {
+            float cardSpacing = 12.0f;
+            float totalW = ImGui::GetContentRegionAvail().x;
+            float tmplCardW = (totalW - cardSpacing) / 2.0f;
+            float tmplCardH = 145.0f;
+
+            for (int i = 0; i < 4; ++i) {
                 bool isSelected = (m_SelectedTemplateIndex == i);
                 ImGui::PushID(i);
                 ImVec2 cursor = ImGui::GetCursorScreenPos();
                 ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-                ImU32 bgCol = isSelected ? IM_COL32(28, 32, 40, 255) : IM_COL32(18, 20, 24, 255);
-                ImU32 borderCol = isSelected ? IM_COL32(245, 247, 250, 255) : IM_COL32(40, 44, 52, 255);
-                float borderThick = isSelected ? 2.0f : 1.0f;
+                ImU32 bgCol = isSelected ? IM_COL32(28, 34, 46, 255) : IM_COL32(18, 20, 24, 255);
+                ImU32 borderCol = isSelected ? IM_COL32(60, 160, 255, 255) : IM_COL32(40, 44, 52, 255);
+                float borderThick = isSelected ? 2.5f : 1.0f;
 
                 drawList->AddRectFilled(cursor, ImVec2(cursor.x + tmplCardW, cursor.y + tmplCardH), bgCol, 6.0f);
                 drawList->AddRect(cursor, ImVec2(cursor.x + tmplCardW, cursor.y + tmplCardH), borderCol, 6.0f, 0, borderThick);
 
                 ImGui::BeginChild(("TmplCard_" + std::to_string(i)).c_str(), ImVec2(tmplCardW, tmplCardH), false, ImGuiWindowFlags_NoScrollbar);
-                ImGui::SetCursorPos(ImVec2(10.0f, 10.0f));
-                ImGui::TextColored(isSelected ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.85f, 0.88f, 0.92f, 1.0f),
+                ImGui::SetCursorPos(ImVec2(12.0f, 10.0f));
+                ImGui::TextColored(templates[i].tagCol, "%s", templates[i].category);
+
+                ImGui::SetCursorPos(ImVec2(12.0f, 28.0f));
+                ImGui::TextColored(isSelected ? ImVec4(1.0f, 1.0f, 1.0f, 1.0f) : ImVec4(0.90f, 0.92f, 0.96f, 1.0f),
                                    "%s", templates[i].title);
-                ImGui::Spacing();
-                ImGui::PushTextWrapPos(tmplCardW - 14.0f);
-                ImGui::TextColored(ImVec4(0.60f, 0.63f, 0.68f, 1.0f), "%s", templates[i].desc);
+
+                ImGui::SetCursorPos(ImVec2(12.0f, 50.0f));
+                ImGui::PushTextWrapPos(tmplCardW - 16.0f);
+                ImGui::TextColored(ImVec4(0.64f, 0.68f, 0.74f, 1.0f), "%s", templates[i].desc);
                 ImGui::PopTextWrapPos();
 
-                ImGui::SetCursorPos(ImVec2(10.0f, tmplCardH - 26.0f));
-                ImGui::TextColored(ImVec4(0.35f, 0.75f, 0.95f, 1.0f), "%s", templates[i].tag);
+                ImGui::SetCursorPos(ImVec2(12.0f, tmplCardH - 24.0f));
+                ImGui::TextColored(ImVec4(0.40f, 0.44f, 0.50f, 1.0f), "%s", templates[i].techTags);
 
                 ImGui::EndChild();
 
                 if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
                     m_SelectedTemplateIndex = i;
+                    strncpy(m_NewProjectNameBuf, templates[i].defaultName, sizeof(m_NewProjectNameBuf) - 1);
                 }
 
                 ImGui::PopID();
-                if (i < 2) ImGui::SameLine(0.0f, cardSpacing);
+                if (i % 2 == 0) {
+                    ImGui::SameLine(0.0f, cardSpacing);
+                } else {
+                    ImGui::Spacing();
+                }
             }
 
-            ImGui::Spacing();
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
 
-            // Project Configuration Inputs
-            ImGui::TextColored(ImVec4(0.85f, 0.88f, 0.92f, 1.0f), "PROJECT CONFIGURATION");
+            // Project Configuration Inputs & Target Specs
+            ImGui::TextColored(ImVec4(0.85f, 0.88f, 0.92f, 1.0f), "PROJECT CONFIGURATION & TARGET SPECIFICATIONS");
             ImGui::Spacing();
 
+            ImGui::Columns(2, "ProjConfigCols", false);
+            ImGui::SetColumnWidth(0, totalW * 0.54f);
+
+            // Left Column: Name & Location
             ImGui::Text("Project Name:");
-            ImGui::SetNextItemWidth(380.0f);
+            ImGui::SetNextItemWidth(360.0f);
             ImGui::InputText("##ProjName", m_NewProjectNameBuf, sizeof(m_NewProjectNameBuf));
 
             ImGui::Spacing();
             ImGui::Text("Project Location:");
-            ImGui::SetNextItemWidth(500.0f);
+            ImGui::SetNextItemWidth(450.0f);
             ImGui::InputText("##ProjPath", m_NewProjectPathBuf, sizeof(m_NewProjectPathBuf));
-
-            ImGui::Spacing();
-            ImGui::TextDisabled("Render Hardware Interface: DirectX 12 (D3D12) / Vulkan Hardware Accelerated");
-            ImGui::TextDisabled("Memory Strategy: Zero-GC 16.0 MB SIMD Linear Memory Arena");
 
             ImGui::Spacing();
             ImGui::Spacing();
@@ -4043,14 +4106,17 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.06f, 0.07f, 0.08f, 1.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
 
-            if (ImGui::Button(" 🚀 Create & Launch Project ", ImVec2(240.0f, 36.0f))) {
+            if (ImGui::Button(" 🚀 Create & Launch Project (DirectX 12) ", ImVec2(320.0f, 38.0f))) {
                 if (scene) {
                     if (m_SelectedTemplateIndex == 0) {
-                        scene->CreateDefaultCourtyardScene();
+                        scene->CreateActionRPGTemplate();
                         m_SelectedEntityID = 4;
                     } else if (m_SelectedTemplateIndex == 1) {
-                        scene->CreateMonolithSanctuaryScene();
-                        m_SelectedEntityID = 6;
+                        scene->CreateArchVizShowcaseTemplate();
+                        m_SelectedEntityID = 4;
+                    } else if (m_SelectedTemplateIndex == 2) {
+                        scene->CreateFirstPersonDungeonTemplate();
+                        m_SelectedEntityID = 5;
                     } else {
                         scene->CreateEmptySandboxScene();
                         m_SelectedEntityID = 3;
@@ -4070,6 +4136,22 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             }
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(4);
+
+            ImGui::NextColumn();
+
+            // Right Column: Summary Box of Selected Template
+            ImGui::BeginChild("TemplateSummaryBox", ImVec2(0.0f, 140.0f), true);
+            ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "SELECTED TEMPLATE SPECS");
+            ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", templates[m_SelectedTemplateIndex].title);
+            ImGui::TextDisabled("Camera: %s", templates[m_SelectedTemplateIndex].cameraMode);
+            ImGui::TextDisabled("Lighting: %s", templates[m_SelectedTemplateIndex].lightingType);
+            ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "RHI Backend: ⚡ DirectX 12 Low-Overhead Hardware Pipeline");
+            ImGui::TextDisabled("Memory: Zero-GC 16.0 MB SIMD Linear Memory Arena");
+            ImGui::EndChild();
+
+            ImGui::Columns(1);
 
         } else if (m_ProjectManagerTab == 2) {
             // TAB 2: ENGINE SETTINGS & RHI SPECS

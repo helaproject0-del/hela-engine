@@ -721,4 +721,275 @@ void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
     }
 }
 
+void Scene::CreateActionRPGTemplate() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/action_rpg_template.hela";
+
+    // 1. Grand Colosseum Stone Arena Ground
+    {
+        Entity arena = CreateEntity("Colosseum Stone Arena Platform");
+        arena.GetTransform().Position = {0.0f, -0.49f, 0.0f};
+        arena.GetTransform().Scale = {36.0f, 0.4f, 36.0f};
+        arena.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, false, 4.0f));
+    }
+
+    // 2. Central Ceremonial Altar Plinth & Dais
+    {
+        Entity dais = CreateEntity("Ceremonial Dais Plinth");
+        dais.GetTransform().Position = {0.0f, -0.28f, 0.0f};
+        dais.GetTransform().Scale = {2.4f, 0.45f, 2.4f};
+        dais.AddMesh(MeshComponent("assets/models/statue_pedestal.obj", PBRMaterialType::PillarMarble));
+
+        Entity altar = CreateEntity("Grand Ceremonial Temple Altar");
+        altar.GetTransform().Position = {0.0f, 0.16f, 0.0f};
+        altar.GetTransform().Scale = {1.6f, 1.4f, 1.6f};
+        altar.AddMesh(MeshComponent("assets/models/temple_altar.obj", PBRMaterialType::PillarMarble));
+
+        Entity blade = CreateEntity("Excalibur Arcane Battleblade");
+        blade.GetTransform().Position = {0.0f, 1.25f, 0.0f};
+        blade.GetTransform().Rotation = {15.0f, 45.0f, 0.0f};
+        blade.GetTransform().Scale = {1.35f, 1.35f, 1.35f};
+        auto bMesh = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
+        bMesh.Emissive = 3.5f;
+        blade.AddMesh(bMesh);
+        blade.AddPointLight(PointLightComponent({0.2f, 0.85f, 1.0f}, 4.2f, 15.0f, false));
+    }
+
+    // 3. 4 Colosseum Perimeter Defensive Walls
+    {
+        Entity northWall = CreateEntity("North Colosseum Fortress Wall");
+        northWall.GetTransform().Position = {0.0f, -0.5f, -16.5f};
+        northWall.GetTransform().Rotation = {0.0f, 0.0f, 0.0f};
+        northWall.GetTransform().Scale = {2.2f, 1.2f, 1.2f};
+        northWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+
+        Entity southWall = CreateEntity("South Colosseum Fortress Wall");
+        southWall.GetTransform().Position = {0.0f, -0.5f, 16.5f};
+        southWall.GetTransform().Rotation = {0.0f, 180.0f, 0.0f};
+        southWall.GetTransform().Scale = {2.2f, 1.2f, 1.2f};
+        southWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+
+        Entity eastWall = CreateEntity("East Colosseum Fortress Wall");
+        eastWall.GetTransform().Position = {16.5f, -0.5f, 0.0f};
+        eastWall.GetTransform().Rotation = {0.0f, 90.0f, 0.0f};
+        eastWall.GetTransform().Scale = {2.2f, 1.2f, 1.2f};
+        eastWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+
+        Entity westWall = CreateEntity("West Colosseum Fortress Wall");
+        westWall.GetTransform().Position = {-16.5f, -0.5f, 0.0f};
+        westWall.GetTransform().Rotation = {0.0f, -90.0f, 0.0f};
+        westWall.GetTransform().Scale = {2.2f, 1.2f, 1.2f};
+        westWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 4. 8 Classical Greek Columns ring around the Colosseum
+    static const float PI = 3.14159265359f;
+    for (int i = 0; i < 8; ++i) {
+        float angle = i * (2.0f * PI / 8.0f);
+        float radius = 12.0f;
+        Entity col = CreateEntity("Colosseum Greek Column " + std::to_string(i + 1));
+        col.GetTransform().Position = {std::cos(angle) * radius, -0.5f, std::sin(angle) * radius};
+        col.GetTransform().Rotation = {0.0f, ToDegrees(angle), 0.0f};
+        col.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        col.AddMesh(MeshComponent("assets/models/greek_pillar.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 5. 2 Broken fallen pillars for combat cover
+    {
+        Entity broken1 = CreateEntity("Battlefield Fallen Column West");
+        broken1.GetTransform().Position = {-6.5f, -0.38f, 7.5f};
+        broken1.GetTransform().Rotation = {80.0f, 25.0f, 0.0f};
+        broken1.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        broken1.AddMesh(MeshComponent("assets/models/broken_pillar.obj", PBRMaterialType::PillarMarble));
+
+        Entity broken2 = CreateEntity("Battlefield Fallen Column East");
+        broken2.GetTransform().Position = {7.5f, -0.38f, -6.5f};
+        broken2.GetTransform().Rotation = {85.0f, -40.0f, 0.0f};
+        broken2.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        broken2.AddMesh(MeshComponent("assets/models/broken_pillar.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 6. Practice Combat Target Dummies
+    {
+        Entity dummy1 = CreateEntity("Training Dummy West");
+        dummy1.GetTransform().Position = {-4.5f, -0.3f, 3.5f};
+        dummy1.GetTransform().Rotation = {0.0f, 30.0f, 0.0f};
+        dummy1.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        dummy1.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+
+        Entity dummy2 = CreateEntity("Training Dummy East");
+        dummy2.GetTransform().Position = {4.5f, -0.3f, 3.5f};
+        dummy2.GetTransform().Rotation = {0.0f, -30.0f, 0.0f};
+        dummy2.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        dummy2.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+    }
+
+    // 7. Destructible Ceremonial Amphoras / Urns
+    Vec3 urnPositions[] = {
+        {-2.8f, 0.0f, -2.8f},
+        { 2.8f, 0.0f, -2.8f},
+        {-2.8f, 0.0f,  2.8f},
+        { 2.8f, 0.0f,  2.8f}
+    };
+    for (int i = 0; i < 4; ++i) {
+        Entity urn = CreateEntity("Ceremonial Amphora " + std::to_string(i + 1));
+        urn.GetTransform().Position = urnPositions[i];
+        urn.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
+        urn.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::TeakWood));
+        urn.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 0, true, 40.0f));
+    }
+
+    // 8. Rogue Guardian Spartan Boss Spawn Marker
+    {
+        Entity boss = CreateEntity("Spartan Boss: Rogue Guardian");
+        boss.GetTransform().Position = {0.0f, -0.3f, -5.5f};
+        boss.GetTransform().Rotation = {0.0f, 180.0f, 0.0f};
+        boss.GetTransform().Scale = {1.25f, 1.25f, 1.25f};
+        boss.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::PillarMarble));
+
+        Entity bossBlade = CreateEntity("Guardian Spartan Greatblade");
+        bossBlade.GetTransform().Position = {0.6f, 0.5f, -5.5f};
+        bossBlade.GetTransform().Rotation = {45.0f, 180.0f, 0.0f};
+        bossBlade.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        auto m = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
+        m.Emissive = 2.0f;
+        bossBlade.AddMesh(m);
+    }
+
+    std::cout << "[HELA TEMPLATE] Third-Person Action RPG Template generated successfully with Colosseum Arena & Boss Spawner!" << std::endl;
+}
+
+void Scene::CreateArchVizShowcaseTemplate() {
+    CreateDefaultCourtyardScene();
+    m_CurrentScenePath = "assets/scenes/archviz_showcase.hela";
+    std::cout << "[HELA TEMPLATE] Cinematic ArchViz Showcase Template generated with Classical Greek Courtyard Sanctuary!" << std::endl;
+}
+
+void Scene::CreateFirstPersonDungeonTemplate() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/dungeon_horror_template.hela";
+
+    // 1. Dark Flagstone Dungeon Ground
+    {
+        Entity floor = CreateEntity("Dungeon Flagstone Floor");
+        floor.GetTransform().Position = {0.0f, -0.5f, 0.0f};
+        floor.GetTransform().Scale = {32.0f, 0.3f, 32.0f};
+        floor.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, false, 5.0f));
+    }
+
+    // 2. Labyrinthine Stone Perimeter & Partition Walls
+    {
+        Entity nWall = CreateEntity("North Dungeon Fortress Wall");
+        nWall.GetTransform().Position = {0.0f, -0.5f, -14.5f};
+        nWall.GetTransform().Scale = {2.0f, 1.3f, 1.0f};
+        nWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+
+        Entity sWall = CreateEntity("South Dungeon Fortress Wall");
+        sWall.GetTransform().Position = {0.0f, -0.5f, 14.5f};
+        sWall.GetTransform().Rotation = {0.0f, 180.0f, 0.0f};
+        sWall.GetTransform().Scale = {2.0f, 1.3f, 1.0f};
+        sWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+
+        Entity eWall = CreateEntity("East Dungeon Fortress Wall");
+        eWall.GetTransform().Position = {14.5f, -0.5f, 0.0f};
+        eWall.GetTransform().Rotation = {0.0f, 90.0f, 0.0f};
+        eWall.GetTransform().Scale = {2.0f, 1.3f, 1.0f};
+        eWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+
+        Entity wWall = CreateEntity("West Dungeon Fortress Wall");
+        wWall.GetTransform().Position = {-14.5f, -0.5f, 0.0f};
+        wWall.GetTransform().Rotation = {0.0f, -90.0f, 0.0f};
+        wWall.GetTransform().Scale = {2.0f, 1.3f, 1.0f};
+        wWall.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+
+        // Interior maze partition walls
+        Entity pWall1 = CreateEntity("Crypt Partition Wall West");
+        pWall1.GetTransform().Position = {-5.5f, -0.5f, -3.5f};
+        pWall1.GetTransform().Rotation = {0.0f, 90.0f, 0.0f};
+        pWall1.GetTransform().Scale = {1.4f, 1.3f, 1.0f};
+        pWall1.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+
+        Entity pWall2 = CreateEntity("Crypt Partition Wall East");
+        pWall2.GetTransform().Position = {5.5f, -0.5f, 3.5f};
+        pWall2.GetTransform().Rotation = {0.0f, 90.0f, 0.0f};
+        pWall2.GetTransform().Scale = {1.4f, 1.3f, 1.0f};
+        pWall2.AddMesh(MeshComponent("assets/models/ruined_wall.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 3. Ancient Roman Stone Archway Portals
+    {
+        Entity arch1 = CreateEntity("Dungeon Vaulted Archway North");
+        arch1.GetTransform().Position = {-5.5f, -0.5f, 4.0f};
+        arch1.GetTransform().Rotation = {0.0f, 90.0f, 0.0f};
+        arch1.GetTransform().Scale = {1.15f, 1.15f, 1.15f};
+        arch1.AddMesh(MeshComponent("assets/models/roman_archway.obj", PBRMaterialType::PillarMarble));
+
+        Entity arch2 = CreateEntity("Dungeon Vaulted Archway South");
+        arch2.GetTransform().Position = {5.5f, -0.5f, -4.0f};
+        arch2.GetTransform().Rotation = {0.0f, 90.0f, 0.0f};
+        arch2.GetTransform().Scale = {1.15f, 1.15f, 1.15f};
+        arch2.AddMesh(MeshComponent("assets/models/roman_archway.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 4. Broken Fallen Columns & Debris
+    {
+        Entity bCol1 = CreateEntity("Cracked Fallen Pillar 1");
+        bCol1.GetTransform().Position = {-2.0f, -0.38f, -6.5f};
+        bCol1.GetTransform().Rotation = {85.0f, 20.0f, 0.0f};
+        bCol1.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        bCol1.AddMesh(MeshComponent("assets/models/broken_pillar.obj", PBRMaterialType::PillarMarble));
+
+        Entity bCol2 = CreateEntity("Cracked Fallen Pillar 2");
+        bCol2.GetTransform().Position = {6.0f, -0.38f, 6.0f};
+        bCol2.GetTransform().Rotation = {80.0f, -35.0f, 0.0f};
+        bCol2.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        bCol2.AddMesh(MeshComponent("assets/models/broken_pillar.obj", PBRMaterialType::PillarMarble));
+
+        Entity bCol3 = CreateEntity("Cracked Fallen Pillar 3");
+        bCol3.GetTransform().Position = {-7.5f, -0.38f, 7.5f};
+        bCol3.GetTransform().Rotation = {75.0f, 45.0f, 0.0f};
+        bCol3.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        bCol3.AddMesh(MeshComponent("assets/models/broken_pillar.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 5. Dynamic Flickering Torches (Localized Real-Time Point Light Shadows)
+    {
+        Entity torchN = CreateEntity("Flickering Wall Torch (North Corridor)");
+        torchN.GetTransform().Position = {0.0f, 2.2f, -7.5f};
+        torchN.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, false, 0.2f));
+        torchN.AddPointLight(PointLightComponent({1.0f, 0.52f, 0.12f}, 4.2f, 14.0f, true, 9.2f));
+
+        Entity torchW = CreateEntity("Flickering Wall Torch (West Alcove)");
+        torchW.GetTransform().Position = {-7.5f, 2.2f, 0.0f};
+        torchW.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, false, 0.2f));
+        torchW.AddPointLight(PointLightComponent({1.0f, 0.58f, 0.15f}, 3.8f, 12.0f, true, 10.5f));
+
+        Entity torchE = CreateEntity("Flickering Wall Torch (East Crypt)");
+        torchE.GetTransform().Position = {7.5f, 2.2f, 0.0f};
+        torchE.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, false, 0.2f));
+        torchE.AddPointLight(PointLightComponent({1.0f, 0.58f, 0.15f}, 3.8f, 12.0f, true, 8.0f));
+
+        Entity ghostAltar = CreateEntity("Ghostly Crypt Altar (Cyan Flame)");
+        ghostAltar.GetTransform().Position = {0.0f, -0.3f, 7.0f};
+        ghostAltar.GetTransform().Scale = {1.2f, 1.0f, 1.2f};
+        ghostAltar.AddMesh(MeshComponent("assets/models/temple_altar.obj", PBRMaterialType::PillarMarble));
+        ghostAltar.AddPointLight(PointLightComponent({0.15f, 0.85f, 1.0f}, 4.5f, 16.0f, true, 6.0f));
+    }
+
+    // 6. Ancient Urns
+    {
+        Entity urn1 = CreateEntity("Ancient Crypt Urn West");
+        urn1.GetTransform().Position = {-1.8f, -0.0f, 7.0f};
+        urn1.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+        urn1.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::TeakWood));
+
+        Entity urn2 = CreateEntity("Ancient Crypt Urn East");
+        urn2.GetTransform().Position = {1.8f, -0.0f, 7.0f};
+        urn2.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+        urn2.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::TeakWood));
+    }
+
+    std::cout << "[HELA TEMPLATE] First-Person Dungeon & Horror Template generated with dynamic flickering torches & labyrinth ruins!" << std::endl;
+}
+
 } // namespace Hela
