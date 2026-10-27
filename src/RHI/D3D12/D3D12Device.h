@@ -2,6 +2,8 @@
 
 #include "RHI/RHIDevice.h"
 #include "../../Math/HelaMath.h"
+#include <unordered_map>
+#include <string>
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -24,15 +26,16 @@ struct D3D12MeshBuffer {
 
 struct alignas(256) D3D12SceneConstants {
     Mat4 ViewProj;
+    Mat4 LightSpaceMatrix;
     Vec3 CameraPos = {0.0f, 2.5f, 9.0f};
     float Time = 0.0f;
     Vec3 SunDir = {0.4f, 0.8f, 0.4f};
     float SunIntensity = 3.5f;
     Vec3 SunColor = {1.0f, 0.95f, 0.85f};
-    float Pad0 = 0.0f;
+    float HasShadowMap = 1.0f;
     Vec3 AmbientColor = {0.18f, 0.22f, 0.32f};
     float Pad1 = 0.0f;
-    uint8_t Padding[128]; // Pad to 256 bytes exactly
+    uint8_t Padding[64]; // Pad to 256 bytes exactly
 };
 
 struct alignas(256) D3D12ObjectConstants {
@@ -49,6 +52,7 @@ class D3D12Device final : public RHIDevice {
 public:
     static constexpr uint32_t FRAME_COUNT = 2; // Modern Double-Buffering Swapchain
     static constexpr uint32_t MAX_D3D12_OBJECTS = 512;
+    static constexpr uint32_t SHADOW_MAP_SIZE = 2048;
 
     D3D12Device();
     ~D3D12Device() override;
@@ -73,6 +77,7 @@ public:
     [[nodiscard]] ID3D12DescriptorHeap* GetSrvHeap() const noexcept { return m_SrvHeap.Get(); }
 
     D3D12MeshBuffer CreateMeshBuffer(const void* vertices, size_t vertSize, size_t stride, const uint32_t* indices = nullptr, uint32_t indexCount = 0);
+    D3D12MeshBuffer GetOrCreateCustomMesh(const std::string& modelPath);
 
 private:
     bool CreateDeviceAndQueue();
@@ -80,8 +85,10 @@ private:
     bool CreateDescriptorHeaps();
     bool CreateRenderTargets();
     bool CreateDepthStencilBuffer(uint32_t width, uint32_t height);
+    bool CreateShadowMap();
     bool CreateConstantBuffers();
     bool CreateRootSignatureAndPipelines();
+    bool CreateSkyboxPipeline();
     bool CreatePrimitiveMeshes();
     bool CreateCommandListAndSync();
     void WaitForPreviousFrame();
@@ -115,6 +122,17 @@ private:
     Microsoft::WRL::ComPtr<ID3D12RootSignature> m_RootSignature;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> m_PbrPSO;
 
+    // Directional Cascaded Shadow Map (2048x2048 Depth-Only Pass)
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_ShadowMap;
+    D3D12_CPU_DESCRIPTOR_HANDLE m_ShadowDsvHandle = {};
+    D3D12_GPU_DESCRIPTOR_HANDLE m_ShadowSrvGpu = {};
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_ShadowRootSig;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_ShadowPSO;
+
+    // Atmospheric Procedural Skybox (Rayleigh/Mie Scattering Pass)
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_SkyboxRootSig;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_SkyboxPSO;
+
     // Dynamic Constant Buffers (Upload Heap)
     Microsoft::WRL::ComPtr<ID3D12Resource> m_SceneConstantBuffer[FRAME_COUNT];
     void* m_SceneConstantBufferMapped[FRAME_COUNT] = { nullptr, nullptr };
@@ -122,11 +140,12 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Resource> m_ObjectConstantBuffer[FRAME_COUNT];
     void* m_ObjectConstantBufferMapped[FRAME_COUNT] = { nullptr, nullptr };
 
-    // Standard 3D Primitive Meshes
+    // Standard 3D Primitive Meshes & Custom Model Cache
     D3D12MeshBuffer m_CubeMesh;
     D3D12MeshBuffer m_FloorMesh;
     D3D12MeshBuffer m_CylinderMesh;
     D3D12MeshBuffer m_SkyDomeMesh;
+    std::unordered_map<std::string, D3D12MeshBuffer> m_CustomMeshCache;
 
     // Command Allocation & Recording
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_CommandAllocators[FRAME_COUNT];

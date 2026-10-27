@@ -5,6 +5,8 @@
 #include <iostream>
 #include <vector>
 #include <cmath>
+#include <fstream>
+#include <sstream>
 #include <d3dcompiler.h>
 
 // Dynamic Shim for D3DCompile across Windows versions (Load d3dcompiler_47.dll at runtime)
@@ -45,6 +47,13 @@ extern "C" HRESULT WINAPI D3DCompile(
 
 namespace Hela::RHI::D3D12 {
 
+struct Vertex3D {
+    float px, py, pz;
+    float nx, ny, nz;
+    float u, v;
+};
+static_assert(sizeof(Vertex3D) == 32, "Vertex3D stride must be 32 bytes");
+
 D3D12Device::D3D12Device() = default;
 
 D3D12Device::~D3D12Device() {
@@ -70,8 +79,10 @@ bool D3D12Device::Initialize(void* windowHandle, uint32_t width, uint32_t height
     if (!CreateDescriptorHeaps()) return false;
     if (!CreateRenderTargets()) return false;
     if (!CreateDepthStencilBuffer(width, height)) return false;
+    if (!CreateShadowMap()) return false;
     if (!CreateConstantBuffers()) return false;
     if (!CreateRootSignatureAndPipelines()) return false;
+    if (!CreateSkyboxPipeline()) return false;
     if (!CreatePrimitiveMeshes()) return false;
     if (!CreateCommandListAndSync()) return false;
 
@@ -101,11 +112,24 @@ void D3D12Device::Shutdown() {
         m_CommandAllocators[i].Reset();
     }
 
-    m_CubeMesh.VertexBuffer.Reset();
-    m_CubeMesh.IndexBuffer.Reset();
+    for (auto& [path, mesh] : m_CustomMeshCache) {
+        mesh.VertexBuffer.Reset();
+        mesh.IndexBuffer.Reset();
+    }
+    m_CustomMeshCache.clear();
+
+    m_CylinderMesh.VertexBuffer.Reset();
+    m_CylinderMesh.IndexBuffer.Reset();
     m_FloorMesh.VertexBuffer.Reset();
     m_FloorMesh.IndexBuffer.Reset();
+    m_CubeMesh.VertexBuffer.Reset();
+    m_CubeMesh.IndexBuffer.Reset();
 
+    m_SkyboxPSO.Reset();
+    m_SkyboxRootSig.Reset();
+    m_ShadowPSO.Reset();
+    m_ShadowRootSig.Reset();
+    m_ShadowMap.Reset();
     m_PbrPSO.Reset();
     m_RootSignature.Reset();
     m_DepthStencilBuffer.Reset();
@@ -263,9 +287,9 @@ bool D3D12Device::CreateDescriptorHeaps() {
     }
     m_RtvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
 
-    // 2. Depth Stencil View (DSV)
+    // 2. Depth Stencil View (DSV): 0 = Main Depth-Stencil, 1 = Directional Shadow Map
     D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc = {};
-    dsvHeapDesc.NumDescriptors = 1;
+    dsvHeapDesc.NumDescriptors = 2;
     dsvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
     dsvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
@@ -516,6 +540,67 @@ bool D3D12Device::CreateDepthStencilBuffer(uint32_t width, uint32_t height) {
     return true;
 }
 
+bool D3D12Device::CreateShadowMap() {
+    D3D12_HEAP_PROPERTIES heapProps = {};
+    heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+    D3D12_RESOURCE_DESC shadowDesc = {};
+    shadowDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    shadowDesc.Width = SHADOW_MAP_SIZE;
+    shadowDesc.Height = SHADOW_MAP_SIZE;
+    shadowDesc.DepthOrArraySize = 1;
+    shadowDesc.MipLevels = 1;
+    shadowDesc.Format = DXGI_FORMAT_R32_TYPELESS;
+    shadowDesc.SampleDesc.Count = 1;
+    shadowDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+    D3D12_CLEAR_VALUE clearVal = {};
+    clearVal.Format = DXGI_FORMAT_D32_FLOAT;
+    clearVal.DepthStencil.Depth = 1.0f;
+    clearVal.DepthStencil.Stencil = 0;
+
+    HRESULT hr = m_Device->CreateCommittedResource(
+        &heapProps,
+        D3D12_HEAP_FLAG_NONE,
+        &shadowDesc,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        &clearVal,
+        IID_PPV_ARGS(&m_ShadowMap)
+    );
+
+    if (FAILED(hr)) {
+        std::cerr << "[D3D12 ERROR] Failed to create Shadow Map Resource! HRESULT: " << hr << std::endl;
+        return false;
+    }
+
+    // 1. Create DSV at Heap Index 1
+    D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
+    dsvDesc.Format = DXGI_FORMAT_D32_FLOAT;
+    dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+    dsvDesc.Flags = D3D12_DSV_FLAG_NONE;
+
+    m_ShadowDsvHandle = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
+    m_ShadowDsvHandle.ptr += 1 * m_DsvDescriptorSize;
+    m_Device->CreateDepthStencilView(m_ShadowMap.Get(), &dsvDesc, m_ShadowDsvHandle);
+
+    // 2. Create SRV at Heap Index 1
+    D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+    srvDesc.Format = DXGI_FORMAT_R32_FLOAT;
+    srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    srvDesc.Texture2D.MipLevels = 1;
+
+    D3D12_CPU_DESCRIPTOR_HANDLE srvCpu = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
+    srvCpu.ptr += 1 * m_SrvDescriptorSize;
+    m_Device->CreateShaderResourceView(m_ShadowMap.Get(), &srvDesc, srvCpu);
+
+    m_ShadowSrvGpu = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
+    m_ShadowSrvGpu.ptr += 1 * m_SrvDescriptorSize;
+
+    std::cout << "[D3D12 SUCCESS] Directional Cascaded Shadow Map created (2048x2048 DXGI_FORMAT_D32_FLOAT, DSV[1], SRV[1])!" << std::endl;
+    return true;
+}
+
 bool D3D12Device::CreateConstantBuffers() {
     D3D12_HEAP_PROPERTIES uploadHeap = {};
     uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -570,28 +655,6 @@ bool D3D12Device::CreateConstantBuffers() {
 }
 
 bool D3D12Device::CreateRootSignatureAndPipelines() {
-    // 1. Root Parameters: b0 SceneConstants (Root CBV), b1 ObjectConstants (Root CBV)
-    D3D12_ROOT_PARAMETER rootParams[2] = {};
-    rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-    rootParams[0].Descriptor.ShaderRegister = 0;
-    rootParams[0].Descriptor.RegisterSpace = 0;
-    rootParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-    rootParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-    rootParams[1].Descriptor.ShaderRegister = 1;
-    rootParams[1].Descriptor.RegisterSpace = 0;
-    rootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-    D3D12_ROOT_SIGNATURE_DESC rootSigDesc = {};
-    rootSigDesc.NumParameters = 2;
-    rootSigDesc.pParameters = rootParams;
-    rootSigDesc.NumStaticSamplers = 0;
-    rootSigDesc.pStaticSamplers = nullptr;
-    rootSigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-    Microsoft::WRL::ComPtr<ID3DBlob> serializedRootSig;
-    Microsoft::WRL::ComPtr<ID3DBlob> errorBlob;
-
     typedef HRESULT (WINAPI* PFN_D3D12SerializeRootSignature)(
         const D3D12_ROOT_SIGNATURE_DESC*,
         D3D_ROOT_SIGNATURE_VERSION,
@@ -607,36 +670,65 @@ bool D3D12Device::CreateRootSignatureAndPipelines() {
         }
     }
 
-    HRESULT hr = E_FAIL;
-    if (s_SerializeRootSigFn) {
-        hr = s_SerializeRootSigFn(&rootSigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &serializedRootSig, &errorBlob);
-    } else {
-        hr = D3D12SerializeRootSignature(&rootSigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &serializedRootSig, &errorBlob);
-    }
-
-    if (FAILED(hr)) {
-        if (errorBlob) {
-            std::cerr << "[D3D12 ERROR] Root Signature Serialization failed: " << (char*)errorBlob->GetBufferPointer() << std::endl;
+    auto createRootSig = [&](const D3D12_ROOT_SIGNATURE_DESC& desc, Microsoft::WRL::ComPtr<ID3D12RootSignature>& outSig) -> bool {
+        Microsoft::WRL::ComPtr<ID3DBlob> blob, errBlob;
+        HRESULT hr = E_FAIL;
+        if (s_SerializeRootSigFn) {
+            hr = s_SerializeRootSigFn(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errBlob);
+        } else {
+            hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errBlob);
         }
-        return false;
-    }
+        if (FAILED(hr)) {
+            if (errBlob) std::cerr << "[D3D12 ERROR] Root Signature Serialization failed: " << (char*)errBlob->GetBufferPointer() << std::endl;
+            return false;
+        }
+        hr = m_Device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&outSig));
+        return SUCCEEDED(hr);
+    };
 
-    hr = m_Device->CreateRootSignature(0, serializedRootSig->GetBufferPointer(), serializedRootSig->GetBufferSize(), IID_PPV_ARGS(&m_RootSignature));
-    if (FAILED(hr)) {
-        std::cerr << "[D3D12 ERROR] Failed to create Root Signature! HRESULT: " << hr << std::endl;
-        return false;
-    }
+    D3D12_INPUT_ELEMENT_DESC inputElementDescs[] = {
+        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+        { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
+    };
 
-    // 2. Compile Embedded HLSL Shaders
-    static const char* s_PbrShaderHLSL = R"hlsl(
+    // -------------------------------------------------------------------------
+    // 1. Directional Cascaded Shadow Map Pipeline (2048x2048 Depth-Only)
+    // -------------------------------------------------------------------------
+    {
+        D3D12_ROOT_PARAMETER shadowParams[2] = {};
+        shadowParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        shadowParams[0].Descriptor.ShaderRegister = 0; // b0 SceneConstants
+        shadowParams[0].Descriptor.RegisterSpace = 0;
+        shadowParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+
+        shadowParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        shadowParams[1].Descriptor.ShaderRegister = 1; // b1 ObjectConstants
+        shadowParams[1].Descriptor.RegisterSpace = 0;
+        shadowParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+
+        D3D12_ROOT_SIGNATURE_DESC shadowSigDesc = {};
+        shadowSigDesc.NumParameters = 2;
+        shadowSigDesc.pParameters = shadowParams;
+        shadowSigDesc.NumStaticSamplers = 0;
+        shadowSigDesc.pStaticSamplers = nullptr;
+        shadowSigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+        if (!createRootSig(shadowSigDesc, m_ShadowRootSig)) {
+            std::cerr << "[D3D12 ERROR] Failed to create Shadow Root Signature!" << std::endl;
+            return false;
+        }
+
+        static const char* s_ShadowShaderHLSL = R"hlsl(
 cbuffer SceneConstants : register(b0) {
     float4x4 g_ViewProj;
+    float4x4 g_LightSpaceMatrix;
     float3 g_CameraPos;
     float g_Time;
     float3 g_SunDir;
     float g_SunIntensity;
     float3 g_SunColor;
-    float g_Pad0;
+    float g_HasShadowMap;
     float3 g_AmbientColor;
     float g_Pad1;
 };
@@ -656,11 +748,145 @@ struct VS_INPUT {
     float2 TexCoord : TEXCOORD;
 };
 
+float4 VSShadow(VS_INPUT input) : SV_POSITION {
+    float4 worldPos = mul(g_World, float4(input.Position, 1.0f));
+    return mul(g_LightSpaceMatrix, worldPos);
+}
+)hlsl";
+
+        Microsoft::WRL::ComPtr<ID3DBlob> vsShadowBlob;
+        Microsoft::WRL::ComPtr<ID3DBlob> shaderErrors;
+        HRESULT hr = D3DCompile(s_ShadowShaderHLSL, strlen(s_ShadowShaderHLSL), "ShadowMap.hlsl", nullptr, nullptr, "VSShadow", "vs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vsShadowBlob, &shaderErrors);
+        if (FAILED(hr)) {
+            if (shaderErrors) std::cerr << "[D3D12 ERROR] Shadow VS Compilation Failed: " << (char*)shaderErrors->GetBufferPointer() << std::endl;
+            return false;
+        }
+
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC shadowPsoDesc = {};
+        shadowPsoDesc.InputLayout = { inputElementDescs, _countof(inputElementDescs) };
+        shadowPsoDesc.pRootSignature = m_ShadowRootSig.Get();
+        shadowPsoDesc.VS = { vsShadowBlob->GetBufferPointer(), vsShadowBlob->GetBufferSize() };
+        shadowPsoDesc.PS = { nullptr, 0 }; // Depth-only, zero pixel shader cost!
+
+        shadowPsoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        shadowPsoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
+        shadowPsoDesc.RasterizerState.FrontCounterClockwise = FALSE;
+        shadowPsoDesc.RasterizerState.DepthBias = 2500;
+        shadowPsoDesc.RasterizerState.DepthBiasClamp = 0.0f;
+        shadowPsoDesc.RasterizerState.SlopeScaledDepthBias = 2.0f;
+        shadowPsoDesc.RasterizerState.DepthClipEnable = TRUE;
+
+        shadowPsoDesc.DepthStencilState.DepthEnable = TRUE;
+        shadowPsoDesc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+        shadowPsoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+        shadowPsoDesc.DepthStencilState.StencilEnable = FALSE;
+
+        shadowPsoDesc.SampleMask = UINT_MAX;
+        shadowPsoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        shadowPsoDesc.NumRenderTargets = 0;
+        shadowPsoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+        shadowPsoDesc.SampleDesc.Count = 1;
+
+        hr = m_Device->CreateGraphicsPipelineState(&shadowPsoDesc, IID_PPV_ARGS(&m_ShadowPSO));
+        if (FAILED(hr)) {
+            std::cerr << "[D3D12 ERROR] Failed to create Shadow Map PSO! HRESULT: " << hr << std::endl;
+            return false;
+        }
+        std::cout << "[D3D12 SUCCESS] Native 2048x2048 Directional Shadow Depth Pipeline active!" << std::endl;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Main PBR Cook-Torrance GGX Pipeline with 3x3 PCF Soft Shadows
+    // -------------------------------------------------------------------------
+    {
+        D3D12_DESCRIPTOR_RANGE srvTableRange = {};
+        srvTableRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        srvTableRange.NumDescriptors = 1;
+        srvTableRange.BaseShaderRegister = 0; // t0: Shadow Map
+        srvTableRange.RegisterSpace = 0;
+        srvTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+        D3D12_ROOT_PARAMETER rootParams[3] = {};
+        rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        rootParams[0].Descriptor.ShaderRegister = 0; // b0 SceneConstants
+        rootParams[0].Descriptor.RegisterSpace = 0;
+        rootParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+        rootParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        rootParams[1].Descriptor.ShaderRegister = 1; // b1 ObjectConstants
+        rootParams[1].Descriptor.RegisterSpace = 0;
+        rootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+        rootParams[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParams[2].DescriptorTable.NumDescriptorRanges = 1;
+        rootParams[2].DescriptorTable.pDescriptorRanges = &srvTableRange;
+        rootParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        D3D12_STATIC_SAMPLER_DESC shadowSamplerDesc = {};
+        shadowSamplerDesc.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        shadowSamplerDesc.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        shadowSamplerDesc.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        shadowSamplerDesc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        shadowSamplerDesc.MipLODBias = 0;
+        shadowSamplerDesc.MaxAnisotropy = 1;
+        shadowSamplerDesc.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        shadowSamplerDesc.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+        shadowSamplerDesc.MinLOD = 0.0f;
+        shadowSamplerDesc.MaxLOD = D3D12_FLOAT32_MAX;
+        shadowSamplerDesc.ShaderRegister = 0; // s0
+        shadowSamplerDesc.RegisterSpace = 0;
+        shadowSamplerDesc.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        D3D12_ROOT_SIGNATURE_DESC rootSigDesc = {};
+        rootSigDesc.NumParameters = 3;
+        rootSigDesc.pParameters = rootParams;
+        rootSigDesc.NumStaticSamplers = 1;
+        rootSigDesc.pStaticSamplers = &shadowSamplerDesc;
+        rootSigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+        if (!createRootSig(rootSigDesc, m_RootSignature)) {
+            std::cerr << "[D3D12 ERROR] Failed to create PBR Root Signature!" << std::endl;
+            return false;
+        }
+
+        static const char* s_PbrShaderHLSL = R"hlsl(
+cbuffer SceneConstants : register(b0) {
+    float4x4 g_ViewProj;
+    float4x4 g_LightSpaceMatrix;
+    float3 g_CameraPos;
+    float g_Time;
+    float3 g_SunDir;
+    float g_SunIntensity;
+    float3 g_SunColor;
+    float g_HasShadowMap;
+    float3 g_AmbientColor;
+    float g_Pad1;
+};
+
+cbuffer ObjectConstants : register(b1) {
+    float4x4 g_World;
+    float4 g_Albedo;
+    float g_Metallic;
+    float g_Roughness;
+    float g_Emissive;
+    float g_ObjPad;
+};
+
+Texture2D g_ShadowMap : register(t0);
+SamplerState g_ShadowSampler : register(s0);
+
+struct VS_INPUT {
+    float3 Position : POSITION;
+    float3 Normal   : NORMAL;
+    float2 TexCoord : TEXCOORD;
+};
+
 struct PS_INPUT {
-    float4 PositionH : SV_POSITION;
-    float3 WorldPos  : POSITION;
-    float3 Normal    : NORMAL;
-    float2 TexCoord  : TEXCOORD;
+    float4 PositionH     : SV_POSITION;
+    float3 WorldPos      : POSITION;
+    float3 Normal        : NORMAL;
+    float2 TexCoord      : TEXCOORD;
+    float4 LightSpacePos : TEXCOORD1;
 };
 
 PS_INPUT VSMain(VS_INPUT input) {
@@ -670,6 +896,7 @@ PS_INPUT VSMain(VS_INPUT input) {
     output.PositionH = mul(g_ViewProj, worldPos);
     output.Normal = normalize(mul((float3x3)g_World, input.Normal));
     output.TexCoord = input.TexCoord;
+    output.LightSpacePos = mul(g_LightSpaceMatrix, worldPos);
     return output;
 }
 
@@ -715,6 +942,39 @@ float3 ACESFilm(float3 x) {
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
+float CalculateShadow(float4 lightSpacePos, float3 normal, float3 lightDir) {
+    if (g_HasShadowMap < 0.5f) return 1.0f;
+
+    float3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
+    float2 shadowUV;
+    shadowUV.x = projCoords.x * 0.5f + 0.5f;
+    shadowUV.y = -projCoords.y * 0.5f + 0.5f;
+
+    if (shadowUV.x < 0.001f || shadowUV.x > 0.999f ||
+        shadowUV.y < 0.001f || shadowUV.y > 0.999f ||
+        projCoords.z > 1.0f || projCoords.z < 0.0f) {
+        return 1.0f;
+    }
+
+    float NdotL = max(dot(normal, lightDir), 0.0f);
+    float bias = max(0.0028f * (1.0f - NdotL), 0.0009f);
+    float currentDepth = projCoords.z - bias;
+
+    // 3x3 Percentage-Closer Filtering (PCF) Soft Shadowing
+    float shadow = 0.0f;
+    float2 texelSize = float2(1.0f / 2048.0f, 1.0f / 2048.0f);
+
+    [unroll]
+    for (int x = -1; x <= 1; ++x) {
+        [unroll]
+        for (int y = -1; y <= 1; ++y) {
+            float pcfDepth = g_ShadowMap.Sample(g_ShadowSampler, shadowUV + float2(x, y) * texelSize).r;
+            shadow += (currentDepth <= pcfDepth) ? 1.0f : 0.0f;
+        }
+    }
+    return shadow / 9.0f;
+}
+
 float4 PSMain(PS_INPUT input) : SV_TARGET {
     float3 N = normalize(input.Normal);
     float3 V = normalize(g_CameraPos - input.WorldPos);
@@ -743,8 +1003,9 @@ float4 PSMain(PS_INPUT input) : SV_TARGET {
     kD *= 1.0f - metallic;
 
     float NdotL = max(dot(N, L), 0.0f);
-    float3 Lo = (kD * albedo / PI + specular) * radiance * NdotL;
+    float shadow = CalculateShadow(input.LightSpacePos, N, L);
 
+    float3 Lo = (kD * albedo / PI + specular) * radiance * NdotL * shadow;
     float3 ambient = g_AmbientColor * albedo;
     float3 color = ambient + Lo + (albedo * g_Emissive);
 
@@ -755,79 +1016,269 @@ float4 PSMain(PS_INPUT input) : SV_TARGET {
 }
 )hlsl";
 
+        UINT compileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
+        Microsoft::WRL::ComPtr<ID3DBlob> vsBlob;
+        Microsoft::WRL::ComPtr<ID3DBlob> psBlob;
+        Microsoft::WRL::ComPtr<ID3DBlob> shaderErrors;
+
+        HRESULT hr = D3DCompile(s_PbrShaderHLSL, strlen(s_PbrShaderHLSL), "PbrShader.hlsl", nullptr, nullptr, "VSMain", "vs_5_0", compileFlags, 0, &vsBlob, &shaderErrors);
+        if (FAILED(hr)) {
+            if (shaderErrors) std::cerr << "[D3D12 ERROR] HLSL Vertex Shader Compilation Failed:\n" << (char*)shaderErrors->GetBufferPointer() << std::endl;
+            return false;
+        }
+
+        hr = D3DCompile(s_PbrShaderHLSL, strlen(s_PbrShaderHLSL), "PbrShader.hlsl", nullptr, nullptr, "PSMain", "ps_5_0", compileFlags, 0, &psBlob, &shaderErrors);
+        if (FAILED(hr)) {
+            if (shaderErrors) std::cerr << "[D3D12 ERROR] HLSL Pixel Shader Compilation Failed:\n" << (char*)shaderErrors->GetBufferPointer() << std::endl;
+            return false;
+        }
+
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
+        psoDesc.InputLayout = { inputElementDescs, _countof(inputElementDescs) };
+        psoDesc.pRootSignature = m_RootSignature.Get();
+        psoDesc.VS = { vsBlob->GetBufferPointer(), vsBlob->GetBufferSize() };
+        psoDesc.PS = { psBlob->GetBufferPointer(), psBlob->GetBufferSize() };
+
+        psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
+        psoDesc.RasterizerState.FrontCounterClockwise = FALSE;
+        psoDesc.RasterizerState.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
+        psoDesc.RasterizerState.DepthBiasClamp = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
+        psoDesc.RasterizerState.SlopeScaledDepthBias = D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS;
+        psoDesc.RasterizerState.DepthClipEnable = TRUE;
+
+        psoDesc.BlendState.AlphaToCoverageEnable = FALSE;
+        psoDesc.BlendState.IndependentBlendEnable = FALSE;
+        const D3D12_RENDER_TARGET_BLEND_DESC defaultRTBlend = {
+            FALSE, FALSE,
+            D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
+            D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
+            D3D12_LOGIC_OP_NOOP,
+            D3D12_COLOR_WRITE_ENABLE_ALL,
+        };
+        for (UINT i = 0; i < D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
+            psoDesc.BlendState.RenderTarget[i] = defaultRTBlend;
+
+        psoDesc.DepthStencilState.DepthEnable = TRUE;
+        psoDesc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+        psoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+        psoDesc.DepthStencilState.StencilEnable = FALSE;
+
+        psoDesc.SampleMask = UINT_MAX;
+        psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        psoDesc.NumRenderTargets = 1;
+        psoDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+        psoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+        psoDesc.SampleDesc.Count = 1;
+
+        hr = m_Device->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&m_PbrPSO));
+        if (FAILED(hr)) {
+            std::cerr << "[D3D12 ERROR] Failed to create PBR Graphics Pipeline State! HRESULT: " << hr << std::endl;
+            return false;
+        }
+        std::cout << "[D3D12 SUCCESS] Native PBR Graphics Pipeline State (Cook-Torrance GGX + 3x3 PCF Shadows) active!" << std::endl;
+    }
+
+    return true;
+}
+
+bool D3D12Device::CreateSkyboxPipeline() {
+    typedef HRESULT (WINAPI* PFN_D3D12SerializeRootSignature)(
+        const D3D12_ROOT_SIGNATURE_DESC*,
+        D3D_ROOT_SIGNATURE_VERSION,
+        ID3DBlob**,
+        ID3DBlob**
+    );
+    static PFN_D3D12SerializeRootSignature s_SerializeRootSigFn = nullptr;
+    if (!s_SerializeRootSigFn) {
+        HMODULE hD3D12 = GetModuleHandleA("d3d12.dll");
+        if (!hD3D12) hD3D12 = LoadLibraryA("d3d12.dll");
+        if (hD3D12) {
+            s_SerializeRootSigFn = (PFN_D3D12SerializeRootSignature)GetProcAddress(hD3D12, "D3D12SerializeRootSignature");
+        }
+    }
+
+    D3D12_ROOT_PARAMETER skyRootParam = {};
+    skyRootParam.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    skyRootParam.Descriptor.ShaderRegister = 0; // b0 SceneConstants
+    skyRootParam.Descriptor.RegisterSpace = 0;
+    skyRootParam.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+    D3D12_ROOT_SIGNATURE_DESC skySigDesc = {};
+    skySigDesc.NumParameters = 1;
+    skySigDesc.pParameters = &skyRootParam;
+    skySigDesc.NumStaticSamplers = 0;
+    skySigDesc.pStaticSamplers = nullptr;
+    skySigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+    Microsoft::WRL::ComPtr<ID3DBlob> serialized;
+    Microsoft::WRL::ComPtr<ID3DBlob> errBlob;
+    HRESULT hr = E_FAIL;
+    if (s_SerializeRootSigFn) {
+        hr = s_SerializeRootSigFn(&skySigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errBlob);
+    } else {
+        hr = D3D12SerializeRootSignature(&skySigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errBlob);
+    }
+    if (FAILED(hr)) {
+        if (errBlob) std::cerr << "[D3D12 ERROR] Skybox Root Signature Serialization failed: " << (char*)errBlob->GetBufferPointer() << std::endl;
+        return false;
+    }
+
+    hr = m_Device->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(), IID_PPV_ARGS(&m_SkyboxRootSig));
+    if (FAILED(hr)) {
+        std::cerr << "[D3D12 ERROR] Failed to create Skybox Root Signature! HRESULT: " << hr << std::endl;
+        return false;
+    }
+
+    static const char* s_SkyboxShaderHLSL = R"hlsl(
+cbuffer SceneConstants : register(b0) {
+    float4x4 g_ViewProj;
+    float4x4 g_LightSpaceMatrix;
+    float3 g_CameraPos;
+    float g_Time;
+    float3 g_SunDir;
+    float g_SunIntensity;
+    float3 g_SunColor;
+    float g_HasShadowMap;
+    float3 g_AmbientColor;
+    float g_Pad1;
+};
+
+struct VS_INPUT {
+    float3 Position : POSITION;
+    float3 Normal   : NORMAL;
+    float2 TexCoord : TEXCOORD;
+};
+
+struct PS_SKY_INPUT {
+    float4 PositionH : SV_POSITION;
+    float3 WorldDir  : TEXCOORD0;
+};
+
+PS_SKY_INPUT VSSky(VS_INPUT input) {
+    PS_SKY_INPUT output;
+    output.WorldDir = input.Position;
+    float4 pos = mul(g_ViewProj, float4(input.Position * 600.0f + g_CameraPos, 1.0f));
+    output.PositionH = pos.xyww;
+    return output;
+}
+
+float StarHash(float2 p) {
+    p = frac(p * float2(123.34f, 456.21f));
+    p += dot(p, p + 45.32f);
+    return frac(p.x * p.y);
+}
+
+float3 ACESFilm(float3 x) {
+    float a = 2.51f;
+    float b = 0.03f;
+    float c = 2.43f;
+    float d = 0.59f;
+    float e = 0.14f;
+    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
+}
+
+float4 PSSky(PS_SKY_INPUT input) : SV_TARGET {
+    float3 dir = normalize(input.WorldDir);
+    float elevation = dir.y;
+
+    float3 sunDir = normalize(g_SunDir);
+    float sunDot = max(dot(dir, sunDir), 0.0f);
+    float sunHeight = sunDir.y;
+
+    float3 dayZenith = float3(0.14f, 0.42f, 0.92f);
+    float3 dayHorizon = float3(0.65f, 0.82f, 0.98f);
+    float3 sunsetZenith = float3(0.18f, 0.12f, 0.35f);
+    float3 sunsetHorizon = float3(1.0f, 0.44f, 0.14f);
+    float3 nightZenith = float3(0.012f, 0.016f, 0.038f);
+    float3 nightHorizon = float3(0.045f, 0.065f, 0.12f);
+
+    float dayFactor = saturate((sunHeight + 0.10f) / 0.45f);
+    float sunsetFactor = saturate(1.0f - abs(sunHeight) * 3.5f);
+
+    float3 baseZenith = lerp(nightZenith, dayZenith, dayFactor);
+    baseZenith = lerp(baseZenith, sunsetZenith, sunsetFactor * (1.0f - dayFactor * 0.7f));
+
+    float3 baseHorizon = lerp(nightHorizon, dayHorizon, dayFactor);
+    baseHorizon = lerp(baseHorizon, sunsetHorizon, sunsetFactor);
+
+    float h = saturate(elevation * 1.4f);
+    float3 skyColor = lerp(baseHorizon, baseZenith, pow(h, 0.65f));
+
+    if (elevation < 0.0f) {
+        skyColor = lerp(baseHorizon, float3(0.06f, 0.08f, 0.12f), saturate(-elevation * 4.0f));
+    }
+
+    if (sunHeight > -0.22f) {
+        float sunCorona = pow(sunDot, 128.0f) * 1.5f;
+        float sunGlow = pow(sunDot, 36.0f) * 0.40f * (sunsetFactor * 0.6f + 0.4f);
+        float sunDisk = smoothstep(0.9992f, 0.9996f, sunDot) * 12.0f;
+        float3 sunColor = lerp(float3(1.0f, 0.42f, 0.08f), float3(1.0f, 0.96f, 0.88f), saturate(sunHeight * 2.5f));
+        skyColor += (sunDisk + sunCorona + sunGlow) * sunColor;
+    }
+
+    float3 moonDir = -sunDir;
+    float moonDot = max(dot(dir, moonDir), 0.0f);
+    if (sunHeight < 0.12f) {
+        float moonDisk = smoothstep(0.9993f, 0.9997f, moonDot) * 2.2f;
+        float moonHalo = pow(moonDot, 180.0f) * 0.45f;
+        float3 moonColor = float3(0.85f, 0.92f, 1.0f);
+        skyColor += (moonDisk + moonHalo) * moonColor * (1.0f - dayFactor);
+    }
+
+    if (dayFactor < 0.6f && elevation > 0.04f) {
+        float2 starCoord = dir.xz / (elevation + 0.18f) * 160.0f;
+        float starSeed = StarHash(floor(starCoord));
+        if (starSeed > 0.975f) {
+            float twinkle = sin(g_Time * 3.0f + starSeed * 100.0f) * 0.5f + 0.5f;
+            float starBrightness = pow((starSeed - 0.975f) / 0.025f, 3.0f) * (0.6f + 0.4f * twinkle);
+            skyColor += float3(starBrightness, starBrightness, starBrightness * 1.2f) * (1.0f - dayFactor);
+        }
+    }
+
+    skyColor = ACESFilm(skyColor);
+    skyColor = pow(skyColor, float3(1.0f / 2.2f, 1.0f / 2.2f, 1.0f / 2.2f));
+
+    return float4(skyColor, 1.0f);
+}
+)hlsl";
+
     UINT compileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
-    Microsoft::WRL::ComPtr<ID3DBlob> vsBlob;
-    Microsoft::WRL::ComPtr<ID3DBlob> psBlob;
+    Microsoft::WRL::ComPtr<ID3DBlob> vsSkyBlob;
+    Microsoft::WRL::ComPtr<ID3DBlob> psSkyBlob;
     Microsoft::WRL::ComPtr<ID3DBlob> shaderErrors;
 
-    hr = D3DCompile(
-        s_PbrShaderHLSL,
-        strlen(s_PbrShaderHLSL),
-        "PbrShader.hlsl",
-        nullptr,
-        nullptr,
-        "VSMain",
-        "vs_5_0",
-        compileFlags,
-        0,
-        &vsBlob,
-        &shaderErrors
-    );
-
+    hr = D3DCompile(s_SkyboxShaderHLSL, strlen(s_SkyboxShaderHLSL), "Skybox.hlsl", nullptr, nullptr, "VSSky", "vs_5_0", compileFlags, 0, &vsSkyBlob, &shaderErrors);
     if (FAILED(hr)) {
-        if (shaderErrors) {
-            std::cerr << "[D3D12 ERROR] HLSL Vertex Shader Compilation Failed:\n"
-                      << (char*)shaderErrors->GetBufferPointer() << std::endl;
-        }
+        if (shaderErrors) std::cerr << "[D3D12 ERROR] Skybox VS Compilation Failed: " << (char*)shaderErrors->GetBufferPointer() << std::endl;
         return false;
     }
 
-    hr = D3DCompile(
-        s_PbrShaderHLSL,
-        strlen(s_PbrShaderHLSL),
-        "PbrShader.hlsl",
-        nullptr,
-        nullptr,
-        "PSMain",
-        "ps_5_0",
-        compileFlags,
-        0,
-        &psBlob,
-        &shaderErrors
-    );
-
+    hr = D3DCompile(s_SkyboxShaderHLSL, strlen(s_SkyboxShaderHLSL), "Skybox.hlsl", nullptr, nullptr, "PSSky", "ps_5_0", compileFlags, 0, &psSkyBlob, &shaderErrors);
     if (FAILED(hr)) {
-        if (shaderErrors) {
-            std::cerr << "[D3D12 ERROR] HLSL Pixel Shader Compilation Failed:\n"
-                      << (char*)shaderErrors->GetBufferPointer() << std::endl;
-        }
+        if (shaderErrors) std::cerr << "[D3D12 ERROR] Skybox PS Compilation Failed: " << (char*)shaderErrors->GetBufferPointer() << std::endl;
         return false;
     }
 
-    // 3. Define Input Layout & Pipeline State Object (PSO)
     D3D12_INPUT_ELEMENT_DESC inputElementDescs[] = {
         { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
     };
 
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
-    psoDesc.InputLayout = { inputElementDescs, _countof(inputElementDescs) };
-    psoDesc.pRootSignature = m_RootSignature.Get();
-    psoDesc.VS = { vsBlob->GetBufferPointer(), vsBlob->GetBufferSize() };
-    psoDesc.PS = { psBlob->GetBufferPointer(), psBlob->GetBufferSize() };
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC skyPsoDesc = {};
+    skyPsoDesc.InputLayout = { inputElementDescs, _countof(inputElementDescs) };
+    skyPsoDesc.pRootSignature = m_SkyboxRootSig.Get();
+    skyPsoDesc.VS = { vsSkyBlob->GetBufferPointer(), vsSkyBlob->GetBufferSize() };
+    skyPsoDesc.PS = { psSkyBlob->GetBufferPointer(), psSkyBlob->GetBufferSize() };
 
-    psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-    psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
-    psoDesc.RasterizerState.FrontCounterClockwise = FALSE;
-    psoDesc.RasterizerState.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
-    psoDesc.RasterizerState.DepthBiasClamp = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
-    psoDesc.RasterizerState.SlopeScaledDepthBias = D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS;
-    psoDesc.RasterizerState.DepthClipEnable = TRUE;
+    skyPsoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    skyPsoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    skyPsoDesc.RasterizerState.FrontCounterClockwise = FALSE;
+    skyPsoDesc.RasterizerState.DepthClipEnable = TRUE;
 
-    // Blend State
-    psoDesc.BlendState.AlphaToCoverageEnable = FALSE;
-    psoDesc.BlendState.IndependentBlendEnable = FALSE;
+    skyPsoDesc.BlendState.AlphaToCoverageEnable = FALSE;
+    skyPsoDesc.BlendState.IndependentBlendEnable = FALSE;
     const D3D12_RENDER_TARGET_BLEND_DESC defaultRTBlend = {
         FALSE, FALSE,
         D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
@@ -836,28 +1287,27 @@ float4 PSMain(PS_INPUT input) : SV_TARGET {
         D3D12_COLOR_WRITE_ENABLE_ALL,
     };
     for (UINT i = 0; i < D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
-        psoDesc.BlendState.RenderTarget[i] = defaultRTBlend;
+        skyPsoDesc.BlendState.RenderTarget[i] = defaultRTBlend;
 
-    // Depth Stencil State
-    psoDesc.DepthStencilState.DepthEnable = TRUE;
-    psoDesc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
-    psoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
-    psoDesc.DepthStencilState.StencilEnable = FALSE;
+    skyPsoDesc.DepthStencilState.DepthEnable = TRUE;
+    skyPsoDesc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    skyPsoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    skyPsoDesc.DepthStencilState.StencilEnable = FALSE;
 
-    psoDesc.SampleMask = UINT_MAX;
-    psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    psoDesc.NumRenderTargets = 1;
-    psoDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-    psoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-    psoDesc.SampleDesc.Count = 1;
+    skyPsoDesc.SampleMask = UINT_MAX;
+    skyPsoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    skyPsoDesc.NumRenderTargets = 1;
+    skyPsoDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+    skyPsoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+    skyPsoDesc.SampleDesc.Count = 1;
 
-    hr = m_Device->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&m_PbrPSO));
+    hr = m_Device->CreateGraphicsPipelineState(&skyPsoDesc, IID_PPV_ARGS(&m_SkyboxPSO));
     if (FAILED(hr)) {
-        std::cerr << "[D3D12 ERROR] Failed to create PBR Graphics Pipeline State! HRESULT: " << hr << std::endl;
+        std::cerr << "[D3D12 ERROR] Failed to create Skybox PSO! HRESULT: " << hr << std::endl;
         return false;
     }
 
-    std::cout << "[D3D12 SUCCESS] Native PBR Graphics Pipeline State compiled and active!" << std::endl;
+    std::cout << "[D3D12 SUCCESS] Atmospheric Procedural Skybox Pipeline State active!" << std::endl;
     return true;
 }
 
@@ -935,14 +1385,6 @@ D3D12MeshBuffer D3D12Device::CreateMeshBuffer(const void* vertices, size_t vertS
 }
 
 bool D3D12Device::CreatePrimitiveMeshes() {
-    struct Vertex3D {
-        float px, py, pz;
-        float nx, ny, nz;
-        float u, v;
-    };
-
-    static_assert(sizeof(Vertex3D) == 32, "Vertex3D stride must be 32 bytes");
-
     Vertex3D cubeVertices[] = {
         // Front face (+Z)
         {-0.5f, -0.5f,  0.5f,  0.0f,  0.0f,  1.0f, 0.0f, 0.0f},
@@ -1042,14 +1484,155 @@ bool D3D12Device::CreatePrimitiveMeshes() {
     return (m_CubeMesh.VertexCount > 0 && m_FloorMesh.VertexCount > 0 && m_CylinderMesh.VertexCount > 0);
 }
 
+D3D12MeshBuffer D3D12Device::GetOrCreateCustomMesh(const std::string& modelPath) {
+    if (modelPath.empty()) return m_CubeMesh;
+
+    auto it = m_CustomMeshCache.find(modelPath);
+    if (it != m_CustomMeshCache.end()) {
+        return it->second;
+    }
+
+    std::ifstream file(modelPath);
+    if (!file.is_open()) {
+        std::cerr << "[D3D12 WARNING] Could not open model file: " << modelPath << ", fallback to cube." << std::endl;
+        return m_CubeMesh;
+    }
+
+    std::vector<Vec3> positions;
+    std::vector<Vec2> uvs;
+    std::vector<Vec3> normals;
+    std::vector<Vertex3D> vertices;
+
+    struct FaceVertex {
+        int p = 0, t = 0, n = 0;
+    };
+
+    auto parseFaceToken = [](const std::string& token) -> FaceVertex {
+        FaceVertex fv;
+        size_t slash1 = token.find('/');
+        if (slash1 == std::string::npos) {
+            try { fv.p = std::stoi(token); } catch (...) {}
+            return fv;
+        }
+        try { fv.p = std::stoi(token.substr(0, slash1)); } catch (...) {}
+
+        size_t slash2 = token.find('/', slash1 + 1);
+        if (slash2 == std::string::npos) {
+            std::string tStr = token.substr(slash1 + 1);
+            if (!tStr.empty()) {
+                try { fv.t = std::stoi(tStr); } catch (...) {}
+            }
+            return fv;
+        }
+
+        std::string tStr = token.substr(slash1 + 1, slash2 - slash1 - 1);
+        if (!tStr.empty()) {
+            try { fv.t = std::stoi(tStr); } catch (...) {}
+        }
+        std::string nStr = token.substr(slash2 + 1);
+        if (!nStr.empty()) {
+            try { fv.n = std::stoi(nStr); } catch (...) {}
+        }
+        return fv;
+    };
+
+    auto resolve = [](int idx, size_t count) -> int {
+        if (idx > 0) return idx - 1;
+        if (idx < 0) return static_cast<int>(count) + idx;
+        return -1;
+    };
+
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty() || line[0] == '#') continue;
+
+        std::stringstream ss(line);
+        std::string prefix;
+        ss >> prefix;
+
+        if (prefix == "v") {
+            Vec3 pos;
+            ss >> pos.x >> pos.y >> pos.z;
+            positions.push_back(pos);
+        } else if (prefix == "vt") {
+            Vec2 uv;
+            ss >> uv.x >> uv.y;
+            uvs.push_back(uv);
+        } else if (prefix == "vn") {
+            Vec3 norm;
+            ss >> norm.x >> norm.y >> norm.z;
+            normals.push_back(norm);
+        } else if (prefix == "f") {
+            std::vector<FaceVertex> faceVerts;
+            std::string token;
+            while (ss >> token) {
+                faceVerts.push_back(parseFaceToken(token));
+            }
+            if (faceVerts.size() < 3) continue;
+
+            for (size_t i = 1; i + 1 < faceVerts.size(); ++i) {
+                FaceVertex tri[3] = { faceVerts[0], faceVerts[i], faceVerts[i + 1] };
+                for (int j = 0; j < 3; ++j) {
+                    Vertex3D v = {};
+                    int pIdx = resolve(tri[j].p, positions.size());
+                    if (pIdx >= 0 && pIdx < static_cast<int>(positions.size())) {
+                        v.px = positions[pIdx].x;
+                        v.py = positions[pIdx].y;
+                        v.pz = positions[pIdx].z;
+                    }
+                    int nIdx = resolve(tri[j].n, normals.size());
+                    if (nIdx >= 0 && nIdx < static_cast<int>(normals.size())) {
+                        v.nx = normals[nIdx].x;
+                        v.ny = normals[nIdx].y;
+                        v.nz = normals[nIdx].z;
+                    } else {
+                        v.ny = 1.0f;
+                    }
+                    int tIdx = resolve(tri[j].t, uvs.size());
+                    if (tIdx >= 0 && tIdx < static_cast<int>(uvs.size())) {
+                        v.u = uvs[tIdx].x;
+                        v.v = uvs[tIdx].y;
+                    }
+                    vertices.push_back(v);
+                }
+            }
+        }
+    }
+
+    if (normals.empty() && vertices.size() >= 3) {
+        for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
+            Vec3 p0(vertices[i].px, vertices[i].py, vertices[i].pz);
+            Vec3 p1(vertices[i + 1].px, vertices[i + 1].py, vertices[i + 1].pz);
+            Vec3 p2(vertices[i + 2].px, vertices[i + 2].py, vertices[i + 2].pz);
+            Vec3 norm = Vec3::Cross(p1 - p0, p2 - p0).Normalized();
+            for (size_t k = 0; k < 3; ++k) {
+                vertices[i + k].nx = norm.x;
+                vertices[i + k].ny = norm.y;
+                vertices[i + k].nz = norm.z;
+            }
+        }
+    }
+
+    if (vertices.empty()) {
+        std::cerr << "[D3D12 WARNING] Model had no valid geometry: " << modelPath << ", fallback to cube." << std::endl;
+        return m_CubeMesh;
+    }
+
+    D3D12MeshBuffer mesh = CreateMeshBuffer(vertices.data(), vertices.size() * sizeof(Vertex3D), sizeof(Vertex3D));
+    m_CustomMeshCache[modelPath] = mesh;
+
+    std::cout << "[D3D12 SUCCESS] Cached Custom 3D Model: " << modelPath << " (" << vertices.size() / 3 << " Tris, "
+              << vertices.size() << " Vertices) in GPU Memory." << std::endl;
+    return mesh;
+}
+
 void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float deltaTime) {
-    if (!m_Initialized || !m_CommandList || !m_PbrPSO || !m_RootSignature) return;
+    if (!m_Initialized || !m_CommandList) return;
 
-    m_CommandList->SetGraphicsRootSignature(m_RootSignature.Get());
-    m_CommandList->SetPipelineState(m_PbrPSO.Get());
-    m_CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    static float s_TimeAccumulator = 0.0f;
+    s_TimeAccumulator += deltaTime;
 
-    // Compute View and Projection Matrices
+    // 1. Camera View and Native Direct3D 12 Perspective Projection (Z in [0, 1])
     Mat4 view = Mat4::Identity();
     Vec3 camPos = {0.0f, 2.7f, 9.0f};
 
@@ -1062,7 +1645,6 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     float fov = ToRadians(65.0f);
     float aspect = (m_Height > 0) ? (static_cast<float>(m_Width) / static_cast<float>(m_Height)) : (16.0f / 9.0f);
 
-    // Direct3D 12 Native Perspective Projection (Z in [0, 1])
     Mat4 proj;
     float tanHalfFov = std::tan(fov / 2.0f);
     float zNear = 0.1f;
@@ -1076,90 +1658,231 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
 
     Mat4 viewProj = proj * view;
 
-    // Update Scene Constants (b0)
-    static float s_TimeAccumulator = 0.0f;
-    s_TimeAccumulator += deltaTime;
+    // 2. Compute Directional Light Space Matrix (Texel-Snapped 48x48m Orthographic Frustum)
+    Vec3 sunDir = Vec3(0.45f, 0.85f, 0.35f).Normalized();
+    Vec3 focusPos = camPos;
+    focusPos.y = 0.5f;
 
+    float shadowTexel = 48.0f / static_cast<float>(SHADOW_MAP_SIZE);
+    focusPos.x = std::floor(focusPos.x / shadowTexel) * shadowTexel;
+    focusPos.z = std::floor(focusPos.z / shadowTexel) * shadowTexel;
+
+    Vec3 lightPos = focusPos + sunDir * 40.0f;
+    Vec3 lightUp = (std::abs(sunDir.y) > 0.95f) ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
+    Mat4 lightView = Mat4::LookAt(lightPos, focusPos, lightUp);
+
+    float orthoHalfWidth = 24.0f;
+    float orthoHalfHeight = 24.0f;
+    float lzNear = 0.5f;
+    float lzFar = 85.0f;
+    Mat4 lightProj = Mat4::Identity();
+    lightProj.m[0] = 1.0f / orthoHalfWidth;
+    lightProj.m[5] = 1.0f / orthoHalfHeight;
+    lightProj.m[10] = -1.0f / (lzFar - lzNear);
+    lightProj.m[14] = -lzNear / (lzFar - lzNear);
+    lightProj.m[15] = 1.0f;
+
+    Mat4 lightSpaceMatrix = lightProj * lightView;
+
+    // 3. Update Scene Constants (b0)
     D3D12SceneConstants sceneConsts = {};
     sceneConsts.ViewProj = viewProj;
+    sceneConsts.LightSpaceMatrix = lightSpaceMatrix;
     sceneConsts.CameraPos = camPos;
     sceneConsts.Time = s_TimeAccumulator;
-    sceneConsts.SunDir = Vec3(0.45f, 0.85f, 0.35f).Normalized();
+    sceneConsts.SunDir = sunDir;
     sceneConsts.SunIntensity = 3.6f;
     sceneConsts.SunColor = {1.0f, 0.96f, 0.88f};
+    sceneConsts.HasShadowMap = (m_ShadowMap != nullptr) ? 1.0f : 0.0f;
     sceneConsts.AmbientColor = {0.14f, 0.16f, 0.22f};
 
     if (m_SceneConstantBufferMapped[m_FrameIndex]) {
         memcpy(m_SceneConstantBufferMapped[m_FrameIndex], &sceneConsts, sizeof(D3D12SceneConstants));
     }
-    m_CommandList->SetGraphicsRootConstantBufferView(0, m_SceneConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress());
 
-    uint32_t objectIndex = 0;
     uint8_t* objMappedBase = static_cast<uint8_t*>(m_ObjectConstantBufferMapped[m_FrameIndex]);
+    if (!objMappedBase) return;
 
-    // 1. Draw Ground Floor Plane
-    if (m_FloorMesh.VertexCount > 0 && objMappedBase) {
-        D3D12ObjectConstants floorObj = {};
-        floorObj.World = Mat4::Identity();
-        floorObj.Albedo = Vec4(0.28f, 0.30f, 0.34f, 1.0f); // Sleek obsidian stone floor
-        floorObj.Metallic = 0.05f;
-        floorObj.Roughness = 0.70f;
-        floorObj.Emissive = 0.0f;
+    // 4. Setup Floor Object Constants (Slot 0)
+    uint32_t floorObjIdx = 0;
+    D3D12ObjectConstants floorObj = {};
+    floorObj.World = Mat4::Identity();
+    floorObj.Albedo = Vec4(0.38f, 0.39f, 0.42f, 1.0f); // Sleek stone courtyard ground
+    floorObj.Metallic = 0.05f;
+    floorObj.Roughness = 0.85f;
+    floorObj.Emissive = 0.0f;
+    memcpy(objMappedBase + (floorObjIdx * sizeof(D3D12ObjectConstants)), &floorObj, sizeof(D3D12ObjectConstants));
 
-        memcpy(objMappedBase + (objectIndex * sizeof(D3D12ObjectConstants)), &floorObj, sizeof(D3D12ObjectConstants));
-        m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (objectIndex * sizeof(D3D12ObjectConstants)));
-        objectIndex++;
+    // 5. Setup Scene Entities Object Constants (Slots 1..N)
+    std::vector<std::pair<uint32_t, const EntityRecord*>> entitiesToRender;
+    uint32_t nextObjIdx = 1;
 
-        m_CommandList->IASetVertexBuffers(0, 1, &m_FloorMesh.VertexBufferView);
-        m_CommandList->DrawInstanced(m_FloorMesh.VertexCount, 1, 0, 0);
-    }
-
-    // 2. Draw Scene Entities
-    if (scenePtr && m_CubeMesh.VertexCount > 0 && objMappedBase) {
+    if (scenePtr) {
         const auto* scene = static_cast<const Scene*>(scenePtr);
-        m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
-
         for (const auto& entity : scene->GetEntities()) {
-            if (!entity.Tag.Active) continue;
-            if (objectIndex >= MAX_D3D12_OBJECTS) break;
+            if (!entity.Tag.Active || !entity.HasMesh) continue;
+            if (nextObjIdx >= MAX_D3D12_OBJECTS) break;
 
             D3D12ObjectConstants obj = {};
             obj.World = entity.Transform.GetTransform();
+            obj.Metallic = entity.Mesh.Metallic;
+            obj.Roughness = entity.Mesh.Roughness;
+            obj.Emissive = entity.Mesh.Emissive;
 
-            if (entity.HasMesh) {
-                obj.Metallic = entity.Mesh.Metallic;
-                obj.Roughness = entity.Mesh.Roughness;
-                obj.Emissive = entity.Mesh.Emissive;
-
-                switch (entity.Mesh.MaterialType) {
-                    case PBRMaterialType::FloorCobblestone:
-                        obj.Albedo = Vec4(0.48f, 0.46f, 0.44f, 1.0f);
-                        break;
-                    case PBRMaterialType::RelicCyberGold:
-                        obj.Albedo = Vec4(1.0f, 0.82f, 0.30f, 1.0f);
-                        obj.Emissive = 0.65f;
-                        break;
-                    case PBRMaterialType::PillarMarble:
-                        obj.Albedo = Vec4(0.88f, 0.89f, 0.92f, 1.0f);
-                        break;
-                    case PBRMaterialType::TeakWood:
-                        obj.Albedo = Vec4(0.45f, 0.28f, 0.16f, 1.0f);
-                        break;
-                    default:
-                        obj.Albedo = Vec4(0.70f, 0.72f, 0.75f, 1.0f);
-                        break;
-                }
-            } else {
-                obj.Albedo = Vec4(0.60f, 0.62f, 0.65f, 1.0f);
-                obj.Metallic = 0.1f;
-                obj.Roughness = 0.5f;
+            switch (entity.Mesh.MaterialType) {
+                case PBRMaterialType::FloorCobblestone:
+                    obj.Albedo = Vec4(0.52f, 0.50f, 0.48f, 1.0f);
+                    if (obj.Roughness == 0.5f) obj.Roughness = 0.85f;
+                    obj.Metallic = 0.04f;
+                    break;
+                case PBRMaterialType::RelicCyberGold:
+                    obj.Albedo = Vec4(1.0f, 0.84f, 0.32f, 1.0f);
+                    obj.Metallic = 0.92f;
+                    obj.Roughness = 0.20f;
+                    obj.Emissive = 0.55f;
+                    break;
+                case PBRMaterialType::PillarMarble:
+                    obj.Albedo = Vec4(0.92f, 0.93f, 0.95f, 1.0f);
+                    if (obj.Roughness == 0.5f) obj.Roughness = 0.32f;
+                    obj.Metallic = 0.02f;
+                    break;
+                case PBRMaterialType::TeakWood:
+                    obj.Albedo = Vec4(0.48f, 0.30f, 0.18f, 1.0f);
+                    if (obj.Roughness == 0.5f) obj.Roughness = 0.65f;
+                    obj.Metallic = 0.0f;
+                    break;
+                default:
+                    obj.Albedo = Vec4(0.72f, 0.74f, 0.78f, 1.0f);
+                    if (obj.Roughness == 0.5f) obj.Roughness = 0.45f;
+                    obj.Metallic = 0.1f;
+                    break;
             }
 
-            memcpy(objMappedBase + (objectIndex * sizeof(D3D12ObjectConstants)), &obj, sizeof(D3D12ObjectConstants));
-            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (objectIndex * sizeof(D3D12ObjectConstants)));
-            objectIndex++;
+            // Custom Crystalline glow for crystal obelisks
+            if (entity.Mesh.ModelPath.find("crystal") != std::string::npos) {
+                obj.Albedo = Vec4(0.25f, 0.80f, 1.0f, 1.0f);
+                obj.Emissive = 1.25f + 0.35f * std::sin(s_TimeAccumulator * 2.5f);
+                obj.Roughness = 0.12f;
+                obj.Metallic = 0.08f;
+            }
 
-            if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder && m_CylinderMesh.VertexCount > 0) {
+            memcpy(objMappedBase + (nextObjIdx * sizeof(D3D12ObjectConstants)), &obj, sizeof(D3D12ObjectConstants));
+            entitiesToRender.emplace_back(nextObjIdx, &entity);
+            nextObjIdx++;
+        }
+    }
+
+    // =========================================================================
+    // PASS 1: Directional Cascaded Shadow Map Pass (2048x2048 Depth-Only)
+    // =========================================================================
+    if (m_ShadowMap && m_ShadowPSO && m_ShadowRootSig) {
+        // Transition Shadow Map to DEPTH_WRITE
+        D3D12_RESOURCE_BARRIER barrier = {};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+        barrier.Transition.pResource = m_ShadowMap.Get();
+        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        m_CommandList->ResourceBarrier(1, &barrier);
+
+        D3D12_VIEWPORT shadowVp = { 0.0f, 0.0f, static_cast<float>(SHADOW_MAP_SIZE), static_cast<float>(SHADOW_MAP_SIZE), 0.0f, 1.0f };
+        D3D12_RECT shadowScissor = { 0, 0, static_cast<LONG>(SHADOW_MAP_SIZE), static_cast<LONG>(SHADOW_MAP_SIZE) };
+        m_CommandList->RSSetViewports(1, &shadowVp);
+        m_CommandList->RSSetScissorRects(1, &shadowScissor);
+
+        m_CommandList->OMSetRenderTargets(0, nullptr, FALSE, &m_ShadowDsvHandle);
+        m_CommandList->ClearDepthStencilView(m_ShadowDsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+
+        m_CommandList->SetGraphicsRootSignature(m_ShadowRootSig.Get());
+        m_CommandList->SetPipelineState(m_ShadowPSO.Get());
+        m_CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        m_CommandList->SetGraphicsRootConstantBufferView(0, m_SceneConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress());
+
+        for (const auto& item : entitiesToRender) {
+            uint32_t objIdx = item.first;
+            const auto* entity = item.second;
+            if (!entity->Mesh.CastsShadow) continue;
+
+            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (objIdx * sizeof(D3D12ObjectConstants)));
+
+            if (entity->Mesh.Shape == MeshShape::CustomModel && !entity->Mesh.ModelPath.empty()) {
+                D3D12MeshBuffer mesh = GetOrCreateCustomMesh(entity->Mesh.ModelPath);
+                if (mesh.VertexCount > 0) {
+                    m_CommandList->IASetVertexBuffers(0, 1, &mesh.VertexBufferView);
+                    m_CommandList->DrawInstanced(mesh.VertexCount, 1, 0, 0);
+                }
+            } else if (entity->Mesh.Shape == MeshShape::Cylinder && m_CylinderMesh.VertexCount > 0) {
+                m_CommandList->IASetVertexBuffers(0, 1, &m_CylinderMesh.VertexBufferView);
+                m_CommandList->DrawInstanced(m_CylinderMesh.VertexCount, 1, 0, 0);
+            } else {
+                m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
+                m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
+            }
+        }
+
+        // Transition Shadow Map back to PIXEL_SHADER_RESOURCE
+        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        m_CommandList->ResourceBarrier(1, &barrier);
+    }
+
+    // =========================================================================
+    // PASS 2: Main SwapChain BackBuffer Pass (Skybox + PBR Geometry + Shadows)
+    // =========================================================================
+    D3D12_VIEWPORT vp = { 0.0f, 0.0f, static_cast<float>(m_Width), static_cast<float>(m_Height), 0.0f, 1.0f };
+    D3D12_RECT scissor = { 0, 0, static_cast<LONG>(m_Width), static_cast<LONG>(m_Height) };
+    m_CommandList->RSSetViewports(1, &vp);
+    m_CommandList->RSSetScissorRects(1, &scissor);
+
+    D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = m_RtvHeap->GetCPUDescriptorHandleForHeapStart();
+    rtvHandle.ptr += m_FrameIndex * m_RtvDescriptorSize;
+    D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
+    m_CommandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
+
+    // 2A. Procedural Atmospheric Skybox Pass
+    if (m_SkyboxPSO && m_SkyboxRootSig && m_CubeMesh.VertexCount > 0) {
+        m_CommandList->SetGraphicsRootSignature(m_SkyboxRootSig.Get());
+        m_CommandList->SetPipelineState(m_SkyboxPSO.Get());
+        m_CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        m_CommandList->SetGraphicsRootConstantBufferView(0, m_SceneConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress());
+        m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
+        m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
+    }
+
+    // 2B. Main PBR Geometry Pass with Cook-Torrance GGX & 3x3 PCF Soft Shadows
+    if (m_PbrPSO && m_RootSignature) {
+        m_CommandList->SetGraphicsRootSignature(m_RootSignature.Get());
+        m_CommandList->SetPipelineState(m_PbrPSO.Get());
+        m_CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        m_CommandList->SetGraphicsRootConstantBufferView(0, m_SceneConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress());
+
+        // Bind Shadow Map SRV Table at Root Parameter 2
+        ID3D12DescriptorHeap* heaps[] = { m_SrvHeap.Get() };
+        m_CommandList->SetDescriptorHeaps(1, heaps);
+        m_CommandList->SetGraphicsRootDescriptorTable(2, m_ShadowSrvGpu);
+
+        // Draw Courtyard Ground Floor
+        if (m_FloorMesh.VertexCount > 0) {
+            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (floorObjIdx * sizeof(D3D12ObjectConstants)));
+            m_CommandList->IASetVertexBuffers(0, 1, &m_FloorMesh.VertexBufferView);
+            m_CommandList->DrawInstanced(m_FloorMesh.VertexCount, 1, 0, 0);
+        }
+
+        // Draw Scene Entities
+        for (const auto& item : entitiesToRender) {
+            uint32_t objIdx = item.first;
+            const auto* entity = item.second;
+
+            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (objIdx * sizeof(D3D12ObjectConstants)));
+
+            if (entity->Mesh.Shape == MeshShape::CustomModel && !entity->Mesh.ModelPath.empty()) {
+                D3D12MeshBuffer mesh = GetOrCreateCustomMesh(entity->Mesh.ModelPath);
+                if (mesh.VertexCount > 0) {
+                    m_CommandList->IASetVertexBuffers(0, 1, &mesh.VertexBufferView);
+                    m_CommandList->DrawInstanced(mesh.VertexCount, 1, 0, 0);
+                }
+            } else if (entity->Mesh.Shape == MeshShape::Cylinder && m_CylinderMesh.VertexCount > 0) {
                 m_CommandList->IASetVertexBuffers(0, 1, &m_CylinderMesh.VertexBufferView);
                 m_CommandList->DrawInstanced(m_CylinderMesh.VertexCount, 1, 0, 0);
             } else {
