@@ -196,23 +196,25 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         return false;
     }
 
-    auto* rhiDev = Hela::RHI::RHIManager::Get().GetDevice();
-    if (rhiDev && rhiDev->GetAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
-        auto* d3d12Dev = static_cast<Hela::RHI::D3D12::D3D12Device*>(rhiDev);
-        auto* d3d12 = d3d12Dev->GetD3D12Device();
-        auto* srvHeap = d3d12Dev->GetSrvHeap();
-        if (d3d12 && srvHeap) {
-            D3D12_CPU_DESCRIPTOR_HANDLE fontSrvCpu = srvHeap->GetCPUDescriptorHandleForHeapStart();
-            D3D12_GPU_DESCRIPTOR_HANDLE fontSrvGpu = srvHeap->GetGPUDescriptorHandleForHeapStart();
-            ImGui_ImplDX12_Init(
-                d3d12,
-                Hela::RHI::D3D12::D3D12Device::FRAME_COUNT,
-                DXGI_FORMAT_R8G8B8A8_UNORM,
-                srvHeap,
-                fontSrvCpu,
-                fontSrvGpu
-            );
-            std::cout << "[EditorLayer] ImGui DirectX 12 native backend initialized successfully!" << std::endl;
+    if (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+        auto* rhiDev = Hela::RHI::RHIManager::Get().GetDevice();
+        if (rhiDev) {
+            auto* d3d12Dev = static_cast<Hela::RHI::D3D12::D3D12Device*>(rhiDev);
+            auto* d3d12 = d3d12Dev->GetD3D12Device();
+            auto* srvHeap = d3d12Dev->GetSrvHeap();
+            if (d3d12 && srvHeap) {
+                D3D12_CPU_DESCRIPTOR_HANDLE fontSrvCpu = srvHeap->GetCPUDescriptorHandleForHeapStart();
+                D3D12_GPU_DESCRIPTOR_HANDLE fontSrvGpu = srvHeap->GetGPUDescriptorHandleForHeapStart();
+                ImGui_ImplDX12_Init(
+                    d3d12,
+                    Hela::RHI::D3D12::D3D12Device::FRAME_COUNT,
+                    DXGI_FORMAT_R8G8B8A8_UNORM,
+                    srvHeap,
+                    fontSrvCpu,
+                    fontSrvGpu
+                );
+                std::cout << "[EditorLayer] ImGui DirectX 12 native backend initialized successfully!" << std::endl;
+            }
         }
     } else {
         if (!ImGui_ImplOpenGL3_Init("#version 330")) {
