@@ -338,11 +338,91 @@ namespace Hela {
 
             // Combat & Arcane Spell Cast [Left Mouse Button or Q Key] (Only active during Play mode with cursor captured)
             if (g_CursorCaptured && (!scene || scene->IsPlaying())) {
-                if (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS ||
-                    glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) {
-                    if (renderer) {
+                static bool attackMouseWasPressed = false;
+                bool lmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+                bool qKey = (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS);
+
+                if ((lmb || qKey) && !attackMouseWasPressed) {
+                    attackMouseWasPressed = true;
+
+                    // 1. Trigger Hero Greatsword Attack Combo in DirectX 12
+                    Hela::RHI::RHIManager::Get().TriggerHeroAttack();
+                    int comboStep = Hela::RHI::RHIManager::Get().GetDevice() ?
+                                    Hela::RHI::RHIManager::Get().GetDevice()->GetHeroComboStep() : 1;
+                    if (comboStep == 0) comboStep = 1;
+
+                    // 2. Play Dynamic Sword Swing Swoosh Sound with Pitch Modulation
+                    if (audio) {
+                        float pitch = 0.95f + comboStep * 0.15f;
+                        audio->PlaySpellCast(g_Camera.GetPlayerPosition(), pitch);
+                    }
+
+                    // 3. Melee Attack Hit Detection (3.2m reach in front of Hero)
+                    Vec3 playerFeet = g_Camera.GetPlayerPosition();
+                    Vec3 playerOrigin = playerFeet + Vec3(0.0f, 1.0f, 0.0f);
+                    Vec3 playerFront = g_Camera.GetFront();
+                    Vec3 flatFront = Vec3(playerFront.x, 0.0f, playerFront.z).Normalized();
+                    if (flatFront.Length() < 0.001f) flatFront = Vec3(0.0f, 0.0f, -1.0f);
+
+                    CombatSystem* combat = renderer ? renderer->GetCombatSystem() : nullptr;
+                    bool hitLanded = false;
+
+                    if (scene && combat) {
+                        for (auto& entity : scene->GetEntities()) {
+                            if (!entity.Tag.Active) continue;
+
+                            Vec3 toEntity = entity.Transform.Position - playerOrigin;
+                            float dist = toEntity.Length();
+
+                            // Melee range check (within 3.2m)
+                            if (dist <= 3.2f) {
+                                float dot = Vec3::Dot(toEntity.Normalized(), flatFront);
+                                if (dot > 0.25f) {
+                                    // Hit interactive target!
+                                    Vec3 hitPoint = entity.Transform.Position + Vec3(0.0f, 0.8f, 0.0f);
+                                    Vec3 hitNormal = -flatFront;
+                                    combat->OnEntityHit(entity, hitPoint, hitNormal, flatFront,
+                                                        (comboStep == 3) ? SpellElement::SolarGold : SpellElement::CyberArcane,
+                                                        renderer ? renderer->GetParticleSystem() : nullptr,
+                                                        audio, &g_Camera);
+
+                                    // Add punchy camera trauma on impact
+                                    g_Camera.AddTrauma((comboStep == 3) ? 0.38f : 0.22f);
+                                    hitLanded = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Also check Boss Melee Hit (Rogue Guardian)
+                    if (!hitLanded && renderer && renderer->GetRogueGuardian() && combat) {
+                        RogueGuardian* guardian = renderer->GetRogueGuardian();
+                        if (guardian->GetState() != GuardianAIState::Dormant && guardian->GetState() != GuardianAIState::Dead) {
+                            Vec3 toBoss = guardian->GetPosition() - playerOrigin;
+                            float dist = toBoss.Length();
+                            if (dist <= 3.6f) {
+                                float dot = Vec3::Dot(toBoss.Normalized(), flatFront);
+                                if (dot > 0.20f) {
+                                    float dmg = (comboStep == 3) ? 420.0f : 210.0f;
+                                    guardian->TakeDamage(dmg, comboStep == 3,
+                                                         (comboStep == 3) ? SpellElement::SolarGold : SpellElement::CyberArcane,
+                                                         guardian->GetPosition() + Vec3(0, 1.2f, 0), flatFront,
+                                                         combat, renderer ? renderer->GetParticleSystem() : nullptr,
+                                                         audio, &g_Camera);
+                                    g_Camera.AddTrauma(0.35f);
+                                    hitLanded = true;
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Arcane Blade Wave spell on Combo Step 3
+                    if (renderer && comboStep == 3) {
                         renderer->CastSpell(g_Camera, audio);
                     }
+                } else if (!lmb && !qKey) {
+                    attackMouseWasPressed = false;
                 }
 
                 // Cycle Spell Element [R]
@@ -604,6 +684,19 @@ namespace Hela {
                     m_Audio->SetRelicPosition(m_Renderer->GetRelicPosition());
                 }
 
+                // Update Dynamic Combat Systems (Target Dummy Wobble, Ceramic Debris, Floating Damage Numbers, Rogue Guardian Boss AI)
+                bool isD3D12 = (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12 &&
+                                Hela::RHI::RHIManager::Get().GetDevice() &&
+                                Hela::RHI::RHIManager::Get().GetDevice()->IsInitialized());
+                if (isD3D12) {
+                    if (m_Renderer && m_Renderer->GetCombatSystem()) {
+                        m_Renderer->GetCombatSystem()->Update(dt, m_Scene.get(), &g_Camera);
+                    }
+                    if (m_Renderer && m_Renderer->GetRogueGuardian() && m_Scene && m_Scene->IsPlaying()) {
+                        m_Renderer->GetRogueGuardian()->Update(dt, g_Camera, m_Renderer->GetCombatSystem(), m_Renderer->GetParticleSystem(), m_Audio.get());
+                    }
+                }
+
                 int w = 1280, h = 720;
                 m_Window->GetSize(w, h);
 
@@ -614,10 +707,6 @@ namespace Hela {
                 float vpY = m_Editor ? m_Editor->GetViewportY() : 0.0f;
                 float vpW = m_Editor ? m_Editor->GetViewportWidth(static_cast<float>(w)) : static_cast<float>(w);
                 float vpH = m_Editor ? m_Editor->GetViewportHeight(static_cast<float>(h)) : static_cast<float>(h);
-
-                bool isD3D12 = (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12 &&
-                                Hela::RHI::RHIManager::Get().GetDevice() &&
-                                Hela::RHI::RHIManager::Get().GetDevice()->IsInitialized());
 
                 if (isD3D12) {
                     // Direct3D 12 Native Explicit Low-Overhead Render Pass

@@ -305,6 +305,23 @@ public:
         return Mat4::LookAt(eye, eye + m_Front, m_Up);
     }
 
+    [[nodiscard]] Mat4 GetProjectionMatrix(float aspect, float fovDeg = 65.0f, float zNear = 0.1f, float zFar = 1000.0f) const noexcept {
+        float fov = ToRadians(fovDeg);
+        Mat4 proj;
+        float tanHalfFov = std::tan(fov / 2.0f);
+        proj.m[0] = 1.0f / (aspect * tanHalfFov);
+        proj.m[5] = 1.0f / tanHalfFov;
+        proj.m[10] = -(zFar + zNear) / (zFar - zNear);
+        proj.m[11] = -1.0f;
+        proj.m[14] = -(2.0f * zFar * zNear) / (zFar - zNear);
+        proj.m[15] = 0.0f;
+        return proj;
+    }
+
+    void AddTrauma(float trauma) noexcept {
+        AddScreenShake(trauma);
+    }
+
     void AddScreenShake(float trauma) noexcept {
         m_Trauma = std::clamp(m_Trauma + trauma, 0.0f, 1.0f);
     }

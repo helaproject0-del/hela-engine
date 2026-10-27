@@ -3421,6 +3421,13 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
         ImVec2 vsSize = ImGui::CalcTextSize(vicSub);
         drawList->AddText(ImVec2(bannerX + (bannerW - vsSize.x) * 0.5f, bannerY + 42.0f), IM_COL32(220, 240, 255, static_cast<int>(alpha * 240.0f)), vicSub);
     }
+
+    // 10. 3D Floating Combat Damage Numbers in Viewport
+    if (combat && io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f) {
+        Mat4 view = camera.GetViewMatrix();
+        Mat4 proj = camera.GetProjectionMatrix(io.DisplaySize.x / io.DisplaySize.y);
+        combat->RenderDamageNumbers(camera, view, proj, io.DisplaySize.x, io.DisplaySize.y);
+    }
 }
 
 void EditorLayer::DrawSceneDialog(Scene* scene) {

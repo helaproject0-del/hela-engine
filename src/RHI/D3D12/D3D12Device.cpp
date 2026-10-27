@@ -1635,9 +1635,9 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     // 1. Camera View and Native Direct3D 12 Perspective Projection (Z in [0, 1])
     Mat4 view = Mat4::Identity();
     Vec3 camPos = {0.0f, 2.7f, 9.0f};
+    const Camera3D* camera = static_cast<const Camera3D*>(cameraPtr);
 
-    if (cameraPtr) {
-        const auto* camera = static_cast<const Camera3D*>(cameraPtr);
+    if (camera) {
         view = camera->GetViewMatrix();
         camPos = camera->GetPosition();
     }
@@ -1773,6 +1773,145 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     }
 
     // =========================================================================
+    // HERO CHARACTER & ARCANE GREATSWORD (3rd-Person Dynamic Locomotion & Combat)
+    // =========================================================================
+    uint32_t heroObjIdx = 0xFFFFFFFF;
+    uint32_t swordObjIdx = 0xFFFFFFFF;
+
+    if (camera && camera->IsThirdPerson() && !camera->IsFlyMode()) {
+        Vec3 playerPos = camera->GetPlayerPosition();
+        Vec3 playerFront = camera->GetFront();
+        Vec3 flatFront = Vec3(playerFront.x, 0.0f, playerFront.z).Normalized();
+        if (flatFront.Length() < 0.001f) flatFront = Vec3(0.0f, 0.0f, -1.0f);
+        Vec3 flatRight = Vec3::Cross(flatFront, Vec3(0.0f, 1.0f, 0.0f)).Normalized();
+
+        float lookYawDeg = std::atan2(-flatFront.x, -flatFront.z) * (180.0f / 3.14159265f);
+
+        // Update Hero Animation Timers
+        if (m_HeroAttackTimer > 0.0f) {
+            m_HeroAttackTimer = std::max(0.0f, m_HeroAttackTimer - deltaTime);
+        }
+        if (m_ComboResetTimer > 0.0f) {
+            m_ComboResetTimer = std::max(0.0f, m_ComboResetTimer - deltaTime);
+            if (m_ComboResetTimer <= 0.0f && m_HeroAttackTimer <= 0.0f) {
+                m_HeroComboStep = 0;
+            }
+        }
+
+        bool isMoving = camera->IsMoving();
+        bool isSprinting = camera->IsSprinting();
+        if (isMoving) {
+            m_HeroStrideTimer += deltaTime * (isSprinting ? 13.5f : 8.5f);
+        } else {
+            m_HeroStrideTimer = 0.0f;
+        }
+
+        // --- 1. Hero Mannequin Body Matrix ---
+        float bobY = 0.0f;
+        float pitchLean = 0.0f;
+        float bodyTwistYaw = 0.0f;
+
+        if (m_HeroAttackTimer > 0.0f) {
+            float attackProgress = 1.0f - (m_HeroAttackTimer / m_HeroAttackDuration);
+            if (m_HeroComboStep == 1) {
+                bodyTwistYaw = -25.0f + 50.0f * attackProgress;
+                pitchLean = 6.0f;
+            } else if (m_HeroComboStep == 2) {
+                bodyTwistYaw = 25.0f - 50.0f * attackProgress;
+                pitchLean = 6.0f;
+            } else {
+                bodyTwistYaw = 0.0f;
+                pitchLean = 18.0f * std::sin(attackProgress * 3.14159f);
+                bobY = 0.15f * std::sin(attackProgress * 3.14159f);
+            }
+        } else if (isMoving) {
+            bobY = std::abs(std::sin(m_HeroStrideTimer)) * (isSprinting ? 0.055f : 0.030f);
+            pitchLean = isSprinting ? 12.0f : 5.0f;
+        } else {
+            bobY = std::sin(s_TimeAccumulator * 2.2f) * 0.015f;
+        }
+
+        Vec3 heroPos = playerPos + Vec3(0.0f, bobY, 0.0f);
+        TransformComponent heroTransform(heroPos, Vec3(pitchLean, lookYawDeg + bodyTwistYaw, 0.0f), Vec3(1.0f, 1.0f, 1.0f));
+
+        D3D12ObjectConstants heroObj;
+        heroObj.World = heroTransform.GetTransform();
+        heroObj.Albedo = Vec4(0.88f, 0.90f, 0.94f, 1.0f);
+        heroObj.Roughness = 0.28f;
+        heroObj.Metallic = 0.85f;
+        heroObj.Emissive = (m_HeroAttackTimer > 0.0f) ? 0.65f : 0.08f;
+
+        heroObjIdx = nextObjIdx++;
+        memcpy(objMappedBase + (heroObjIdx * sizeof(D3D12ObjectConstants)), &heroObj, sizeof(D3D12ObjectConstants));
+
+        // --- 2. Arcane Greatsword Matrix ---
+        Vec3 swordPos;
+        float swordYaw = 0.0f;
+        float swordPitch = 0.0f;
+        float swordRoll = 0.0f;
+        Vec3 swordScale = {0.85f, 0.85f, 0.85f};
+        float swordEmissive = 1.5f;
+
+        if (m_HeroAttackTimer > 0.0f) {
+            float t = 1.0f - (m_HeroAttackTimer / m_HeroAttackDuration);
+            swordEmissive = 3.6f;
+
+            if (m_HeroComboStep == 1) {
+                // Combo 1: Wide Right-to-Left Horizontal Cleave
+                float swingAngle = 65.0f - 130.0f * t;
+                swordPos = heroPos + flatFront * (0.85f + 0.3f * std::sin(t * 3.14159f)) +
+                           flatRight * (std::cos((swingAngle + 90.0f) * 0.01745f) * 0.9f) +
+                           Vec3(0.0f, 0.95f, 0.0f);
+                swordYaw = lookYawDeg + swingAngle;
+                swordPitch = -15.0f;
+                swordRoll = 85.0f;
+            } else if (m_HeroComboStep == 2) {
+                // Combo 2: Left-to-Right Rising Diagonal Slash
+                float swingAngle = -70.0f + 140.0f * t;
+                swordPos = heroPos + flatFront * (0.80f + 0.25f * std::sin(t * 3.14159f)) +
+                           flatRight * (std::cos((swingAngle + 90.0f) * 0.01745f) * 0.85f) +
+                           Vec3(0.0f, 0.65f + 0.85f * t, 0.0f);
+                swordYaw = lookYawDeg + swingAngle;
+                swordPitch = 35.0f;
+                swordRoll = -45.0f;
+            } else {
+                // Combo 3: 2-Handed Jumping Overhead Heavy Cleave
+                float chopProgress = std::sin(t * 1.57079f);
+                swordPos = heroPos + flatFront * (0.65f + 0.55f * t) +
+                           Vec3(0.0f, 1.85f - 1.25f * chopProgress, 0.0f);
+                swordYaw = lookYawDeg;
+                swordPitch = 75.0f - 110.0f * chopProgress;
+                swordRoll = 0.0f;
+                swordScale = {1.05f, 1.05f, 1.05f};
+                swordEmissive = 4.8f;
+            }
+        } else {
+            // Holstered on the Hero's Back
+            Vec3 backOffset = flatRight * 0.22f - flatFront * 0.16f + Vec3(0.0f, 1.20f + bobY, 0.0f);
+            swordPos = playerPos + backOffset;
+            swordYaw = lookYawDeg + 25.0f;
+            swordPitch = -38.0f;
+            swordRoll = 15.0f;
+            swordEmissive = 1.2f + 0.35f * std::sin(s_TimeAccumulator * 3.0f);
+        }
+
+        TransformComponent swordTransform(swordPos, Vec3(swordPitch, swordYaw, swordRoll), swordScale);
+        D3D12ObjectConstants swordObj;
+        swordObj.World = swordTransform.GetTransform();
+        swordObj.Albedo = Vec4(0.92f, 0.95f, 1.0f, 1.0f);
+        swordObj.Roughness = 0.12f;
+        swordObj.Metallic = 0.95f;
+        swordObj.Emissive = swordEmissive;
+        swordObj.Albedo = Vec4(0.92f, 0.95f, 1.0f, 1.0f);
+        swordObj.Roughness = 0.12f;
+        swordObj.Metallic = 0.95f;
+        swordObj.Emissive = swordEmissive;
+
+        swordObjIdx = nextObjIdx++;
+        memcpy(objMappedBase + (swordObjIdx * sizeof(D3D12ObjectConstants)), &swordObj, sizeof(D3D12ObjectConstants));
+    }
+
+    // =========================================================================
     // PASS 1: Directional Cascaded Shadow Map Pass (2048x2048 Depth-Only)
     // =========================================================================
     if (m_ShadowMap && m_ShadowPSO && m_ShadowRootSig) {
@@ -1818,6 +1957,24 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
             } else {
                 m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
                 m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
+            }
+        }
+
+        // Draw Hero Character & Arcane Greatsword in Shadow Depth Pass
+        if (heroObjIdx != 0xFFFFFFFF) {
+            D3D12MeshBuffer heroMesh = GetOrCreateCustomMesh("assets/models/mannequin.obj");
+            if (heroMesh.VertexCount > 0) {
+                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (heroObjIdx * sizeof(D3D12ObjectConstants)));
+                m_CommandList->IASetVertexBuffers(0, 1, &heroMesh.VertexBufferView);
+                m_CommandList->DrawInstanced(heroMesh.VertexCount, 1, 0, 0);
+            }
+        }
+        if (swordObjIdx != 0xFFFFFFFF) {
+            D3D12MeshBuffer swordMesh = GetOrCreateCustomMesh("assets/models/arcane_blade.obj");
+            if (swordMesh.VertexCount > 0) {
+                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (swordObjIdx * sizeof(D3D12ObjectConstants)));
+                m_CommandList->IASetVertexBuffers(0, 1, &swordMesh.VertexBufferView);
+                m_CommandList->DrawInstanced(swordMesh.VertexCount, 1, 0, 0);
             }
         }
 
@@ -1890,7 +2047,39 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
                 m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
             }
         }
+
+        // Draw Hero Character & Arcane Greatsword in Main PBR Graphics Pass
+        if (heroObjIdx != 0xFFFFFFFF) {
+            D3D12MeshBuffer heroMesh = GetOrCreateCustomMesh("assets/models/mannequin.obj");
+            if (heroMesh.VertexCount > 0) {
+                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (heroObjIdx * sizeof(D3D12ObjectConstants)));
+                m_CommandList->IASetVertexBuffers(0, 1, &heroMesh.VertexBufferView);
+                m_CommandList->DrawInstanced(heroMesh.VertexCount, 1, 0, 0);
+            }
+        }
+        if (swordObjIdx != 0xFFFFFFFF) {
+            D3D12MeshBuffer swordMesh = GetOrCreateCustomMesh("assets/models/arcane_blade.obj");
+            if (swordMesh.VertexCount > 0) {
+                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (swordObjIdx * sizeof(D3D12ObjectConstants)));
+                m_CommandList->IASetVertexBuffers(0, 1, &swordMesh.VertexBufferView);
+                m_CommandList->DrawInstanced(swordMesh.VertexCount, 1, 0, 0);
+            }
+        }
     }
+}
+
+void D3D12Device::TriggerHeroAttack() {
+    if (m_HeroAttackTimer > 0.08f) return;
+
+    if (m_ComboResetTimer > 0.0f && m_HeroComboStep < 3) {
+        m_HeroComboStep++;
+    } else {
+        m_HeroComboStep = 1;
+    }
+
+    m_HeroAttackDuration = (m_HeroComboStep == 3) ? 0.48f : 0.35f;
+    m_HeroAttackTimer = m_HeroAttackDuration;
+    m_ComboResetTimer = 0.90f;
 }
 
 void D3D12Device::RenderUI() {

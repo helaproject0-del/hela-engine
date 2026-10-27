@@ -22,6 +22,10 @@ public:
     void RenderScene(const void* scene, const void* camera, float deltaTime);
     void RenderUI();
 
+    void TriggerHeroAttack() {
+        if (m_ActiveDevice) m_ActiveDevice->TriggerHeroAttack();
+    }
+
     [[nodiscard]] RHIDevice* GetDevice() const noexcept { return m_ActiveDevice.get(); }
     [[nodiscard]] GraphicsAPI GetActiveAPI() const noexcept { return m_ActiveAPI; }
     void SetActiveAPI(GraphicsAPI api) noexcept { m_ActiveAPI = api; }

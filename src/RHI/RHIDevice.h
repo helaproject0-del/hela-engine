@@ -18,6 +18,10 @@ public:
     virtual void RenderScene(const void* scene, const void* camera, float deltaTime) = 0;
     virtual void RenderUI() {}
 
+    virtual void TriggerHeroAttack() {}
+    [[nodiscard]] virtual bool IsHeroAttacking() const noexcept { return false; }
+    [[nodiscard]] virtual int GetHeroComboStep() const noexcept { return 0; }
+
     [[nodiscard]] virtual GraphicsAPI GetAPI() const noexcept = 0;
     [[nodiscard]] virtual const RHIDeviceCaps& GetCaps() const noexcept = 0;
     [[nodiscard]] virtual bool IsInitialized() const noexcept = 0;

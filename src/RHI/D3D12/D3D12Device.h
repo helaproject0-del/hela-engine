@@ -66,6 +66,10 @@ public:
     void RenderScene(const void* scene, const void* camera, float deltaTime) override;
     void RenderUI() override;
 
+    void TriggerHeroAttack() override;
+    [[nodiscard]] bool IsHeroAttacking() const noexcept override { return m_HeroAttackTimer > 0.0f; }
+    [[nodiscard]] int GetHeroComboStep() const noexcept override { return m_HeroComboStep; }
+
     [[nodiscard]] GraphicsAPI GetAPI() const noexcept override { return GraphicsAPI::DirectX12; }
     [[nodiscard]] const RHIDeviceCaps& GetCaps() const noexcept override { return m_Caps; }
     [[nodiscard]] bool IsInitialized() const noexcept override { return m_Initialized; }
@@ -156,6 +160,13 @@ private:
     HANDLE m_FenceEvent = nullptr;
     Microsoft::WRL::ComPtr<ID3D12Fence> m_Fence;
     uint64_t m_FenceValues[FRAME_COUNT] = { 0, 0 };
+
+    // Hero 3rd-Person Dynamic Locomotion & Greatsword Combat
+    float m_HeroStrideTimer = 0.0f;
+    float m_HeroAttackTimer = 0.0f;
+    float m_HeroAttackDuration = 0.35f;
+    int m_HeroComboStep = 0;
+    float m_ComboResetTimer = 0.0f;
 };
 
 } // namespace Hela::RHI::D3D12
