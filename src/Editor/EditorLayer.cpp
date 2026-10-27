@@ -24,94 +24,94 @@ void EditorLayer::ApplyGodotStudioTheme() {
     ImVec4* colors = style.Colors;
 
     // -------------------------------------------------------------------------
-    // HELA STUDIO MONOCHROME OBSIDIAN PALETTE (Dark Black, Charcoal Gray, Crisp Pure White)
+    // HELA STUDIO REFINED OBSIDIAN SLATE PALETTE (Unreal Engine 5 & Blender 4 Inspired)
     // -------------------------------------------------------------------------
-    const ImVec4 c_CanvasBg        = ImVec4(0.038f, 0.040f, 0.046f, 1.00f); // #0A0A0C (Pure Deep Obsidian Void)
-    const ImVec4 c_SurfaceBg       = ImVec4(0.065f, 0.068f, 0.076f, 1.00f); // #111113 (Matte Docked Surface Charcoal)
-    const ImVec4 c_ElevatedBg      = ImVec4(0.092f, 0.096f, 0.108f, 1.00f); // #17181B (Card & Panel Surface)
-    const ImVec4 c_HeaderBg        = ImVec4(0.048f, 0.050f, 0.058f, 1.00f); // #0C0D0F (Header & Menu Bar)
-    const ImVec4 c_InputBg         = ImVec4(0.042f, 0.044f, 0.050f, 1.00f); // #0B0B0D (Deep Inset Input Well)
-    const ImVec4 c_InputHovered    = ImVec4(0.120f, 0.125f, 0.138f, 1.00f); // #1F2023 (Input Hover)
-    const ImVec4 c_InputActive     = ImVec4(0.160f, 0.168f, 0.185f, 1.00f); // #292B2F (Input Active)
+    const ImVec4 c_CanvasBg        = ImVec4(0.055f, 0.058f, 0.066f, 1.00f); // #0E0F11 (Deep Canvas)
+    const ImVec4 c_SurfaceBg       = ImVec4(0.082f, 0.088f, 0.098f, 1.00f); // #151619 (Docked Sidebar & Viewport Frame)
+    const ImVec4 c_ElevatedBg      = ImVec4(0.115f, 0.122f, 0.136f, 1.00f); // #1D1F23 (Card Surfaces & Well Fill)
+    const ImVec4 c_HeaderBg        = ImVec4(0.068f, 0.072f, 0.082f, 1.00f); // #111215 (Menu Bar & Headers)
+    const ImVec4 c_InputBg         = ImVec4(0.062f, 0.066f, 0.075f, 1.00f); // #101113 (Inset Inputs)
+    const ImVec4 c_InputHovered    = ImVec4(0.145f, 0.155f, 0.175f, 1.00f); // #25272D
+    const ImVec4 c_InputActive     = ImVec4(0.180f, 0.195f, 0.220f, 1.00f); // #2E3238
 
-    // Monochrome Titanium / Platinum White Accents
-    const ImVec4 c_AccentWhite     = ImVec4(0.970f, 0.975f, 0.985f, 1.00f); // #F7F8FB (Titanium Pure White)
-    const ImVec4 c_AccentHovered   = ImVec4(0.820f, 0.835f, 0.865f, 1.00f); // #D1D5DC (Silver Gray Hover)
-    const ImVec4 c_AccentActive    = ImVec4(1.000f, 1.000f, 1.000f, 1.00f); // #FFFFFF (Crisp White Active)
-    const ImVec4 c_AccentMuted     = ImVec4(0.960f, 0.970f, 0.985f, 0.10f); // Subtle White Frosted Glass Wash
+    // Sleek Sapphire Blue Accent (Refined UE5 Accent)
+    const ImVec4 c_AccentBlue      = ImVec4(0.240f, 0.540f, 0.960f, 1.00f); // #3D8AF5
+    const ImVec4 c_AccentHovered   = ImVec4(0.350f, 0.620f, 1.000f, 1.00f); // #599EFF
+    const ImVec4 c_AccentActive    = ImVec4(0.180f, 0.440f, 0.850f, 1.00f); // #2E70D9
+    const ImVec4 c_AccentMuted     = ImVec4(0.240f, 0.540f, 0.960f, 0.15f);
 
-    // Crisp Architectural 1px Borders & High-Contrast Typography
-    const ImVec4 c_TextPrimary     = ImVec4(0.985f, 0.990f, 1.000f, 1.00f); // #FCFCFF (Ultra-Crisp Pure White)
-    const ImVec4 c_TextSecondary   = ImVec4(0.640f, 0.670f, 0.720f, 1.00f); // #A3ABB8 (High-Legibility Cool Gray)
-    const ImVec4 c_BorderSubtle    = ImVec4(0.155f, 0.165f, 0.185f, 0.95f); // #272A2F (Razor-sharp 1px dark gray border)
+    // High-Legibility Modern Typography (Crisp Off-White, Refined Muted Gray)
+    const ImVec4 c_TextPrimary     = ImVec4(0.950f, 0.960f, 0.975f, 1.00f); // Silky crisp white
+    const ImVec4 c_TextSecondary   = ImVec4(0.600f, 0.630f, 0.680f, 1.00f); // Refined silver-gray
+    const ImVec4 c_BorderSubtle    = ImVec4(0.180f, 0.190f, 0.210f, 0.85f); // Subtle 1px architectural border
 
     colors[ImGuiCol_Text]                  = c_TextPrimary;
     colors[ImGuiCol_TextDisabled]          = c_TextSecondary;
     colors[ImGuiCol_WindowBg]              = c_SurfaceBg;
     colors[ImGuiCol_ChildBg]               = c_ElevatedBg;
-    colors[ImGuiCol_PopupBg]               = ImVec4(0.060f, 0.063f, 0.072f, 0.98f);
+    colors[ImGuiCol_PopupBg]               = ImVec4(0.075f, 0.080f, 0.092f, 0.98f);
     colors[ImGuiCol_Border]                = c_BorderSubtle;
     colors[ImGuiCol_BorderShadow]          = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
 
-    // Frames & Text Inputs (Smooth rounded squircles with 1px border)
+    // Frames & Text Inputs
     colors[ImGuiCol_FrameBg]               = c_InputBg;
     colors[ImGuiCol_FrameBgHovered]        = c_InputHovered;
     colors[ImGuiCol_FrameBgActive]         = c_InputActive;
 
     // Title & Header Bars
     colors[ImGuiCol_TitleBg]               = c_HeaderBg;
-    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.070f, 0.074f, 0.084f, 1.00f);
-    colors[ImGuiCol_TitleBgCollapsed]      = ImVec4(0.048f, 0.050f, 0.058f, 0.85f);
+    colors[ImGuiCol_TitleBgActive]         = ImVec4(0.090f, 0.096f, 0.108f, 1.00f);
+    colors[ImGuiCol_TitleBgCollapsed]      = c_HeaderBg;
     colors[ImGuiCol_MenuBarBg]             = c_HeaderBg;
 
     // Scrollbar (Slim modern rounded pill)
     colors[ImGuiCol_ScrollbarBg]           = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.20f, 0.21f, 0.24f, 0.70f);
-    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.32f, 0.34f, 0.38f, 0.90f);
-    colors[ImGuiCol_ScrollbarGrabActive]   = c_AccentWhite;
+    colors[ImGuiCol_ScrollbarGrab]         = ImVec4(0.24f, 0.26f, 0.29f, 0.70f);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = ImVec4(0.35f, 0.38f, 0.44f, 0.90f);
+    colors[ImGuiCol_ScrollbarGrabActive]   = c_AccentBlue;
 
     // CheckMarks & Sliders
-    colors[ImGuiCol_CheckMark]             = c_AccentWhite;
-    colors[ImGuiCol_SliderGrab]            = ImVec4(0.68f, 0.71f, 0.76f, 1.00f);
-    colors[ImGuiCol_SliderGrabActive]      = c_AccentWhite;
+    colors[ImGuiCol_CheckMark]             = c_AccentBlue;
+    colors[ImGuiCol_SliderGrab]            = c_AccentBlue;
+    colors[ImGuiCol_SliderGrabActive]      = c_AccentHovered;
 
-    // Buttons (Matte Dark Graphite with Crisp 1px border and Silver/White hover)
-    colors[ImGuiCol_Button]                = ImVec4(0.115f, 0.120f, 0.134f, 1.00f); // #1D1E22
-    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.180f, 0.190f, 0.210f, 1.00f); // #2E3036
-    colors[ImGuiCol_ButtonActive]          = ImVec4(0.270f, 0.285f, 0.315f, 1.00f); // #454950
+    // Buttons (Smooth dark graphite with 1px border and sapphire active state)
+    colors[ImGuiCol_Button]                = ImVec4(0.140f, 0.148f, 0.165f, 1.00f);
+    colors[ImGuiCol_ButtonHovered]         = ImVec4(0.200f, 0.215f, 0.240f, 1.00f);
+    colors[ImGuiCol_ButtonActive]          = c_AccentBlue;
 
     // Headers & Tree Selectables
-    colors[ImGuiCol_Header]                = ImVec4(0.120f, 0.128f, 0.144f, 0.80f);
-    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.175f, 0.185f, 0.208f, 0.90f);
+    colors[ImGuiCol_Header]                = ImVec4(0.135f, 0.145f, 0.165f, 0.85f);
+    colors[ImGuiCol_HeaderHovered]         = ImVec4(0.190f, 0.205f, 0.230f, 0.90f);
     colors[ImGuiCol_HeaderActive]          = c_AccentMuted;
 
     // Separators
     colors[ImGuiCol_Separator]             = c_BorderSubtle;
     colors[ImGuiCol_SeparatorHovered]      = c_AccentHovered;
-    colors[ImGuiCol_SeparatorActive]       = c_AccentWhite;
+    colors[ImGuiCol_SeparatorActive]       = c_AccentBlue;
 
-    // Tabs (Sleek docked tab style with crisp active white indicator)
-    colors[ImGuiCol_Tab]                   = ImVec4(0.052f, 0.055f, 0.062f, 1.00f);
-    colors[ImGuiCol_TabHovered]            = ImVec4(0.125f, 0.132f, 0.148f, 0.95f);
+    // Tabs (Sleek docked tab style with sapphire active highlight)
+    colors[ImGuiCol_Tab]                   = ImVec4(0.065f, 0.070f, 0.080f, 1.00f);
+    colors[ImGuiCol_TabHovered]            = ImVec4(0.155f, 0.165f, 0.185f, 1.00f);
     colors[ImGuiCol_TabActive]             = c_SurfaceBg;
-    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.045f, 0.048f, 0.054f, 1.00f);
-    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.065f, 0.068f, 0.076f, 1.00f);
+    colors[ImGuiCol_TabUnfocused]          = ImVec4(0.055f, 0.058f, 0.066f, 1.00f);
+    colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(0.075f, 0.080f, 0.090f, 1.00f);
 
     // Navigation & Tables
-    colors[ImGuiCol_NavHighlight]          = c_AccentWhite;
-    colors[ImGuiCol_TableHeaderBg]         = ImVec4(0.060f, 0.064f, 0.072f, 1.00f);
+    colors[ImGuiCol_NavHighlight]          = c_AccentBlue;
+    colors[ImGuiCol_TableHeaderBg]         = ImVec4(0.075f, 0.080f, 0.092f, 1.00f);
     colors[ImGuiCol_TableBorderStrong]     = c_BorderSubtle;
-    colors[ImGuiCol_TableBorderLight]      = ImVec4(0.125f, 0.132f, 0.148f, 0.50f);
+    colors[ImGuiCol_TableBorderLight]      = ImVec4(0.145f, 0.155f, 0.175f, 0.40f);
 
     // -------------------------------------------------------------------------
-    // ARCHITECTURAL GEOMETRY: FLUSH DOCKED EDGES, 4px CRISP SQUIRCLES
+    // ARCHITECTURAL GEOMETRY: 5px MODERN SQUIRCLES & COMFORTABLE PADDING
     // -------------------------------------------------------------------------
-    style.WindowRounding    = 0.0f;  // Docked sidebars fit flush against window edges!
-    style.ChildRounding     = 4.0f;
-    style.FrameRounding     = 4.0f;
+    style.WindowRounding    = 0.0f;  // Docked panels fit flush against window edges
+    style.ChildRounding     = 5.0f;
+    style.FrameRounding     = 5.0f;
     style.PopupRounding     = 5.0f;
     style.ScrollbarRounding = 5.0f;
-    style.GrabRounding      = 3.0f;
+    style.GrabRounding      = 4.0f;
     style.TabRounding       = 4.0f;
 
     style.WindowBorderSize  = 1.0f;
@@ -120,11 +120,11 @@ void EditorLayer::ApplyGodotStudioTheme() {
     style.PopupBorderSize   = 1.0f;
     style.TabBorderSize     = 1.0f;
 
-    style.WindowPadding     = ImVec2(10.0f, 8.0f);
-    style.FramePadding      = ImVec2(8.0f, 4.0f);
-    style.ItemSpacing       = ImVec2(6.0f, 4.5f);
-    style.ItemInnerSpacing  = ImVec2(5.0f, 4.0f);
-    style.ScrollbarSize     = 8.0f;
+    style.WindowPadding     = ImVec2(11.0f, 9.0f);
+    style.FramePadding      = ImVec2(8.0f, 5.0f);
+    style.ItemSpacing       = ImVec2(7.0f, 5.5f);
+    style.ItemInnerSpacing  = ImVec2(6.0f, 4.0f);
+    style.ScrollbarSize     = 9.0f;
     style.GrabMinSize       = 12.0f;
 }
 
@@ -134,34 +134,19 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
-    // Load High-DPI Crisp Font Engine (Segoe UI & Consolas - Razor Sharp Typography)
+    // Load High-DPI Razor-Sharp Font Engine (Segoe UI & Consolas - Smooth Anti-Aliased Typography)
     ImFontConfig fontConfig;
-    fontConfig.OversampleH = 2;
-    fontConfig.OversampleV = 1;
-    fontConfig.PixelSnapH = true;
-    fontConfig.RasterizerMultiply = 1.15f; // Bolds glyph stems for punchy high-contrast readability!
-
-    static const ImWchar glyphRanges[] = {
-        0x0020, 0x00FF, // Basic Latin + Latin Supplement
-        0x0100, 0x024F, // Latin Extended-A & B
-        0x2000, 0x206F, // General Punctuation
-        0x2070, 0x209F, // Superscripts and Subscripts
-        0x20A0, 0x20CF, // Currency Symbols
-        0x2100, 0x214F, // Letterlike Symbols
-        0x2190, 0x21FF, // Arrows (←, ↑, →, ↓, ⇄)
-        0x2200, 0x22FF, // Mathematical Operators
-        0x25A0, 0x25FF, // Geometric Shapes (■, ▲, ▶, ▼, ◆, ▦)
-        0x2600, 0x26FF, // Misc Symbols (⚙, ⚡, ⚠, ⏳, ⏱, ⛏, ⚔, 💡, 🔥)
-        0x2700, 0x27BF, // Dingbats (✓, ✕, ✦, ✧, ✨, 🎯, 💎)
-        0,
-    };
+    fontConfig.OversampleH = 3;             // 3x horizontal subpixel oversampling for butter-smooth curves
+    fontConfig.OversampleV = 2;             // 2x vertical oversampling
+    fontConfig.PixelSnapH = false;          // Disable pixel snapping to prevent jagged / broken letterforms
+    fontConfig.RasterizerMultiply = 1.0f;   // Pure 1.0x factor for crisp, clean, legible stems
 
     const char* regularPath = "assets/fonts/segoeui.ttf";
     if (!std::filesystem::exists(regularPath)) {
         regularPath = "C:\\Windows\\Fonts\\segoeui.ttf";
     }
     if (std::filesystem::exists(regularPath)) {
-        m_FontRegular = io.Fonts->AddFontFromFileTTF(regularPath, 16.0f, &fontConfig, glyphRanges);
+        m_FontRegular = io.Fonts->AddFontFromFileTTF(regularPath, 15.0f, &fontConfig, io.Fonts->GetGlyphRangesDefault());
     }
 
     const char* boldPath = "assets/fonts/segoeuib.ttf";
@@ -169,12 +154,12 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         boldPath = "C:\\Windows\\Fonts\\segoeuib.ttf";
     }
     if (std::filesystem::exists(boldPath)) {
-        m_FontBold = io.Fonts->AddFontFromFileTTF(boldPath, 16.5f, &fontConfig, glyphRanges);
-        m_FontHeader = io.Fonts->AddFontFromFileTTF(boldPath, 19.0f, &fontConfig, glyphRanges);
+        m_FontBold = io.Fonts->AddFontFromFileTTF(boldPath, 15.0f, &fontConfig, io.Fonts->GetGlyphRangesDefault());
+        m_FontHeader = io.Fonts->AddFontFromFileTTF(boldPath, 17.5f, &fontConfig, io.Fonts->GetGlyphRangesDefault());
     }
 
     if (std::filesystem::exists("C:\\Windows\\Fonts\\consola.ttf")) {
-        m_FontMono = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 14.5f, &fontConfig, glyphRanges);
+        m_FontMono = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 13.5f, &fontConfig, io.Fonts->GetGlyphRangesDefault());
     }
 
     if (!m_FontRegular) {
@@ -230,7 +215,7 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     AddLog("OK", "PBR Pipeline active (4x MSAA, 2048x2048 PCF Cascaded Shadows).", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
     AddLog("OK", "SK_Mannequin MoCap Biomechanical Rig loaded (41,052 Polygons, 16 Joints).", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
     AddLog("INFO", "Level 'courtyard_benchmark.hela' loaded with 8 Actors.", ImVec4(0.2f, 0.75f, 1.0f, 1.0f));
-    AddLog("INFO", "Ready. Hold RMB or hover Viewport to Fly (WASD); Press [▶ PLAY] or Alt+P to test gameplay.", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+    AddLog("INFO", "Ready. Hold RMB or hover Viewport to Fly (WASD); Press [> PLAY] or Alt+P to test gameplay.", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
 
     // Initialize Poly Haven Fab Bridge & Gemini Blueprint AI
     m_PolyHaven = std::make_unique<PolyHavenBridge>();
@@ -317,11 +302,11 @@ void EditorLayer::FocusOnEntity(Scene* scene, Camera3D& camera) {
 }
 
 void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
-    if (ImGui::BeginMenu("➕ Quick Add")) {
+    if (ImGui::BeginMenu("+ Quick Add")) {
         Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
         if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
 
-        if (ImGui::MenuItem("🗡️ Arcane Blade (Weapon)")) {
+        if (ImGui::MenuItem("[Blade] Arcane Blade (Weapon)")) {
             if (scene) {
                 Entity e = scene->CreateEntity("Arcane Blade " + std::to_string(scene->GetEntities().size() + 1));
                 e.AddMesh(MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold));
@@ -331,7 +316,7 @@ void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
                 ShowStatusMessage("Spawned: Arcane Blade");
             }
         }
-        if (ImGui::MenuItem("🎯 Combat Dummy (Training)")) {
+        if (ImGui::MenuItem("Combat Dummy (Training)")) {
             if (scene) {
                 Entity e = scene->CreateEntity("Combat Dummy " + std::to_string(scene->GetEntities().size() + 1));
                 e.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::PillarMarble));
@@ -341,7 +326,7 @@ void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
                 ShowStatusMessage("Spawned: Combat Dummy");
             }
         }
-        if (ImGui::MenuItem("🏺 Ancient Urn (Prop)")) {
+        if (ImGui::MenuItem("Ancient Urn (Prop)")) {
             if (scene) {
                 Entity e = scene->CreateEntity("Ancient Urn " + std::to_string(scene->GetEntities().size() + 1));
                 e.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::PillarMarble));
@@ -351,7 +336,7 @@ void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
                 ShowStatusMessage("Spawned: Ancient Urn");
             }
         }
-        if (ImGui::MenuItem("💎 Crystal Obelisk (Conduit)")) {
+        if (ImGui::MenuItem("Crystal Obelisk (Conduit)")) {
             if (scene) {
                 Entity e = scene->CreateEntity("Crystal Obelisk " + std::to_string(scene->GetEntities().size() + 1));
                 e.AddMesh(MeshComponent("assets/models/crystal_obelisk.obj", PBRMaterialType::RelicCyberGold));
@@ -362,7 +347,7 @@ void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
                 ShowStatusMessage("Spawned: Crystal Obelisk");
             }
         }
-        if (ImGui::MenuItem("🤖 Mannequin Clone (SK_Rig)")) {
+        if (ImGui::MenuItem("Mannequin Clone (SK_Rig)")) {
             if (scene) {
                 Entity e = scene->CreateEntity("Mannequin Clone " + std::to_string(scene->GetEntities().size() + 1));
                 e.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::RelicCyberGold));
@@ -373,7 +358,7 @@ void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
             }
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("💡 Point Light")) {
+        if (ImGui::MenuItem("Point Light Source")) {
             if (scene) {
                 Entity e = scene->CreateEntity("Point Light " + std::to_string(scene->GetEntities().size() + 1));
                 e.AddPointLight(PointLightComponent({1.0f, 0.85f, 0.4f}, 3.5f, 12.0f, false));
@@ -383,7 +368,7 @@ void EditorLayer::DrawQuickAddMenu(Scene* scene, const Camera3D& camera) {
                 ShowStatusMessage("Spawned: Point Light");
             }
         }
-        if (ImGui::MenuItem("📦 Basic Box Actor")) {
+        if (ImGui::MenuItem("Basic Box Actor")) {
             if (scene) {
                 Entity e = scene->CreateEntity("Cube Actor " + std::to_string(scene->GetEntities().size() + 1));
                 e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, true, 1.0f));
@@ -416,7 +401,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             ImGui::Image((ImTextureID)(intptr_t)m_LogoTexture->GetRendererID(), ImVec2(20.0f, 20.0f));
             ImGui::SameLine(0.0f, 6.0f);
         } else if (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
-            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "🦁");
+            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "[HELA]");
             ImGui::SameLine(0.0f, 6.0f);
         }
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.13f, 0.15f, 0.95f));
@@ -439,7 +424,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         // 2. UNREAL ENGINE 5 STANDARD MENUS: File, Edit, Window, Tools, Build, Help
         // ---------------------------------------------------------------------
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("📄 New Level (Empty Sandbox)", "Ctrl+N")) {
+            if (ImGui::MenuItem("New Level (Empty Sandbox)", "Ctrl+N")) {
                 if (scene) {
                     scene->CreateEmptySandboxScene();
                     m_SelectedEntityID = 3;
@@ -447,7 +432,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     AddLog("INFO", "Created New Level (Empty Sandbox)", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
-            if (ImGui::MenuItem("🏛️ Open Courtyard Benchmark Level")) {
+            if (ImGui::MenuItem("Open Courtyard Benchmark Level")) {
                 if (scene) {
                     scene->CreateDefaultCourtyardScene();
                     m_SelectedEntityID = 4;
@@ -455,7 +440,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     AddLog("INFO", "Loaded Level: Courtyard Benchmark", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
-            if (ImGui::MenuItem("🗿 Open Monolith Sanctuary Level")) {
+            if (ImGui::MenuItem("Open Monolith Sanctuary Level")) {
                 if (scene) {
                     scene->CreateMonolithSanctuaryScene();
                     m_SelectedEntityID = 6;
@@ -464,21 +449,21 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 }
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("💾 Save Current Level", "Ctrl+S")) {
+            if (ImGui::MenuItem("Save Current Level", "Ctrl+S")) {
                 if (scene) {
                     SceneSerializer::Save(scene->GetCurrentScenePath(), *scene);
                     ShowStatusMessage("Saved Level: " + scene->GetCurrentScenePath());
                     AddLog("OK", "Saved Level: " + scene->GetCurrentScenePath(), ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
                 }
             }
-            if (ImGui::MenuItem("📁 Save Current Level As...")) {
+            if (ImGui::MenuItem("Save Current Level As...")) {
                 m_ShowSceneDialog = true;
             }
-            if (ImGui::MenuItem("📂 Open Level Browser...", "Ctrl+O")) {
+            if (ImGui::MenuItem("Open Level Browser...", "Ctrl+O")) {
                 m_ShowSceneDialog = true;
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("🦁 Project Manager Hub...", "Ctrl+Shift+P")) {
+            if (ImGui::MenuItem("[HELA] Project Manager Hub...", "Ctrl+Shift+P")) {
                 m_ShowProjectManager = true;
             }
             ImGui::Separator();
@@ -487,13 +472,13 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         }
 
         if (ImGui::BeginMenu("Edit")) {
-            if (ImGui::MenuItem("📋 Duplicate Selected Actor", "Ctrl+D")) {
+            if (ImGui::MenuItem("Duplicate Selected Actor", "Ctrl+D")) {
                 DuplicateEntity(scene);
             }
-            if (ImGui::MenuItem("🎯 Focus Camera on Actor", "F")) {
+            if (ImGui::MenuItem("Focus Camera on Actor", "F")) {
                 FocusOnEntity(scene, camera);
             }
-            if (ImGui::MenuItem("🗑 Delete Selected Actor", "Del")) {
+            if (ImGui::MenuItem("Delete Selected Actor", "Del")) {
                 if (scene && m_SelectedEntityID != 0) {
                     scene->DestroyEntity(Entity(m_SelectedEntityID, scene));
                     AddLog("WARN", "Deleted Actor (ID: " + std::to_string(m_SelectedEntityID) + ")", ImVec4(1.0f, 0.6f, 0.2f, 1.0f));
@@ -501,9 +486,9 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 }
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("✥ Translate Gizmo Mode", "W")) m_Gizmo.SetOperation(GizmoOperation::Translate);
-            if (ImGui::MenuItem("↻ Rotate Gizmo Mode", "E")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
-            if (ImGui::MenuItem("⤢ Scale Gizmo Mode", "R")) m_Gizmo.SetOperation(GizmoOperation::Scale);
+            if (ImGui::MenuItem("+ Translate Gizmo Mode", "W")) m_Gizmo.SetOperation(GizmoOperation::Translate);
+            if (ImGui::MenuItem("@ Rotate Gizmo Mode", "E")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
+            if (ImGui::MenuItem("<> Scale Gizmo Mode", "R")) m_Gizmo.SetOperation(GizmoOperation::Scale);
             ImGui::EndMenu();
         }
 
@@ -527,24 +512,24 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         }
 
         if (ImGui::BeginMenu("Tools")) {
-            if (ImGui::MenuItem("⚙ Project Settings (C++20 Native)")) {
+            if (ImGui::MenuItem("Project Settings (C++20 Native)")) {
                 ShowStatusMessage("Project Settings: Native C++20 | Zero GC");
             }
-            if (ImGui::MenuItem("📦 Package Standalone Executable (<15 MB)")) {
+            if (ImGui::MenuItem("Package Standalone Executable (<15 MB)")) {
                 ShowStatusMessage("Standalone binary ready: HelaEngine.exe");
             }
-            if (ImGui::MenuItem("📂 Open Content Folder (/Game/)")) {
+            if (ImGui::MenuItem("Open Content Folder (/Game/)")) {
                 ShowStatusMessage("Content Root: assets/");
             }
             ImGui::EndMenu();
         }
 
         if (ImGui::BeginMenu("Build")) {
-            if (ImGui::MenuItem("⚡ Rebuild Shaders & PBR Pipelines")) {
+            if (ImGui::MenuItem("Rebuild Shaders & PBR Pipelines")) {
                 ShowStatusMessage("PBR Shaders, PCSS Shadows & SSAO up to date.");
                 AddLog("OK", "Rebuilt Shaders & Pipelines.", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
             }
-            if (ImGui::MenuItem("🧹 Purge Linear Memory Arena")) {
+            if (ImGui::MenuItem("Purge Linear Memory Arena")) {
                 ShowStatusMessage("Linear Arena Deallocated O(1) in 0.00ms");
                 AddLog("OK", "Memory Arena Cache purged.", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
             }
@@ -552,17 +537,17 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         }
 
         if (ImGui::BeginMenu("Help")) {
-            if (ImGui::MenuItem("🦁 About HELA Engine & Splash Screen...")) {
+            if (ImGui::MenuItem("[HELA] About HELA Engine & Splash Screen...")) {
                 OpenSplashScreen();
             }
-            if (ImGui::MenuItem("📁 Project Manager Hub...", "Ctrl+Shift+P")) {
+            if (ImGui::MenuItem("Project Manager Hub...", "Ctrl+Shift+P")) {
                 m_ShowProjectManager = true;
             }
             ImGui::Separator();
-            if (ImGui::MenuItem("⌨ Viewport Navigation Shortcuts")) {
+            if (ImGui::MenuItem("Viewport Navigation Shortcuts")) {
                 AddLog("INFO", "Unreal Navigation: Hold RMB+WASD to fly, Hold RMB+Wheel for speed, Q/E for up/down, F=Focus, W/E/R=Gizmos, G=Game View", ImVec4(0.4f, 0.8f, 1.0f, 1.0f));
             }
-            if (ImGui::MenuItem("ℹ Engine Architecture Specs")) {
+            if (ImGui::MenuItem("Engine Architecture Specs")) {
                 m_ProjectManagerTab = 2;
                 m_ShowProjectManager = true;
             }
@@ -583,7 +568,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 2.5f));
 
-        if (ImGui::SmallButton(" ➕ + Quick Add ▼ ")) {
+        if (ImGui::SmallButton(" + Quick Add ")) {
             ImGui::OpenPopup("UE5QuickAddMenu");
         }
         ImGui::PopStyleVar(2);
@@ -597,7 +582,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "Add Actors to Project:");
             ImGui::Separator();
 
-            if (ImGui::BeginMenu("📦 Basic Shapes")) {
+            if (ImGui::BeginMenu("Basic Shapes")) {
                 if (ImGui::MenuItem("Cube (Box Actor)")) {
                     if (scene) {
                         Entity e = scene->CreateEntity("StaticMesh_Cube_" + std::to_string(scene->GetEntities().size() + 1));
@@ -628,7 +613,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 ImGui::EndMenu();
             }
 
-            if (ImGui::BeginMenu("💡 Lights")) {
+            if (ImGui::BeginMenu("Lights")) {
                 if (ImGui::MenuItem("Point Light Component")) {
                     if (scene) {
                         Entity e = scene->CreateEntity("PointLightActor_" + std::to_string(scene->GetEntities().size() + 1));
@@ -641,7 +626,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 ImGui::EndMenu();
             }
 
-            if (ImGui::BeginMenu("🤖 Characters")) {
+            if (ImGui::BeginMenu("Characters")) {
                 if (ImGui::MenuItem("SK_Mannequin MoCap Rig (41k Tris)")) {
                     if (scene) {
                         Entity e = scene->CreateEntity("SK_Mannequin_" + std::to_string(scene->GetEntities().size() + 1));
@@ -654,7 +639,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 ImGui::EndMenu();
             }
 
-            if (ImGui::BeginMenu("🗡️ Static Meshes & Props")) {
+            if (ImGui::BeginMenu("Static Meshes & Props")) {
                 if (ImGui::MenuItem("Arcane Blade (Weapon)")) {
                     if (scene) {
                         Entity e = scene->CreateEntity("ArcaneBlade_" + std::to_string(scene->GetEntities().size() + 1));
@@ -721,7 +706,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.38f, 0.22f, 0.9f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.65f, 0.95f, 0.75f, 1.0f));
             }
-            if (ImGui::SmallButton(isPlaying ? " ▶ Playing " : " ▶ Play (Alt+P) ")) {
+            if (ImGui::SmallButton(isPlaying ? " [PLAYING] " : " [PLAY (Alt+P)] ")) {
                 scene->SetState(SceneState::Play);
                 camera.SetFlyMode(false);
                 ShowStatusMessage("Play-In-Editor (PIE) Started");
@@ -737,7 +722,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.18f, 0.12f, 0.8f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.70f, 0.65f, 0.45f, 1.0f));
             }
-            if (ImGui::SmallButton(" ⏸ Pause (F8) ")) {
+            if (ImGui::SmallButton(" [PAUSE (F8)] ")) {
                 scene->SetState(isPaused ? SceneState::Play : SceneState::Pause);
             }
             ImGui::PopStyleColor(2);
@@ -746,7 +731,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             // Red Stop Button
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.16f, 0.20f, 0.9f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.80f, 0.82f, 1.0f));
-            if (ImGui::SmallButton(" ⏹ Stop (Esc) ")) {
+            if (ImGui::SmallButton(" [STOP (Esc)] ")) {
                 scene->SetState(SceneState::Edit);
                 camera.SetFlyMode(true);
                 ShowStatusMessage("Returned to Edit Mode");
@@ -757,11 +742,11 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
 
             // Live LED Status Pill
             if (isPlaying) {
-                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "● PIE RUNNING");
+                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "[PIE RUNNING]");
             } else if (isPaused) {
-                ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.20f, 1.0f), "● PAUSED");
+                ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.20f, 1.0f), "[PAUSED]");
             } else {
-                ImGui::TextColored(ImVec4(0.08f, 0.62f, 0.95f, 1.0f), "● EDIT MODE");
+                ImGui::TextColored(ImVec4(0.08f, 0.62f, 0.95f, 1.0f), "[EDIT MODE]");
             }
         }
 
@@ -773,23 +758,23 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
 
         std::string curLvl = scene ? scene->GetCurrentScenePath() : "courtyard.hela";
         std::filesystem::path lvlP(curLvl);
-        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "🏛️ %s", lvlP.filename().string().c_str());
+        ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "%s", lvlP.filename().string().c_str());
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "🟢 %.0f FPS", m_AverageFPS);
+        ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "%.0f FPS", m_AverageFPS);
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.25f, 1.0f), "⚡ 16MB Arena");
+        ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.25f, 1.0f), "16MB Linear Arena");
 
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.140f, 0.160f, 0.190f, 0.95f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.080f, 0.520f, 0.900f, 1.00f));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-        if (ImGui::SmallButton(" 🗖 Game View (G) ")) {
+        if (ImGui::SmallButton(" Game View (G) ")) {
             m_Visible = false;
         }
         ImGui::PopStyleVar();
@@ -818,7 +803,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
             // -----------------------------------------------------------------
             // TAB 1: UNREAL ENGINE 5 WORLD OUTLINER
             // -----------------------------------------------------------------
-            if (ImGui::BeginTabItem("📁 Outliner")) {
+            if (ImGui::BeginTabItem("Scene Outliner")) {
                 // Active Level Header Card
                 std::string curPath = scene ? scene->GetCurrentScenePath() : "assets/scenes/courtyard_benchmark.hela";
                 std::filesystem::path p(curPath);
@@ -828,7 +813,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                 ImGui::BeginChild("SceneHeaderStrip", ImVec2(0, 30), true, ImGuiWindowFlags_NoScrollbar);
                 ImGui::TextColored(ImVec4(0.080f, 0.620f, 0.950f, 1.0f), "Map: /Game/%s", sceneFileName.c_str());
                 ImGui::SameLine(ImGui::GetWindowWidth() - 72.0f);
-                if (ImGui::SmallButton("📂 Open")) {
+                if (ImGui::SmallButton("Open")) {
                     m_ShowSceneDialog = true;
                 }
                 ImGui::EndChild();
@@ -836,7 +821,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                 ImGui::Spacing();
 
                 // -------------------------------------------------------------
-                // Action Buttons: [ ➕ Add Actor ] [ 📁 Folder ] [ 🗑 Delete ]
+                // Action Buttons: [ + Add Actor ] [ Folder ] [ Delete ]
                 // -------------------------------------------------------------
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 3.0f));
@@ -844,7 +829,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
 
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.06f, 0.48f, 0.25f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.08f, 0.60f, 0.32f, 1.0f));
-                if (ImGui::SmallButton(" ➕ Add Actor ")) {
+                if (ImGui::SmallButton(" + Add Actor ")) {
                     ImGui::OpenPopup("AddActorMenu");
                 }
                 ImGui::PopStyleColor(2);
@@ -856,7 +841,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                 if (ImGui::BeginPopup("AddActorMenu")) {
                     ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "Spawn Actor Class:");
                     ImGui::Separator();
-                    if (ImGui::MenuItem("📦 Empty Actor")) {
+                    if (ImGui::MenuItem("Empty Actor")) {
                         if (scene) {
                             Entity e = scene->CreateEntity("Actor_" + std::to_string(scene->GetEntities().size() + 1));
                             e.GetTransform().Position = spawnPos;
@@ -864,7 +849,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                             ShowStatusMessage("Spawned Empty Actor");
                         }
                     }
-                    if (ImGui::MenuItem("🗿 StaticMesh (Cube Actor)")) {
+                    if (ImGui::MenuItem("StaticMesh (Cube Actor)")) {
                         if (scene) {
                             Entity e = scene->CreateEntity("CubeActor_" + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, true, 1.0f));
@@ -873,7 +858,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                             ShowStatusMessage("Spawned Cube Actor");
                         }
                     }
-                    if (ImGui::MenuItem("🏛️ StaticMesh (Cylinder Pillar)")) {
+                    if (ImGui::MenuItem("StaticMesh (Cylinder Pillar)")) {
                         if (scene) {
                             Entity e = scene->CreateEntity("PillarActor_" + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent(MeshShape::Cylinder, PBRMaterialType::PillarMarble, true, 1.0f));
@@ -882,7 +867,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                             ShowStatusMessage("Spawned Pillar Actor");
                         }
                     }
-                    if (ImGui::MenuItem("🔮 StaticMesh (Sphere Actor)")) {
+                    if (ImGui::MenuItem("StaticMesh (Sphere Actor)")) {
                         if (scene) {
                             Entity e = scene->CreateEntity("SphereActor_" + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent(MeshShape::Sphere, PBRMaterialType::RelicCyberGold, true, 1.0f));
@@ -891,7 +876,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                             ShowStatusMessage("Spawned Sphere Actor");
                         }
                     }
-                    if (ImGui::MenuItem("🗡️ StaticMesh (Arcane Blade)")) {
+                    if (ImGui::MenuItem("StaticMesh (Arcane Blade)")) {
                         if (scene) {
                             Entity e = scene->CreateEntity("ArcaneBladeActor_" + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold));
@@ -901,7 +886,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                         }
                     }
                     ImGui::Separator();
-                    if (ImGui::MenuItem("💡 PointLight Component")) {
+                    if (ImGui::MenuItem("PointLight Component")) {
                         if (scene) {
                             Entity e = scene->CreateEntity("PointLightActor_" + std::to_string(scene->GetEntities().size() + 1));
                             e.AddPointLight(PointLightComponent({1.0f, 0.85f, 0.4f}, 3.0f, 10.0f, false));
@@ -910,7 +895,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                             ShowStatusMessage("Spawned Point Light Actor");
                         }
                     }
-                    if (ImGui::MenuItem("🤖 SK_Mannequin Character Rig")) {
+                    if (ImGui::MenuItem("SK_Mannequin Character Rig")) {
                         if (scene) {
                             Entity e = scene->CreateEntity("SK_Mannequin_" + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::RelicCyberGold));
@@ -919,7 +904,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                             ShowStatusMessage("Spawned Character Rig");
                         }
                     }
-                    if (ImGui::MenuItem("🏺 Destructible Ceramic Urn")) {
+                    if (ImGui::MenuItem("Destructible Ceramic Urn")) {
                         if (scene) {
                             Entity e = scene->CreateEntity("DestructibleUrn_" + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::PillarMarble));
@@ -932,7 +917,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                 }
                 ImGui::SameLine();
 
-                if (ImGui::SmallButton(" 📁 Folder ")) {
+                if (ImGui::SmallButton(" Folder ")) {
                     ShowStatusMessage("Created New Outliner Folder");
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Organize Actors into Folders");
@@ -940,7 +925,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
 
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.40f, 0.15f, 0.18f, 0.85f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.20f, 0.25f, 1.00f));
-                if (ImGui::SmallButton(" 🗑 Del ")) {
+                if (ImGui::SmallButton(" Del ")) {
                     if (scene && m_SelectedEntityID != 0) {
                         scene->DestroyEntity(Entity(m_SelectedEntityID, scene));
                         m_SelectedEntityID = 0;
@@ -953,12 +938,12 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                 ImGui::Spacing();
 
                 // -------------------------------------------------------------
-                // Filter Bar with Clear Button '✕'
+                // Filter Bar with Clear Button 'X'
                 // -------------------------------------------------------------
                 ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 28.0f);
-                ImGui::InputTextWithHint("##nodesearch", "🔍 Search Objects...", m_EntitySearchFilter, sizeof(m_EntitySearchFilter));
+                ImGui::InputTextWithHint("##nodesearch", "[Search] Search Objects...", m_EntitySearchFilter, sizeof(m_EntitySearchFilter));
                 ImGui::SameLine();
-                if (ImGui::SmallButton("✕")) {
+                if (ImGui::SmallButton("X")) {
                     m_EntitySearchFilter[0] = '\0';
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Clear Search Filter");
@@ -981,11 +966,11 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                 };
                 pushFilterPill(0, " All ");
                 ImGui::SameLine();
-                pushFilterPill(1, " 🗿 Meshes ");
+                pushFilterPill(1, " [Monolith] Meshes ");
                 ImGui::SameLine();
-                pushFilterPill(2, " 💡 Lights ");
+                pushFilterPill(2, " Lights ");
                 ImGui::SameLine();
-                pushFilterPill(3, " 💎 Props ");
+                pushFilterPill(3, " [Crystal] Props ");
                 ImGui::PopStyleVar(3);
                 ImGui::Separator();
 
@@ -998,7 +983,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                     std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
 
                     // Root World item
-                    ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.96f, 1.0f), "🏛️ World (LevelRoot)");
+                    ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.96f, 1.0f), "[Arch] World (LevelRoot)");
 
                     for (auto& entity : scene->GetEntities()) {
                         // Type filter
@@ -1013,32 +998,32 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                         }
 
                         // Determine UE5 semantic Actor classification
-                        const char* icon = "📦 ";
+                        const char* icon = "[Actor] ";
                         const char* typeBadge = "Actor";
                         ImVec4 badgeCol = ImVec4(0.60f, 0.65f, 0.75f, 1.0f);
 
                         if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) {
-                            icon = "🗿 ";
+                            icon = "[Monolith] ";
                             typeBadge = "StaticMeshActor";
                             badgeCol = ImVec4(0.22f, 0.74f, 0.97f, 1.0f); // Cyan
                         } else if (entity.HasPointLight && entity.HasMesh) {
-                            icon = "🔥 ";
+                            icon = "[Fire] ";
                             typeBadge = "BrazierLight";
                             badgeCol = ImVec4(0.98f, 0.55f, 0.25f, 1.0f);
                         } else if (entity.HasPointLight) {
-                            icon = "💡 ";
+                            icon = "[Light] ";
                             typeBadge = "PointLight";
                             badgeCol = ImVec4(0.98f, 0.82f, 0.20f, 1.0f); // Solar Yellow
                         } else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) {
-                            icon = "🏛️ ";
+                            icon = "[Arch] ";
                             typeBadge = "StaticMeshActor";
                             badgeCol = ImVec4(0.22f, 0.74f, 0.97f, 1.0f);
                         } else if (entity.HasMesh) {
-                            icon = "📦 ";
+                            icon = "[Actor] ";
                             typeBadge = "StaticMeshActor";
                             badgeCol = ImVec4(0.22f, 0.74f, 0.97f, 1.0f);
                         } else if (entity.HasInteractive) {
-                            icon = "💎 ";
+                            icon = "[Crystal] ";
                             typeBadge = "InteractiveProp";
                             badgeCol = ImVec4(0.20f, 0.85f, 0.60f, 1.0f); // Emerald
                         }
@@ -1046,11 +1031,11 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                         ImGui::PushID(static_cast<int>(entity.ID));
 
                         // Tree hierarchy guide line
-                        ImGui::TextDisabled("  ├──");
+                        ImGui::TextDisabled("     ");
                         ImGui::SameLine();
 
                         // Visibility toggle icon
-                        const char* eye = entity.Tag.Active ? "👁️" : "🕶️";
+                        const char* eye = entity.Tag.Active ? "[Eye]" : "[Dark]";
                         if (ImGui::SmallButton(eye)) {
                             entity.Tag.Active = !entity.Tag.Active;
                         }
@@ -1073,13 +1058,13 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                         std::string ctxId = "NodeCtx_" + std::to_string(entity.ID);
                         if (ImGui::BeginPopupContextItem(ctxId.c_str())) {
                             m_SelectedEntityID = entity.ID;
-                            if (ImGui::MenuItem("🎯 Focus Camera", "F")) {
+                            if (ImGui::MenuItem("[Target] Focus Camera", "F")) {
                                 FocusOnEntity(scene, camera);
                             }
-                            if (ImGui::MenuItem("📋 Duplicate Actor", "Ctrl+D")) {
+                            if (ImGui::MenuItem("[Copy] Duplicate Actor", "Ctrl+D")) {
                                 DuplicateEntity(scene);
                             }
-                            if (ImGui::MenuItem("🗑 Delete Actor", "Del")) {
+                            if (ImGui::MenuItem("Delete Actor", "Del")) {
                                 scene->DestroyEntity(Entity(entity.ID, scene));
                                 m_SelectedEntityID = 0;
                             }
@@ -1117,7 +1102,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
             // -----------------------------------------------------------------
             // TAB 2: GODOT 4 NODE & ENGINE PROFILER
             // -----------------------------------------------------------------
-            if (ImGui::BeginTabItem("⚡ Diagnostics")) {
+            if (ImGui::BeginTabItem("[D3D12] Diagnostics")) {
                 m_AverageFPS = (deltaTime > 0.0f) ? (1.0f / deltaTime) : 60.0f;
                 m_FrameTimeHistory[m_FrameTimeIndex] = deltaTime * 1000.0f;
                 m_FrameTimeIndex = (m_FrameTimeIndex + 1) % 60;
@@ -1249,7 +1234,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
             // =================================================================
             // TAB 1: GODOT 4 NODE INSPECTOR
             // =================================================================
-            if (ImGui::BeginTabItem("🔍 Inspector")) {
+            if (ImGui::BeginTabItem("[Search] Inspector")) {
                 EntityRecord* selected = nullptr;
                 if (scene && m_SelectedEntityID != 0) {
                     for (auto& rec : scene->GetEntities()) {
@@ -1264,12 +1249,12 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     // Modern Godot 4 Node Title Card
                     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.090f, 0.098f, 0.118f, 0.95f));
                     ImGui::BeginChild("NodeHeaderCard", ImVec2(0, 72), true, ImGuiWindowFlags_NoScrollbar);
-                    const char* typeIcon = "📦";
+                    const char* typeIcon = "[Actor]";
                     const char* typeName = "Node3D";
-                    if (selected->HasMesh && selected->Mesh.Shape == MeshShape::CustomModel) { typeIcon = "🗿"; typeName = "MeshInstance3D"; }
-                    else if (selected->HasPointLight) { typeIcon = "💡"; typeName = "OmniLight3D"; }
-                    else if (selected->HasInteractive) { typeIcon = "💎"; typeName = "InteractiveProp"; }
-                    else if (selected->HasMesh) { typeIcon = "📦"; typeName = "MeshInstance3D"; }
+                    if (selected->HasMesh && selected->Mesh.Shape == MeshShape::CustomModel) { typeIcon = "[Monolith]"; typeName = "MeshInstance3D"; }
+                    else if (selected->HasPointLight) { typeIcon = "[Light]"; typeName = "OmniLight3D"; }
+                    else if (selected->HasInteractive) { typeIcon = "[Crystal]"; typeName = "InteractiveProp"; }
+                    else if (selected->HasMesh) { typeIcon = "[Actor]"; typeName = "MeshInstance3D"; }
 
                     ImGui::TextColored(ImVec4(0.278f, 0.549f, 0.941f, 1.0f), "%s %s", typeIcon, selected->Tag.Tag.c_str());
                     ImGui::SameLine(ImGui::GetWindowWidth() - 85.0f);
@@ -1279,17 +1264,17 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.5f));
                     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
 
-                    if (ImGui::SmallButton(" 🎯 Focus (F) ")) {
+                    if (ImGui::SmallButton(" [Target] Focus (F) ")) {
                         FocusOnEntity(scene, camera);
                     }
                     ImGui::SameLine();
-                    if (ImGui::SmallButton(" 📋 Duplicate ")) {
+                    if (ImGui::SmallButton(" [Copy] Duplicate ")) {
                         DuplicateEntity(scene);
                     }
                     ImGui::SameLine();
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.40f, 0.15f, 0.18f, 0.85f));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.20f, 0.25f, 1.0f));
-                    if (ImGui::SmallButton(" 🗑 Delete ")) {
+                    if (ImGui::SmallButton(" Delete ")) {
                         scene->DestroyEntity(Entity(selected->ID, scene));
                         m_SelectedEntityID = 0;
                         selected = nullptr;
@@ -1336,17 +1321,17 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                             }
                         };
                         pushGizmoBtn(m_Gizmo.GetOperation() == GizmoOperation::Translate);
-                        if (ImGui::SmallButton(" ✥ W ")) m_Gizmo.SetOperation(GizmoOperation::Translate);
+                        if (ImGui::SmallButton(" + W ")) m_Gizmo.SetOperation(GizmoOperation::Translate);
                         ImGui::PopStyleColor(2);
                         ImGui::SameLine();
 
                         pushGizmoBtn(m_Gizmo.GetOperation() == GizmoOperation::Rotate);
-                        if (ImGui::SmallButton(" ↻ E ")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
+                        if (ImGui::SmallButton(" @ E ")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
                         ImGui::PopStyleColor(2);
                         ImGui::SameLine();
 
                         pushGizmoBtn(m_Gizmo.GetOperation() == GizmoOperation::Scale);
-                        if (ImGui::SmallButton(" ⤢ R ")) m_Gizmo.SetOperation(GizmoOperation::Scale);
+                        if (ImGui::SmallButton(" <> R ")) m_Gizmo.SetOperation(GizmoOperation::Scale);
                         ImGui::PopStyleColor(2);
                         ImGui::PopStyleVar(3);
 
@@ -1383,15 +1368,15 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
                                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 0.0f));
 
-                                if (ImGui::SmallButton("🧍 Rig")) selected->Mesh.ModelPath = "assets/models/mannequin.obj";
+                                if (ImGui::SmallButton("[Actor] Rig")) selected->Mesh.ModelPath = "assets/models/mannequin.obj";
                                 ImGui::SameLine();
-                                if (ImGui::SmallButton("🗡️ Blade")) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
+                                if (ImGui::SmallButton("[Blade] Blade")) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
                                 ImGui::SameLine();
-                                if (ImGui::SmallButton("🏛️ Obelisk")) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
+                                if (ImGui::SmallButton("[Arch] Obelisk")) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
                                 ImGui::SameLine();
-                                if (ImGui::SmallButton("🏺 Urn")) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
+                                if (ImGui::SmallButton("[Urn] Urn")) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
                                 ImGui::SameLine();
-                                if (ImGui::SmallButton("🎯 Dummy")) selected->Mesh.ModelPath = "assets/models/target_dummy.obj";
+                                if (ImGui::SmallButton("[Target] Dummy")) selected->Mesh.ModelPath = "assets/models/target_dummy.obj";
                                 ImGui::PopStyleVar(3);
 
                                 auto model = ModelManager::GetOrLoadModel(selected->Mesh.ModelPath);
@@ -1423,13 +1408,13 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
                             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 0.0f));
-                            if (ImGui::SmallButton(" 🪨 Cobble ")) selected->Mesh.MaterialType = PBRMaterialType::FloorCobblestone;
+                            if (ImGui::SmallButton(" [Rock] Cobble ")) selected->Mesh.MaterialType = PBRMaterialType::FloorCobblestone;
                             ImGui::SameLine();
-                            if (ImGui::SmallButton(" 🟡 Gold ")) selected->Mesh.MaterialType = PBRMaterialType::RelicCyberGold;
+                            if (ImGui::SmallButton(" [WARN] Gold ")) selected->Mesh.MaterialType = PBRMaterialType::RelicCyberGold;
                             ImGui::SameLine();
-                            if (ImGui::SmallButton(" 🏛️ Marble ")) selected->Mesh.MaterialType = PBRMaterialType::PillarMarble;
+                            if (ImGui::SmallButton(" [Arch] Marble ")) selected->Mesh.MaterialType = PBRMaterialType::PillarMarble;
                             ImGui::SameLine();
-                            if (ImGui::SmallButton(" 🪵 Wood ")) selected->Mesh.MaterialType = PBRMaterialType::TeakWood;
+                            if (ImGui::SmallButton(" [Wood] Wood ")) selected->Mesh.MaterialType = PBRMaterialType::TeakWood;
                             ImGui::PopStyleVar(3);
 
                             ImGui::SliderFloat("Emissive Glow", &selected->Mesh.Emissive, 0.0f, 10.0f);
@@ -1484,11 +1469,11 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                                     if (audio) audio->PlayRelicCommune();
                                 }
                             } else if (selected->Interactive.Type == InteractiveType::DestructibleUrn) {
-                                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f), "🏺 Destructible Ceramic Amphora");
+                                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f), "[Urn] Destructible Ceramic Amphora");
                                 float hpRatio = std::clamp(selected->Interactive.Health / selected->Interactive.MaxHealth, 0.0f, 1.0f);
                                 ImGui::ProgressBar(hpRatio, ImVec2(-1, 20),
                                                    (std::to_string(static_cast<int>(selected->Interactive.Health)) + " / " + std::to_string(static_cast<int>(selected->Interactive.MaxHealth)) + " HP").c_str());
-                                if (ImGui::Button("💥 Shatter Urn (Debris Impulse Test)", ImVec2(-1, 28))) {
+                                if (ImGui::Button("[Hit] Shatter Urn (Debris Impulse Test)", ImVec2(-1, 28))) {
                                     selected->Tag.Active = false;
                                     if (renderer.GetCombatSystem()) {
                                         renderer.GetCombatSystem()->SpawnUrnShatter(selected->Transform.Position, Vec3(0, 0, 1), selected->Mesh.MaterialType,
@@ -1496,14 +1481,14 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                                     }
                                 }
                             } else if (selected->Interactive.Type == InteractiveType::TargetDummy) {
-                                ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "🎯 Arcane Training Target Dummy");
+                                ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "[Target] Arcane Training Target Dummy");
                                 float hpRatio = std::clamp(selected->Interactive.Health / selected->Interactive.MaxHealth, 0.0f, 1.0f);
                                 ImGui::ProgressBar(hpRatio, ImVec2(-1, 20),
                                                    (std::to_string(static_cast<int>(selected->Interactive.Health)) + " / " + std::to_string(static_cast<int>(selected->Interactive.MaxHealth)) + " HP").c_str());
                                 if (renderer.GetCombatSystem()) {
                                     ImGui::Text("Spring Pitch Tilt: %.1f deg", renderer.GetCombatSystem()->GetDummyPitch());
                                 }
-                                if (ImGui::Button("⚡ Strike Dummy (Solar Crit Test)", ImVec2(-1, 28))) {
+                                if (ImGui::Button("[D3D12] Strike Dummy (Solar Crit Test)", ImVec2(-1, 28))) {
                                     if (renderer.GetCombatSystem()) {
                                         renderer.GetCombatSystem()->OnEntityHit(*selected, selected->Transform.Position + Vec3(0.0f, 1.1f, 0.0f),
                                                                                 Vec3(0, 0, 1), Vec3(0, 0, 1), SpellElement::SolarGold,
@@ -1522,7 +1507,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
             // =================================================================
             // TAB 2: GODOT 4 WORLD ENVIRONMENT & CINEMATICS
             // =================================================================
-            if (ImGui::BeginTabItem("🌍 Environment")) {
+            if (ImGui::BeginTabItem("[Earth] Environment")) {
                 ImGui::TextColored(ImVec4(0.278f, 0.549f, 0.941f, 1.0f), "WorldEnvironment // Sun & Atmosphere");
                 ImGui::Separator();
 
@@ -1536,13 +1521,13 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.5f));
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
-                if (ImGui::SmallButton(" 🌅 Dawn ")) renderer.AdjustTime(6.75f - renderer.GetTimeOfDay());
+                if (ImGui::SmallButton(" [Sun] Dawn ")) renderer.AdjustTime(6.75f - renderer.GetTimeOfDay());
                 ImGui::SameLine();
-                if (ImGui::SmallButton(" ☀️ Noon ")) renderer.AdjustTime(12.0f - renderer.GetTimeOfDay());
+                if (ImGui::SmallButton(" [Sun] Noon ")) renderer.AdjustTime(12.0f - renderer.GetTimeOfDay());
                 ImGui::SameLine();
-                if (ImGui::SmallButton(" 🌇 Sunset ")) renderer.AdjustTime(17.5f - renderer.GetTimeOfDay());
+                if (ImGui::SmallButton(" [Sunset] Sunset ")) renderer.AdjustTime(17.5f - renderer.GetTimeOfDay());
                 ImGui::SameLine();
-                if (ImGui::SmallButton(" 🌌 Night ")) renderer.AdjustTime(24.0f - renderer.GetTimeOfDay());
+                if (ImGui::SmallButton(" [Space] Night ")) renderer.AdjustTime(24.0f - renderer.GetTimeOfDay());
                 ImGui::PopStyleVar(3);
 
                 bool paused = renderer.IsTimePaused();
@@ -1558,9 +1543,9 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 ImGui::Separator();
 
                 // 2. Unreal Engine 5 Lumen GI & 3-Cascade PCSS Shadows
-                if (ImGui::CollapsingHeader("☀️ UE5 Lumen GI & 3-Cascade Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+                if (ImGui::CollapsingHeader("[Sun] UE5 Lumen GI & 3-Cascade Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
                     float sunIntensity = renderer.GetSunIntensityMultiplier();
-                    if (ImGui::SliderFloat("☀️ Direct Sun Intensity", &sunIntensity, 0.2f, 2.5f, "%.2fx")) {
+                    if (ImGui::SliderFloat("[Sun] Direct Sun Intensity", &sunIntensity, 0.2f, 2.5f, "%.2fx")) {
                         renderer.SetSunIntensityMultiplier(sunIntensity);
                     }
                     float lumenBounce = renderer.GetLumenBounceIntensity();
@@ -1580,7 +1565,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         renderer.SetShadowSoftness(shadowSoftness);
                     }
                     float fogDensity = renderer.GetAtmosphericFogDensity();
-                    if (ImGui::SliderFloat("🌫️ Atmospheric Depth Haze", &fogDensity, 0.0f, 3.0f, "%.2f")) {
+                    if (ImGui::SliderFloat("[Fog] Atmospheric Depth Haze", &fogDensity, 0.0f, 3.0f, "%.2f")) {
                         renderer.SetAtmosphericFogDensity(fogDensity);
                     }
 
@@ -1597,7 +1582,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 if (pp) {
                     auto& settings = pp->GetSettings();
 
-                    if (ImGui::CollapsingHeader("✨ Dual-Filter Bloom Pyramid", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::CollapsingHeader("* Dual-Filter Bloom Pyramid", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Checkbox("Enable Bloom", &settings.EnableBloom);
                         if (settings.EnableBloom) {
                             ImGui::SliderFloat("Bloom Intensity", &settings.BloomIntensity, 0.0f, 0.60f, "%.3f");
@@ -1606,7 +1591,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                     }
 
-                    if (ImGui::CollapsingHeader("☀️ Anamorphic Lens Flare & Sun Glare", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::CollapsingHeader("[Sun] Anamorphic Lens Flare & Sun Glare", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Checkbox("Enable Lens Flare", &settings.EnableLensFlare);
                         if (settings.EnableLensFlare) {
                             ImGui::SliderFloat("Flare Intensity", &settings.LensFlareIntensity, 0.0f, 2.5f, "%.2f");
@@ -1617,7 +1602,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                     }
 
-                    if (ImGui::CollapsingHeader("🎞️ Tonemapping & Color Grading", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::CollapsingHeader("[Film] Tonemapping & Color Grading", ImGuiTreeNodeFlags_DefaultOpen)) {
                         const char* tonemappers[] = { "ACES Filmic (Cinematic)", "Reinhard (Standard)", "Uncharted 2 (Filmic)", "Linear / Off (Raw)" };
                         int currentTm = static_cast<int>(settings.Tonemapper);
                         if (ImGui::Combo("Tonemapper", &currentTm, tonemappers, IM_ARRAYSIZE(tonemappers))) {
@@ -1636,7 +1621,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                     }
 
-                    if (ImGui::CollapsingHeader("🌑 Bilateral SSAO Ambient Occlusion", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::CollapsingHeader("[Moon] Bilateral SSAO Ambient Occlusion", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Checkbox("Enable SSAO", &settings.EnableSSAO);
                         if (settings.EnableSSAO) {
                             ImGui::SliderFloat("SSAO Radius", &settings.SSAORadius, 0.1f, 2.0f, "%.2f m");
@@ -1647,7 +1632,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                     }
 
-                    if (ImGui::CollapsingHeader("✨ Screen-Space Reflections (SSR)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::CollapsingHeader("* Screen-Space Reflections (SSR)", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Checkbox("Enable SSR", &settings.EnableSSR);
                         if (settings.EnableSSR) {
                             ImGui::SliderFloat("SSR Intensity", &settings.SSRIntensity, 0.0f, 2.0f, "%.2f");
@@ -1659,7 +1644,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                         }
                     }
 
-                    if (ImGui::CollapsingHeader("🎥 Lens Vignette & Organic Film Grain", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::CollapsingHeader("[Cam] Lens Vignette & Organic Film Grain", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::Checkbox("Lens Vignette", &settings.EnableVignette);
                         if (settings.EnableVignette) {
                             ImGui::SliderFloat("Vignette Strength", &settings.VignetteStrength, 0.0f, 1.0f, "%.2f");
@@ -1679,7 +1664,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     // 4. Sacred Courtyard Reflecting Pool & Water Feature
                     auto* water = renderer.GetWaterSystem();
                     if (water) {
-                        if (ImGui::CollapsingHeader("🌊 Sacred Reflecting Pool & Water Feature", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        if (ImGui::CollapsingHeader("[Water] Sacred Reflecting Pool & Water Feature", ImGuiTreeNodeFlags_DefaultOpen)) {
                             ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Imperial Peristyle Water Sanctuary (Front Plaza)");
                             ImGui::BulletText("Surface Dimensions: 6.4m x 4.4m (Z = 4.2m)");
                             ImGui::BulletText("Physical Gerstner Wave Grid: 48x48 Mesh");
@@ -1687,12 +1672,12 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                             ImGui::BulletText("Schlick Fresnel (F0 = 0.025) & Sunlight Caustics");
 
                             ImGui::Spacing();
-                            if (ImGui::Button("👁️ Frame Sacred Pool in Viewport", ImVec2(-1, 28))) {
+                            if (ImGui::Button("[Eye] Frame Sacred Pool in Viewport", ImVec2(-1, 28))) {
                                 camera.SetPosition({0.0f, 2.7f, 9.0f});
                                 camera.SetRotation(-90.0f, -14.0f);
                                 ShowStatusMessage("Viewport Camera Framed on Sacred Reflecting Pool");
                             }
-                            if (ImGui::Button("🏊 Teleport Player Into Water", ImVec2(-1, 28))) {
+                            if (ImGui::Button("[Swim] Teleport Player Into Water", ImVec2(-1, 28))) {
                                 camera.SetPosition({0.0f, 1.3f, 4.2f});
                                 ShowStatusMessage("Player Teleported into Sacred Reflecting Pool");
                             }
@@ -1705,7 +1690,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
             // =================================================================
             // TAB 3: AUDIO ENGINE
             // =================================================================
-            if (ImGui::BeginTabItem("🔊 Audio")) {
+            if (ImGui::BeginTabItem("[Audio] Audio")) {
                 if (audio) {
                     ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), "3D Spatial Audio Mixer");
                     ImGui::Separator();
@@ -1722,7 +1707,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 ImGui::EndTabItem();
             }
 
-            if (ImGui::BeginTabItem("⚡ Spells & VFX")) {
+            if (ImGui::BeginTabItem("[D3D12] Spells & VFX")) {
                 SpellSystem* spells = renderer.GetSpellSystem();
                 if (spells) {
                     ImGui::TextColored(ImVec4(0.2f, 0.9f, 1.0f, 1.0f), "Arcane Plasma Combat & VFX");
@@ -1753,28 +1738,28 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     ImGui::ProgressBar(manaPct, ImVec2(275, 18), ("Mana: " + std::to_string(static_cast<int>(manaPct * 100.0f)) + "%").c_str());
 
                     ImGui::Separator();
-                    if (ImGui::Button(" 🚀 Cast Test Arcane Bolt ", ImVec2(275, 28))) {
+                    if (ImGui::Button(" [Run] Cast Test Arcane Bolt ", ImVec2(275, 28))) {
                         renderer.CastSpell(camera, audio);
                     }
-                    if (ImGui::Button(" 🗑 Clear Active Projectiles ", ImVec2(275, 24))) {
+                    if (ImGui::Button(" Clear Active Projectiles ", ImVec2(275, 24))) {
                         spells->ClearAllProjectiles();
                     }
                 }
                 ImGui::EndTabItem();
             }
 
-            if (ImGui::BeginTabItem("🏃 Hero & MoCap")) {
+            if (ImGui::BeginTabItem("Hero & Combat")) {
                 CharacterModel* hero = renderer.GetCharacter();
                 if (hero) {
-                    ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.5f, 1.0f), "🤖 Realistic Mannequin & MoCap Engine");
+                    ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.5f, 1.0f), "[Rig] Realistic Mannequin & MoCap Engine");
                     ImGui::Separator();
 
                     // Hero 3D Mesh Mode Toggle
                     ImGui::TextDisabled("Hero 3D Mesh Mode:");
                     int curMeshMode = (hero->GetMeshMode() == CharacterMeshMode::ArticulatedMoCapRig) ? 0 : 1;
                     const char* meshModes[] = {
-                        "🤖 Articulated MoCap Skeletal Rig",
-                        "🧍 Real Imported 3D Mannequin (.OBJ)"
+                        "[Rig] Articulated MoCap Skeletal Rig",
+                        "[Actor] Real Imported 3D Mannequin (.OBJ)"
                     };
                     if (ImGui::Combo("Mesh Representation", &curMeshMode, meshModes, IM_ARRAYSIZE(meshModes))) {
                         hero->SetMeshMode(curMeshMode == 0 ? CharacterMeshMode::ArticulatedMoCapRig : CharacterMeshMode::PhotorealImportedMannequin);
@@ -1782,17 +1767,17 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
 
                     // High-Poly Unreal Engine 4 Anatomical Meshes Toggle
                     bool useHighPoly = hero->IsHighPolyMeshesEnabled();
-                    if (ImGui::Checkbox("⚡ Authentic Unreal Engine 4 SK_Mannequin Meshes", &useHighPoly)) {
+                    if (ImGui::Checkbox("[D3D12] Authentic Unreal Engine 4 SK_Mannequin Meshes", &useHighPoly)) {
                         hero->SetHighPolyMeshesEnabled(useHighPoly);
                     }
                     if (useHighPoly) {
-                        ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "  ▶ 41,052 Polygons across 16 Anatomical Joints");
+                        ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "  > 41,052 Polygons across 16 Anatomical Joints");
                     }
                     ImGui::Separator();
 
                     // Current MoCap Animation State
                     ImGui::Text("Active MoCap State:");
-                    ImGui::TextColored(ImVec4(0.15f, 0.75f, 1.0f, 1.0f), "  ▶ %s", hero->GetStateName());
+                    ImGui::TextColored(ImVec4(0.15f, 0.75f, 1.0f, 1.0f), "  > %s", hero->GetStateName());
 
                     // State Blending Weights with Quaternion Slerp
                     ImGui::Separator();
@@ -1803,7 +1788,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
 
                     ImGui::Separator();
                     // Procedural Two-Bone Foot IK on top of MoCap
-                    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "🦶 Procedural Two-Bone Foot IK");
+                    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "[Step] Procedural Two-Bone Foot IK");
                     bool enableIK = hero->IsFootIKEnabled();
                     if (ImGui::Checkbox("Enable Terrain Ground IK", &enableIK)) {
                         hero->SetFootIKEnabled(enableIK);
@@ -1857,7 +1842,7 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.0f));
 
-        const char* drawerLabel = m_ShowContentDrawer ? " 📂 Bottom Dock ▼ " : " 📁 Bottom Dock ▲ (Ctrl+Space) ";
+        const char* drawerLabel = m_ShowContentDrawer ? " [Folder] Bottom Dock   " : " [Project] Bottom Dock   (Ctrl+Space) ";
         if (ImGui::SmallButton(drawerLabel)) {
             m_ShowContentDrawer = !m_ShowContentDrawer;
         }
@@ -1871,9 +1856,9 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
 
         // Recent status or ready indicator
         if (m_StatusMessageTimer > 0.0f && !m_StatusMessage.empty()) {
-            ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "● %s", m_StatusMessage.c_str());
+            ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "* %s", m_StatusMessage.c_str());
         } else {
-            ImGui::TextColored(ImVec4(0.40f, 0.75f, 0.95f, 1.0f), "● HELA Studio Ready");
+            ImGui::TextColored(ImVec4(0.40f, 0.75f, 0.95f, 1.0f), "* HELA Studio Ready");
         }
 
         ImGui::SameLine();
@@ -1935,26 +1920,26 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
 
         // 1. Transform Gizmo Modes (Translate [W], Rotate [E], Scale [R])
         pushActiveTool(m_Gizmo.GetOperation() == GizmoOperation::Translate);
-        if (ImGui::SmallButton(" ✥ Move (W) ")) m_Gizmo.SetOperation(GizmoOperation::Translate);
+        if (ImGui::SmallButton(" + Move (W) ")) m_Gizmo.SetOperation(GizmoOperation::Translate);
         ImGui::PopStyleColor(2);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Translate Mode (W)");
         ImGui::SameLine();
 
         pushActiveTool(m_Gizmo.GetOperation() == GizmoOperation::Rotate);
-        if (ImGui::SmallButton(" ↻ Rotate (E) ")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
+        if (ImGui::SmallButton(" @ Rotate (E) ")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
         ImGui::PopStyleColor(2);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rotate Mode (E)");
         ImGui::SameLine();
 
         pushActiveTool(m_Gizmo.GetOperation() == GizmoOperation::Scale);
-        if (ImGui::SmallButton(" ⤢ Scale (R) ")) m_Gizmo.SetOperation(GizmoOperation::Scale);
+        if (ImGui::SmallButton(" <> Scale (R) ")) m_Gizmo.SetOperation(GizmoOperation::Scale);
         ImGui::PopStyleColor(2);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale Mode (R)");
         ImGui::SameLine();
 
         // Coordinate Space (World / Local)
         bool isWorld = (m_Gizmo.GetSpace() == GizmoSpace::World);
-        if (ImGui::SmallButton(isWorld ? " 🌐 World " : " 📦 Local ")) {
+        if (ImGui::SmallButton(isWorld ? " World " : " [Actor] Local ")) {
             m_Gizmo.SetSpace(isWorld ? GizmoSpace::Local : GizmoSpace::World);
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Transform Space: World / Local");
@@ -1962,18 +1947,18 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
 
         // Snapping Toggle
         pushActiveTool(m_Gizmo.IsSnapEnabled());
-        if (ImGui::SmallButton(" 🧲 Snap ")) {
+        if (ImGui::SmallButton(" [Magnet] Snap ")) {
             m_Gizmo.SetSnapEnabled(!m_Gizmo.IsSnapEnabled());
         }
         ImGui::PopStyleColor(2);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Grid/Angle Snapping (0.5m / 15°)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Grid/Angle Snapping (0.5m / 15 deg)");
         ImGui::SameLine();
 
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
         // 2. Camera Projection (Perspective / Ortho)
-        if (ImGui::SmallButton(" 🎥 Persp ▼ ")) {
+        if (ImGui::SmallButton(" [Cam] Persp   ")) {
             ImGui::OpenPopup("PerspMenu");
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Camera Projection & Standard Views");
@@ -1993,7 +1978,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         ImGui::SameLine();
 
         // 3. Shading Mode
-        if (ImGui::SmallButton(" 💡 Lit (PBR) ▼ ")) {
+        if (ImGui::SmallButton(" Lit (PBR)   ")) {
             ImGui::OpenPopup("LitMenu");
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rendering Shading Mode");
@@ -2006,7 +1991,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         ImGui::SameLine();
 
         // 4. Viewport Overlays
-        if (ImGui::SmallButton(" 👁️ View ▼ ")) {
+        if (ImGui::SmallButton(" [Eye] View   ")) {
             ImGui::OpenPopup("ShowMenu");
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Viewport Overlays");
@@ -2021,7 +2006,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         // 4b. Next-Gen RHI Pipeline (DirectX 12 & Vulkan Architecture)
         auto& rhi = Hela::RHI::RHIManager::Get();
         const auto& caps = rhi.GetCaps();
-        const char* rhiPill = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) ? " ⚡ D3D12 ▼ " : " 💎 AAA High-Res ▼ ";
+        const char* rhiPill = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) ? " Direct3D 12   " : " [Crystal] AAA High-Res   ";
         if (ImGui::SmallButton(rhiPill)) {
             ImGui::OpenPopup("RHIMenu");
         }
@@ -2042,15 +2027,15 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
             bool isVulkan = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::Vulkan);
             bool isGL = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::OpenGL);
 
-            if (ImGui::MenuItem("💎 HELA High-Fidelity AAA Visuals (Full PBR + Shadows + Sky)", nullptr, isGL)) {
+            if (ImGui::MenuItem("[Crystal] HELA High-Fidelity AAA Visuals (Full PBR + Shadows + Sky)", nullptr, isGL)) {
                 rhi.SetActiveAPI(Hela::RHI::GraphicsAPI::OpenGL);
                 ShowStatusMessage("Active Pipeline: HELA High-Fidelity AAA Visuals (OpenGL 4.5)");
             }
-            if (ImGui::MenuItem("⚡ DirectX 12 Low-Overhead RHI (Hardware Pipeline)", nullptr, isD3D12)) {
+            if (ImGui::MenuItem("[D3D12] DirectX 12 Low-Overhead RHI (Hardware Pipeline)", nullptr, isD3D12)) {
                 rhi.SetActiveAPI(Hela::RHI::GraphicsAPI::DirectX12);
                 ShowStatusMessage("Active Pipeline: DirectX 12 Low-Overhead RHI");
             }
-            if (ImGui::MenuItem("🌋 Vulkan 1.3 (Cross-Platform Driver)", nullptr, isVulkan)) {
+            if (ImGui::MenuItem("[Fire] Vulkan 1.3 (Cross-Platform Driver)", nullptr, isVulkan)) {
                 rhi.SetActiveAPI(Hela::RHI::GraphicsAPI::Vulkan);
                 ShowStatusMessage("Active Pipeline: Vulkan 1.3 Driver");
             }
@@ -2067,20 +2052,20 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
 
         // 5. Quick Helpers: Grid, Focus, Duplicate
         pushActiveTool(m_ShowEditorGrid);
-        if (ImGui::SmallButton(" ▦ Grid (G) ")) {
+        if (ImGui::SmallButton("   Grid (G) ")) {
             m_ShowEditorGrid = !m_ShowEditorGrid;
         }
         ImGui::PopStyleColor(2);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle 3D Floor Reference Grid (G)");
         ImGui::SameLine();
 
-        if (ImGui::SmallButton(" 🎯 Focus (F) ")) {
+        if (ImGui::SmallButton(" [Target] Focus (F) ")) {
             FocusOnEntity(scene, camera);
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Focus Camera on Selected Node (F)");
         ImGui::SameLine();
 
-        if (ImGui::SmallButton(" 📋 Dup (Ctrl+D) ")) {
+        if (ImGui::SmallButton(" [Copy] Dup (Ctrl+D) ")) {
             DuplicateEntity(scene);
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Duplicate Selected Node (Ctrl+D)");
@@ -2091,7 +2076,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         ImGui::SetCursorPosX(vw - rightMargin);
 
         char speedStr[32];
-        snprintf(speedStr, sizeof(speedStr), " 📷 %d (%.1fx) ▼ ", m_CameraSpeedPreset, m_CameraFlySpeed);
+        snprintf(speedStr, sizeof(speedStr), " [Photo] %d (%.1fx)   ", m_CameraSpeedPreset, m_CameraFlySpeed);
         if (ImGui::SmallButton(speedStr)) {
             ImGui::OpenPopup("SpeedMenu");
         }
@@ -2145,7 +2130,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
             }
 
             ImGui::Spacing();
-            if (ImGui::Button(" ↺ Reset to Standard (1.0x) ", ImVec2(-1, 24))) {
+            if (ImGui::Button(" @ Reset to Standard (1.0x) ", ImVec2(-1, 24))) {
                 SetCameraSpeedPreset(4);
             }
 
@@ -2160,7 +2145,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         }
         ImGui::SameLine();
 
-        if (ImGui::SmallButton(" ⛶ Fullscreen ")) {
+        if (ImGui::SmallButton("   Fullscreen ")) {
             m_Visible = false;
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Maximize Viewport / Game View (Tab)");
@@ -2435,7 +2420,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             // TAB 1: GODOT 4 FILESYSTEM DOCK
             // =================================================================
-            if (ImGui::BeginTabItem("📁 FileSystem")) {
+            if (ImGui::BeginTabItem("[Project] FileSystem")) {
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
@@ -2455,21 +2440,21 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                 };
 
                 pushFolderStyle(isModels);
-                if (ImGui::SmallButton(" 🗿 res://assets/models/ ")) {
+                if (ImGui::SmallButton(" [Monolith] res://assets/models/ ")) {
                     m_ContentBrowserPath = "assets/models";
                 }
                 ImGui::PopStyleColor(2);
                 ImGui::SameLine();
 
                 pushFolderStyle(isScenes);
-                if (ImGui::SmallButton(" 🏛️ res://assets/scenes/ ")) {
+                if (ImGui::SmallButton(" [Arch] res://assets/scenes/ ")) {
                     m_ContentBrowserPath = "assets/scenes";
                 }
                 ImGui::PopStyleColor(2);
                 ImGui::SameLine();
 
                 pushFolderStyle(isPrimitives);
-                if (ImGui::SmallButton(" 📦 res://primitives/ ")) {
+                if (ImGui::SmallButton(" [Actor] res://primitives/ ")) {
                     m_ContentBrowserPath = "primitives";
                 }
                 ImGui::PopStyleColor(2);
@@ -2477,7 +2462,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                 ImGui::SameLine();
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.38f, 0.95f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.65f, 0.48f, 1.0f));
-                if (ImGui::SmallButton(" 📥 Import Any 3D Model (.fbx, .obj, .gltf, .glb) ")) {
+                if (ImGui::SmallButton(" [Import] Import Any 3D Model (.fbx, .obj, .gltf, .glb) ")) {
                     m_ShowImportModelModal = true;
                 }
                 ImGui::PopStyleColor(2);
@@ -2485,7 +2470,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                 // Minimize button on right
                 float minBtnW = 65.0f;
                 ImGui::SameLine(ImGui::GetWindowWidth() - minBtnW - 12.0f);
-                if (ImGui::SmallButton(" ✕ Hide ")) {
+                if (ImGui::SmallButton(" X Hide ")) {
                     m_ShowContentDrawer = false;
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Minimize Bottom Dock (Ctrl+Space)");
@@ -2527,7 +2512,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                 if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
 
                 if (isModels) {
-                    drawAssetCard("🗡️", "Arcane Blade", "3.8k Tris | Weapon", "+ Instantiate", [&]() {
+                    drawAssetCard("[Blade]", "Arcane Blade", "3.8k Tris | Weapon", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Arcane Blade " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold));
@@ -2538,7 +2523,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("🎯", "Combat Dummy", "2.5k Tris | Prop", "+ Instantiate", [&]() {
+                    drawAssetCard("[Target]", "Combat Dummy", "2.5k Tris | Prop", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Combat Dummy " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::PillarMarble));
@@ -2549,7 +2534,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("🏺", "Ancient Urn", "1.9k Tris | Relic", "+ Instantiate", [&]() {
+                    drawAssetCard("[Urn]", "Ancient Urn", "1.9k Tris | Relic", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Ancient Urn " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::PillarMarble));
@@ -2560,7 +2545,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("💎", "Crystal Obelisk", "4.1k Tris | Conduit", "+ Instantiate", [&]() {
+                    drawAssetCard("[Crystal]", "Crystal Obelisk", "4.1k Tris | Conduit", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Crystal Obelisk " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent("assets/models/crystal_obelisk.obj", PBRMaterialType::RelicCyberGold));
@@ -2572,7 +2557,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("🤖", "Manny SK_Rig", "41k Tris | Character", "+ Instantiate", [&]() {
+                    drawAssetCard("[Rig]", "Manny SK_Rig", "41k Tris | Character", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Mannequin Clone " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::RelicCyberGold));
@@ -2583,7 +2568,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("💡", "Point Light", "Omni Dynamic Light", "+ Instantiate", [&]() {
+                    drawAssetCard("[Light]", "Point Light", "Omni Dynamic Light", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Point Light " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddPointLight(PointLightComponent({1.0f, 0.85f, 0.4f}, 3.5f, 12.0f, false));
@@ -2594,7 +2579,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
                 } else if (isScenes) {
-                    drawAssetCard("🏛️", "Courtyard", "Benchmark Sanctuary", "📂 Load Scene", [&]() {
+                    drawAssetCard("[Arch]", "Courtyard", "Benchmark Sanctuary", "[Folder] Load Scene", [&]() {
                         if (scene) {
                             scene->CreateDefaultCourtyardScene();
                             m_SelectedEntityID = 4;
@@ -2603,7 +2588,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("📄", "Empty Grid", "Blank Sandbox Plane", "📂 Load Scene", [&]() {
+                    drawAssetCard("[File]", "Empty Grid", "Blank Sandbox Plane", "[Folder] Load Scene", [&]() {
                         if (scene) {
                             scene->CreateEmptySandboxScene();
                             m_SelectedEntityID = 3;
@@ -2612,7 +2597,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("🗿", "Monoliths", "Void Sanctum Ring", "📂 Load Scene", [&]() {
+                    drawAssetCard("[Monolith]", "Monoliths", "Void Sanctum Ring", "[Folder] Load Scene", [&]() {
                         if (scene) {
                             scene->CreateMonolithSanctuaryScene();
                             m_SelectedEntityID = 6;
@@ -2621,7 +2606,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
                 } else if (isPrimitives) {
-                    drawAssetCard("📦", "Cube Mesh", "PBR Textured Cube", "+ Instantiate", [&]() {
+                    drawAssetCard("[Actor]", "Cube Mesh", "PBR Textured Cube", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Cube Actor " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold, true, 1.0f));
@@ -2632,7 +2617,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("🔮", "Sphere Mesh", "PBR Smooth Sphere", "+ Instantiate", [&]() {
+                    drawAssetCard("[Sphere]", "Sphere Mesh", "PBR Smooth Sphere", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Sphere Actor " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent(MeshShape::Sphere, PBRMaterialType::RelicCyberGold, true, 1.0f));
@@ -2643,7 +2628,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("🏛️", "Cylinder Mesh", "Smooth Column Shaft", "+ Instantiate", [&]() {
+                    drawAssetCard("[Arch]", "Cylinder Mesh", "Smooth Column Shaft", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Pillar Actor " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent(MeshShape::Cylinder, PBRMaterialType::PillarMarble, true, 1.0f));
@@ -2654,7 +2639,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         }
                     });
 
-                    drawAssetCard("🟩", "Floor Plane", "Tiled Ground Surface", "+ Instantiate", [&]() {
+                    drawAssetCard("[GRID]", "Floor Plane", "Tiled Ground Surface", "+ Instantiate", [&]() {
                         if (scene) {
                             Entity e = scene->CreateEntity("Floor Quad " + std::to_string(scene->GetEntities().size() + 1));
                             e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, false, 8.0f));
@@ -2674,28 +2659,28 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             // TAB 2: FAB ASSET HUB (POLY HAVEN FREE CC0 3D MODELS)
             // =================================================================
-            if (ImGui::BeginTabItem("🏪 Fab Asset Hub (Poly Haven 3D)")) {
+            if (ImGui::BeginTabItem("[Shop] Fab Asset Hub (Poly Haven 3D)")) {
                 if (m_PolyHaven) {
                     ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Official Poly Haven 3D Model Catalog (Epic Fab Asset Store Integration)");
                     ImGui::SameLine();
                     if (m_PolyHaven->IsConnected()) {
-                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "🟢 Live API Connected (api.polyhaven.com: %d CC0 Models)", m_PolyHaven->GetTotalOnlineCount());
+                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "[OK] Live API Connected (api.polyhaven.com: %d CC0 Models)", m_PolyHaven->GetTotalOnlineCount());
                     } else {
-                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "🟡 Poly Haven Real Model Cache (api.polyhaven.com)");
+                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "[WARN] Poly Haven Real Model Cache (api.polyhaven.com)");
                     }
                     ImGui::SameLine(ImGui::GetWindowWidth() - 170.0f);
-                    if (ImGui::SmallButton(" 🔄 Fetch Live Models ")) {
+                    if (ImGui::SmallButton(" [Reload] Fetch Live Models ")) {
                         m_PolyHaven->RefreshFromApi();
                         ShowStatusMessage("Fetching 500+ models from api.polyhaven.com...");
                     }
                     ImGui::SameLine();
-                    if (ImGui::SmallButton(" ✕ Hide ")) {
+                    if (ImGui::SmallButton(" X Hide ")) {
                         m_ShowContentDrawer = false;
                     }
 
                     // Search Filter Bar & Category Chips
                     ImGui::SetNextItemWidth(260.0f);
-                    ImGui::InputTextWithHint("##PolyHavenSearch", "🔍 Search Poly Haven (barrel, chair, lamp...)", m_PolyHaven->GetSearchFilter(), 64);
+                    ImGui::InputTextWithHint("##PolyHavenSearch", "[Search] Search Poly Haven (barrel, chair, lamp...)", m_PolyHaven->GetSearchFilter(), 64);
                     ImGui::SameLine();
 
                     const char* categories[] = { "All", "Furniture", "Props", "Lighting", "Industrial", "Containers", "Nature" };
@@ -2713,7 +2698,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.38f, 0.95f));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.65f, 0.48f, 1.0f));
-                    if (ImGui::SmallButton(" 📥 Import Any 3D Model (.fbx, .obj, .gltf, .glb) ")) {
+                    if (ImGui::SmallButton(" [Import] Import Any 3D Model (.fbx, .obj, .gltf, .glb) ")) {
                         m_ShowImportModelModal = true;
                     }
                     ImGui::PopStyleColor(2);
@@ -2832,12 +2817,12 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                 ImGui::Spacing();
 
                                 if (asset->IsDownloading) {
-                                    ImGui::Button("⏳ Downloading...", ImVec2(-1, 24.0f));
+                                    ImGui::Button("... Downloading...", ImVec2(-1, 24.0f));
                                 } else {
                                     ImGui::PushStyleColor(ImGuiCol_Button, asset->IsDownloaded ? ImVec4(0.18f, 0.45f, 0.88f, 0.90f) : ImVec4(0.15f, 0.55f, 0.35f, 0.90f));
                                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, asset->IsDownloaded ? ImVec4(0.24f, 0.55f, 0.98f, 1.0f) : ImVec4(0.20f, 0.70f, 0.45f, 1.0f));
                                     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-                                    if (ImGui::Button(asset->IsDownloaded ? "🚀 Spawn in Scene" : "📥 Download & Add", ImVec2(-1, 24.0f))) {
+                                    if (ImGui::Button(asset->IsDownloaded ? "[Run] Spawn in Scene" : "[Import] Download & Add", ImVec2(-1, 24.0f))) {
                                         if (scene) {
                                             m_PolyHaven->DownloadAndInstantiateAsset(*asset, *scene, spawnPos, [this, asset](bool success, Entity) {
                                                 if (success) {
@@ -2874,7 +2859,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             // TAB 3: GEMINI AI BLUEPRINT ARCHITECT
             // =================================================================
-            if (ImGui::BeginTabItem("🧠 Gemini AI Studio")) {
+            if (ImGui::BeginTabItem("[AI] Gemini AI Studio")) {
                 if (m_GeminiAI) {
                     ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "GOOGLE GEMINI 3D LEVEL & GAMEPLAY ARCHITECT");
                     ImGui::TextDisabled("Generate complete 3D levels and interactive systems with PolyHaven assets from natural language.");
@@ -2891,9 +2876,9 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     }
                     ImGui::SameLine();
                     if (m_GeminiAI->HasApiKey()) {
-                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "🟢 Gemini Live Cloud API Active");
+                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "[OK] Gemini Live Cloud API Active");
                     } else {
-                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "🟡 PolyHaven Procedural AI Engine Active (Offline)");
+                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "[WARN] PolyHaven Procedural AI Engine Active (Offline)");
                     }
 
                     ImGui::Spacing();
@@ -2903,11 +2888,11 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     // Mode Selector: Complete Level vs Micro System
                     ImGui::Text("Generation Mode:");
                     ImGui::SameLine();
-                    if (ImGui::RadioButton("🏰 Complete 3D Level (PolyHaven Auto-Builder)", m_GeminiGenMode == 0)) {
+                    if (ImGui::RadioButton("[Crypt] Complete 3D Level (PolyHaven Auto-Builder)", m_GeminiGenMode == 0)) {
                         m_GeminiGenMode = 0;
                     }
                     ImGui::SameLine(0.0f, 16.0f);
-                    if (ImGui::RadioButton("⚡ Micro Gameplay System", m_GeminiGenMode == 1)) {
+                    if (ImGui::RadioButton("[D3D12] Micro Gameplay System", m_GeminiGenMode == 1)) {
                         m_GeminiGenMode = 1;
                     }
 
@@ -2926,7 +2911,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     ImGui::SameLine();
 
                     if (m_GeminiAI->IsGenerating()) {
-                        ImGui::Button("⏳ Assembling World...", ImVec2(btnWidth, 30.0f));
+                        ImGui::Button("... Assembling World...", ImVec2(btnWidth, 30.0f));
                     } else {
                         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.96f, 0.98f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
@@ -2934,7 +2919,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 
                         if (m_GeminiGenMode == 0) {
-                            if (ImGui::Button("🚀 GENERATE 3D LEVEL", ImVec2(btnWidth, 30.0f))) {
+                            if (ImGui::Button("[Run] GENERATE 3D LEVEL", ImVec2(btnWidth, 30.0f))) {
                                 if (scene) {
                                     m_GeminiAI->GenerateCompleteLevelFromPrompt(m_GeminiPromptBuffer, *scene, camera, m_GeminiClearSceneOnBuild, [this](bool success, std::string msg) {
                                         if (success) {
@@ -2947,7 +2932,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                 }
                             }
                         } else {
-                            if (ImGui::Button("✨ Generate System", ImVec2(btnWidth, 30.0f))) {
+                            if (ImGui::Button("* Generate System", ImVec2(btnWidth, 30.0f))) {
                                 if (scene) {
                                     m_GeminiAI->GenerateSystemFromPrompt(m_GeminiPromptBuffer, *scene, camera, [this](bool success, std::string msg) {
                                         if (success) {
@@ -2971,35 +2956,35 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     ImGui::SameLine();
 
                     if (m_GeminiGenMode == 0) {
-                        if (ImGui::SmallButton("🏛️ Spartan Boss Arena")) {
+                        if (ImGui::SmallButton("[Arch] Spartan Boss Arena")) {
                             strcpy_s(m_GeminiPromptBuffer, "Create an ancient Greek boss arena with pillars, altar, and fire torches");
                         }
                         ImGui::SameLine();
-                        if (ImGui::SmallButton("🏰 Dark Dungeon Ruins")) {
+                        if (ImGui::SmallButton("[Crypt] Dark Dungeon Ruins")) {
                             strcpy_s(m_GeminiPromptBuffer, "Create a dark medieval dungeon with ruined walls, broken pillars, and blade traps");
                         }
                         ImGui::SameLine();
-                        if (ImGui::SmallButton("💎 Crystal Sanctuary")) {
+                        if (ImGui::SmallButton("[Crystal] Crystal Sanctuary")) {
                             strcpy_s(m_GeminiPromptBuffer, "Create a sacred crystal sanctuary with reflecting pool and floating wisps");
                         }
                         ImGui::SameLine();
-                        if (ImGui::SmallButton("⚔️ Combat Training Outpost")) {
+                        if (ImGui::SmallButton("[Combat] Combat Training Outpost")) {
                             strcpy_s(m_GeminiPromptBuffer, "Create a spartan gladiatorial training ground with target dummies and weapon racks");
                         }
                     } else {
-                        if (ImGui::SmallButton("⚔️ Blade Trap")) {
+                        if (ImGui::SmallButton("[Combat] Blade Trap")) {
                             strcpy_s(m_GeminiPromptBuffer, "Create a rotating blade trap at the courtyard entrance with red alert warning light");
                         }
                         ImGui::SameLine();
-                        if (ImGui::SmallButton("🌀 Tri-Orbital Shield")) {
+                        if (ImGui::SmallButton("[Shield] Tri-Orbital Shield")) {
                             strcpy_s(m_GeminiPromptBuffer, "Create 3 floating mystical wisps that orbit around a crystal anchor");
                         }
                         ImGui::SameLine();
-                        if (ImGui::SmallButton("✨ Holy Water Blessing")) {
+                        if (ImGui::SmallButton("* Holy Water Blessing")) {
                             strcpy_s(m_GeminiPromptBuffer, "Create a sacred water sanctuary that emits divine healing sparkles when player enters");
                         }
                         ImGui::SameLine();
-                        if (ImGui::SmallButton("🏮 Day-Night Controller")) {
+                        if (ImGui::SmallButton("[Cycle] Day-Night Controller")) {
                             strcpy_s(m_GeminiPromptBuffer, "Create an automated celestial day-night cycle modulating sun and torch lights");
                         }
                     }
@@ -3017,11 +3002,11 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                             auto& sys = systems[sIdx];
                             ImGui::PushID(static_cast<int>(sIdx));
 
-                            ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "⚡ System #%zu: %s", sIdx + 1, sys.SystemName.c_str());
+                            ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "[D3D12] System #%zu: %s", sIdx + 1, sys.SystemName.c_str());
                             ImGui::SameLine();
                             ImGui::Checkbox("Active", &sys.IsActive);
                             ImGui::SameLine();
-                            if (ImGui::SmallButton("🗑 Remove")) {
+                            if (ImGui::SmallButton("[Del] Remove")) {
                                 if (scene) m_GeminiAI->RemoveSystem(sIdx, *scene);
                                 ImGui::PopID();
                                 break;
@@ -3030,7 +3015,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                             // Visual Blueprint Flow Nodes
                             ImGui::Spacing();
-                            ImGui::TextColored(ImVec4(0.2f, 0.75f, 1.0f, 1.0f), "📐 Live Blueprint Graph:");
+                            ImGui::TextColored(ImVec4(0.2f, 0.75f, 1.0f, 1.0f), "[Graph] Live Blueprint Graph:");
                             for (size_t nIdx = 0; nIdx < sys.VisualNodes.size(); ++nIdx) {
                                 const auto& node = sys.VisualNodes[nIdx];
                                 ImVec4 nodeColor = ImVec4(0.18f, 0.20f, 0.25f, 1.0f);
@@ -3051,7 +3036,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                                 if (nIdx + 1 < sys.VisualNodes.size()) {
                                     ImGui::SameLine();
-                                    ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), " ➔ ");
+                                    ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), "   ");
                                     ImGui::SameLine();
                                 }
                             }
@@ -3067,12 +3052,12 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             // TAB 2: GODOT 4 OUTPUT LOG WITH SEVERITY FILTERS & MONO FONT
             // =================================================================
-            if (ImGui::BeginTabItem("📜 Output")) {
+            if (ImGui::BeginTabItem("Output Log")) {
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.5f));
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
 
-                if (ImGui::SmallButton(" 🗑 Clear ")) {
+                if (ImGui::SmallButton(" Clear ")) {
                     m_LogMessages.clear();
                 }
                 ImGui::SameLine();
@@ -3142,7 +3127,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             // TAB 4: GODOT 4 ENGINE PROFILER & MONITOR
             // =================================================================
-            if (ImGui::BeginTabItem("📊 Profiler")) {
+            if (ImGui::BeginTabItem("Profiler & Metrics")) {
                 m_AverageFPS = (deltaTime > 0.0f) ? (1.0f / deltaTime) : 60.0f;
                 m_FrameTimeHistory[m_FrameTimeIndex] = deltaTime * 1000.0f;
                 m_FrameTimeIndex = (m_FrameTimeIndex + 1) % 60;
@@ -3454,11 +3439,11 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
         ImGui::Separator();
 
         // Save Current Scene Section
-        ImGui::Text("💾 Save Active Level to Disk:");
+        ImGui::Text("[Save] Save Active Level to Disk:");
         ImGui::SetNextItemWidth(270.0f);
         ImGui::InputTextWithHint("##scenename", "filename.hela", m_SceneSaveNameBuf, sizeof(m_SceneSaveNameBuf));
         ImGui::SameLine();
-        if (ImGui::Button(" 💾 Save Scene ", ImVec2(110.0f, 24.0f))) {
+        if (ImGui::Button(" [Save] Save Scene ", ImVec2(110.0f, 24.0f))) {
             if (scene) {
                 std::string filename = m_SceneSaveNameBuf;
                 if (filename.find(".hela") == std::string::npos) filename += ".hela";
@@ -3471,7 +3456,7 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
         }
 
         ImGui::Separator();
-        ImGui::Text("📂 Available Levels on Disk (assets/scenes/):");
+        ImGui::Text("[Folder] Available Levels on Disk (assets/scenes/):");
 
         ImGui::BeginChild("SceneListScroll", ImVec2(0.0f, 160.0f), true);
         auto available = SceneSerializer::GetAvailableScenes("assets/scenes");
@@ -3484,13 +3469,13 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
                 bool isCurrent = (scene && scene->GetCurrentScenePath() == path);
 
                 if (isCurrent) {
-                    ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "● %s [ACTIVE]", filename.c_str());
+                    ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "* %s [ACTIVE]", filename.c_str());
                 } else {
-                    ImGui::Text("○ %s", filename.c_str());
+                    ImGui::Text("o %s", filename.c_str());
                 }
                 ImGui::SameLine(330.0f);
 
-                std::string loadBtnId = " 📂 Load ##" + path;
+                std::string loadBtnId = " [Folder] Load ##" + path;
                 if (ImGui::Button(loadBtnId.c_str(), ImVec2(75.0f, 20.0f))) {
                     if (scene) {
                         if (SceneSerializer::Load(path, *scene)) {
@@ -3507,7 +3492,7 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
 
         ImGui::Separator();
         ImGui::TextDisabled("Engine World Presets:");
-        if (ImGui::Button("📄 Empty Sandbox", ImVec2(145, 24))) {
+        if (ImGui::Button("Scene: Empty Sandbox", ImVec2(145, 24))) {
             if (scene) {
                 scene->CreateEmptySandboxScene();
                 m_SelectedEntityID = 3;
@@ -3516,7 +3501,7 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("🏛️ Sanctuary Benchmark", ImVec2(165, 24))) {
+        if (ImGui::Button("[Arch] Sanctuary Benchmark", ImVec2(165, 24))) {
             if (scene) {
                 scene->CreateDefaultCourtyardScene();
                 m_SelectedEntityID = 4;
@@ -3525,7 +3510,7 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("🗿 Monoliths", ImVec2(95, 24))) {
+        if (ImGui::Button("[Monolith] Monoliths", ImVec2(95, 24))) {
             if (scene) {
                 scene->CreateMonolithSanctuaryScene();
                 m_SelectedEntityID = 6;
@@ -3549,7 +3534,7 @@ void EditorLayer::DrawImportModelDialog(Scene* scene, const Camera3D& camera) {
     ImGui::SetNextWindowSize(ImVec2(560.0f, 380.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - 560.0f) * 0.5f, (io.DisplaySize.y - 380.0f) * 0.5f), ImGuiCond_FirstUseEver);
 
-    if (ImGui::Begin("📥 Import Any 3D Model (.fbx, .obj, .gltf, .glb)", &m_ShowImportModelModal, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("[Import] Import Any 3D Model (.fbx, .obj, .gltf, .glb)", &m_ShowImportModelModal, ImGuiWindowFlags_NoCollapse)) {
         ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Universal 3D Mesh & PBR Texture Importer");
         ImGui::TextDisabled("Import any 3D asset into Hela Engine with automatic PBR texture binding.");
         ImGui::Separator();
@@ -3574,7 +3559,7 @@ void EditorLayer::DrawImportModelDialog(Scene* scene, const Camera3D& camera) {
 
         ImGui::Spacing();
         ImGui::Separator();
-        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "✨ Features Supported:");
+        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.5f, 1.0f), "* Features Supported:");
         ImGui::BulletText("Universal Formats: Autodesk Filmbox (.fbx), Wavefront .OBJ, glTF 2.0 (.gltf), Binary glTF (.glb)");
         ImGui::BulletText("PBR Textures: Auto-detects Diffuse/Albedo, Normal maps, Roughness/ARM in same folder");
         ImGui::BulletText("UV Mapping: Uses model's native UV texture coordinates for photo-realistic materials");
@@ -3588,7 +3573,7 @@ void EditorLayer::DrawImportModelDialog(Scene* scene, const Camera3D& camera) {
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.35f, 0.95f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.70f, 0.45f, 1.0f));
-        if (ImGui::Button(" 🚀 Import & Instantiate into Scene ", ImVec2(250.0f, 32.0f))) {
+        if (ImGui::Button(" [Run] Import & Instantiate into Scene ", ImVec2(250.0f, 32.0f))) {
             if (strlen(m_ImportModelPathBuf) > 0 && scene && m_PolyHaven) {
                 Entity e = m_PolyHaven->ImportCustomModel(m_ImportModelPathBuf, *scene, spawnPos);
                 if (e.IsValid()) {
@@ -3694,7 +3679,7 @@ void EditorLayer::DrawSplashScreen(float deltaTime) {
         ImGui::Spacing();
 
         // Architectural Badges
-        const char* badges = "⚡ DIRECTX 12 (D3D12)  |  🦁 HELA ARCHITECTURE  |  🚀 ZERO-GC 16MB ARENA";
+        const char* badges = "[D3D12] DIRECTX 12 (D3D12)  |  [HELA] HELA ARCHITECTURE  |  [Run] ZERO-GC 16MB ARENA";
         ImVec2 badgeSz = ImGui::CalcTextSize(badges);
         float badgePadX = 14.0f, badgePadY = 4.0f;
         float badgeW = badgeSz.x + badgePadX * 2.0f;
@@ -3758,7 +3743,7 @@ void EditorLayer::DrawSplashScreen(float deltaTime) {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 18.0f);
 
         // Architect & Hardware Credits
-        const char* architect = "Director & Lead Architect: Risindu (රිසිඳු)";
+        const char* architect = "Director & Lead Architect: Risindu";
         ImVec2 archSz = ImGui::CalcTextSize(architect);
         ImGui::SetCursorPosX((cardW - archSz.x) * 0.5f);
         ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 1.0f), "%s", architect);
@@ -3785,7 +3770,7 @@ void EditorLayer::DrawSplashScreen(float deltaTime) {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.85f, 0.88f, 0.92f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.06f, 0.07f, 0.08f, 1.0f));
-        if (ImGui::Button("🚀 Launch Studio (Space)", ImVec2(btnW1, 32.0f))) {
+        if (ImGui::Button("Launch Studio (Space)", ImVec2(btnW1, 32.0f))) {
             m_ShowSplashScreen = false;
         }
         ImGui::PopStyleColor(4);
@@ -3797,7 +3782,7 @@ void EditorLayer::DrawSplashScreen(float deltaTime) {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.27f, 0.33f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.14f, 0.17f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.95f, 0.98f, 1.0f));
-        if (ImGui::Button("📁 Project Manager Hub", ImVec2(btnW2, 32.0f))) {
+        if (ImGui::Button("Project Manager Hub", ImVec2(btnW2, 32.0f))) {
             m_ShowSplashScreen = false;
             m_ShowProjectManager = true;
         }
@@ -3842,11 +3827,11 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
 
         ImGui::BeginGroup();
         ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "HELA STUDIO PROJECT MANAGER");
-        ImGui::TextDisabled("DirectX 12 / Vulkan C++20 Simulation Engine  |  Director: Risindu (රිසිඳු)");
+        ImGui::TextDisabled("DirectX 12 / Vulkan C++20 Simulation Engine  |  Director: Risindu");
         ImGui::EndGroup();
 
         ImGui::SameLine(ImGui::GetWindowWidth() - 170.0f);
-        if (ImGui::Button(" ✕ Close Hub ", ImVec2(150.0f, 28.0f))) {
+        if (ImGui::Button(" Close Hub ", ImVec2(150.0f, 28.0f))) {
             m_ShowProjectManager = false;
         }
 
@@ -3872,11 +3857,11 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             ImGui::PopStyleColor(2);
         };
 
-        pushTabBtn(0, " 📁 Recent Projects ", 180.0f);
+        pushTabBtn(0, " Recent Projects ", 180.0f);
         ImGui::SameLine(0.0f, 8.0f);
-        pushTabBtn(1, " ✨ New Project & Templates ", 220.0f);
+        pushTabBtn(1, " New Project & Templates ", 220.0f);
         ImGui::SameLine(0.0f, 8.0f);
-        pushTabBtn(2, " ⚙️ Engine Settings & RHI ", 200.0f);
+        pushTabBtn(2, " Engine Settings & RHI ", 200.0f);
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -3907,7 +3892,7 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
                 ImGui::SameLine(ImGui::GetWindowWidth() - 200.0f);
                 ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
 
-                if (ImGui::Button(" 🚀 Launch Project ", ImVec2(170.0f, 32.0f))) {
+                if (ImGui::Button(" Launch Project ", ImVec2(170.0f, 32.0f))) {
                     if (scene) {
                         if (SceneSerializer::Load(path, *scene)) {
                             scene->SetCurrentScenePath(path);
@@ -3926,31 +3911,31 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             };
 
             // Project 1: Flagship Action RPG Spartan Boss Arena
-            drawProjectCard("⚔️ Action RPG Spartan Arena",
+            drawProjectCard("Action RPG Spartan Arena",
                             "assets/scenes/gemini_spartan_boss_arena.hela",
                             "High-intensity Colosseum boss arena with Spartan Rogue Guardian, dodges, and arcane weapons.",
                             "[ Games / Action RPG ] [ Boss Arena ] [ DirectX 12 ] [ 60+ FPS ]", 4);
 
             // Project 2: Flagship Courtyard Benchmark
-            drawProjectCard("🏛️ Sacred Sanctuary Benchmark",
+            drawProjectCard("Sacred Sanctuary Benchmark",
                             "assets/scenes/courtyard_benchmark.hela",
                             "AAA ArchViz Courtyard Benchmark with PBR materials, PCSS shadows, and 4K skybox.",
                             "[ PBR Pipeline ] [ DirectX 12 ] [ 60+ FPS ] [ ArchViz ]", 4);
 
             // Project 3: Monolith Sanctuary
-            drawProjectCard("🗿 Monolith Sanctuary",
+            drawProjectCard("Monolith Sanctuary",
                             "assets/scenes/monolith_sanctuary.hela",
                             "Atmospheric ancient stone monoliths with volumetric lighting and mystical fog.",
                             "[ Atmospheric ] [ High-Poly ] [ Cinematic ]", 6);
 
             // Project 4: First-Person Dungeon Crypt
-            drawProjectCard("🔦 First-Person Dungeon Crypt",
+            drawProjectCard("First-Person Dungeon Crypt",
                             "assets/scenes/dungeon_horror_template.hela",
                             "Atmospheric claustrophobic dungeon with flickering torches and ruined labyrinth corridors.",
                             "[ Games / Horror ] [ Flickering Torches ] [ Labyrinth ]", 5);
 
             // Project 5: Empty Sandbox
-            drawProjectCard("📦 Empty C++ Sandbox",
+            drawProjectCard("Empty C++ Sandbox",
                             "assets/scenes/empty_sandbox.hela",
                             "Clean minimal sandbox with direction light and infinite 3D grid ready for building.",
                             "[ Blank ] [ High Performance ] [ Fast Prototyping ]", 3);
@@ -3967,7 +3952,7 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
                 }
                 std::filesystem::path p(scenePath);
                 std::string fname = p.stem().string();
-                drawProjectCard(("📄 " + fname).c_str(),
+                drawProjectCard(("Scene: " + fname).c_str(),
                                 scenePath.c_str(),
                                 "Custom user-saved project level on disk.",
                                 "[ Custom Level ] [ User Created ]", 1);
@@ -3992,40 +3977,40 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
                 ImVec4 tagCol;
             } templates[4] = {
                 {
-                    "⚔️ Third-Person Action RPG",
+                    "Third-Person Action RPG",
                     "[ GAMES / ACTION RPG ]",
                     "Over-the-shoulder 3rd-person camera, UE4 Mannequin locomotion, stamina & health HUD, dodge roll, and Rogue Guardian Spartan Boss arena.",
-                    "🎮 3rd-Person Camera • ⚔️ Boss AI • 🏃 Mannequin Locomotion • 🛡️ Dodge Roll",
+                    "3rd-Person Camera  *  Spartan Boss AI  *  Knight Locomotion  *  Greatsword Combat",
                     "3rd-Person Over-the-Shoulder Camera",
                     "DirectX 12 PCF Cascaded Soft Shadows + Atmospheric Sky",
                     "ActionRPG_Adventure",
                     ImVec4(0.22f, 0.74f, 0.98f, 1.0f) // Electric Cyan
                 },
                 {
-                    "🎬 Cinematic ArchViz Showcase",
+                    "Cinematic ArchViz Showcase",
                     "[ ARCHVIZ / VIRTUAL PRODUCTION ]",
                     "Photorealistic Ancient Classical Greek Sanctuary with 32-segment smooth columns, Roman archways, ceremonial altars, dynamic procedural sky, and PolyHaven props.",
-                    "🏛️ High-Poly Architecture • ☀️ Rayleigh Atmosphere • 🌅 Cook-Torrance GGX • 🌿 PolyHaven Props",
+                    "High-Poly Architecture  *  Atmospheric Sky  *  PBR Cook-Torrance  *  PolyHaven 3D",
                     "Free Orbit & Cinematic Dolly Camera",
                     "High-Fidelity AAA Cascades + Rayleigh & Mie Scattering",
                     "ArchViz_Sanctuary",
                     ImVec4(0.96f, 0.65f, 0.12f, 1.0f) // Gold Amber
                 },
                 {
-                    "🔦 First-Person Dungeon / Horror",
+                    "First-Person Dungeon / Horror",
                     "[ GAMES / SURVIVAL HORROR ]",
                     "Atmospheric claustrophobic dungeon ruins, dynamic shadow-casting flickering torches, point lights, fog haze, and spooky ambient exploration.",
-                    "👀 1st-Person Perspective • 🔥 Dynamic Flickering Torches • 🏰 Ruined Labyrinth • 👻 Spooky Atmosphere",
+                    "1st-Person Perspective  *  Dynamic Wall Torches  *  Ruined Crypt Labyrinth  *  Atmospheric Dark",
                     "1st-Person Immersive Eye Camera",
                     "Point-Light Shadow Cast + Night Ambient Skybox",
                     "DungeonHorror_Experience",
                     ImVec4(0.68f, 0.35f, 0.98f, 1.0f) // Spooky Violet
                 },
                 {
-                    "📦 Blank C++ Sandbox",
+                    "Blank C++ Sandbox",
                     "[ CORE / CLEAN SLATE ]",
                     "Ultra-clean minimalist blank slate with infinite ground plane, directional sun light, physics ready, for developers building custom worlds from scratch.",
-                    "⚡ Maximum 60+ FPS • 🧹 Zero Bloat • 🎯 Pristine Canvas • 🛠️ Fast Prototyping",
+                    "Maximum 60+ FPS  *  Zero Bloat  *  Pristine Canvas  *  Fast Prototyping",
                     "Standard Editor Viewport Camera",
                     "Clean Sun Light + Infinite 3D Plane",
                     "BlankSandbox_Project",
@@ -4113,7 +4098,7 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.06f, 0.07f, 0.08f, 1.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
 
-            if (ImGui::Button(" 🚀 Create & Launch Project (DirectX 12) ", ImVec2(320.0f, 38.0f))) {
+            if (ImGui::Button(" Create & Launch Project (DirectX 12) ", ImVec2(320.0f, 38.0f))) {
                 if (scene) {
                     if (m_SelectedTemplateIndex == 0) {
                         scene->CreateActionRPGTemplate();
@@ -4154,7 +4139,7 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", templates[m_SelectedTemplateIndex].title);
             ImGui::TextDisabled("Camera: %s", templates[m_SelectedTemplateIndex].cameraMode);
             ImGui::TextDisabled("Lighting: %s", templates[m_SelectedTemplateIndex].lightingType);
-            ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "RHI Backend: ⚡ DirectX 12 Low-Overhead Hardware Pipeline");
+            ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "RHI Backend: [D3D12] DirectX 12 Low-Overhead Hardware Pipeline");
             ImGui::TextDisabled("Memory: Zero-GC 16.0 MB SIMD Linear Memory Arena");
             ImGui::EndChild();
 
@@ -4175,7 +4160,7 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             };
 
             drawSpecRow("Engine Core", "HELA Studio Engine 5.5 Pro (C++20)", ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-            drawSpecRow("Director & Architect", "Risindu (රිසිඳු) [Age 16 // Engine Architect]", ImVec4(0.40f, 0.85f, 1.0f, 1.0f));
+            drawSpecRow("Director & Architect", "Risindu [Age 16 // Engine Architect]", ImVec4(0.40f, 0.85f, 1.0f, 1.0f));
             drawSpecRow("Primary GPU", "AMD Radeon RX 580 (Ellesmere)", ImVec4(0.95f, 0.35f, 0.35f, 1.0f));
             drawSpecRow("Dedicated VRAM", "8,170 MB High-Bandwidth GDDR5", ImVec4(0.35f, 0.95f, 0.55f, 1.0f));
             drawSpecRow("Render Hardware Interface", "DirectX 12 (D3D12.0) & Vulkan 1.3 Dual Backend");
@@ -4192,13 +4177,13 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             ImGui::TextColored(ImVec4(0.85f, 0.88f, 0.92f, 1.0f), "STARTUP & BENCHMARK CONTROLS");
             ImGui::Spacing();
 
-            if (ImGui::Button(" 🔄 Re-run Cinematic Splash Screen ", ImVec2(260.0f, 28.0f))) {
+            if (ImGui::Button(" Re-run Cinematic Splash Screen ", ImVec2(260.0f, 28.0f))) {
                 OpenSplashScreen();
                 m_ShowProjectManager = false;
             }
 
             ImGui::SameLine();
-            if (ImGui::Button(" 🧹 Purge Linear Memory Arena ", ImVec2(240.0f, 28.0f))) {
+            if (ImGui::Button(" Purge Linear Memory Arena ", ImVec2(240.0f, 28.0f))) {
                 ShowStatusMessage("Linear Memory Arena Purged O(1) in 0.00ms");
                 AddLog("OK", "Memory Arena Cache purged.", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
             }
@@ -4227,7 +4212,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
         ImGuiIO& io = ImGui::GetIO();
         ImDrawList* drawList = ImGui::GetForegroundDrawList();
         float alpha = std::min(m_StatusMessageTimer, 1.0f);
-        std::string toast = "✅ " + m_StatusMessage;
+        std::string toast = "[OK] " + m_StatusMessage;
         ImVec2 txtSz = ImGui::CalcTextSize(toast.c_str());
         float padX = 22.0f, padY = 8.0f;
         float toastW = txtSz.x + padX * 2.0f;
