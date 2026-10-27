@@ -118,6 +118,8 @@ void RogueGuardian::TakeDamage(float damage, bool isCrit, SpellElement element,
 
 void RogueGuardian::Update(float deltaTime, Camera3D& camera, CombatSystem* combat,
                            ParticleSystem* particles, AudioEngine* audio) {
+    if (!m_Enabled || m_State == GuardianAIState::Dead) return;
+
     m_StateTimer += deltaTime;
     m_HitFlashTimer = std::max(0.0f, m_HitFlashTimer - deltaTime);
     m_AttackCooldown = std::max(0.0f, m_AttackCooldown - deltaTime);
@@ -461,7 +463,7 @@ bool RogueGuardian::CheckHit(const Vec3& segStart, const Vec3& segEnd, Vec3& out
 
 void RogueGuardian::Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                            int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera, bool isShadowPass) {
-    if (m_State == GuardianAIState::Dead) return;
+    if (!m_Enabled || m_State == GuardianAIState::Dead) return;
 
     if (!m_BodyMesh || !m_BodyMesh->IsLoaded()) return;
 

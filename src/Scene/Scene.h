@@ -86,8 +86,14 @@ public:
     void CreateEmptySandboxScene();
     void CreateMonolithSanctuaryScene();
     void CreateActionRPGTemplate();
+    void CreateBlankPlaygroundTemplate();
     void CreateArchVizShowcaseTemplate();
     void CreateFirstPersonDungeonTemplate();
+
+    // Enemy Management
+    void RemoveBossEnemy();
+    [[nodiscard]] bool HasBossEnemy() const noexcept;
+    void SpawnBossEnemy();
 
     [[nodiscard]] const std::string& GetCurrentScenePath() const noexcept { return m_CurrentScenePath; }
     void SetCurrentScenePath(const std::string& path) { m_CurrentScenePath = path; }

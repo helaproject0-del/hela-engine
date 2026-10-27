@@ -424,17 +424,37 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         // 2. UNREAL ENGINE 5 STANDARD MENUS: File, Edit, Window, Tools, Build, Help
         // ---------------------------------------------------------------------
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New Level (Empty Sandbox)", "Ctrl+N")) {
+            if (ImGui::MenuItem("New Level: Blank Playground (No Enemies)")) {
+                if (scene) {
+                    scene->CreateBlankPlaygroundTemplate();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
+                    m_SelectedEntityID = 4;
+                    ShowStatusMessage("Created Blank Playground (Zero Enemies)!");
+                    AddLog("INFO", "Created Blank Playground (Zero Enemies)", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
+                }
+            }
+            if (ImGui::MenuItem("New Level: Action RPG Colosseum (With Boss)")) {
+                if (scene) {
+                    scene->CreateActionRPGTemplate();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(true);
+                    m_SelectedEntityID = 4;
+                    ShowStatusMessage("Created Action RPG Colosseum Level!");
+                    AddLog("INFO", "Created Action RPG Colosseum Level", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
+                }
+            }
+            if (ImGui::MenuItem("New Level (Empty Minimal Sandbox)", "Ctrl+N")) {
                 if (scene) {
                     scene->CreateEmptySandboxScene();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
                     m_SelectedEntityID = 3;
-                    ShowStatusMessage("Created New Level!");
+                    ShowStatusMessage("Created Minimal Sandbox Level!");
                     AddLog("INFO", "Created New Level (Empty Sandbox)", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
             if (ImGui::MenuItem("Open Courtyard Benchmark Level")) {
                 if (scene) {
                     scene->CreateDefaultCourtyardScene();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
                     m_SelectedEntityID = 4;
                     ShowStatusMessage("Opened Courtyard Benchmark Level!");
                     AddLog("INFO", "Loaded Level: Courtyard Benchmark", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
@@ -443,6 +463,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             if (ImGui::MenuItem("Open Monolith Sanctuary Level")) {
                 if (scene) {
                     scene->CreateMonolithSanctuaryScene();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
                     m_SelectedEntityID = 6;
                     ShowStatusMessage("Opened Monolith Sanctuary Level!");
                     AddLog("INFO", "Loaded Level: Monolith Sanctuary", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
@@ -753,6 +774,45 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             ImGui::PopStyleColor(3);
             ImGui::SameLine();
 
+            // 1-Click Enemy Toggle Pill (Easily remove enemy / clean template)
+            bool hasBoss = scene ? scene->HasBossEnemy() : false;
+            bool bossActive = renderer.GetRogueGuardian() && renderer.GetRogueGuardian()->IsEnabled() && hasBoss;
+
+            if (bossActive) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.48f, 0.14f, 0.16f, 0.95f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.18f, 0.22f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.88f, 0.88f, 1.0f));
+                if (ImGui::SmallButton(" [x] REMOVE ENEMY ")) {
+                    if (scene) scene->RemoveBossEnemy();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
+                    ShowStatusMessage("Boss Enemy Removed: Blank Clean Mode Active!");
+                }
+                ImGui::PopStyleColor(3);
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.38f, 0.22f, 0.95f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.50f, 0.28f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 1.0f, 0.90f, 1.0f));
+                if (ImGui::SmallButton(" [+] SPAWN ENEMY ")) {
+                    if (scene) scene->SpawnBossEnemy();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(true);
+                    ShowStatusMessage("Spartan Boss Enemy Spawned!");
+                }
+                ImGui::PopStyleColor(3);
+            }
+            ImGui::SameLine();
+
+            // 1-Click Blank Playground Quick Load Pill
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.20f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.24f, 0.32f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.80f, 1.0f, 1.0f));
+            if (ImGui::SmallButton(" [✦ BLANK PLAYGROUND] ")) {
+                if (scene) scene->CreateBlankPlaygroundTemplate();
+                if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
+                ShowStatusMessage("Switched to Clean Blank Playground (Zero Enemies)!");
+            }
+            ImGui::PopStyleColor(3);
+            ImGui::SameLine();
+
             // Live LED Status Pill
             if (isPlaying) {
                 ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "[PIE RUNNING]");
@@ -798,7 +858,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
     }
 }
 
-void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime) {
+void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime, Renderer3D* renderer) {
     ImGuiIO& io = ImGui::GetIO();
     float topBarH = 32.0f;
     float botBarH = 28.0f;
@@ -847,6 +907,26 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
                 }
                 ImGui::PopStyleColor(2);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a new Actor into the World");
+
+                ImGui::SameLine();
+                bool hasBoss = scene ? scene->HasBossEnemy() : false;
+                if (hasBoss) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.48f, 0.14f, 0.16f, 0.95f));
+                    if (ImGui::SmallButton(" Remove Enemy ")) {
+                        if (scene) scene->RemoveBossEnemy();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
+                        ShowStatusMessage("Boss Enemy Removed: Blank Clean Mode Active!");
+                    }
+                    ImGui::PopStyleColor();
+                } else {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.38f, 0.22f, 0.95f));
+                    if (ImGui::SmallButton(" + Spawn Enemy ")) {
+                        if (scene) scene->SpawnBossEnemy();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(true);
+                        ShowStatusMessage("Spartan Boss Enemy Spawned!");
+                    }
+                    ImGui::PopStyleColor();
+                }
 
                 Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
                 if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
@@ -3199,8 +3279,8 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
 
     // When In Pure Game Mode (m_Visible == false):
     // 1. Subtle, elegant hint at top-left
-    drawList->AddText(ImVec2(16.0f, 14.0f), IM_COL32(255, 255, 255, 140),
-                      "[Tab] HELA Studio  *  [LMB / Q] Cast Spell  *  [R] Cycle Element  *  [V] Camera");
+    drawList->AddText(ImVec2(16.0f, 14.0f), IM_COL32(255, 255, 255, 150),
+                      "[Tab] Editor  *  [ESC] Menu  *  [LMB] Greatsword Slash  *  [V] Camera");
 
     // 2. Dynamic Recoil Reticle with Arcane Element Color
     SpellSystem* spells = renderer.GetSpellSystem();
@@ -3355,7 +3435,7 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
 
     // 8. Cinematic Boss Health Bar (Top-Center)
     RogueGuardian* guardian = renderer.GetRogueGuardian();
-    if (guardian && guardian->GetState() != GuardianAIState::Dormant && guardian->GetState() != GuardianAIState::Dead) {
+    if (guardian && guardian->IsEnabled() && guardian->GetState() != GuardianAIState::Dormant && guardian->GetState() != GuardianAIState::Dead) {
         float bBarW = 540.0f;
         float bBarH = 34.0f;
         float bBarX = (io.DisplaySize.x - bBarW) * 0.5f;
@@ -3398,7 +3478,7 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
     }
 
     // 9. Grand Victory Banner
-    if (guardian && guardian->GetVictoryTimer() > 0.0f) {
+    if (guardian && guardian->IsEnabled() && guardian->GetVictoryTimer() > 0.0f) {
         float bannerW = 620.0f;
         float bannerH = 75.0f;
         float bannerX = (io.DisplaySize.x - bannerW) * 0.5f;
@@ -3907,7 +3987,7 @@ void EditorLayer::DrawSplashScreen(float deltaTime) {
     ImGui::End();
 }
 
-void EditorLayer::DrawProjectManager(Scene* scene) {
+void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
     if (!m_ShowProjectManager) return;
 
     ImGuiIO& io = ImGui::GetIO();
@@ -4077,11 +4157,21 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
                 const char* lightingType;
                 const char* defaultName;
                 ImVec4 tagCol;
-            } templates[4] = {
+            } templates[5] = {
                 {
-                    "Third-Person Action RPG",
+                    "Third-Person Blank Playground",
+                    "[ PLAYGROUND / ZERO ENEMIES ]",
+                    "Clean open 3rd-person arena with Hero mannequin, Greatsword combo mechanics, and camera. 100% free of enemies and bosses for pure level building.",
+                    "3rd-Person Camera  *  Hero Locomotion  *  Greatsword Slashes  *  Zero Enemies",
+                    "3rd-Person Over-the-Shoulder Camera",
+                    "DirectX 12 Clean Soft Shadows + Atmospheric Sky",
+                    "BlankPlayground_Clean",
+                    ImVec4(0.18f, 0.85f, 0.52f, 1.0f) // Emerald Green
+                },
+                {
+                    "Third-Person Action RPG Boss Arena",
                     "[ GAMES / ACTION RPG ]",
-                    "Over-the-shoulder 3rd-person camera, UE4 Mannequin locomotion, stamina & health HUD, dodge roll, and Rogue Guardian Spartan Boss arena.",
+                    "Over-the-shoulder 3rd-person camera, Greatsword combat combo, Spartan Boss AI with HP bar, and Colosseum arena triggers.",
                     "3rd-Person Camera  *  Spartan Boss AI  *  Knight Locomotion  *  Greatsword Combat",
                     "3rd-Person Over-the-Shoulder Camera",
                     "DirectX 12 PCF Cascaded Soft Shadows + Atmospheric Sky",
@@ -4116,7 +4206,7 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
                     "Standard Editor Viewport Camera",
                     "Clean Sun Light + Infinite 3D Plane",
                     "BlankSandbox_Project",
-                    ImVec4(0.18f, 0.85f, 0.52f, 1.0f) // Emerald Green
+                    ImVec4(0.70f, 0.75f, 0.85f, 1.0f) // Silver Slate
                 }
             };
 
@@ -4125,7 +4215,7 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             float tmplCardW = (totalW - cardSpacing) / 2.0f;
             float tmplCardH = 145.0f;
 
-            for (int i = 0; i < 4; ++i) {
+            for (int i = 0; i < 5; ++i) {
                 bool isSelected = (m_SelectedTemplateIndex == i);
                 ImGui::PushID(i);
                 ImVec2 cursor = ImGui::GetCursorScreenPos();
@@ -4203,16 +4293,24 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             if (ImGui::Button(" Create & Launch Project (DirectX 12) ", ImVec2(320.0f, 38.0f))) {
                 if (scene) {
                     if (m_SelectedTemplateIndex == 0) {
-                        scene->CreateActionRPGTemplate();
+                        scene->CreateBlankPlaygroundTemplate();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
                         m_SelectedEntityID = 4;
                     } else if (m_SelectedTemplateIndex == 1) {
-                        scene->CreateArchVizShowcaseTemplate();
+                        scene->CreateActionRPGTemplate();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(true);
                         m_SelectedEntityID = 4;
                     } else if (m_SelectedTemplateIndex == 2) {
+                        scene->CreateArchVizShowcaseTemplate();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
+                        m_SelectedEntityID = 4;
+                    } else if (m_SelectedTemplateIndex == 3) {
                         scene->CreateFirstPersonDungeonTemplate();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
                         m_SelectedEntityID = 5;
                     } else {
                         scene->CreateEmptySandboxScene();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
                         m_SelectedEntityID = 3;
                     }
 
@@ -4239,7 +4337,13 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
             if (ImGui::Button(" [>] Play Standalone Game (F5) ", ImVec2(240.0f, 38.0f))) {
                 if (scene) {
-                    scene->CreateActionRPGTemplate();
+                    if (m_SelectedTemplateIndex == 0) {
+                        scene->CreateBlankPlaygroundTemplate();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
+                    } else {
+                        scene->CreateActionRPGTemplate();
+                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(true);
+                    }
                     scene->SetState(SceneState::Play);
                 }
                 m_Visible = false;
@@ -4501,7 +4605,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     m_Gizmo.UpdateAndRender(scene, m_SelectedEntityID, camera, viewportX, viewportY, viewportW, viewportH);
 
     DrawMainMenuBar(renderer, camera, scene);
-    DrawLeftSidebar(scene, camera, deltaTime);
+    DrawLeftSidebar(scene, camera, deltaTime, &renderer);
     DrawRightSidebar(scene, renderer, camera, audio);
     DrawBottomStatusBar(scene, deltaTime);
 
@@ -4523,7 +4627,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     DrawImportModelDialog(scene, camera);
 
     // Draw Dedicated Unreal/Godot-Style Project Manager Hub
-    DrawProjectManager(scene);
+    DrawProjectManager(scene, &renderer);
 }
 
 void EditorLayer::EndFrame() {

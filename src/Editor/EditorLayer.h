@@ -136,7 +136,7 @@ private:
     void ApplyOneUITheme() { ApplyGodotStudioTheme(); }
     void ApplyUnrealEngineTheme() { ApplyGodotStudioTheme(); }
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
-    void DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime);
+    void DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime, Renderer3D* renderer = nullptr);
     void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
     void DrawBottomStatusBar(Scene* scene, float deltaTime);
     void DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime);
@@ -148,7 +148,7 @@ private:
     void DrawSceneDialog(Scene* scene);
     void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
     void DrawSplashScreen(float deltaTime);
-    void DrawProjectManager(Scene* scene);
+    void DrawProjectManager(Scene* scene, Renderer3D* renderer = nullptr);
 
 public:
     EditorLayer() = default;

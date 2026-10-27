@@ -953,6 +953,104 @@ void Scene::CreateActionRPGTemplate() {
     std::cout << "[HELA TEMPLATE] Third-Person Action RPG Template generated successfully with Colosseum Arena & Boss Spawner!" << std::endl;
 }
 
+void Scene::CreateBlankPlaygroundTemplate() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/blank_playground.hela";
+
+    // 1. Clean Open Modern Arena Floor Platform
+    {
+        Entity arena = CreateEntity("Clean Slate Arena Floor");
+        arena.GetTransform().Position = {0.0f, -0.49f, 0.0f};
+        arena.GetTransform().Scale = {42.0f, 0.4f, 42.0f};
+        arena.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, false, 4.0f));
+    }
+
+    // 2. Central Sanctuary Pedestal Dais
+    {
+        Entity dais = CreateEntity("Center Platform Pedestal");
+        dais.GetTransform().Position = {0.0f, -0.28f, 0.0f};
+        dais.GetTransform().Scale = {3.2f, 0.45f, 3.2f};
+        dais.AddMesh(MeshComponent("assets/models/statue_pedestal.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 3. 4 Classical Greek Pillar Markers as Spatial References
+    Vec3 pillarPos[] = {
+        {-9.0f, -0.5f, -9.0f},
+        { 9.0f, -0.5f, -9.0f},
+        {-9.0f, -0.5f,  9.0f},
+        { 9.0f, -0.5f,  9.0f}
+    };
+    for (int i = 0; i < 4; ++i) {
+        Entity col = CreateEntity("Pillar Marker " + std::to_string(i + 1));
+        col.GetTransform().Position = pillarPos[i];
+        col.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        col.AddMesh(MeshComponent("assets/models/greek_pillar.obj", PBRMaterialType::PillarMarble));
+    }
+
+    // 4. Non-Hostile Practice Target Dummies for Sword Combat Testing
+    {
+        Entity dummy1 = CreateEntity("Practice Training Dummy 1");
+        dummy1.GetTransform().Position = {-3.5f, -0.3f, 3.0f};
+        dummy1.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        dummy1.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+        dummy1.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 0, true, 1000.0f));
+
+        Entity dummy2 = CreateEntity("Practice Training Dummy 2");
+        dummy2.GetTransform().Position = {3.5f, -0.3f, 3.0f};
+        dummy2.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        dummy2.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+        dummy2.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 1, true, 1000.0f));
+    }
+
+    // 5. Sun Warm Fill Light
+    {
+        Entity sun = CreateEntity("Sun Warm Fill Light");
+        sun.GetTransform().Position = {6.0f, 9.0f, 6.0f};
+        sun.AddPointLight(PointLightComponent({1.0f, 0.95f, 0.85f}, 2.5f, 40.0f, false));
+    }
+
+    std::cout << "[HELA TEMPLATE] Clean Blank Third-Person Playground Template generated (Zero Enemies)!" << std::endl;
+}
+
+void Scene::RemoveBossEnemy() {
+    m_Entities.erase(
+        std::remove_if(m_Entities.begin(), m_Entities.end(), [](const EntityRecord& r) {
+            return r.Tag.Tag.find("Spartan Boss") != std::string::npos ||
+                   r.Tag.Tag.find("Guardian Spartan") != std::string::npos ||
+                   r.Tag.Tag.find("Boss Awakening") != std::string::npos;
+        }),
+        m_Entities.end()
+    );
+    std::cout << "[HELA SCENE] Boss enemy removed from the world." << std::endl;
+}
+
+bool Scene::HasBossEnemy() const noexcept {
+    for (const auto& r : m_Entities) {
+        if (r.Tag.Tag.find("Spartan Boss") != std::string::npos) return true;
+    }
+    return false;
+}
+
+void Scene::SpawnBossEnemy() {
+    if (HasBossEnemy()) return;
+
+    Entity boss = CreateEntity("Spartan Boss: Rogue Guardian");
+    boss.GetTransform().Position = {0.0f, -0.3f, -5.5f};
+    boss.GetTransform().Rotation = {0.0f, 180.0f, 0.0f};
+    boss.GetTransform().Scale = {1.25f, 1.25f, 1.25f};
+    boss.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::PillarMarble));
+
+    Entity bossBlade = CreateEntity("Guardian Spartan Greatblade");
+    bossBlade.GetTransform().Position = {0.6f, 0.5f, -5.5f};
+    bossBlade.GetTransform().Rotation = {45.0f, 180.0f, 0.0f};
+    bossBlade.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+    auto m = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
+    m.Emissive = 2.0f;
+    bossBlade.AddMesh(m);
+
+    std::cout << "[HELA SCENE] Spartan Boss enemy spawned into the world." << std::endl;
+}
+
 void Scene::CreateArchVizShowcaseTemplate() {
     CreateDefaultCourtyardScene();
     m_CurrentScenePath = "assets/scenes/archviz_showcase.hela";

@@ -68,6 +68,7 @@ private:
     // Procedural weapon slam animation tilt
     float m_BladePitch = 0.0f;
     float m_BladeYOffset = 0.0f;
+    bool m_Enabled = true;
 
 public:
     RogueGuardian();
@@ -76,6 +77,16 @@ public:
     bool Initialize();
     void Reset();
     void Awaken();
+
+    void SetEnabled(bool enabled) {
+        m_Enabled = enabled;
+        if (!enabled) {
+            m_State = GuardianAIState::Dead;
+        } else if (m_State == GuardianAIState::Dead) {
+            Reset();
+        }
+    }
+    [[nodiscard]] bool IsEnabled() const noexcept { return m_Enabled && m_State != GuardianAIState::Dead; }
 
     void Update(float deltaTime, Camera3D& camera, CombatSystem* combat,
                 ParticleSystem* particles, AudioEngine* audio);
