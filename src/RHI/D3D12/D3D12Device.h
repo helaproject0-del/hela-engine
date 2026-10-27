@@ -34,8 +34,10 @@ struct alignas(256) D3D12SceneConstants {
     Vec3 SunColor = {1.0f, 0.95f, 0.85f};
     float HasShadowMap = 1.0f;
     Vec3 AmbientColor = {0.18f, 0.22f, 0.32f};
-    float Pad1 = 0.0f;
-    uint8_t Padding[64]; // Pad to 256 bytes exactly
+    float FogDensity = 1.0f;
+    Vec3 FogColor = {0.68f, 0.74f, 0.85f};
+    float TimeOfDay = 17.5f;
+    uint8_t Padding[48]; // Pad to 256 bytes exactly
 };
 
 struct alignas(256) D3D12ObjectConstants {
@@ -194,6 +196,22 @@ private:
     };
     static constexpr size_t MAX_D3D12_SPARKS = 128;
     std::array<D3D12SparkParticle, MAX_D3D12_SPARKS> m_Sparks;
+
+    // Atmosphere & Volumetric Fog
+    float m_TimeOfDay = 17.5f;
+    float m_FogDensity = 1.0f;
+    float m_SunIntensityMultiplier = 1.0f;
+    Vec3 m_FogColor = {0.68f, 0.74f, 0.85f};
+
+public:
+    void SetTimeOfDay(float tod) override { m_TimeOfDay = tod; }
+    [[nodiscard]] float GetTimeOfDay() const noexcept override { return m_TimeOfDay; }
+    void SetFogDensity(float density) override { m_FogDensity = density; }
+    [[nodiscard]] float GetFogDensity() const noexcept override { return m_FogDensity; }
+    void SetSunIntensityMultiplier(float mult) override { m_SunIntensityMultiplier = mult; }
+    [[nodiscard]] float GetSunIntensityMultiplier() const noexcept override { return m_SunIntensityMultiplier; }
+    void SetFogColor(const Vec3& color) override { m_FogColor = color; }
+    [[nodiscard]] Vec3 GetFogColor() const noexcept override { return m_FogColor; }
 };
 
 } // namespace Hela::RHI::D3D12

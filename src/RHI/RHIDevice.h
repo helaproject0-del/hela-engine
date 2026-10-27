@@ -24,6 +24,16 @@ public:
     [[nodiscard]] virtual int GetHeroComboStep() const noexcept { return 0; }
     virtual void SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count) {}
 
+    // Atmosphere & Volumetric Fog
+    virtual void SetTimeOfDay(float tod) {}
+    [[nodiscard]] virtual float GetTimeOfDay() const noexcept { return 17.5f; }
+    virtual void SetFogDensity(float density) {}
+    [[nodiscard]] virtual float GetFogDensity() const noexcept { return 1.0f; }
+    virtual void SetSunIntensityMultiplier(float mult) {}
+    [[nodiscard]] virtual float GetSunIntensityMultiplier() const noexcept { return 1.0f; }
+    virtual void SetFogColor(const Vec3& color) {}
+    [[nodiscard]] virtual Vec3 GetFogColor() const noexcept { return Vec3(0.68f, 0.74f, 0.85f); }
+
     [[nodiscard]] virtual GraphicsAPI GetAPI() const noexcept = 0;
     [[nodiscard]] virtual const RHIDeviceCaps& GetCaps() const noexcept = 0;
     [[nodiscard]] virtual bool IsInitialized() const noexcept = 0;

@@ -30,6 +30,32 @@ public:
         if (m_ActiveDevice) m_ActiveDevice->SpawnHitSparks(pos, normal, color, count);
     }
 
+    // Atmosphere & Volumetric Fog
+    void SetTimeOfDay(float tod) {
+        if (m_ActiveDevice) m_ActiveDevice->SetTimeOfDay(tod);
+    }
+    [[nodiscard]] float GetTimeOfDay() const noexcept {
+        return m_ActiveDevice ? m_ActiveDevice->GetTimeOfDay() : 17.5f;
+    }
+    void SetFogDensity(float density) {
+        if (m_ActiveDevice) m_ActiveDevice->SetFogDensity(density);
+    }
+    [[nodiscard]] float GetFogDensity() const noexcept {
+        return m_ActiveDevice ? m_ActiveDevice->GetFogDensity() : 1.0f;
+    }
+    void SetSunIntensityMultiplier(float mult) {
+        if (m_ActiveDevice) m_ActiveDevice->SetSunIntensityMultiplier(mult);
+    }
+    [[nodiscard]] float GetSunIntensityMultiplier() const noexcept {
+        return m_ActiveDevice ? m_ActiveDevice->GetSunIntensityMultiplier() : 1.0f;
+    }
+    void SetFogColor(const Vec3& color) {
+        if (m_ActiveDevice) m_ActiveDevice->SetFogColor(color);
+    }
+    [[nodiscard]] Vec3 GetFogColor() const noexcept {
+        return m_ActiveDevice ? m_ActiveDevice->GetFogColor() : Vec3(0.68f, 0.74f, 0.85f);
+    }
+
     [[nodiscard]] RHIDevice* GetDevice() const noexcept { return m_ActiveDevice.get(); }
     [[nodiscard]] GraphicsAPI GetActiveAPI() const noexcept { return m_ActiveAPI; }
     void SetActiveAPI(GraphicsAPI api) noexcept { m_ActiveAPI = api; }

@@ -248,6 +248,11 @@ public:
         if (m_TimeOfDay >= 24.0f) m_TimeOfDay -= 24.0f;
         if (m_TimeOfDay < 0.0f)   m_TimeOfDay += 24.0f;
     }
+    void SetTimeOfDay(float tod) noexcept {
+        m_TimeOfDay = tod;
+        if (m_TimeOfDay >= 24.0f) m_TimeOfDay -= 24.0f;
+        if (m_TimeOfDay < 0.0f)   m_TimeOfDay += 24.0f;
+    }
     [[nodiscard]] float GetTimeOfDay() const { return m_TimeOfDay; }
     [[nodiscard]] bool IsTimePaused() const { return !m_CycleTime; }
     [[nodiscard]] std::string GetTimeString() const;

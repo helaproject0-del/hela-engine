@@ -757,7 +757,9 @@ cbuffer SceneConstants : register(b0) {
     float3 g_SunColor;
     float g_HasShadowMap;
     float3 g_AmbientColor;
-    float g_Pad1;
+    float g_FogDensity;
+    float3 g_FogColor;
+    float g_TimeOfDay;
 };
 
 cbuffer ObjectConstants : register(b1) {
@@ -887,7 +889,9 @@ cbuffer SceneConstants : register(b0) {
     float3 g_SunColor;
     float g_HasShadowMap;
     float3 g_AmbientColor;
-    float g_Pad1;
+    float g_FogDensity;
+    float3 g_FogColor;
+    float g_TimeOfDay;
 };
 
 cbuffer ObjectConstants : register(b1) {
@@ -1036,6 +1040,15 @@ float4 PSMain(PS_INPUT input) : SV_TARGET {
     float3 ambient = g_AmbientColor * albedo;
     float3 color = ambient + Lo + (albedo * g_Emissive);
 
+    // Unreal Engine 5 Volumetric Exponential Height Fog
+    if (g_FogDensity > 0.001f) {
+        float dist = length(g_CameraPos - input.WorldPos);
+        float heightFactor = exp(-max(input.WorldPos.y, 0.0f) * 0.10f);
+        float fogFactor = 1.0f - exp(-dist * 0.016f * g_FogDensity * heightFactor);
+        fogFactor = saturate(fogFactor * 0.85f);
+        color = lerp(color, g_FogColor, fogFactor);
+    }
+
     color = ACESFilm(color);
     color = pow(color, float3(1.0f / 2.2f, 1.0f / 2.2f, 1.0f / 2.2f));
 
@@ -1168,7 +1181,9 @@ cbuffer SceneConstants : register(b0) {
     float3 g_SunColor;
     float g_HasShadowMap;
     float3 g_AmbientColor;
-    float g_Pad1;
+    float g_FogDensity;
+    float3 g_FogColor;
+    float g_TimeOfDay;
 };
 
 struct VS_INPUT {
@@ -1685,8 +1700,33 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
 
     Mat4 viewProj = proj * view;
 
-    // 2. Compute Directional Light Space Matrix (Texel-Snapped 48x48m Orthographic Frustum)
-    Vec3 sunDir = Vec3(0.45f, 0.85f, 0.35f).Normalized();
+    // 2. Compute Directional Sun & Atmosphere from Real-Time TimeOfDay
+    float sunAngle = ((m_TimeOfDay - 6.0f) / 24.0f) * 2.0f * PI;
+    Vec3 sunDir = Vec3(std::cos(sunAngle), std::sin(sunAngle), 0.35f).Normalized();
+    float sunHeight = sunDir.y;
+
+    Vec3 sunColor;
+    Vec3 ambientColor;
+    float sunIntensity = 3.6f * m_SunIntensityMultiplier;
+    Vec3 fogColor = m_FogColor;
+
+    if (sunHeight > 0.08f) {
+        float dayT = std::clamp((sunHeight - 0.08f) / 0.40f, 0.0f, 1.0f);
+        sunColor = Vec3(1.0f, 0.96f, 0.88f) * (1.15f + 0.35f * dayT);
+        ambientColor = Vec3(0.14f, 0.18f, 0.26f) * (0.85f + 0.30f * dayT);
+        fogColor = Vec3(0.68f, 0.78f, 0.92f);
+    } else if (sunHeight > -0.15f) {
+        float sunsetT = (sunHeight + 0.15f) / 0.23f;
+        sunColor = Vec3(1.0f, 0.58f, 0.22f) * (1.20f + 0.45f * sunsetT);
+        ambientColor = Vec3(0.18f, 0.12f, 0.16f) * (0.75f + 0.30f * sunsetT);
+        fogColor = Vec3(0.85f, 0.55f, 0.40f);
+    } else {
+        sunColor = Vec3(0.22f, 0.32f, 0.55f) * 0.75f;
+        ambientColor = Vec3(0.04f, 0.06f, 0.10f);
+        fogColor = Vec3(0.06f, 0.09f, 0.16f);
+    }
+
+    Vec3 effectiveLightDir = (sunHeight > -0.15f) ? sunDir : (sunDir * -1.0f).Normalized();
     Vec3 focusPos = camPos;
     focusPos.y = 0.5f;
 
@@ -1694,8 +1734,8 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     focusPos.x = std::floor(focusPos.x / shadowTexel) * shadowTexel;
     focusPos.z = std::floor(focusPos.z / shadowTexel) * shadowTexel;
 
-    Vec3 lightPos = focusPos + sunDir * 40.0f;
-    Vec3 lightUp = (std::abs(sunDir.y) > 0.95f) ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
+    Vec3 lightPos = focusPos + effectiveLightDir * 40.0f;
+    Vec3 lightUp = (std::abs(effectiveLightDir.y) > 0.95f) ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
     Mat4 lightView = Mat4::LookAt(lightPos, focusPos, lightUp);
 
     float orthoHalfWidth = 24.0f;
@@ -1718,10 +1758,13 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     sceneConsts.CameraPos = camPos;
     sceneConsts.Time = s_TimeAccumulator;
     sceneConsts.SunDir = sunDir;
-    sceneConsts.SunIntensity = 3.6f;
-    sceneConsts.SunColor = {1.0f, 0.96f, 0.88f};
+    sceneConsts.SunIntensity = sunIntensity;
+    sceneConsts.SunColor = sunColor;
     sceneConsts.HasShadowMap = (m_ShadowMap != nullptr) ? 1.0f : 0.0f;
-    sceneConsts.AmbientColor = {0.14f, 0.16f, 0.22f};
+    sceneConsts.AmbientColor = ambientColor;
+    sceneConsts.FogDensity = m_FogDensity;
+    sceneConsts.FogColor = fogColor;
+    sceneConsts.TimeOfDay = m_TimeOfDay;
 
     if (m_SceneConstantBufferMapped[m_FrameIndex]) {
         memcpy(m_SceneConstantBufferMapped[m_FrameIndex], &sceneConsts, sizeof(D3D12SceneConstants));

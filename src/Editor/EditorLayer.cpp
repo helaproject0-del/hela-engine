@@ -420,6 +420,53 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
+        // Unreal Engine 5 Mode Dropdown Selector
+        const char* ue5Modes[] = { "Selection Mode", "Landscape Mode", "Foliage Mode", "Modeling Mode", "Animation Mode" };
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.44f, 0.85f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.54f, 0.96f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
+        if (ImGui::SmallButton((std::string(ue5Modes[m_EditorMode]) + " v ").c_str())) {
+            ImGui::OpenPopup("UE5ModeSelectPopup");
+        }
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Unreal Engine 5 Level Editor Mode");
+
+        if (ImGui::BeginPopup("UE5ModeSelectPopup")) {
+            ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "LEVEL EDITOR MODES");
+            ImGui::Separator();
+            for (int m = 0; m < 5; ++m) {
+                if (ImGui::MenuItem(ue5Modes[m], nullptr, m_EditorMode == m)) {
+                    m_EditorMode = m;
+                    ShowStatusMessage(std::string("Switched to ") + ue5Modes[m]);
+                }
+            }
+            ImGui::EndPopup();
+        }
+
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.13f, 0.15f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.22f, 0.25f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.95f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 2.5f));
+        if (ImGui::SmallButton(" Save ")) {
+            if (scene) {
+                SceneSerializer::Save(scene->GetCurrentScenePath(), *scene);
+                ShowStatusMessage("Saved Level: " + scene->GetCurrentScenePath());
+                AddLog("OK", "Saved Level: " + scene->GetCurrentScenePath(), ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+            }
+        }
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save Current Level (Ctrl+S)");
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
         // ---------------------------------------------------------------------
         // 2. UNREAL ENGINE 5 STANDARD MENUS: File, Edit, Window, Tools, Build, Help
         // ---------------------------------------------------------------------
@@ -705,6 +752,23 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         }
 
         ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.13f, 0.15f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.22f, 0.25f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.95f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 2.5f));
+        if (ImGui::SmallButton(" Save ")) {
+            if (scene) {
+                SceneSerializer::Save(scene->GetCurrentScenePath(), *scene);
+                ShowStatusMessage("Saved Level: " + scene->GetCurrentScenePath());
+                AddLog("OK", "Saved Level: " + scene->GetCurrentScenePath(), ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+            }
+        }
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save Current Level (Ctrl+S)");
+
+        ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
@@ -826,8 +890,86 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         // ---------------------------------------------------------------------
         // 5. RIGHT SIDE METRICS & STANDALONE VIEW TOGGLE
         // ---------------------------------------------------------------------
-        float rightPadding = 430.0f;
+        float rightPadding = 570.0f;
         ImGui::SetCursorPosX(ImGui::GetWindowWidth() - rightPadding);
+
+        // Real-Time Celestial Time & Volumetric Fog Quick Pill
+        float tod = renderer.GetTimeOfDay();
+        int hrs = static_cast<int>(tod);
+        int mins = static_cast<int>((tod - hrs) * 60.0f);
+        char timeBuf[32];
+        const char* timeDesc = (tod >= 5.5f && tod < 10.0f) ? "Dawn" : (tod >= 10.0f && tod < 16.5f) ? "Noon" : (tod >= 16.5f && tod < 20.0f) ? "Sunset" : "Night";
+        snprintf(timeBuf, sizeof(timeBuf), " %02d:%02d (%s) ", hrs, mins, timeDesc);
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.16f, 0.12f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_Text, (tod >= 16.5f && tod < 20.0f) ? ImVec4(1.0f, 0.72f, 0.28f, 1.0f) : ImVec4(0.85f, 0.90f, 1.0f, 1.0f));
+        if (ImGui::SmallButton(timeBuf)) {
+            ImGui::OpenPopup("QuickAtmospherePopup");
+        }
+        ImGui::PopStyleColor(2);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Quick Celestial Time & Volumetric Fog Controls");
+
+        if (ImGui::BeginPopup("QuickAtmospherePopup")) {
+            ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.25f, 1.0f), "CELESTIAL TIME & VOLUMETRIC FOG");
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            float curTod = renderer.GetTimeOfDay();
+            if (ImGui::SliderFloat("Time of Day", &curTod, 0.0f, 24.0f, "%.2f Hours")) {
+                renderer.SetTimeOfDay(curTod);
+                Hela::RHI::RHIManager::Get().SetTimeOfDay(curTod);
+            }
+
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
+
+            if (ImGui::SmallButton(" Dawn (06:45) ")) {
+                renderer.SetTimeOfDay(6.75f);
+                Hela::RHI::RHIManager::Get().SetTimeOfDay(6.75f);
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton(" Noon (12:00) ")) {
+                renderer.SetTimeOfDay(12.0f);
+                Hela::RHI::RHIManager::Get().SetTimeOfDay(12.0f);
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton(" Sunset (17:30) ")) {
+                renderer.SetTimeOfDay(17.5f);
+                Hela::RHI::RHIManager::Get().SetTimeOfDay(17.5f);
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton(" Night (23:00) ")) {
+                renderer.SetTimeOfDay(23.0f);
+                Hela::RHI::RHIManager::Get().SetTimeOfDay(23.0f);
+            }
+            ImGui::PopStyleVar(3);
+
+            ImGui::Spacing();
+            float fog = renderer.GetAtmosphericFogDensity();
+            if (ImGui::SliderFloat("Volumetric Fog", &fog, 0.0f, 3.0f, "%.2fx")) {
+                renderer.SetAtmosphericFogDensity(fog);
+                Hela::RHI::RHIManager::Get().SetFogDensity(fog);
+            }
+
+            float sunMult = renderer.GetSunIntensityMultiplier();
+            if (ImGui::SliderFloat("Sun Intensity", &sunMult, 0.2f, 3.0f, "%.2fx")) {
+                renderer.SetSunIntensityMultiplier(sunMult);
+                Hela::RHI::RHIManager::Get().SetSunIntensityMultiplier(sunMult);
+            }
+
+            ImGui::EndPopup();
+        }
+
+        ImGui::SameLine();
+        float curFog = renderer.GetAtmosphericFogDensity();
+        char fogBuf[32];
+        snprintf(fogBuf, sizeof(fogBuf), " Fog: %.2fx ", curFog);
+        ImGui::TextColored(ImVec4(0.65f, 0.80f, 0.95f, 1.0f), "%s", fogBuf);
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
 
         std::string curLvl = scene ? scene->GetCurrentScenePath() : "courtyard.hela";
         std::filesystem::path lvlP(curLvl);
@@ -841,7 +983,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.25f, 1.0f), "16MB Linear Arena");
+        ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.25f, 1.0f), "16MB Arena");
 
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.140f, 0.160f, 0.190f, 0.95f));
@@ -1322,12 +1464,12 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar |
                             ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-    if (ImGui::Begin("##GodotInspectorDock", nullptr, flags)) {
-        if (ImGui::BeginTabBar("GodotRightTabs")) {
+    if (ImGui::Begin("##UE5DetailsDock", nullptr, flags)) {
+        if (ImGui::BeginTabBar("UE5RightTabs")) {
             // =================================================================
-            // TAB 1: GODOT 4 NODE INSPECTOR
+            // TAB 1: UNREAL ENGINE 5 DETAILS PANEL
             // =================================================================
-            if (ImGui::BeginTabItem("[Search] Inspector")) {
+            if (ImGui::BeginTabItem("Details")) {
                 EntityRecord* selected = nullptr;
                 if (scene && m_SelectedEntityID != 0) {
                     for (auto& rec : scene->GetEntities()) {
@@ -1339,35 +1481,55 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 }
 
                 if (selected) {
-                    // Modern Godot 4 Node Title Card
+                    // Modern Unreal Engine 5 Actor Title Card
                     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.090f, 0.098f, 0.118f, 0.95f));
-                    ImGui::BeginChild("NodeHeaderCard", ImVec2(0, 72), true, ImGuiWindowFlags_NoScrollbar);
-                    const char* typeIcon = "[Actor]";
-                    const char* typeName = "Node3D";
-                    if (selected->HasMesh && selected->Mesh.Shape == MeshShape::CustomModel) { typeIcon = "[Monolith]"; typeName = "MeshInstance3D"; }
-                    else if (selected->HasPointLight) { typeIcon = "[Light]"; typeName = "OmniLight3D"; }
-                    else if (selected->HasInteractive) { typeIcon = "[Crystal]"; typeName = "InteractiveProp"; }
-                    else if (selected->HasMesh) { typeIcon = "[Actor]"; typeName = "MeshInstance3D"; }
+                    ImGui::BeginChild("ActorHeaderCard", ImVec2(0, 96), true, ImGuiWindowFlags_NoScrollbar);
+                    const char* typeIcon = "[Mesh]";
+                    const char* typeName = "StaticMeshActor";
+                    if (selected->HasMesh && selected->Mesh.Shape == MeshShape::CustomModel) { typeIcon = "[Model]"; typeName = "StaticMeshActor"; }
+                    else if (selected->HasPointLight) { typeIcon = "[Light]"; typeName = "PointLightActor"; }
+                    else if (selected->HasInteractive) { typeIcon = "[Prop]"; typeName = "InteractivePropActor"; }
+                    else if (selected->HasMesh) { typeIcon = "[Mesh]"; typeName = "StaticMeshActor"; }
 
-                    ImGui::TextColored(ImVec4(0.278f, 0.549f, 0.941f, 1.0f), "%s %s", typeIcon, selected->Tag.Tag.c_str());
-                    ImGui::SameLine(ImGui::GetWindowWidth() - 85.0f);
+                    ImGui::TextColored(ImVec4(0.24f, 0.54f, 0.96f, 1.0f), "%s %s", typeIcon, selected->Tag.Tag.c_str());
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 120.0f);
                     ImGui::TextDisabled("[%s #%u]", typeName, selected->ID);
+
+                    // Unreal Engine 5 Actor Mobility Selector
+                    ImGui::TextDisabled("Mobility:");
+                    ImGui::SameLine();
+                    auto pushMobilityBtn = [&](int idx, const char* name) {
+                        if (m_SelectedMobility == idx) {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.44f, 0.85f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.13f, 0.16f, 0.85f));
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.65f, 0.70f, 0.78f, 1.0f));
+                        }
+                        if (ImGui::SmallButton(name)) m_SelectedMobility = idx;
+                        ImGui::PopStyleColor(2);
+                    };
+                    pushMobilityBtn(0, " Static ");
+                    ImGui::SameLine();
+                    pushMobilityBtn(1, " Stationary ");
+                    ImGui::SameLine();
+                    pushMobilityBtn(2, " Movable ");
 
                     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.5f));
                     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
 
-                    if (ImGui::SmallButton(" [Target] Focus (F) ")) {
+                    if (ImGui::SmallButton(" [Focus] F ")) {
                         FocusOnEntity(scene, camera);
                     }
                     ImGui::SameLine();
-                    if (ImGui::SmallButton(" [Copy] Duplicate ")) {
+                    if (ImGui::SmallButton(" [Dup] Ctrl+D ")) {
                         DuplicateEntity(scene);
                     }
                     ImGui::SameLine();
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.40f, 0.15f, 0.18f, 0.85f));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.20f, 0.25f, 1.0f));
-                    if (ImGui::SmallButton(" Delete ")) {
+                    if (ImGui::SmallButton(" Delete Actor ")) {
                         scene->DestroyEntity(Entity(selected->ID, scene));
                         m_SelectedEntityID = 0;
                         selected = nullptr;
@@ -1388,16 +1550,16 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     static char nameBuf[128];
                     strncpy(nameBuf, selected->Tag.Tag.c_str(), sizeof(nameBuf) - 1);
                     nameBuf[sizeof(nameBuf) - 1] = '\0';
-                    if (ImGui::InputText("Node Name", nameBuf, sizeof(nameBuf))) {
+                    if (ImGui::InputText("Actor Label", nameBuf, sizeof(nameBuf))) {
                         selected->Tag.Tag = nameBuf;
                     }
-                    ImGui::Checkbox("Visible in Viewport", &selected->Tag.Active);
+                    ImGui::Checkbox("Visible in Level", &selected->Tag.Active);
                     ImGui::Separator();
 
                     // ---------------------------------------------------------
-                    // SECTION: TRANSFORM (Godot 4 2-Column Property Grid)
+                    // SECTION: TRANSFORM (Unreal Engine 5 Property Grid)
                     // ---------------------------------------------------------
-                    if (ImGui::CollapsingHeader("Transform3D", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::TextDisabled("Gizmo Mode:");
                         ImGui::SameLine();
                         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
@@ -1435,10 +1597,10 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     }
 
                     // ---------------------------------------------------------
-                    // SECTION: MESH & MATERIAL (MeshInstance3D)
+                    // SECTION: MESH & MATERIAL (StaticMesh)
                     // ---------------------------------------------------------
                     if (selected->HasMesh) {
-                        if (ImGui::CollapsingHeader("MeshInstance3D & PBR Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        if (ImGui::CollapsingHeader("Static Mesh & Materials", ImGuiTreeNodeFlags_DefaultOpen)) {
                             const char* shapes[] = { "None", "Cube (Box)", "24-Sided Cylinder", "Sphere", "Custom 3D Model (.obj)" };
                             int curShape = static_cast<int>(selected->Mesh.Shape);
                             if (ImGui::Combo("Shape", &curShape, shapes, IM_ARRAYSIZE(shapes))) {
@@ -1598,34 +1760,67 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
             }
 
             // =================================================================
-            // TAB 2: GODOT 4 WORLD ENVIRONMENT & CINEMATICS
+            // TAB 2: UNREAL ENGINE 5 WORLD SETTINGS & ATMOSPHERE
             // =================================================================
-            if (ImGui::BeginTabItem("[Earth] Environment")) {
-                ImGui::TextColored(ImVec4(0.278f, 0.549f, 0.941f, 1.0f), "WorldEnvironment // Sun & Atmosphere");
+            if (ImGui::BeginTabItem("World Settings & Atmosphere")) {
+                ImGui::TextColored(ImVec4(0.24f, 0.54f, 0.96f, 1.0f), "World Settings // Real-Time Celestial Atmosphere & Volumetric Fog");
                 ImGui::Separator();
 
                 // 1. Celestial Sun Presets & Controls
                 float tod = renderer.GetTimeOfDay();
+                int hrs = static_cast<int>(tod);
+                int mins = static_cast<int>((tod - hrs) * 60.0f);
+                const char* desc = (tod >= 5.5f && tod < 10.0f) ? "Dawn" : (tod >= 10.0f && tod < 16.5f) ? "Midday" : (tod >= 16.5f && tod < 20.0f) ? "Golden Sunset" : "Night";
+
+                char todLabel[48];
+                snprintf(todLabel, sizeof(todLabel), "Time: %02d:%02d (%s)", hrs, mins, desc);
+                ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.35f, 1.0f), "%s", todLabel);
+
                 if (ImGui::SliderFloat("Time of Day", &tod, 0.0f, 24.0f, "%.2f Hours")) {
-                    renderer.AdjustTime(tod - renderer.GetTimeOfDay());
+                    renderer.SetTimeOfDay(tod);
+                    Hela::RHI::RHIManager::Get().SetTimeOfDay(tod);
                 }
 
                 // Clean 4-Button Sun Presets
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.5f));
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
-                if (ImGui::SmallButton(" [Sun] Dawn ")) renderer.AdjustTime(6.75f - renderer.GetTimeOfDay());
+
+                auto setWorldTime = [&](float t) {
+                    renderer.SetTimeOfDay(t);
+                    Hela::RHI::RHIManager::Get().SetTimeOfDay(t);
+                };
+
+                if (ImGui::SmallButton(" Dawn (06:45) ")) setWorldTime(6.75f);
                 ImGui::SameLine();
-                if (ImGui::SmallButton(" [Sun] Noon ")) renderer.AdjustTime(12.0f - renderer.GetTimeOfDay());
+                if (ImGui::SmallButton(" Noon (12:00) ")) setWorldTime(12.0f);
                 ImGui::SameLine();
-                if (ImGui::SmallButton(" [Sunset] Sunset ")) renderer.AdjustTime(17.5f - renderer.GetTimeOfDay());
+                if (ImGui::SmallButton(" Sunset (17:30) ")) setWorldTime(17.5f);
                 ImGui::SameLine();
-                if (ImGui::SmallButton(" [Space] Night ")) renderer.AdjustTime(24.0f - renderer.GetTimeOfDay());
+                if (ImGui::SmallButton(" Night (23:00) ")) setWorldTime(23.0f);
                 ImGui::PopStyleVar(3);
 
                 bool paused = renderer.IsTimePaused();
                 if (ImGui::Checkbox("Pause Celestial Progression", &paused)) {
                     renderer.ToggleTimeProgression();
+                }
+
+                ImGui::Spacing();
+                float sunIntensity = renderer.GetSunIntensityMultiplier();
+                if (ImGui::SliderFloat("Direct Sun Intensity", &sunIntensity, 0.2f, 3.0f, "%.2fx")) {
+                    renderer.SetSunIntensityMultiplier(sunIntensity);
+                    Hela::RHI::RHIManager::Get().SetSunIntensityMultiplier(sunIntensity);
+                }
+
+                float fogDensity = renderer.GetAtmosphericFogDensity();
+                if (ImGui::SliderFloat("Volumetric Fog Density", &fogDensity, 0.0f, 3.0f, "%.2fx")) {
+                    renderer.SetAtmosphericFogDensity(fogDensity);
+                    Hela::RHI::RHIManager::Get().SetFogDensity(fogDensity);
+                }
+
+                Vec3 fogCol = Hela::RHI::RHIManager::Get().GetFogColor();
+                if (ImGui::ColorEdit3("Volumetric Fog Tint", &fogCol.x)) {
+                    Hela::RHI::RHIManager::Get().SetFogColor(fogCol);
                 }
 
                 ImGui::SliderFloat("Wind Strength", &m_CustomWindStrength, 0.0f, 3.0f);
@@ -1636,11 +1831,7 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 ImGui::Separator();
 
                 // 2. Unreal Engine 5 Lumen GI & 3-Cascade PCSS Shadows
-                if (ImGui::CollapsingHeader("[Sun] UE5 Lumen GI & 3-Cascade Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
-                    float sunIntensity = renderer.GetSunIntensityMultiplier();
-                    if (ImGui::SliderFloat("[Sun] Direct Sun Intensity", &sunIntensity, 0.2f, 2.5f, "%.2fx")) {
-                        renderer.SetSunIntensityMultiplier(sunIntensity);
-                    }
+                if (ImGui::CollapsingHeader("UE5 Lumen GI & 3-Cascade Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
                     float lumenBounce = renderer.GetLumenBounceIntensity();
                     if (ImGui::SliderFloat("Lumen Indirect GI", &lumenBounce, 0.0f, 3.0f, "%.2f")) {
                         renderer.SetLumenBounceIntensity(lumenBounce);
@@ -1656,10 +1847,6 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                     float shadowSoftness = renderer.GetShadowSoftness();
                     if (ImGui::SliderFloat("PCSS Shadow Softness", &shadowSoftness, 0.2f, 2.5f, "%.2f")) {
                         renderer.SetShadowSoftness(shadowSoftness);
-                    }
-                    float fogDensity = renderer.GetAtmosphericFogDensity();
-                    if (ImGui::SliderFloat("[Fog] Atmospheric Depth Haze", &fogDensity, 0.0f, 3.0f, "%.2f")) {
-                        renderer.SetAtmosphericFogDensity(fogDensity);
                     }
 
                     ImGui::Separator();
@@ -1928,20 +2115,36 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
                             ImGuiWindowFlags_NoScrollbar;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 3.0f));
-    if (ImGui::Begin("##GodotBottomStatusBar", nullptr, flags)) {
-        // Godot 4 Bottom Panel Toggle Button
-        ImGui::PushStyleColor(ImGuiCol_Button, m_ShowContentDrawer ? ImVec4(0.200f, 0.450f, 0.880f, 1.0f) : ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.278f, 0.549f, 0.941f, 1.0f));
+    if (ImGui::Begin("##UE5BottomStatusBar", nullptr, flags)) {
+        // Unreal Engine 5 Content Drawer Toggle Button
+        ImGui::PushStyleColor(ImGuiCol_Button, m_ShowContentDrawer ? ImVec4(0.18f, 0.44f, 0.85f, 1.0f) : ImVec4(0.12f, 0.14f, 0.18f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.54f, 0.96f, 1.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 2.5f));
 
-        const char* drawerLabel = m_ShowContentDrawer ? " [Folder] Bottom Dock   " : " [Project] Bottom Dock   (Ctrl+Space) ";
+        const char* drawerLabel = m_ShowContentDrawer ? " [Drawer] Content Drawer (Ctrl+Space) " : " [Drawer] Content Drawer (Ctrl+Space) ";
         if (ImGui::SmallButton(drawerLabel)) {
             m_ShowContentDrawer = !m_ShowContentDrawer;
         }
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(2);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Godot Bottom Dock (FileSystem & Output Log)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Unreal Engine 5 Content Drawer (Ctrl+Space)");
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        // Output Log Drawer Pill
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.14f, 0.18f, 0.85f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
+        if (ImGui::SmallButton(" [Log] Output Log ")) {
+            m_ShowContentDrawer = true;
+            m_ActiveWorkspaceTab = 1;
+        }
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Output Log (Console & Build Messages)");
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
@@ -1951,13 +2154,13 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
         if (m_StatusMessageTimer > 0.0f && !m_StatusMessage.empty()) {
             ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "* %s", m_StatusMessage.c_str());
         } else {
-            ImGui::TextColored(ImVec4(0.40f, 0.75f, 0.95f, 1.0f), "* HELA Studio Ready");
+            ImGui::TextColored(ImVec4(0.40f, 0.75f, 0.95f, 1.0f), "* Unreal Mode: Ready");
         }
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
-        ImGui::Text("Nodes: %zu", scene ? scene->GetEntities().size() : 0);
+        ImGui::Text("Actors: %zu", scene ? scene->GetEntities().size() : 0);
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
@@ -1967,11 +2170,18 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
         ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.25f, 1.0f), "Arena: 16 MB SIMD (O(1))");
+        ImGui::TextColored(ImVec4(0.90f, 0.75f, 0.25f, 1.0f), "16 MB Arena (O(1))");
 
-        float rightPadding = 240.0f;
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+        auto& rhi = Hela::RHI::RHIManager::Get();
+        const char* rhiName = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) ? "DirectX 12" : "OpenGL 4.5 AAA";
+        ImGui::TextColored(ImVec4(0.35f, 0.80f, 1.0f, 1.0f), "RHI: %s", rhiName);
+
+        float rightPadding = 270.0f;
         ImGui::SetCursorPosX(io.DisplaySize.x - rightPadding);
-        ImGui::TextDisabled("HELA Studio // Architect: Risindu");
+        ImGui::TextDisabled("Hela Engine // UE5 Architecture");
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -1996,7 +2206,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse |
                             ImGuiWindowFlags_NoBringToFrontOnFocus;
 
-    if (ImGui::Begin("##GodotViewportHeaderRibbon", nullptr, flags)) {
+    if (ImGui::Begin("##UE5ViewportHeaderRibbon", nullptr, flags)) {
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 0.0f));
@@ -2508,12 +2718,12 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.090f, 0.098f, 0.118f, 0.98f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 6.0f));
 
-    if (ImGui::Begin("##GodotBottomDock", nullptr, flags)) {
-        if (ImGui::BeginTabBar("GodotBottomDockTabs")) {
+    if (ImGui::Begin("##UE5ContentDrawer", nullptr, flags)) {
+        if (ImGui::BeginTabBar("UE5ContentDrawerTabs")) {
             // =================================================================
-            // TAB 1: GODOT 4 FILESYSTEM DOCK
+            // TAB 1: UNREAL ENGINE 5 CONTENT BROWSER
             // =================================================================
-            if (ImGui::BeginTabItem("[Project] FileSystem")) {
+            if (ImGui::BeginTabItem("Content Browser (/Game/)")) {
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
@@ -2524,7 +2734,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                 auto pushFolderStyle = [](bool active) {
                     if (active) {
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.200f, 0.450f, 0.880f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.44f, 0.85f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
                     } else {
                         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
@@ -2533,21 +2743,21 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                 };
 
                 pushFolderStyle(isModels);
-                if (ImGui::SmallButton(" [Monolith] res://assets/models/ ")) {
+                if (ImGui::SmallButton(" [Folder] /Game/Meshes/ ")) {
                     m_ContentBrowserPath = "assets/models";
                 }
                 ImGui::PopStyleColor(2);
                 ImGui::SameLine();
 
                 pushFolderStyle(isScenes);
-                if (ImGui::SmallButton(" [Arch] res://assets/scenes/ ")) {
+                if (ImGui::SmallButton(" [Folder] /Game/Maps/ ")) {
                     m_ContentBrowserPath = "assets/scenes";
                 }
                 ImGui::PopStyleColor(2);
                 ImGui::SameLine();
 
                 pushFolderStyle(isPrimitives);
-                if (ImGui::SmallButton(" [Actor] res://primitives/ ")) {
+                if (ImGui::SmallButton(" [Folder] /Engine/BasicShapes/ ")) {
                     m_ContentBrowserPath = "primitives";
                 }
                 ImGui::PopStyleColor(2);
@@ -2555,7 +2765,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                 ImGui::SameLine();
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.38f, 0.95f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.65f, 0.48f, 1.0f));
-                if (ImGui::SmallButton(" [Import] Import Any 3D Model (.fbx, .obj, .gltf, .glb) ")) {
+                if (ImGui::SmallButton(" [Import] Import 3D Asset (.fbx, .obj, .gltf, .glb) ")) {
                     m_ShowImportModelModal = true;
                 }
                 ImGui::PopStyleColor(2);

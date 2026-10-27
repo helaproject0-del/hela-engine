@@ -132,6 +132,11 @@ private:
     int m_LogFilterLevel = 0; // 0: All, 1: OK, 2: INFO, 3: WARN, 4: ERROR
     int m_ActiveWorkspaceTab = 0; // 0: 3D Scene, 1: Script, 2: AssetLib, 3: NodeGraph
 
+    // Unreal Engine 5 Editor States
+    int m_EditorMode = 0; // 0: Select, 1: Landscape, 2: Foliage, 3: Modeling, 4: Animation
+    int m_SelectedMobility = 0; // 0: Static, 1: Stationary, 2: Movable
+    bool m_ShowAtmospherePopup = false;
+
     void ApplyGodotStudioTheme();
     void ApplyOneUITheme() { ApplyGodotStudioTheme(); }
     void ApplyUnrealEngineTheme() { ApplyGodotStudioTheme(); }
