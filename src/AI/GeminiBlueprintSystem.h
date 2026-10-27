@@ -66,7 +66,7 @@ struct GeneratedBlueprintSystem {
 };
 
 struct QueuedMainThreadTask {
-    std::function<void(Scene& scene, const Camera3D& camera)> Execute;
+    std::function<void(Scene& scene, Camera3D& camera)> Execute;
     std::function<void(bool success, std::string message)> OnComplete;
     bool Success = true;
     std::string Message;
@@ -75,7 +75,7 @@ struct QueuedMainThreadTask {
 class GeminiBlueprintSystem {
 private:
     std::string m_ApiKey;
-    std::string m_Model = "gemini-3.8-flash"; // High speed & Google Gemini 3.8 Flash
+    std::string m_Model = "gemini-3.5-flash-lite"; // Fast, high throughput 3D World Architect
     bool m_IsGenerating = false;
     std::string m_StatusMessage = "Ready. Enter prompt to generate engine systems.";
     std::string m_LastRawResponse;
@@ -109,14 +109,14 @@ public:
 
     void EnqueueTask(QueuedMainThreadTask task);
 
-    void GenerateSystemFromPrompt(const std::string& userPrompt, Scene& scene, const Camera3D& camera,
+    void GenerateSystemFromPrompt(const std::string& userPrompt, Scene& scene, Camera3D& camera,
                                   std::function<void(bool success, std::string message)> onComplete = nullptr);
 
     void GenerateCompleteLevelFromPrompt(const std::string& userPrompt, Scene& scene, Camera3D& camera,
                                          bool clearScene = true,
                                          std::function<void(bool success, std::string message)> onComplete = nullptr);
 
-    void Update(float deltaTime, Scene& scene, const Camera3D& camera, AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
+    void Update(float deltaTime, Scene& scene, Camera3D& camera, AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
 
     void RemoveSystem(size_t index, Scene& scene);
     void ClearAllSystems(Scene& scene);

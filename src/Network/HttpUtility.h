@@ -39,7 +39,7 @@ public:
         return response;
     }
 
-    static std::string HttpPostJson(const std::string& url, const std::string& jsonPayload, int timeoutMs = 8000) {
+    static std::string HttpPostJson(const std::string& url, const std::string& jsonPayload, int timeoutMs = 12000) {
         std::string response;
         HINTERNET hInternet = InternetOpenA("HelaEngine/1.0", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
         if (!hInternet) return response;

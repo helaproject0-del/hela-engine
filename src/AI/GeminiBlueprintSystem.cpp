@@ -7,6 +7,7 @@
 #include <cmath>
 #include <algorithm>
 #include <chrono>
+#include <sstream>
 
 namespace Hela {
 
@@ -72,7 +73,7 @@ void GeminiBlueprintSystem::EnqueueTask(QueuedMainThreadTask task) {
     m_MainThreadQueue.push_back(std::move(task));
 }
 
-void GeminiBlueprintSystem::GenerateSystemFromPrompt(const std::string& userPrompt, Scene& scene, const Camera3D& camera,
+void GeminiBlueprintSystem::GenerateSystemFromPrompt(const std::string& userPrompt, Scene& scene, Camera3D& camera,
                                                     std::function<void(bool success, std::string message)> onComplete) {
     if (userPrompt.empty()) {
         if (onComplete) onComplete(false, "Prompt cannot be empty!");
@@ -91,7 +92,7 @@ void GeminiBlueprintSystem::GenerateSystemFromPrompt(const std::string& userProm
         return;
     }
 
-    // Call live Google Gemini 3.8 Flash Cloud API
+    // Call live Google Gemini Cloud API
     std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + m_Model + ":generateContent?key=" + m_ApiKey;
 
     std::string systemPrompt =
@@ -138,7 +139,7 @@ void GeminiBlueprintSystem::GenerateSystemFromPrompt(const std::string& userProm
 
         if (success && !response.empty()) {
             EnqueueTask({
-                [this, response, userPrompt](Scene& sc, const Camera3D& cam) {
+                [this, response, userPrompt](Scene& sc, Camera3D& cam) {
                     bool parsed = ParseAndInstantiateBlueprint(response, userPrompt, sc, cam);
                     if (!parsed) {
                         FallbackLocalAICompiler(userPrompt, sc, cam);
@@ -154,7 +155,7 @@ void GeminiBlueprintSystem::GenerateSystemFromPrompt(const std::string& userProm
         // Network fallback: Dispatch to Main Thread safely
         std::cout << "[HELA GEMINI] Online API call failed or timed out, executing Local AI Compiler on Main Thread..." << std::endl;
         EnqueueTask({
-            [this, userPrompt](Scene& sc, const Camera3D& cam) {
+            [this, userPrompt](Scene& sc, Camera3D& cam) {
                 FallbackLocalAICompiler(userPrompt, sc, cam);
             },
             onComplete,
@@ -443,7 +444,7 @@ void GeminiBlueprintSystem::FallbackLocalAICompiler(const std::string& prompt, S
               << sys.EntityIDs.size() << " ECS Actors & " << sys.Behaviors.size() << " Real-time Behaviors!" << std::endl;
 }
 
-void GeminiBlueprintSystem::Update(float deltaTime, Scene& scene, const Camera3D& camera, AudioEngine* audio, ParticleSystem* particles) {
+void GeminiBlueprintSystem::Update(float deltaTime, Scene& scene, Camera3D& camera, AudioEngine* audio, ParticleSystem* particles) {
     // 1. Process any pending background AI generation tasks safely on the MAIN THREAD (DirectX 12 Safe!)
     std::vector<QueuedMainThreadTask> pendingTasks;
     {
@@ -557,8 +558,197 @@ void GeminiBlueprintSystem::ClearAllSystems(Scene& scene) {
     m_ActiveSystems.clear();
 }
 
-bool GeminiBlueprintSystem::ParseAndInstantiateLevel(const std::string& /*jsonResponse*/, const std::string& userPrompt, Scene& scene, Camera3D& camera, bool clearScene) {
-    ProceduralLocalLevelBuilder(userPrompt, scene, camera, clearScene);
+bool GeminiBlueprintSystem::ParseAndInstantiateLevel(const std::string& jsonResponse, const std::string& userPrompt, Scene& scene, Camera3D& camera, bool clearScene) {
+    size_t startObj = std::string::npos;
+    size_t textPos = jsonResponse.find("\"text\":");
+    if (textPos != std::string::npos) {
+        startObj = jsonResponse.find('{', textPos);
+    } else {
+        startObj = jsonResponse.find('{');
+    }
+    if (startObj == std::string::npos) return false;
+    size_t endObj = jsonResponse.rfind('}');
+    if (endObj == std::string::npos || endObj <= startObj) return false;
+
+    std::string raw = jsonResponse.substr(startObj, endObj - startObj + 1);
+
+    auto replaceAll = [](std::string& str, const std::string& from, const std::string& to) {
+        size_t start_pos = 0;
+        while((start_pos = str.find(from, start_pos)) != std::string::npos) {
+            str.replace(start_pos, from.length(), to);
+            start_pos += to.length();
+        }
+    };
+    replaceAll(raw, "\\\"", "\"");
+    replaceAll(raw, "\\n", "\n");
+    replaceAll(raw, "\\r", "");
+    replaceAll(raw, "\\\\", "\\");
+
+    auto findString = [&](const std::string& key) -> std::string {
+        std::string pat = "\"" + key + "\":";
+        size_t p = raw.find(pat);
+        if (p == std::string::npos) return "";
+        size_t q1 = raw.find('"', p + pat.length());
+        if (q1 == std::string::npos) return "";
+        size_t q2 = raw.find('"', q1 + 1);
+        if (q2 == std::string::npos) return "";
+        return raw.substr(q1 + 1, q2 - q1 - 1);
+    };
+
+    std::string title = findString("levelName");
+    if (title.empty()) title = userPrompt.substr(0, std::min<size_t>(userPrompt.length(), 32));
+
+    size_t actorsPos = raw.find("\"actors\":");
+    if (actorsPos == std::string::npos) return false;
+    size_t arrayStart = raw.find('[', actorsPos);
+    if (arrayStart == std::string::npos) return false;
+
+    if (clearScene) {
+        scene.Clear();
+        m_ActiveSystems.clear();
+    }
+
+    size_t cur = arrayStart + 1;
+    int actorCount = 0;
+
+    while (cur < raw.length()) {
+        size_t objStart = raw.find('{', cur);
+        if (objStart == std::string::npos) break;
+        size_t objEnd = raw.find('}', objStart);
+        if (objEnd == std::string::npos) break;
+
+        std::string objStr = raw.substr(objStart, objEnd - objStart + 1);
+
+        auto objStrVal = [&](const std::string& k) -> std::string {
+            std::string pat = "\"" + k + "\":";
+            size_t p = objStr.find(pat);
+            if (p == std::string::npos) return "";
+            size_t q1 = objStr.find('"', p + pat.length());
+            if (q1 == std::string::npos) return "";
+            size_t q2 = objStr.find('"', q1 + 1);
+            if (q2 == std::string::npos) return "";
+            return objStr.substr(q1 + 1, q2 - q1 - 1);
+        };
+
+        auto parseVec3 = [&](const std::string& k, float& x, float& y, float& z) {
+            std::string pat = "\"" + k + "\":";
+            size_t p = objStr.find(pat);
+            if (p == std::string::npos) return;
+            size_t b1 = objStr.find('[', p);
+            size_t b2 = objStr.find(']', b1);
+            if (b1 != std::string::npos && b2 != std::string::npos) {
+                std::string nums = objStr.substr(b1 + 1, b2 - b1 - 1);
+                std::stringstream ss(nums);
+                char comma;
+                if (ss >> x) {
+                    if (ss >> comma && ss >> y) {
+                        if (ss >> comma && ss >> z) {}
+                    }
+                }
+            }
+        };
+
+        std::string aName = objStrVal("name");
+        if (aName.empty()) aName = "Actor #" + std::to_string(actorCount + 1);
+        std::string aModel = objStrVal("model");
+        std::string aMat = objStrVal("material");
+
+        float px = 0.0f, py = 0.0f, pz = 0.0f;
+        float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+        float sx = 1.0f, sy = 1.0f, sz = 1.0f;
+        parseVec3("position", px, py, pz);
+        parseVec3("rotation", rx, ry, rz);
+        parseVec3("scale", sx, sy, sz);
+
+        PBRMaterialType mat = PBRMaterialType::FloorCobblestone;
+        std::string matLower = aMat;
+        std::transform(matLower.begin(), matLower.end(), matLower.begin(), ::tolower);
+        if (matLower.find("gold") != std::string::npos || matLower.find("cyber") != std::string::npos || matLower.find("metal") != std::string::npos) {
+            mat = PBRMaterialType::RelicCyberGold;
+        } else if (matLower.find("marble") != std::string::npos || matLower.find("white") != std::string::npos) {
+            mat = PBRMaterialType::PillarMarble;
+        } else if (matLower.find("wood") != std::string::npos || matLower.find("teak") != std::string::npos) {
+            mat = PBRMaterialType::TeakWood;
+        }
+
+        Entity ent = scene.CreateEntity(aName);
+        ent.GetTransform().Position = {px, py, pz};
+        ent.GetTransform().Rotation = {rx, ry, rz};
+        ent.GetTransform().Scale = {sx, sy, sz};
+
+        std::string modLower = aModel;
+        std::transform(modLower.begin(), modLower.end(), modLower.begin(), ::tolower);
+
+        if (modLower == "cube" || modLower == "box" || modLower == "ground" || modLower == "floor" || modLower == "platform") {
+            ent.AddMesh(MeshComponent(MeshShape::Cube, mat, false, 4.0f));
+        } else if (modLower == "cylinder") {
+            ent.AddMesh(MeshComponent(MeshShape::Cylinder, mat, true, 1.0f));
+        } else if (modLower == "sphere") {
+            ent.AddMesh(MeshComponent(MeshShape::Sphere, mat, true, 1.0f));
+        } else if (modLower.find("broken_pillar") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/broken_pillar.obj", mat));
+        } else if (modLower.find("pillar") != std::string::npos || modLower.find("column") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/greek_pillar.obj", mat));
+        } else if (modLower.find("altar") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/temple_altar.obj", mat));
+        } else if (modLower.find("pedestal") != std::string::npos || modLower.find("dais") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/statue_pedestal.obj", mat));
+        } else if (modLower.find("wall") != std::string::npos || modLower.find("rampart") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/ruined_wall.obj", mat));
+        } else if (modLower.find("arch") != std::string::npos || modLower.find("gate") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/roman_archway.obj", mat));
+        } else if (modLower.find("crystal") != std::string::npos || modLower.find("obelisk") != std::string::npos) {
+            auto cMesh = MeshComponent("assets/models/crystal_obelisk.obj", PBRMaterialType::RelicCyberGold);
+            cMesh.Emissive = 4.0f;
+            ent.AddMesh(cMesh);
+        } else if (modLower.find("blade") != std::string::npos || modLower.find("sword") != std::string::npos) {
+            auto bMesh = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
+            bMesh.Emissive = 4.2f;
+            ent.AddMesh(bMesh);
+        } else if (modLower.find("urn") != std::string::npos || modLower.find("pot") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/ancient_urn.obj", mat));
+        } else if (modLower.find("dummy") != std::string::npos || modLower.find("target") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/target_dummy.obj", mat));
+        } else if (modLower.find("mannequin") != std::string::npos || modLower.find("statue") != std::string::npos) {
+            ent.AddMesh(MeshComponent("assets/models/mannequin.obj", mat));
+        } else {
+            ent.AddMesh(MeshComponent(MeshShape::Cube, mat, false, 1.0f));
+        }
+
+        if (objStr.find("\"lightColor\":") != std::string::npos) {
+            float lr = 1.0f, lg = 0.8f, lb = 0.4f;
+            parseVec3("lightColor", lr, lg, lb);
+            float lInt = 3.5f;
+            float lRange = 10.0f;
+            size_t intPos = objStr.find("\"lightIntensity\":");
+            if (intPos != std::string::npos) {
+                try { lInt = std::stof(objStr.substr(intPos + 17)); } catch (...) {}
+            }
+            size_t rngPos = objStr.find("\"lightRange\":");
+            if (rngPos != std::string::npos) {
+                try { lRange = std::stof(objStr.substr(rngPos + 13)); } catch (...) {}
+            }
+            ent.AddPointLight(PointLightComponent({lr, lg, lb}, lInt, lRange, false));
+        }
+
+        actorCount++;
+        cur = objEnd + 1;
+    }
+
+    if (actorCount == 0) return false;
+
+    // Cinematic Overview Framing
+    camera.SetPosition(Vec3(0.0f, 6.0f, -18.0f));
+
+    // Serialize level to disk
+    std::filesystem::create_directories("assets/scenes");
+    std::string slug = "gemini_world_" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count() % 100000) + ".hela";
+    std::string fullPath = "assets/scenes/" + slug;
+    SceneSerializer::Save(fullPath, scene);
+    scene.SetCurrentScenePath(fullPath);
+
+    std::cout << "[HELA GEMINI] Successfully generated Custom 3D Level '" << title
+              << "' with " << actorCount << " actors! Saved to: " << fullPath << std::endl;
     return true;
 }
 
@@ -570,11 +760,83 @@ void GeminiBlueprintSystem::GenerateCompleteLevelFromPrompt(const std::string& u
         return;
     }
 
-    m_IsGenerating = false;
-    // Execute instant, rich deterministic PolyHaven 3D level assembler directly on Main Thread
-    ProceduralLocalLevelBuilder(userPrompt, scene, camera, clearScene);
-    m_StatusMessage = "HELA Level Studio: Complete 3D World Generated & Saved to Disk!";
-    if (onComplete) onComplete(true, m_StatusMessage);
+    m_IsGenerating = true;
+    m_StatusMessage = "Gemini AI Level Architect is generating custom 3D world for: '" + userPrompt + "'...";
+
+    if (!HasApiKey()) {
+        ProceduralLocalLevelBuilder(userPrompt, scene, camera, clearScene);
+        m_IsGenerating = false;
+        m_StatusMessage = "HELA Level Studio: Custom 3D World Generated & Saved!";
+        if (onComplete) onComplete(true, m_StatusMessage);
+        return;
+    }
+
+    std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + m_Model + ":generateContent?key=" + m_ApiKey;
+
+    std::string systemPrompt =
+        "You are HELA Engine 3D World Architect. Create a rich, unique 3D level layout specifically for this prompt: \\\"" + userPrompt + "\\\"\\n"
+        "Return ONLY valid JSON using this exact schema:\\n"
+        "{\\n"
+        "  \\\"levelName\\\": \\\"Descriptive Level Title\\\",\\n"
+        "  \\\"timeOfDay\\\": 17.5,\\n"
+        "  \\\"fogDensity\\\": 0.02,\\n"
+        "  \\\"actors\\\": [\\n"
+        "    {\\n"
+        "      \\\"name\\\": \\\"Ground Foundation\\\",\\n"
+        "      \\\"model\\\": \\\"Cube\\\",\\n"
+        "      \\\"material\\\": \\\"FloorCobblestone\\\",\\n"
+        "      \\\"position\\\": [0.0, -0.5, 0.0],\\n"
+        "      \\\"rotation\\\": [0.0, 0.0, 0.0],\\n"
+        "      \\\"scale\\\": [36.0, 0.5, 36.0]\\n"
+        "    },\\n"
+        "    {\\n"
+        "      \\\"name\\\": \\\"Central Focal Feature\\\",\\n"
+        "      \\\"model\\\": \\\"crystal_obelisk\\\",\\n"
+        "      \\\"material\\\": \\\"RelicCyberGold\\\",\\n"
+        "      \\\"position\\\": [0.0, 0.5, 0.0],\\n"
+        "      \\\"rotation\\\": [0.0, 0.0, 0.0],\\n"
+        "      \\\"scale\\\": [1.5, 2.0, 1.5],\\n"
+        "      \\\"lightColor\\\": [0.2, 0.9, 1.0],\\n"
+        "      \\\"lightIntensity\\\": 4.0,\\n"
+        "      \\\"lightRange\\\": 12.0\\n"
+        "    }\\n"
+        "  ]\\n"
+        "}\\n"
+        "Allowed models: Cube, Cylinder, Sphere, greek_pillar, broken_pillar, temple_altar, statue_pedestal, ruined_wall, roman_archway, crystal_obelisk, ancient_urn, target_dummy, arcane_blade, mannequin.\\n"
+        "Allowed materials: FloorCobblestone, PillarMarble, RelicCyberGold, TeakWood.\\n"
+        "Generate 18 to 28 unique, well-placed actors. Always include ground foundation at y=-0.5, perimeter boundaries, central focal point, and lights matching the mood.";
+
+    std::string payload = "{\"contents\":[{\"parts\":[{\"text\":\"" + systemPrompt + "\"}]}],\"generationConfig\":{\"responseMimeType\":\"application/json\",\"temperature\":0.4}}";
+
+    HttpUtility::HttpPostJsonAsync(endpoint, payload, [this, userPrompt, clearScene, onComplete](bool success, std::string response) {
+        m_IsGenerating = false;
+        m_LastRawResponse = response;
+
+        if (success && !response.empty()) {
+            EnqueueTask({
+                [this, response, userPrompt, clearScene](Scene& sc, Camera3D& cam) {
+                    bool parsed = ParseAndInstantiateLevel(response, userPrompt, sc, cam, clearScene);
+                    if (!parsed) {
+                        ProceduralLocalLevelBuilder(userPrompt, sc, cam, clearScene);
+                    }
+                },
+                onComplete,
+                true,
+                "Gemini AI: Custom 3D Level Successfully Generated & Saved!"
+            });
+            return;
+        }
+
+        std::cout << "[HELA GEMINI] Online Level API timed out or failed, running Parametric Synthesizer on Main Thread..." << std::endl;
+        EnqueueTask({
+            [this, userPrompt, clearScene](Scene& sc, Camera3D& cam) {
+                ProceduralLocalLevelBuilder(userPrompt, sc, cam, clearScene);
+            },
+            onComplete,
+            true,
+            "Local AI Synthesizer: Custom 3D Level Generated & Saved!"
+        });
+    });
 }
 
 void GeminiBlueprintSystem::ProceduralLocalLevelBuilder(const std::string& prompt, Scene& scene, Camera3D& camera, bool clearScene) {
