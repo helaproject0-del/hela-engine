@@ -214,7 +214,7 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     AddLog("OK", "Linear Memory Arena allocated: 16.0 MB with 64-byte SIMD cache alignment.", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
     AddLog("OK", "PBR Pipeline active (4x MSAA, 2048x2048 PCF Cascaded Shadows).", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
     AddLog("OK", "SK_Mannequin MoCap Biomechanical Rig loaded (41,052 Polygons, 16 Joints).", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
-    AddLog("INFO", "Level 'courtyard_benchmark.hela' loaded with 8 Actors.", ImVec4(0.2f, 0.75f, 1.0f, 1.0f));
+    AddLog("OK", "Default Clean Empty Sandbox Level loaded. Ready to build!", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
     AddLog("INFO", "Ready. Hold RMB or hover Viewport to Fly (WASD); Press [> PLAY] or Alt+P to test gameplay.", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
 
     // Initialize Poly Haven Fab Bridge & Gemini Blueprint AI
@@ -1048,7 +1048,7 @@ void EditorLayer::DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTim
             // -----------------------------------------------------------------
             if (ImGui::BeginTabItem("Scene Outliner")) {
                 // Active Level Header Card
-                std::string curPath = scene ? scene->GetCurrentScenePath() : "assets/scenes/courtyard_benchmark.hela";
+                std::string curPath = scene ? scene->GetCurrentScenePath() : "assets/scenes/empty_sandbox.hela";
                 std::filesystem::path p(curPath);
                 std::string sceneFileName = p.filename().string();
 

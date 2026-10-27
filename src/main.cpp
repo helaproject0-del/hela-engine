@@ -664,20 +664,16 @@ namespace Hela {
                 return;
             }
 
-            // Initialize ECS Scene and Populate Default Entities
+            // Initialize ECS Scene with Default Clean Empty Sandbox Level
             m_Scene = std::make_shared<Scene>();
-            if (isGameMode) {
-                m_Scene->CreateActionRPGTemplate();
-            } else {
-                m_Scene->CreateDefaultCourtyardScene();
-            }
+            m_Scene->CreateEmptySandboxScene();
 
             // Populate disk scene presets if first time
-            SceneSerializer::Save("assets/scenes/courtyard_benchmark.hela", *m_Scene);
+            SceneSerializer::Save("assets/scenes/empty_sandbox.hela", *m_Scene);
 
-            Scene sandboxScene;
-            sandboxScene.CreateEmptySandboxScene();
-            SceneSerializer::Save("assets/scenes/empty_sandbox.hela", sandboxScene);
+            Scene courtyardScene;
+            courtyardScene.CreateDefaultCourtyardScene();
+            SceneSerializer::Save("assets/scenes/courtyard_benchmark.hela", courtyardScene);
 
             Scene monolithScene;
             monolithScene.CreateMonolithSanctuaryScene();

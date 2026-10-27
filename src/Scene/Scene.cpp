@@ -596,7 +596,7 @@ void Scene::CreateEmptySandboxScene() {
     Clear();
     m_CurrentScenePath = "assets/scenes/empty_sandbox.hela";
 
-    // 1. Endless Developer Sandbox Grid Floor
+    // 1. Endless Developer Sandbox Grid Floor Platform
     {
         Entity grid = CreateEntity("Developer Sandbox Grid (Floor)");
         grid.GetTransform().Position = {0.0f, -0.5f, 0.0f};
@@ -604,31 +604,11 @@ void Scene::CreateEmptySandboxScene() {
         grid.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.35f));
     }
 
-    // 2. Central Altar Dais
+    // 2. Directional Sun Warm Ambient Fill Light
     {
-        Entity dais = CreateEntity("Central Dais Altar");
-        dais.GetTransform().Position = {0.0f, -0.3f, 0.0f};
-        dais.GetTransform().Scale = {6.0f, 0.2f, 6.0f};
-        dais.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.85f));
-    }
-
-    // 3. Central Companion Relic / Floating Crystal
-    {
-        Entity relic = CreateEntity("Sacred Cyber Relic");
-        relic.GetTransform().Position = {0.0f, 1.4f, 0.0f};
-        relic.GetTransform().Scale = {1.25f, 1.25f, 1.25f};
-        auto rMesh = MeshComponent(MeshShape::Cube, PBRMaterialType::RelicCyberGold);
-        rMesh.Emissive = 3.5f;
-        relic.AddMesh(rMesh);
-        relic.AddPointLight(PointLightComponent({0.1f, 0.9f, 1.0f}, 3.0f, 15.0f, false));
-        relic.AddInteractive(InteractiveComponent(InteractiveType::CyberRelic, 0, true));
-    }
-
-    // 4. Directional Sun Warm Ambient Light
-    {
-        Entity sunLight = CreateEntity("Warm Ambient Fill Light");
-        sunLight.GetTransform().Position = {5.0f, 4.0f, 5.0f};
-        sunLight.AddPointLight(PointLightComponent({1.0f, 0.85f, 0.6f}, 2.0f, 25.0f, false));
+        Entity sunLight = CreateEntity("Sun Warm Fill Light");
+        sunLight.GetTransform().Position = {6.0f, 12.0f, 6.0f};
+        sunLight.AddPointLight(PointLightComponent({1.0f, 0.96f, 0.88f}, 3.2f, 45.0f, false));
     }
 
     std::cout << "[HELA SCENE] Clean Developer Empty Sandbox created with pristine canvas!" << std::endl;
