@@ -69,6 +69,7 @@ public:
     void TriggerHeroAttack() override;
     [[nodiscard]] bool IsHeroAttacking() const noexcept override { return m_HeroAttackTimer > 0.0f; }
     [[nodiscard]] int GetHeroComboStep() const noexcept override { return m_HeroComboStep; }
+    void SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count) override;
 
     [[nodiscard]] GraphicsAPI GetAPI() const noexcept override { return GraphicsAPI::DirectX12; }
     [[nodiscard]] const RHIDeviceCaps& GetCaps() const noexcept override { return m_Caps; }
@@ -167,6 +168,32 @@ private:
     float m_HeroAttackDuration = 0.35f;
     int m_HeroComboStep = 0;
     float m_ComboResetTimer = 0.0f;
+
+    // Weapon Slash Ribbon Trails
+    struct D3D12RibbonPoint {
+        Vec3 Tip{0.0f, 0.0f, 0.0f};
+        Vec3 Hilt{0.0f, 0.0f, 0.0f};
+        float Alpha = 1.0f;
+        Vec4 Color{0.2f, 0.85f, 1.0f, 1.0f};
+    };
+    static constexpr size_t MAX_RIBBON_POINTS = 32;
+    static constexpr uint32_t MAX_RIBBON_VERTS = 512;
+    std::vector<D3D12RibbonPoint> m_RibbonTrail;
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_RibbonVertexBuffer[FRAME_COUNT];
+    void* m_RibbonVertexBufferMapped[FRAME_COUNT] = { nullptr, nullptr };
+
+    // GPU Hit Sparks System
+    struct D3D12SparkParticle {
+        Vec3 Position{0.0f, 0.0f, 0.0f};
+        Vec3 Velocity{0.0f, 0.0f, 0.0f};
+        Vec4 Color{1.0f, 0.85f, 0.2f, 1.0f};
+        float Life = 0.0f;
+        float MaxLife = 0.45f;
+        float Size = 0.045f;
+        bool Active = false;
+    };
+    static constexpr size_t MAX_D3D12_SPARKS = 128;
+    std::array<D3D12SparkParticle, MAX_D3D12_SPARKS> m_Sparks;
 };
 
 } // namespace Hela::RHI::D3D12

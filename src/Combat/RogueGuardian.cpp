@@ -14,6 +14,13 @@ RogueGuardian::RogueGuardian() {
     for (auto& p : m_PlasmaSpheres) p.Active = false;
 }
 
+void RogueGuardian::Awaken() {
+    if (m_State == GuardianAIState::Dormant) {
+        m_State = GuardianAIState::Alert;
+        m_StateTimer = 0.0f;
+    }
+}
+
 bool RogueGuardian::Initialize() {
     m_BodyMesh = ModelManager::GetOrLoadModel("assets/models/mannequin.obj");
     m_BladeMesh = ModelManager::GetOrLoadModel("assets/models/arcane_blade.obj");

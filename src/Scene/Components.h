@@ -86,6 +86,36 @@ enum class InteractiveType {
     TargetDummy
 };
 
+enum class TriggerAction {
+    None,
+    AwakenBoss,
+    LockGate,
+    PickupSword,
+    HealHero,
+    VictoryGate
+};
+
+struct TriggerVolumeComponent {
+    TriggerAction Action = TriggerAction::None;
+    Vec3 Center = {0.0f, 0.0f, 0.0f};
+    Vec3 Extents = {2.0f, 2.0f, 2.0f}; // Half-extents for AABB trigger zone
+    bool TriggerOnce = true;
+    bool HasTriggered = false;
+    std::string EventMessage = "";
+    float Cooldown = 0.0f;
+    float CooldownTimer = 0.0f;
+
+    TriggerVolumeComponent() = default;
+    TriggerVolumeComponent(TriggerAction action, const Vec3& center, const Vec3& extents, bool triggerOnce = true, const std::string& message = "")
+        : Action(action), Center(center), Extents(extents), TriggerOnce(triggerOnce), EventMessage(message) {}
+
+    [[nodiscard]] bool Contains(const Vec3& point) const noexcept {
+        return (point.x >= Center.x - Extents.x && point.x <= Center.x + Extents.x &&
+                point.y >= Center.y - Extents.y && point.y <= Center.y + Extents.y &&
+                point.z >= Center.z - Extents.z && point.z <= Center.z + Extents.z);
+    }
+};
+
 struct InteractiveComponent {
     InteractiveType Type = InteractiveType::None;
     int Index = 0; // 0..3 for braziers

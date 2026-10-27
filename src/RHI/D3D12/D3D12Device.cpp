@@ -108,6 +108,11 @@ void D3D12Device::Shutdown() {
             m_ObjectConstantBuffer[i].Reset();
             m_ObjectConstantBufferMapped[i] = nullptr;
         }
+        if (m_RibbonVertexBuffer[i]) {
+            m_RibbonVertexBuffer[i]->Unmap(0, nullptr);
+            m_RibbonVertexBuffer[i].Reset();
+            m_RibbonVertexBufferMapped[i] = nullptr;
+        }
         m_RenderTargets[i].Reset();
         m_CommandAllocators[i].Reset();
     }
@@ -648,6 +653,28 @@ bool D3D12Device::CreateConstantBuffers() {
             return false;
         }
         m_ObjectConstantBuffer[i]->Map(0, &readRange, &m_ObjectConstantBufferMapped[i]);
+
+        D3D12_RESOURCE_DESC ribbonDesc = {};
+        ribbonDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        ribbonDesc.Width = sizeof(Vertex3D) * MAX_RIBBON_VERTS;
+        ribbonDesc.Height = 1;
+        ribbonDesc.DepthOrArraySize = 1;
+        ribbonDesc.MipLevels = 1;
+        ribbonDesc.Format = DXGI_FORMAT_UNKNOWN;
+        ribbonDesc.SampleDesc.Count = 1;
+        ribbonDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+        hr = m_Device->CreateCommittedResource(
+            &uploadHeap,
+            D3D12_HEAP_FLAG_NONE,
+            &ribbonDesc,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+            nullptr,
+            IID_PPV_ARGS(&m_RibbonVertexBuffer[i])
+        );
+        if (SUCCEEDED(hr)) {
+            m_RibbonVertexBuffer[i]->Map(0, &readRange, &m_RibbonVertexBufferMapped[i]);
+        }
     }
 
     std::cout << "[D3D12] Upload Constant Buffers created (Capacity: " << MAX_D3D12_OBJECTS << " objects/frame)." << std::endl;
@@ -1911,6 +1938,164 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
         memcpy(objMappedBase + (swordObjIdx * sizeof(D3D12ObjectConstants)), &swordObj, sizeof(D3D12ObjectConstants));
     }
 
+    // -------------------------------------------------------------------------
+    // 5. Weapon Slash Ribbon Trail Dynamic Geometry (DirectX 12)
+    // -------------------------------------------------------------------------
+    for (auto it = m_RibbonTrail.begin(); it != m_RibbonTrail.end(); ) {
+        it->Alpha -= deltaTime * 4.2f;
+        if (it->Alpha <= 0.0f) {
+            it = m_RibbonTrail.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    if (m_HeroAttackTimer > 0.0f && camera) {
+        Vec3 playerBase = camera->GetPlayerPosition();
+        Vec3 heroPos = playerBase + Vec3(0.0f, -0.05f, 0.0f);
+        Vec3 camFront = camera->GetFront();
+        Vec3 flatFront = Vec3(camFront.x, 0.0f, camFront.z).Normalized();
+        if (flatFront.Length() < 0.001f) flatFront = Vec3(0.0f, 0.0f, -1.0f);
+        Vec3 flatRight = Vec3::Cross(flatFront, Vec3(0.0f, 1.0f, 0.0f)).Normalized();
+        float lookYawDeg = ToDegrees(std::atan2(flatFront.x, flatFront.z));
+
+        float t = 1.0f - (m_HeroAttackTimer / m_HeroAttackDuration);
+        Vec3 curSwordPos = heroPos;
+        float curSwordYaw = lookYawDeg;
+        float curSwordPitch = 0.0f;
+
+        if (m_HeroComboStep == 1) {
+            float swingAngle = 65.0f - 130.0f * t;
+            curSwordPos = heroPos + flatFront * (0.85f + 0.3f * std::sin(t * 3.14159f)) +
+                          flatRight * (std::cos((swingAngle + 90.0f) * 0.01745f) * 0.9f) +
+                          Vec3(0.0f, 0.95f, 0.0f);
+            curSwordYaw = lookYawDeg + swingAngle;
+            curSwordPitch = -15.0f;
+        } else if (m_HeroComboStep == 2) {
+            float swingAngle = -70.0f + 140.0f * t;
+            curSwordPos = heroPos + flatFront * (0.80f + 0.25f * std::sin(t * 3.14159f)) +
+                          flatRight * (std::cos((swingAngle + 90.0f) * 0.01745f) * 0.85f) +
+                          Vec3(0.0f, 0.65f + 0.85f * t, 0.0f);
+            curSwordYaw = lookYawDeg + swingAngle;
+            curSwordPitch = 35.0f;
+        } else {
+            float chopProgress = std::sin(t * 1.57079f);
+            curSwordPos = heroPos + flatFront * (0.65f + 0.55f * t) +
+                          Vec3(0.0f, 1.85f - 1.25f * chopProgress, 0.0f);
+            curSwordYaw = lookYawDeg;
+            curSwordPitch = 75.0f - 110.0f * chopProgress;
+        }
+
+        float sYawRad = ToRadians(curSwordYaw);
+        float sPitchRad = ToRadians(curSwordPitch);
+        Vec3 swordDir = Vec3(
+            -std::sin(sYawRad) * std::cos(sPitchRad),
+            std::sin(sPitchRad),
+            -std::cos(sYawRad) * std::cos(sPitchRad)
+        ).Normalized();
+
+        Vec3 tipPos = curSwordPos + swordDir * 1.45f;
+        Vec3 hiltPos = curSwordPos;
+
+        D3D12RibbonPoint pt;
+        pt.Tip = tipPos;
+        pt.Hilt = hiltPos;
+        pt.Alpha = 1.0f;
+        pt.Color = (m_HeroComboStep == 3) ? Vec4(1.0f, 0.85f, 0.25f, 1.0f) : Vec4(0.2f, 0.90f, 1.0f, 1.0f);
+        m_RibbonTrail.push_back(pt);
+        if (m_RibbonTrail.size() > MAX_RIBBON_POINTS) {
+            m_RibbonTrail.erase(m_RibbonTrail.begin());
+        }
+    }
+
+    uint32_t ribbonVertCount = 0;
+    uint32_t ribbonObjIdx = 0xFFFFFFFF;
+    if (m_RibbonTrail.size() >= 2 && m_RibbonVertexBufferMapped[m_FrameIndex]) {
+        std::vector<Vertex3D> ribbonVerts;
+        ribbonVerts.reserve(m_RibbonTrail.size() * 12);
+
+        for (size_t i = 0; i + 1 < m_RibbonTrail.size(); ++i) {
+            const auto& p0 = m_RibbonTrail[i];
+            const auto& p1 = m_RibbonTrail[i + 1];
+
+            float u0 = static_cast<float>(i) / static_cast<float>(m_RibbonTrail.size());
+            float u1 = static_cast<float>(i + 1) / static_cast<float>(m_RibbonTrail.size());
+
+            Vec3 n = Vec3(0, 1, 0);
+
+            // Front-facing quad
+            ribbonVerts.push_back({ p0.Tip.x, p0.Tip.y, p0.Tip.z, n.x, n.y, n.z, u0, 1.0f });
+            ribbonVerts.push_back({ p0.Hilt.x, p0.Hilt.y, p0.Hilt.z, n.x, n.y, n.z, u0, 0.0f });
+            ribbonVerts.push_back({ p1.Hilt.x, p1.Hilt.y, p1.Hilt.z, n.x, n.y, n.z, u1, 0.0f });
+
+            ribbonVerts.push_back({ p0.Tip.x, p0.Tip.y, p0.Tip.z, n.x, n.y, n.z, u0, 1.0f });
+            ribbonVerts.push_back({ p1.Hilt.x, p1.Hilt.y, p1.Hilt.z, n.x, n.y, n.z, u1, 0.0f });
+            ribbonVerts.push_back({ p1.Tip.x, p1.Tip.y, p1.Tip.z, n.x, n.y, n.z, u1, 1.0f });
+
+            // Back-facing quad (double-sided visibility)
+            ribbonVerts.push_back({ p0.Tip.x, p0.Tip.y, p0.Tip.z, -n.x, -n.y, -n.z, u0, 1.0f });
+            ribbonVerts.push_back({ p1.Hilt.x, p1.Hilt.y, p1.Hilt.z, -n.x, -n.y, -n.z, u1, 0.0f });
+            ribbonVerts.push_back({ p0.Hilt.x, p0.Hilt.y, p0.Hilt.z, -n.x, -n.y, -n.z, u0, 0.0f });
+
+            ribbonVerts.push_back({ p0.Tip.x, p0.Tip.y, p0.Tip.z, -n.x, -n.y, -n.z, u0, 1.0f });
+            ribbonVerts.push_back({ p1.Tip.x, p1.Tip.y, p1.Tip.z, -n.x, -n.y, -n.z, u1, 1.0f });
+            ribbonVerts.push_back({ p1.Hilt.x, p1.Hilt.y, p1.Hilt.z, -n.x, -n.y, -n.z, u1, 0.0f });
+
+            if (ribbonVerts.size() + 12 >= MAX_RIBBON_VERTS) break;
+        }
+
+        ribbonVertCount = static_cast<uint32_t>(ribbonVerts.size());
+        if (ribbonVertCount > 0) {
+            memcpy(m_RibbonVertexBufferMapped[m_FrameIndex], ribbonVerts.data(), ribbonVertCount * sizeof(Vertex3D));
+
+            if (nextObjIdx < MAX_D3D12_OBJECTS) {
+                D3D12ObjectConstants ribbonObj = {};
+                ribbonObj.World = Mat4::Identity();
+                ribbonObj.Albedo = (m_HeroComboStep == 3) ? Vec4(1.0f, 0.88f, 0.35f, 1.0f) : Vec4(0.25f, 0.92f, 1.0f, 1.0f);
+                ribbonObj.Emissive = 8.5f; // Radiant glowing arcane ribbon
+                ribbonObj.Roughness = 0.05f;
+                ribbonObj.Metallic = 0.0f;
+
+                ribbonObjIdx = nextObjIdx++;
+                memcpy(objMappedBase + (ribbonObjIdx * sizeof(D3D12ObjectConstants)), &ribbonObj, sizeof(D3D12ObjectConstants));
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. GPU Hit Sparks Physics Update & Constants
+    // -------------------------------------------------------------------------
+    std::vector<uint32_t> sparkObjIndices;
+    for (auto& s : m_Sparks) {
+        if (!s.Active) continue;
+        s.Position = s.Position + s.Velocity * deltaTime;
+        s.Velocity.y -= 14.5f * deltaTime; // Gravity
+        s.Velocity.x *= 0.95f; // Drag
+        s.Velocity.z *= 0.95f;
+        s.Life -= deltaTime;
+        if (s.Life <= 0.0f) {
+            s.Active = false;
+            continue;
+        }
+
+        if (nextObjIdx < MAX_D3D12_OBJECTS) {
+            float lifePct = std::clamp(s.Life / s.MaxLife, 0.0f, 1.0f);
+            float sz = s.Size * (0.4f + 0.6f * lifePct);
+
+            TransformComponent sparkTr(s.Position, Vec3(0, 0, 0), Vec3(sz, sz, sz));
+            D3D12ObjectConstants sparkObj = {};
+            sparkObj.World = sparkTr.GetTransform();
+            sparkObj.Albedo = s.Color;
+            sparkObj.Emissive = 14.0f * lifePct; // Blazing radiant flash
+            sparkObj.Roughness = 0.0f;
+            sparkObj.Metallic = 0.9f;
+
+            uint32_t sparkIdx = nextObjIdx++;
+            memcpy(objMappedBase + (sparkIdx * sizeof(D3D12ObjectConstants)), &sparkObj, sizeof(D3D12ObjectConstants));
+            sparkObjIndices.push_back(sparkIdx);
+        }
+    }
+
     // =========================================================================
     // PASS 1: Directional Cascaded Shadow Map Pass (2048x2048 Depth-Only)
     // =========================================================================
@@ -2064,6 +2249,52 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
                 m_CommandList->IASetVertexBuffers(0, 1, &swordMesh.VertexBufferView);
                 m_CommandList->DrawInstanced(swordMesh.VertexCount, 1, 0, 0);
             }
+        }
+
+        // Draw Dynamic Weapon Slash Ribbon Trail
+        if (ribbonObjIdx != 0xFFFFFFFF && ribbonVertCount > 0) {
+            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (ribbonObjIdx * sizeof(D3D12ObjectConstants)));
+            D3D12_VERTEX_BUFFER_VIEW rView = {};
+            rView.BufferLocation = m_RibbonVertexBuffer[m_FrameIndex]->GetGPUVirtualAddress();
+            rView.SizeInBytes = ribbonVertCount * sizeof(Vertex3D);
+            rView.StrideInBytes = sizeof(Vertex3D);
+            m_CommandList->IASetVertexBuffers(0, 1, &rView);
+            m_CommandList->DrawInstanced(ribbonVertCount, 1, 0, 0);
+        }
+
+        // Draw Real-Time GPU Hit Sparks (Glowing radiant particle bursts)
+        if (!sparkObjIndices.empty() && m_CubeMesh.VertexCount > 0) {
+            m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
+            for (uint32_t sIdx : sparkObjIndices) {
+                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (sIdx * sizeof(D3D12ObjectConstants)));
+                m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
+            }
+        }
+    }
+}
+
+void D3D12Device::SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count) {
+    int spawned = 0;
+    for (auto& spark : m_Sparks) {
+        if (!spark.Active) {
+            spark.Active = true;
+            spark.Position = pos + normal * 0.04f;
+
+            float speed = 4.2f + static_cast<float>(rand() % 100) * 0.045f;
+            Vec3 spread = Vec3(
+                (static_cast<float>(rand() % 100) - 50.0f) * 0.020f,
+                (static_cast<float>(rand() % 100) - 15.0f) * 0.020f,
+                (static_cast<float>(rand() % 100) - 50.0f) * 0.020f
+            );
+            Vec3 dir = (normal + spread).Normalized();
+            spark.Velocity = dir * speed;
+            spark.Life = 0.32f + static_cast<float>(rand() % 100) * 0.0022f;
+            spark.MaxLife = spark.Life;
+            spark.Color = color;
+            spark.Size = 0.038f + static_cast<float>(rand() % 100) * 0.0003f;
+
+            spawned++;
+            if (spawned >= count) break;
         }
     }
 }

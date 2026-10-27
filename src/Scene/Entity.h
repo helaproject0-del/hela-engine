@@ -53,6 +53,11 @@ public:
     InteractiveComponent& GetInteractive();
     const InteractiveComponent& GetInteractive() const;
     void AddInteractive(const InteractiveComponent& interactive);
+
+    bool HasTriggerVolume() const;
+    TriggerVolumeComponent& GetTriggerVolume();
+    const TriggerVolumeComponent& GetTriggerVolume() const;
+    void AddTriggerVolume(const TriggerVolumeComponent& trigger);
 };
 
 } // namespace Hela

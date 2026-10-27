@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RHITypes.h"
+#include "../Math/HelaMath.h"
 #include <memory>
 
 namespace Hela::RHI {
@@ -21,6 +22,7 @@ public:
     virtual void TriggerHeroAttack() {}
     [[nodiscard]] virtual bool IsHeroAttacking() const noexcept { return false; }
     [[nodiscard]] virtual int GetHeroComboStep() const noexcept { return 0; }
+    virtual void SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count) {}
 
     [[nodiscard]] virtual GraphicsAPI GetAPI() const noexcept = 0;
     [[nodiscard]] virtual const RHIDeviceCaps& GetCaps() const noexcept = 0;

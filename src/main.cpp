@@ -200,11 +200,23 @@ namespace Hela {
         void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr, Scene* scene = nullptr, EditorLayer* editor = nullptr) {
             if (!m_Window) return;
 
-            // ESC: Stop gameplay test if playing; quit application if in Edit mode
+            // ESC: Standalone In-Game Pause Menu [ESC] or Return to Edit
             static bool escKeyWasPressed = false;
             if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
                 if (!escKeyWasPressed) {
-                    if (scene && scene->IsPlaying()) {
+                    if (editor && !editor->IsVisible()) {
+                        // In Standalone Game Mode: Toggle In-Game Pause Menu
+                        editor->TogglePauseMenu();
+                        if (editor->IsPauseMenuOpen()) {
+                            g_CursorCaptured = false;
+                            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                            g_FirstMouse = true;
+                        } else {
+                            g_CursorCaptured = true;
+                            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                            g_FirstMouse = true;
+                        }
+                    } else if (scene && scene->IsPlaying()) {
                         scene->SetState(SceneState::Edit);
                         g_Camera.SetFlyMode(true);
                         g_CursorCaptured = false;
@@ -218,6 +230,22 @@ namespace Hela {
                 }
             } else {
                 escKeyWasPressed = false;
+            }
+
+            // F10: Direct Toggle between HELA Studio & Game View
+            static bool f10WasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_F10) == GLFW_PRESS) {
+                if (!f10WasPressed && editor) {
+                    editor->ToggleVisibility();
+                    if (editor->IsVisible()) {
+                        editor->SetPauseMenu(false);
+                        g_CursorCaptured = false;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                    }
+                    f10WasPressed = true;
+                }
+            } else {
+                f10WasPressed = false;
             }
 
             // Quick Play / Stop PIE Shortcut [Alt+P or F5]
@@ -386,6 +414,13 @@ namespace Hela {
                                                         renderer ? renderer->GetParticleSystem() : nullptr,
                                                         audio, &g_Camera);
 
+                                    // Spawn DirectX 12 Real-Time GPU Hit Sparks
+                                    Hela::RHI::RHIManager::Get().SpawnHitSparks(
+                                        hitPoint, hitNormal,
+                                        (comboStep == 3) ? Vec4(1.0f, 0.85f, 0.25f, 1.0f) : Vec4(0.2f, 0.90f, 1.0f, 1.0f),
+                                        (comboStep == 3) ? 35 : 22
+                                    );
+
                                     // Add punchy camera trauma on impact
                                     g_Camera.AddTrauma((comboStep == 3) ? 0.38f : 0.22f);
                                     hitLanded = true;
@@ -410,6 +445,14 @@ namespace Hela {
                                                          guardian->GetPosition() + Vec3(0, 1.2f, 0), flatFront,
                                                          combat, renderer ? renderer->GetParticleSystem() : nullptr,
                                                          audio, &g_Camera);
+
+                                    // Spawn DirectX 12 Boss Hit Radiant Sparks
+                                    Hela::RHI::RHIManager::Get().SpawnHitSparks(
+                                        guardian->GetPosition() + Vec3(0.0f, 1.2f, 0.0f), -flatFront,
+                                        (comboStep == 3) ? Vec4(1.0f, 0.92f, 0.35f, 1.0f) : Vec4(1.0f, 0.35f, 0.15f, 1.0f),
+                                        (comboStep == 3) ? 45 : 28
+                                    );
+
                                     g_Camera.AddTrauma(0.35f);
                                     hitLanded = true;
                                 }
@@ -601,11 +644,15 @@ namespace Hela {
     public:
         Engine() : m_FrameArena(16 * 1024 * 1024) {} // 16MB Linear Arena
 
-        void Initialize() {
+        void Initialize(bool isGameMode = false) {
             Logger::Log(LogLevel::Info, "Initializing HELA Engine (HELA-X Next-Gen 3D World)...");
             Logger::Log(LogLevel::Success, "Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
 
-            m_Window = std::make_unique<Window>(1280, 720, "HELA Studio v1.0 // Unreal-Style 3D Engine Editor - Directed by Risindu");
+            std::string windowTitle = isGameMode ?
+                "HELA: Arcane Colosseum // Directed by Risindu" :
+                "HELA Studio v1.0 // Unreal-Style 3D Engine Editor - Directed by Risindu";
+
+            m_Window = std::make_unique<Window>(1280, 720, windowTitle);
             if (!m_Window->Initialize()) {
                 Logger::Log(LogLevel::Error, "Engine Initialization failed!");
                 return;
@@ -619,7 +666,11 @@ namespace Hela {
 
             // Initialize ECS Scene and Populate Default Entities
             m_Scene = std::make_shared<Scene>();
-            m_Scene->CreateDefaultCourtyardScene();
+            if (isGameMode) {
+                m_Scene->CreateActionRPGTemplate();
+            } else {
+                m_Scene->CreateDefaultCourtyardScene();
+            }
 
             // Populate disk scene presets if first time
             SceneSerializer::Save("assets/scenes/courtyard_benchmark.hela", *m_Scene);
@@ -631,6 +682,10 @@ namespace Hela {
             Scene monolithScene;
             monolithScene.CreateMonolithSanctuaryScene();
             SceneSerializer::Save("assets/scenes/monolith_sanctuary.hela", monolithScene);
+
+            Scene actionRpgScene;
+            actionRpgScene.CreateActionRPGTemplate();
+            SceneSerializer::Save("assets/scenes/ActionRPG_Adventure.hela", actionRpgScene);
 
             m_Renderer->SetScene(m_Scene);
 
@@ -645,17 +700,30 @@ namespace Hela {
                 return;
             }
 
-            // Launch directly into Pro Unreal Engine 5 Style Editor Workspace!
-            m_Editor->SetVisible(true);
-            m_Scene->SetState(SceneState::Edit);
-            g_Camera.SetFlyMode(true);
-            g_Camera.SetPosition({0.0f, 2.7f, 9.0f});
-            g_Camera.SetRotation(-90.0f, -14.0f);
-            g_CursorCaptured = false;
-            glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+            if (isGameMode) {
+                // Direct Standalone Game Mode: Fullscreen gameplay, mouse captured, HUD active!
+                m_Editor->SetVisible(false);
+                m_Scene->SetState(SceneState::Play);
+                g_Camera.SetFlyMode(false);
+                g_Camera.SetPosition({0.0f, 1.2f, 8.5f});
+                g_Camera.SetRotation(-90.0f, -8.0f);
+                g_CursorCaptured = true;
+                glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                g_FirstMouse = true;
+                Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active! Enjoy the battle, Director Risindu!");
+            } else {
+                // Launch directly into Pro Unreal Engine 5 Style Editor Workspace!
+                m_Editor->SetVisible(true);
+                m_Scene->SetState(SceneState::Edit);
+                g_Camera.SetFlyMode(true);
+                g_Camera.SetPosition({0.0f, 2.7f, 9.0f});
+                g_Camera.SetRotation(-90.0f, -14.0f);
+                g_CursorCaptured = false;
+                glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                Logger::Log(LogLevel::Success, "HELA Studio Engine Pro Workspace operational! Press [▶ PLAY] or Alt+P to test.");
+            }
 
             m_Running = true;
-            Logger::Log(LogLevel::Success, "HELA Studio Engine Pro Workspace operational! Press [▶ PLAY] or Alt+P to test.");
         }
 
         void Run() {
@@ -676,6 +744,32 @@ namespace Hela {
                 // Update ECS Scene Animations & Dynamics
                 if (m_Scene && m_Scene->IsPlaying()) {
                     m_Scene->OnUpdate(dt, g_Camera);
+
+                    // Poll and execute dynamic gameplay trigger events (Boss Awakening, Greatsword Pickup, Sacred Waters)
+                    if (m_Scene->HasPendingEvents()) {
+                        auto events = m_Scene->PollPendingEvents();
+                        for (const auto& evt : events) {
+                            if (evt.Action == TriggerAction::AwakenBoss) {
+                                if (m_Renderer && m_Renderer->GetRogueGuardian()) {
+                                    m_Renderer->GetRogueGuardian()->Awaken();
+                                }
+                                g_Camera.AddTrauma(0.45f);
+                                if (m_Audio) {
+                                    m_Audio->PlayDummyHit(evt.Position, true);
+                                }
+                            } else if (evt.Action == TriggerAction::PickupSword) {
+                                m_Scene->SetExcaliburEmpowered(true);
+                                g_Camera.AddTrauma(0.35f);
+                                if (m_Audio) {
+                                    m_Audio->PlaySpellCast(g_Camera.GetPlayerPosition(), 1.25f);
+                                }
+                            } else if (evt.Action == TriggerAction::HealHero) {
+                                if (m_Renderer && m_Renderer->GetCombatSystem()) {
+                                    m_Renderer->GetCombatSystem()->HealPlayer(35.0f * dt);
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Update 3D Spatial Audio (Listener, Footsteps, Fire & Wind)
@@ -780,20 +874,31 @@ namespace Hela {
 
 } // namespace Hela
 
-int main() {
+int main(int argc, char* argv[]) {
+    bool isGameMode = false;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--game" || arg == "-game" || arg == "-g" || arg == "--play" || arg == "-play") {
+            isGameMode = true;
+        }
+    }
+
     std::cout << "================================================================================\n";
     std::cout << "       HELA ENGINE (HELA-X) // 3D INTERACTIVE WORLD\n";
+    if (isGameMode) {
+        std::cout << "       >>> STANDALONE GAME MODE ACTIVE: ACTION RPG ARENA <<<\n";
+    }
     std::cout << "       Player Physics, Gravity & Collision Active\n";
     std::cout << "       Directed by Risindu\n";
     std::cout << "================================================================================\n\n";
 
     Hela::Engine engine;
-    engine.Initialize();
+    engine.Initialize(isGameMode);
     engine.Run();
     engine.Shutdown();
 
     std::cout << "\n================================================================================\n";
-    std::cout << "  HELA Engine 3D Walkaround completed successfully!\n";
+    std::cout << "  HELA Engine session completed successfully!\n";
     std::cout << "================================================================================\n";
     return 0;
 }

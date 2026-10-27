@@ -75,6 +75,7 @@ public:
 
     bool Initialize();
     void Reset();
+    void Awaken();
 
     void Update(float deltaTime, Camera3D& camera, CombatSystem* combat,
                 ParticleSystem* particles, AudioEngine* audio);

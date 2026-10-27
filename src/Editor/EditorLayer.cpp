@@ -740,6 +740,19 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             ImGui::PopStyleVar(3);
             ImGui::SameLine();
 
+            // Standalone Game Mode Launch Button
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.38f, 0.20f, 0.72f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.50f, 0.28f, 0.90f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+            if (ImGui::SmallButton(" [>] GAME MODE (F5) ")) {
+                m_Visible = false;
+                scene->SetState(SceneState::Play);
+                camera.SetFlyMode(false);
+                ShowStatusMessage("Standalone Game Mode Active // Press ESC for Menu");
+            }
+            ImGui::PopStyleColor(3);
+            ImGui::SameLine();
+
             // Live LED Status Pill
             if (isPlaying) {
                 ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.45f, 1.0f), "[PIE RUNNING]");
@@ -3413,6 +3426,95 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
         Mat4 proj = camera.GetProjectionMatrix(io.DisplaySize.x / io.DisplaySize.y);
         combat->RenderDamageNumbers(camera, view, proj, io.DisplaySize.x, io.DisplaySize.y);
     }
+
+    // 11. Dynamic Gameplay Trigger Notification Banner (Slide down from top)
+    if (scene && scene->GetNotificationTimer() > 0.0f) {
+        float notifTimer = scene->GetNotificationTimer();
+        float alpha = std::min(notifTimer * 2.0f, 1.0f);
+        if (notifTimer < 0.5f) alpha = notifTimer / 0.5f;
+
+        float nW = 580.0f;
+        float nH = 46.0f;
+        float nX = (io.DisplaySize.x - nW) * 0.5f;
+        float nY = 70.0f + (1.0f - alpha) * -30.0f; // Smooth slide down
+
+        drawList->AddRectFilled(ImVec2(nX, nY), ImVec2(nX + nW, nY + nH),
+                                IM_COL32(10, 14, 20, static_cast<int>(alpha * 235.0f)), 8.0f);
+        drawList->AddRect(ImVec2(nX, nY), ImVec2(nX + nW, nY + nH),
+                          IM_COL32(61, 138, 245, static_cast<int>(alpha * 240.0f)), 8.0f, 0, 1.5f);
+
+        // Badge [EVENT]
+        drawList->AddRectFilled(ImVec2(nX + 12.0f, nY + 10.0f), ImVec2(nX + 74.0f, nY + nH - 10.0f),
+                                IM_COL32(37, 99, 235, static_cast<int>(alpha * 255.0f)), 4.0f);
+        drawList->AddText(ImVec2(nX + 18.0f, nY + 14.0f), IM_COL32(255, 255, 255, static_cast<int>(alpha * 255.0f)), "EVENT");
+
+        // Message text
+        const std::string& notifMsg = scene->GetActiveNotification();
+        drawList->AddText(ImVec2(nX + 84.0f, nY + 14.0f), IM_COL32(225, 240, 255, static_cast<int>(alpha * 255.0f)), notifMsg.c_str());
+    }
+
+    // 12. In-Game Standalone Pause Menu Modal [ESC]
+    if (m_ShowInGamePauseMenu) {
+        float menuW = 380.0f;
+        float menuH = 340.0f;
+        float menuX = (io.DisplaySize.x - menuW) * 0.5f;
+        float menuY = (io.DisplaySize.y - menuH) * 0.5f;
+
+        // Dark dim background
+        drawList->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 180));
+
+        // Center card window
+        ImGui::SetNextWindowSize(ImVec2(menuW, menuH));
+        ImGui::SetNextWindowPos(ImVec2(menuX, menuY));
+        ImGuiWindowFlags pauseFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+        if (ImGui::Begin("##InGamePauseMenu", nullptr, pauseFlags)) {
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.24f, 0.54f, 0.96f, 1.0f));
+            ImGui::SetCursorPosX((menuW - ImGui::CalcTextSize("HELA ARCANE COLOSSEUM").x) * 0.5f);
+            ImGui::Text("HELA ARCANE COLOSSEUM");
+            ImGui::PopStyleColor();
+
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.65f, 0.75f, 1.0f));
+            ImGui::SetCursorPosX((menuW - ImGui::CalcTextSize("Directed by Risindu // Game Paused").x) * 0.5f);
+            ImGui::Text("Directed by Risindu // Game Paused");
+            ImGui::PopStyleColor();
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::Spacing();
+
+            float btnW = menuW - 40.0f;
+            float btnH = 36.0f;
+            ImGui::SetCursorPosX(20.0f);
+            if (ImGui::Button("RESUME GAME (ESC)", ImVec2(btnW, btnH))) {
+                m_ShowInGamePauseMenu = false;
+            }
+
+            ImGui::Spacing();
+            ImGui::SetCursorPosX(20.0f);
+            if (ImGui::Button("RESTART BATTLE / RESPAWN", ImVec2(btnW, btnH))) {
+                if (scene) scene->CreateActionRPGTemplate();
+                if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->Reset();
+                if (renderer.GetCombatSystem()) renderer.GetCombatSystem()->HealPlayer(100.0f);
+                m_ShowInGamePauseMenu = false;
+            }
+
+            ImGui::Spacing();
+            ImGui::SetCursorPosX(20.0f);
+            if (ImGui::Button("OPEN HELA STUDIO EDITOR (F10)", ImVec2(btnW, btnH))) {
+                m_Visible = true;
+                m_ShowInGamePauseMenu = false;
+            }
+
+            ImGui::Spacing();
+            ImGui::SetCursorPosX(20.0f);
+            if (ImGui::Button("EXIT TO DESKTOP", ImVec2(btnW, btnH))) {
+                exit(0);
+            }
+        }
+        ImGui::End();
+    }
 }
 
 void EditorLayer::DrawSceneDialog(Scene* scene) {
@@ -4125,6 +4227,23 @@ void EditorLayer::DrawProjectManager(Scene* scene) {
                     AddLog("OK", "Initialized Project: " + fullPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
                     m_ShowProjectManager = false;
                 }
+            }
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(4);
+
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.38f, 0.20f, 0.72f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.50f, 0.28f, 0.90f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.32f, 0.15f, 0.62f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
+            if (ImGui::Button(" [>] Play Standalone Game (F5) ", ImVec2(240.0f, 38.0f))) {
+                if (scene) {
+                    scene->CreateActionRPGTemplate();
+                    scene->SetState(SceneState::Play);
+                }
+                m_Visible = false;
+                m_ShowProjectManager = false;
             }
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(4);

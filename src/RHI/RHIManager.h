@@ -26,6 +26,10 @@ public:
         if (m_ActiveDevice) m_ActiveDevice->TriggerHeroAttack();
     }
 
+    void SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4& color = Vec4(0.2f, 0.85f, 1.0f, 1.0f), int count = 25) {
+        if (m_ActiveDevice) m_ActiveDevice->SpawnHitSparks(pos, normal, color, count);
+    }
+
     [[nodiscard]] RHIDevice* GetDevice() const noexcept { return m_ActiveDevice.get(); }
     [[nodiscard]] GraphicsAPI GetActiveAPI() const noexcept { return m_ActiveAPI; }
     void SetActiveAPI(GraphicsAPI api) noexcept { m_ActiveAPI = api; }

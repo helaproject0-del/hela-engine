@@ -99,6 +99,29 @@ void Entity::AddInteractive(const InteractiveComponent& interactive) {
     }
 }
 
+bool Entity::HasTriggerVolume() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec ? rec->HasTriggerVolume : false;
+}
+
+TriggerVolumeComponent& Entity::GetTriggerVolume() {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->TriggerVolume;
+}
+
+const TriggerVolumeComponent& Entity::GetTriggerVolume() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->TriggerVolume;
+}
+
+void Entity::AddTriggerVolume(const TriggerVolumeComponent& trigger) {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    if (rec) {
+        rec->TriggerVolume = trigger;
+        rec->HasTriggerVolume = true;
+    }
+}
+
 // =============================================================================
 // Scene Method Implementations
 // =============================================================================
@@ -719,6 +742,41 @@ void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
             }
         }
     }
+
+    // Process Trigger Volumes
+    m_NotificationTimer = std::max(0.0f, m_NotificationTimer - deltaTime);
+
+    Vec3 playerPos = camera.GetPlayerPosition();
+    for (auto& entity : m_Entities) {
+        if (!entity.Tag.Active) continue;
+
+        if (entity.HasTriggerVolume) {
+            auto& trig = entity.TriggerVolume;
+            if (trig.CooldownTimer > 0.0f) {
+                trig.CooldownTimer = std::max(0.0f, trig.CooldownTimer - deltaTime);
+            }
+
+            if (!trig.HasTriggered || !trig.TriggerOnce) {
+                if (trig.CooldownTimer <= 0.0f && trig.Contains(playerPos)) {
+                    trig.HasTriggered = true;
+                    trig.CooldownTimer = trig.Cooldown > 0.0f ? trig.Cooldown : 1.5f;
+
+                    TriggerEvent evt;
+                    evt.Action = trig.Action;
+                    evt.Message = trig.EventMessage;
+                    evt.Position = trig.Center;
+                    m_PendingEvents.push_back(evt);
+
+                    if (!trig.EventMessage.empty()) {
+                        m_ActiveNotification = trig.EventMessage;
+                        m_NotificationTimer = 4.5f;
+                    }
+
+                    std::cout << "[HELA TRIGGER] Fired: " << trig.EventMessage << std::endl;
+                }
+            }
+        }
+    }
 }
 
 void Scene::CreateActionRPGTemplate() {
@@ -854,6 +912,42 @@ void Scene::CreateActionRPGTemplate() {
         auto m = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
         m.Emissive = 2.0f;
         bossBlade.AddMesh(m);
+    }
+
+    // 9. Interactive 3D Gameplay Trigger Volumes (Boss Awakening, Greatsword Pickup, Sacred Healing Fountain)
+    {
+        // 9a. Arena Entrance Trigger (Awakens Spartan Boss & Locks Gates)
+        Entity bossTrigger = CreateEntity("Trigger: Spartan Boss Awakening");
+        bossTrigger.GetTransform().Position = {0.0f, 0.5f, -2.0f};
+        bossTrigger.AddTriggerVolume(TriggerVolumeComponent(
+            TriggerAction::AwakenBoss,
+            Vec3(0.0f, 0.5f, -2.0f),
+            Vec3(9.0f, 3.0f, 2.8f),
+            true,
+            "ALERT // ROGUE GUARDIAN DETECTED! PREPARE FOR BATTLE!"
+        ));
+
+        // 9b. Central Altar Excalibur Empowerment Trigger
+        Entity swordTrigger = CreateEntity("Trigger: Excalibur Sanctum Altar");
+        swordTrigger.GetTransform().Position = {0.0f, 0.5f, 0.0f};
+        swordTrigger.AddTriggerVolume(TriggerVolumeComponent(
+            TriggerAction::PickupSword,
+            Vec3(0.0f, 0.5f, 0.0f),
+            Vec3(2.8f, 2.0f, 2.8f),
+            true,
+            "EXCALIBUR EMPOWERED // ARCANE LIGHTNING INFUSES YOUR GREATSWORD!"
+        ));
+
+        // 9c. Sacred Healing Fountain Trigger (Continuous Restoration Zone)
+        Entity healTrigger = CreateEntity("Trigger: Sacred Healing Waters");
+        healTrigger.GetTransform().Position = {0.0f, 0.2f, 4.2f};
+        healTrigger.AddTriggerVolume(TriggerVolumeComponent(
+            TriggerAction::HealHero,
+            Vec3(0.0f, 0.2f, 4.2f),
+            Vec3(3.5f, 1.5f, 2.5f),
+            false, // Continuous zone
+            "SACRED WATERS // VITALITY & MANA RESTORED"
+        ));
     }
 
     std::cout << "[HELA TEMPLATE] Third-Person Action RPG Template generated successfully with Colosseum Arena & Boss Spawner!" << std::endl;

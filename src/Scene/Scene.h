@@ -28,6 +28,8 @@ struct EntityRecord {
     PointLightComponent PointLight;
     bool HasInteractive = false;
     InteractiveComponent Interactive;
+    bool HasTriggerVolume = false;
+    TriggerVolumeComponent TriggerVolume;
 };
 
 class Scene {
@@ -43,6 +45,18 @@ private:
     Vec3 m_RelicOrbitPos = {0.0f, 1.4f, 0.0f};
     float m_RelicOrbitAngle = 0.0f;
     std::string m_CurrentScenePath = "assets/scenes/courtyard_benchmark.hela";
+
+    // Gameplay Trigger Events & State
+    struct TriggerEvent {
+        TriggerAction Action = TriggerAction::None;
+        std::string Message;
+        Vec3 Position{0.0f, 0.0f, 0.0f};
+    };
+    std::vector<TriggerEvent> m_PendingEvents;
+    std::string m_ActiveNotification = "";
+    float m_NotificationTimer = 0.0f;
+    bool m_ArenaGateLocked = false;
+    bool m_ExcaliburEmpowered = false;
 
 public:
     EntityRecord* FindRecord(uint32_t id);
@@ -82,6 +96,22 @@ public:
     [[nodiscard]] bool IsRelicCarried() const noexcept { return m_RelicCarried; }
     void SetRelicCarried(bool carried) noexcept { m_RelicCarried = carried; }
     [[nodiscard]] Vec3 GetRelicPosition() const noexcept { return m_RelicOrbitPos; }
+
+    [[nodiscard]] const std::string& GetActiveNotification() const noexcept { return m_ActiveNotification; }
+    [[nodiscard]] float GetNotificationTimer() const noexcept { return m_NotificationTimer; }
+    void SetNotification(const std::string& msg, float duration = 4.0f) { m_ActiveNotification = msg; m_NotificationTimer = duration; }
+
+    [[nodiscard]] bool IsArenaGateLocked() const noexcept { return m_ArenaGateLocked; }
+    void SetArenaGateLocked(bool locked) noexcept { m_ArenaGateLocked = locked; }
+    [[nodiscard]] bool IsExcaliburEmpowered() const noexcept { return m_ExcaliburEmpowered; }
+    void SetExcaliburEmpowered(bool emp) noexcept { m_ExcaliburEmpowered = emp; }
+
+    [[nodiscard]] bool HasPendingEvents() const noexcept { return !m_PendingEvents.empty(); }
+    std::vector<TriggerEvent> PollPendingEvents() {
+        auto events = std::move(m_PendingEvents);
+        m_PendingEvents.clear();
+        return events;
+    }
 
     friend class Entity;
 };

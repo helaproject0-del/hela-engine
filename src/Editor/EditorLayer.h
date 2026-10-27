@@ -38,6 +38,7 @@ enum class SelectedActorType {
 class EditorLayer {
 private:
     bool m_Visible = false; // Starts in 100% Pure Fullscreen Cinematic Game Mode!
+    bool m_ShowInGamePauseMenu = false; // Standalone In-Game Pause Menu [ESC]
 
     uint32_t m_SelectedEntityID = 4; // Defaults to Cyber Relic
     char m_EntitySearchFilter[64] = "";
@@ -191,6 +192,10 @@ public:
 
     void SetVisible(bool vis) noexcept { m_Visible = vis; }
     [[nodiscard]] bool IsVisible() const noexcept { return m_Visible; }
+
+    void SetPauseMenu(bool pause) noexcept { m_ShowInGamePauseMenu = pause; }
+    [[nodiscard]] bool IsPauseMenuOpen() const noexcept { return m_ShowInGamePauseMenu; }
+    void TogglePauseMenu() noexcept { m_ShowInGamePauseMenu = !m_ShowInGamePauseMenu; }
 
     void OpenProjectManager() noexcept { m_ShowProjectManager = true; m_Visible = true; }
     void OpenSplashScreen() noexcept { m_ShowSplashScreen = true; m_SplashScreenTimer = 4.0f; }
