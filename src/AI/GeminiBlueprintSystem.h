@@ -4,6 +4,7 @@
 #include <vector>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include "../Math/HelaMath.h"
 #include "../Scene/Scene.h"
 #include "../Renderer/Camera.h"
@@ -64,15 +65,25 @@ struct GeneratedBlueprintSystem {
     bool IsActive = true;
 };
 
+struct QueuedMainThreadTask {
+    std::function<void(Scene& scene, const Camera3D& camera)> Execute;
+    std::function<void(bool success, std::string message)> OnComplete;
+    bool Success = true;
+    std::string Message;
+};
+
 class GeminiBlueprintSystem {
 private:
     std::string m_ApiKey;
-    std::string m_Model = "gemini-2.5-flash"; // High speed & 1M context
+    std::string m_Model = "gemini-3.8-flash"; // High speed & Google Gemini 3.8 Flash
     bool m_IsGenerating = false;
     std::string m_StatusMessage = "Ready. Enter prompt to generate engine systems.";
     std::string m_LastRawResponse;
 
     std::vector<GeneratedBlueprintSystem> m_ActiveSystems;
+
+    std::mutex m_QueueMutex;
+    std::vector<QueuedMainThreadTask> m_MainThreadQueue;
 
     void LoadApiKey();
     void SaveApiKey();
@@ -95,6 +106,8 @@ public:
     [[nodiscard]] const std::string& GetLastRawResponse() const noexcept { return m_LastRawResponse; }
     [[nodiscard]] const std::vector<GeneratedBlueprintSystem>& GetActiveSystems() const noexcept { return m_ActiveSystems; }
     std::vector<GeneratedBlueprintSystem>& GetActiveSystems() noexcept { return m_ActiveSystems; }
+
+    void EnqueueTask(QueuedMainThreadTask task);
 
     void GenerateSystemFromPrompt(const std::string& userPrompt, Scene& scene, const Camera3D& camera,
                                   std::function<void(bool success, std::string message)> onComplete = nullptr);

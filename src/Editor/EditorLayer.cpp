@@ -464,6 +464,20 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save Current Level (Ctrl+S)");
 
         ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.22f, 0.38f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.35f, 0.60f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.85f, 1.0f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 2.5f));
+        if (ImGui::SmallButton(" [AI] Gemini Studio ")) {
+            m_ShowContentDrawer = true;
+            m_SelectedDrawerTab = 2;
+        }
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Google Gemini AI 3D Level & Blueprint Studio");
+
+        ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
@@ -767,6 +781,20 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(3);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save Current Level (Ctrl+S)");
+
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.22f, 0.38f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.35f, 0.60f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.85f, 1.0f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 2.5f));
+        if (ImGui::SmallButton(" [AI] Gemini Studio ")) {
+            m_ShowContentDrawer = true;
+            m_SelectedDrawerTab = 2;
+        }
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Google Gemini AI 3D Level & Blueprint Studio");
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
@@ -2140,11 +2168,26 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
         if (ImGui::SmallButton(" [Log] Output Log ")) {
             m_ShowContentDrawer = true;
+            m_SelectedDrawerTab = 3;
             m_ActiveWorkspaceTab = 1;
         }
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Output Log (Console & Build Messages)");
+
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.22f, 0.38f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.35f, 0.60f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.85f, 1.0f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
+        if (ImGui::SmallButton(" [AI] Gemini Studio ")) {
+            m_ShowContentDrawer = true;
+            m_SelectedDrawerTab = 2;
+        }
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Google Gemini AI 3D Level & Blueprint Studio");
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
@@ -2719,11 +2762,15 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 6.0f));
 
     if (ImGui::Begin("##UE5ContentDrawer", nullptr, flags)) {
+        int selectedTab = m_SelectedDrawerTab;
+        m_SelectedDrawerTab = -1; // Reset after reading
+
         if (ImGui::BeginTabBar("UE5ContentDrawerTabs")) {
             // =================================================================
             // TAB 1: UNREAL ENGINE 5 CONTENT BROWSER
             // =================================================================
-            if (ImGui::BeginTabItem("Content Browser (/Game/)")) {
+            ImGuiTabItemFlags tab0Flags = (selectedTab == 0) ? ImGuiTabItemFlags_SetSelected : 0;
+            if (ImGui::BeginTabItem("Content Browser (/Game/)", nullptr, tab0Flags)) {
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 2.5f));
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
@@ -2962,7 +3009,8 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             // TAB 2: FAB ASSET HUB (POLY HAVEN FREE CC0 3D MODELS)
             // =================================================================
-            if (ImGui::BeginTabItem("[Shop] Fab Asset Hub (Poly Haven 3D)")) {
+            ImGuiTabItemFlags tab1Flags = (selectedTab == 1) ? ImGuiTabItemFlags_SetSelected : 0;
+            if (ImGui::BeginTabItem("[Shop] Fab Asset Hub (Poly Haven 3D)", nullptr, tab1Flags)) {
                 if (m_PolyHaven) {
                     ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "Official Poly Haven 3D Model Catalog (Epic Fab Asset Store Integration)");
                     ImGui::SameLine();
@@ -3162,7 +3210,8 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             // =================================================================
             // TAB 3: GEMINI AI BLUEPRINT ARCHITECT
             // =================================================================
-            if (ImGui::BeginTabItem("[AI] Gemini AI Studio")) {
+            ImGuiTabItemFlags tab2Flags = (selectedTab == 2) ? ImGuiTabItemFlags_SetSelected : 0;
+            if (ImGui::BeginTabItem("[AI] Gemini AI Studio", nullptr, tab2Flags)) {
                 if (m_GeminiAI) {
                     ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "GOOGLE GEMINI 3D LEVEL & GAMEPLAY ARCHITECT");
                     ImGui::TextDisabled("Generate complete 3D levels and interactive systems with PolyHaven assets from natural language.");
@@ -3179,7 +3228,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     }
                     ImGui::SameLine();
                     if (m_GeminiAI->HasApiKey()) {
-                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "[OK] Gemini Live Cloud API Active");
+                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "[OK] Gemini 3.8 Flash Cloud API Active");
                     } else {
                         ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "[WARN] PolyHaven Procedural AI Engine Active (Offline)");
                     }
@@ -3241,6 +3290,10 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                         if (success) {
                                             AddLog("OK", "Gemini Blueprint: " + msg, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
                                             ShowStatusMessage(msg);
+                                            auto& sysList = m_GeminiAI->GetActiveSystems();
+                                            if (!sysList.empty() && !sysList.back().EntityIDs.empty()) {
+                                                m_SelectedEntityID = sysList.back().EntityIDs[0];
+                                            }
                                         } else {
                                             AddLog("ERROR", "Gemini Blueprint: " + msg, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
                                         }
@@ -3339,7 +3392,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                                 if (nIdx + 1 < sys.VisualNodes.size()) {
                                     ImGui::SameLine();
-                                    ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), "   ");
+                                    ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), "  ->  ");
                                     ImGui::SameLine();
                                 }
                             }
@@ -3353,9 +3406,10 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             }
 
             // =================================================================
-            // TAB 2: GODOT 4 OUTPUT LOG WITH SEVERITY FILTERS & MONO FONT
+            // TAB 4: OUTPUT LOG WITH SEVERITY FILTERS & MONO FONT
             // =================================================================
-            if (ImGui::BeginTabItem("Output Log")) {
+            ImGuiTabItemFlags tab3Flags = (selectedTab == 3) ? ImGuiTabItemFlags_SetSelected : 0;
+            if (ImGui::BeginTabItem("Output Log", nullptr, tab3Flags)) {
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 2.5f));
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));

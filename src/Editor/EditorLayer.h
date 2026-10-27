@@ -59,6 +59,7 @@ private:
     // Content Drawer & Console Output Log (Unreal Engine 5 Style)
     bool m_ShowContentDrawer = true;
     float m_ContentDrawerHeight = 295.0f;
+    int m_SelectedDrawerTab = -1; // 0: Content Browser, 1: PolyHaven, 2: Gemini Studio, 3: Output Log
     std::string m_ContentBrowserPath = "assets/models";
 
     // Pro Viewport & Studio Settings

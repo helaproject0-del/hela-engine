@@ -39,7 +39,7 @@ public:
         return response;
     }
 
-    static std::string HttpPostJson(const std::string& url, const std::string& jsonPayload, int timeoutMs = 15000) {
+    static std::string HttpPostJson(const std::string& url, const std::string& jsonPayload, int timeoutMs = 8000) {
         std::string response;
         HINTERNET hInternet = InternetOpenA("HelaEngine/1.0", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
         if (!hInternet) return response;
@@ -47,12 +47,14 @@ public:
         DWORD timeout = static_cast<DWORD>(timeoutMs);
         InternetSetOptionA(hInternet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
         InternetSetOptionA(hInternet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
+        InternetSetOptionA(hInternet, INTERNET_OPTION_SEND_TIMEOUT, &timeout, sizeof(timeout));
 
         // Parse host and path
         std::string host;
         std::string path;
         INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
-        DWORD flags = INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE;
+        DWORD flags = INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
+                      INTERNET_FLAG_IGNORE_CERT_CN_INVALID | INTERNET_FLAG_IGNORE_CERT_DATE_INVALID;
 
         std::string prefix = "https://";
         if (url.rfind(prefix, 0) == 0) {
@@ -74,6 +76,10 @@ public:
         if (hConnect) {
             HINTERNET hRequest = HttpOpenRequestA(hConnect, "POST", path.c_str(), nullptr, nullptr, nullptr, flags, 0);
             if (hRequest) {
+                DWORD secFlags = SECURITY_FLAG_IGNORE_UNKNOWN_CA | SECURITY_FLAG_IGNORE_REVOCATION |
+                                 SECURITY_FLAG_IGNORE_CERT_CN_INVALID | SECURITY_FLAG_IGNORE_CERT_DATE_INVALID;
+                InternetSetOptionA(hRequest, INTERNET_OPTION_SECURITY_FLAGS, &secFlags, sizeof(secFlags));
+
                 std::string headers = "Content-Type: application/json\r\nAccept: application/json\r\n";
                 BOOL sent = HttpSendRequestA(hRequest, headers.c_str(), static_cast<DWORD>(headers.length()),
                                             (void*)jsonPayload.data(), static_cast<DWORD>(jsonPayload.length()));
