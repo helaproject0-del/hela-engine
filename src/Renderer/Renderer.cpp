@@ -852,6 +852,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         std::cerr << "[HELA ERROR] Failed to initialize RogueGuardian!" << std::endl;
         return false;
     }
+    m_RogueGuardian->SetEnabled(false);
 
     m_PostProcessing = std::make_unique<PostProcessing>();
     if (!m_PostProcessing->Initialize(1280, 720)) {
@@ -1263,7 +1264,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_CombatSystem) {
         m_CombatSystem->Update(deltaTime, m_Scene.get(), &camera);
     }
-    if (m_RogueGuardian) {
+    if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
         m_RogueGuardian->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio);
     }
     if (m_SpellSystem) {
@@ -1399,7 +1400,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
-    if (m_RogueGuardian) {
+    if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
         m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
 
@@ -1415,7 +1416,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
-    if (m_RogueGuardian) {
+    if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
         m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
 
@@ -1431,7 +1432,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
-    if (m_RogueGuardian) {
+    if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
         m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
 
@@ -1520,7 +1521,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         m_Character->Update(deltaTime, camera, recoil, elem, audio, m_ParticleSystem.get());
         m_Character->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera);
     }
-    if (m_RogueGuardian) {
+    if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
         m_RogueGuardian->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
     }
 

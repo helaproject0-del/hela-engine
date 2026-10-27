@@ -431,7 +431,7 @@ namespace Hela {
                     }
 
                     // 4. Also check Boss Melee Hit (Rogue Guardian)
-                    if (!hitLanded && renderer && renderer->GetRogueGuardian() && combat) {
+                    if (!hitLanded && renderer && renderer->GetRogueGuardian() && renderer->GetRogueGuardian()->IsEnabled() && combat) {
                         RogueGuardian* guardian = renderer->GetRogueGuardian();
                         if (guardian->GetState() != GuardianAIState::Dormant && guardian->GetState() != GuardianAIState::Dead) {
                             Vec3 toBoss = guardian->GetPosition() - playerOrigin;
@@ -653,8 +653,8 @@ namespace Hela {
             std::string windowTitle = isRecordDemo ?
                 "HELA Cinematic Sequencer // Exporting PolyHaven Tech Demo to MP4..." :
                 (isDemoMode ? "HELA Cinematic Sequencer // Poly Haven Next-Gen Tech Demo" :
-                (isGameMode ? "HELA: Arcane Colosseum // Directed by Risindu" :
-                              "HELA Studio v1.0 // Unreal-Style 3D Engine Editor - Directed by Risindu"));
+                (isGameMode ? "HELA: Arcane Colosseum // Directed by RISINDU SANUTHAKA" :
+                              "HELA Studio v1.0 // Unreal-Style 3D Engine Editor - Directed by RISINDU SANUTHAKA"));
 
             m_Window = std::make_unique<Window>(1280, 720, windowTitle);
             if (!m_Window->Initialize()) {
@@ -725,7 +725,7 @@ namespace Hela {
                 g_CursorCaptured = true;
                 glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                 g_FirstMouse = true;
-                Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active! Enjoy the battle, Director Risindu!");
+                Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active! Enjoy the battle, RISINDU SANUTHAKA!");
             } else {
                 // Launch directly into Pro Unreal Engine 5 Style Editor Workspace!
                 m_Editor->SetVisible(true);
@@ -766,7 +766,7 @@ namespace Hela {
                         auto events = m_Scene->PollPendingEvents();
                         for (const auto& evt : events) {
                             if (evt.Action == TriggerAction::AwakenBoss) {
-                                if (m_Renderer && m_Renderer->GetRogueGuardian()) {
+                                if (m_Renderer && m_Renderer->GetRogueGuardian() && m_Renderer->GetRogueGuardian()->IsEnabled()) {
                                     m_Renderer->GetRogueGuardian()->Awaken();
                                 }
                                 g_Camera.AddTrauma(0.45f);
@@ -802,7 +802,7 @@ namespace Hela {
                     if (m_Renderer && m_Renderer->GetCombatSystem()) {
                         m_Renderer->GetCombatSystem()->Update(dt, m_Scene.get(), &g_Camera);
                     }
-                    if (m_Renderer && m_Renderer->GetRogueGuardian() && m_Scene && m_Scene->IsPlaying()) {
+                    if (m_Renderer && m_Renderer->GetRogueGuardian() && m_Renderer->GetRogueGuardian()->IsEnabled() && m_Scene && m_Scene->IsPlaying()) {
                         m_Renderer->GetRogueGuardian()->Update(dt, g_Camera, m_Renderer->GetCombatSystem(), m_Renderer->GetParticleSystem(), m_Audio.get());
                     }
                 }
@@ -862,7 +862,7 @@ namespace Hela {
                     std::string modeStr = (m_Scene && m_Scene->IsPlaying()) ? "[PLAY IN EDITOR]" : (m_Scene && m_Scene->GetState() == SceneState::Pause ? "[PAUSED]" : "[EDIT MODE]");
                     std::string viewStr = g_Camera.IsThirdPerson() ? "[3RD PERSON TPS]" : (g_Camera.IsFlyMode() ? "[FLY SPECTATOR]" : "[1ST PERSON FPS]");
                     std::string cursorStr = g_CursorCaptured ? "[MOUSE: GAMEPLAY]" : "[MOUSE: EDITOR UI]";
-                    std::string title = "HELA Studio v1.0 // " + modeStr + " // " + viewStr + " // " + cursorStr + " // Directed by Risindu";
+                    std::string title = "HELA Studio v1.0 // " + modeStr + " // " + viewStr + " // " + cursorStr + " // Directed by RISINDU SANUTHAKA";
                     m_Window->SetTitle(title);
                 }
 
@@ -925,7 +925,7 @@ int main(int argc, char* argv[]) {
         std::cout << "       >>> STANDALONE GAME MODE ACTIVE: ACTION RPG ARENA <<<\n";
     }
     std::cout << "       Player Physics, Gravity & Collision Active\n";
-    std::cout << "       Directed by Risindu\n";
+    std::cout << "       Directed by RISINDU SANUTHAKA\n";
     std::cout << "================================================================================\n\n";
 
     Hela::Engine engine;

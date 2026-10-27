@@ -877,37 +877,9 @@ void Scene::CreateActionRPGTemplate() {
         urn.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 0, true, 40.0f));
     }
 
-    // 8. Rogue Guardian Spartan Boss Spawn Marker
+    // 9. Interactive 3D Gameplay Trigger Volumes (Greatsword Pickup, Sacred Healing Fountain)
     {
-        Entity boss = CreateEntity("Spartan Boss: Rogue Guardian");
-        boss.GetTransform().Position = {0.0f, -0.3f, -5.5f};
-        boss.GetTransform().Rotation = {0.0f, 180.0f, 0.0f};
-        boss.GetTransform().Scale = {1.25f, 1.25f, 1.25f};
-        boss.AddMesh(MeshComponent("assets/models/mannequin.obj", PBRMaterialType::PillarMarble));
-
-        Entity bossBlade = CreateEntity("Guardian Spartan Greatblade");
-        bossBlade.GetTransform().Position = {0.6f, 0.5f, -5.5f};
-        bossBlade.GetTransform().Rotation = {45.0f, 180.0f, 0.0f};
-        bossBlade.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
-        auto m = MeshComponent("assets/models/arcane_blade.obj", PBRMaterialType::RelicCyberGold);
-        m.Emissive = 2.0f;
-        bossBlade.AddMesh(m);
-    }
-
-    // 9. Interactive 3D Gameplay Trigger Volumes (Boss Awakening, Greatsword Pickup, Sacred Healing Fountain)
-    {
-        // 9a. Arena Entrance Trigger (Awakens Spartan Boss & Locks Gates)
-        Entity bossTrigger = CreateEntity("Trigger: Spartan Boss Awakening");
-        bossTrigger.GetTransform().Position = {0.0f, 0.5f, -2.0f};
-        bossTrigger.AddTriggerVolume(TriggerVolumeComponent(
-            TriggerAction::AwakenBoss,
-            Vec3(0.0f, 0.5f, -2.0f),
-            Vec3(9.0f, 3.0f, 2.8f),
-            true,
-            "ALERT // ROGUE GUARDIAN DETECTED! PREPARE FOR BATTLE!"
-        ));
-
-        // 9b. Central Altar Excalibur Empowerment Trigger
+        // 9a. Central Altar Excalibur Empowerment Trigger
         Entity swordTrigger = CreateEntity("Trigger: Excalibur Sanctum Altar");
         swordTrigger.GetTransform().Position = {0.0f, 0.5f, 0.0f};
         swordTrigger.AddTriggerVolume(TriggerVolumeComponent(

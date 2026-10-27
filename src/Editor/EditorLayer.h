@@ -107,12 +107,14 @@ private:
 
     // Scene Level Serialization & Management
     bool m_ShowSceneDialog = false;
+    bool m_ShowAboutDialog = false;
     char m_SceneSaveNameBuf[64] = "my_custom_level.hela";
     std::string m_StatusMessage = "";
     float m_StatusMessageTimer = 0.0f;
 
     // Engine Branding & Logo
     std::shared_ptr<Texture2D> m_LogoTexture;
+    std::shared_ptr<Texture2D> m_DevPhoto;
 
     // Cinematic Splash Screen & Startup Branding
     bool m_ShowSplashScreen = true;
@@ -156,6 +158,7 @@ private:
     void DrawSceneDialog(Scene* scene);
     void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
     void DrawSplashScreen(float deltaTime);
+    void DrawAboutDialog();
     void DrawProjectManager(Scene* scene, Renderer3D* renderer = nullptr);
 
 public:

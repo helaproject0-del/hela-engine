@@ -15,6 +15,7 @@ RogueGuardian::RogueGuardian() {
 }
 
 void RogueGuardian::Awaken() {
+    if (!m_Enabled) return;
     if (m_State == GuardianAIState::Dormant) {
         m_State = GuardianAIState::Alert;
         m_StateTimer = 0.0f;
@@ -71,7 +72,7 @@ const char* RogueGuardian::GetStateName() const noexcept {
 void RogueGuardian::TakeDamage(float damage, bool isCrit, SpellElement element,
                               const Vec3& hitPoint, const Vec3& hitDir,
                               CombatSystem* combat, ParticleSystem* particles, AudioEngine* audio, Camera3D* camera) {
-    if (m_State == GuardianAIState::Dead || m_State == GuardianAIState::Dying) return;
+    if (!m_Enabled || m_State == GuardianAIState::Dead || m_State == GuardianAIState::Dying) return;
 
     m_Health = std::max(0.0f, m_Health - damage);
     m_HitFlashTimer = 0.22f;
@@ -412,7 +413,7 @@ void RogueGuardian::Update(float deltaTime, Camera3D& camera, CombatSystem* comb
 }
 
 bool RogueGuardian::CheckHit(const Vec3& segStart, const Vec3& segEnd, Vec3& outHitPoint, Vec3& outHitNormal, float& outDist) const {
-    if (m_State == GuardianAIState::Dead) return false;
+    if (!m_Enabled || m_State == GuardianAIState::Dead) return false;
 
     // Test Cylinder Hitbox around Guardian
     float cylRadius = 0.85f * m_Scale;

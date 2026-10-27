@@ -68,7 +68,7 @@ private:
     // Procedural weapon slam animation tilt
     float m_BladePitch = 0.0f;
     float m_BladeYOffset = 0.0f;
-    bool m_Enabled = true;
+    bool m_Enabled = false; // Disabled by default - Peaceful exploration with zero enemies!
 
 public:
     RogueGuardian();
