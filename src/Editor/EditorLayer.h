@@ -9,6 +9,7 @@
 #include "Gizmo.h"
 #include "../Asset/PolyHavenBridge.h"
 #include "../AI/GeminiBlueprintSystem.h"
+#include "../Renderer/CinematicSequencer.h"
 
 struct GLFWwindow;
 
@@ -93,6 +94,7 @@ private:
     // Poly Haven Asset Hub & Gemini AI Blueprint System
     std::unique_ptr<PolyHavenBridge> m_PolyHaven;
     std::unique_ptr<GeminiBlueprintSystem> m_GeminiAI;
+    std::unique_ptr<CinematicSequencer> m_CinematicSequencer;
     char m_GeminiPromptBuffer[512] = "Create an ancient Greek boss arena with pillars, altar, and fire torches";
     char m_GeminiKeyBuffer[128] = "";
     bool m_ShowGeminiBlueprintModal = false;
@@ -273,6 +275,7 @@ public:
     [[nodiscard]] uint32_t GetSelectedEntityID() const noexcept { return m_SelectedEntityID; }
     [[nodiscard]] PolyHavenBridge* GetPolyHaven() noexcept { return m_PolyHaven.get(); }
     [[nodiscard]] GeminiBlueprintSystem* GetGeminiAI() noexcept { return m_GeminiAI.get(); }
+    [[nodiscard]] CinematicSequencer* GetCinematicSequencer() noexcept { return m_CinematicSequencer.get(); }
     void SetSelectedEntityID(uint32_t id) noexcept { m_SelectedEntityID = id; }
 
     void DuplicateEntity(Scene* scene);

@@ -230,6 +230,10 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         AddLog("INFO", "Gemini Blueprint AI loaded (Local Compiler Ready).", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
     }
 
+    // Initialize Cinematic Sequencer & Tech Demo Pipeline
+    m_CinematicSequencer = std::make_unique<CinematicSequencer>();
+    AddLog("OK", "Cinematic Sequencer & Video Pipeline active (F6 for Tech Demo).", ImVec4(0.95f, 0.75f, 0.25f, 1.0f));
+
     std::cout << "[HELA OK] One UI 7.0 Clean Dark Theme Engine Editor Initialized!" << std::endl;
     return true;
 }
@@ -528,6 +532,15 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     m_SelectedEntityID = 6;
                     ShowStatusMessage("Opened Monolith Sanctuary Level!");
                     AddLog("INFO", "Loaded Level: Monolith Sanctuary", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
+                }
+            }
+            if (ImGui::MenuItem("Open Level: Poly Haven Photogrammetry Tech Demo", "F6")) {
+                if (scene) {
+                    scene->CreatePolyHavenTechDemoScene();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
+                    m_SelectedEntityID = 1;
+                    ShowStatusMessage("Opened Poly Haven Photogrammetry Tech Demo Level!");
+                    AddLog("OK", "Loaded Level: Poly Haven Tech Demo (30 CC0 Models, Dynamic Lighting)", ImVec4(0.95f, 0.75f, 0.25f, 1.0f));
                 }
             }
             ImGui::Separator();
@@ -901,6 +914,42 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 if (scene) scene->CreateBlankPlaygroundTemplate();
                 if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
                 ShowStatusMessage("Switched to Clean Blank Playground (Zero Enemies)!");
+            }
+            ImGui::PopStyleColor(3);
+            ImGui::SameLine();
+
+            // Next-Gen Poly Haven Cinematic Tech Demo Button (Gold/Amber)
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.60f, 0.12f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 0.72f, 0.18f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.08f, 0.10f, 1.0f));
+            if (ImGui::SmallButton(" [🎬 TECH DEMO (F6)] ")) {
+                if (m_CinematicSequencer && scene) {
+                    m_CinematicSequencer->ToggleDemo(camera, renderer, *scene);
+                    ShowStatusMessage(m_CinematicSequencer->IsActive() ? "Cinematic Tech Demo Started [F6]!" : "Exited Tech Demo");
+                }
+            }
+            ImGui::PopStyleColor(3);
+            ImGui::SameLine();
+
+            // Live MP4 Video Capture Recorder Button (Crimson)
+            bool isRec = m_CinematicSequencer && m_CinematicSequencer->IsRecording();
+            ImGui::PushStyleColor(ImGuiCol_Button, isRec ? ImVec4(0.9f, 0.15f, 0.15f, 1.0f) : ImVec4(0.55f, 0.14f, 0.18f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.80f, 0.20f, 0.25f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+            if (ImGui::SmallButton(isRec ? " [● RECORDING...] " : " [● REC MP4] ")) {
+                if (m_CinematicSequencer && scene) {
+                    if (isRec) {
+                        m_CinematicSequencer->StopRecording();
+                        ShowStatusMessage("Video saved: " + m_CinematicSequencer->GetRecordOutputPath());
+                    } else {
+                        if (!m_CinematicSequencer->IsActive()) {
+                            m_CinematicSequencer->StartDemo(camera, renderer, *scene);
+                        }
+                        ImGuiIO& io = ImGui::GetIO();
+                        m_CinematicSequencer->StartRecording("Hela_PolyHaven_TechDemo.mp4", static_cast<int>(io.DisplaySize.x), static_cast<int>(io.DisplaySize.y), 60);
+                        ShowStatusMessage("Started Recording MP4 Tech Demo Video!");
+                    }
+                }
             }
             ImGui::PopStyleColor(3);
             ImGui::SameLine();
@@ -2955,6 +3004,15 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                             ShowStatusMessage("Loaded Monolith Sanctuary!");
                         }
                     });
+
+                    drawAssetCard("[Cinematic]", "Poly Haven", "Tech Demo Canyon", "[Folder] Load Scene", [&]() {
+                        if (scene) {
+                            scene->CreatePolyHavenTechDemoScene();
+                            m_SelectedEntityID = 1;
+                            AddLog("OK", "Loaded Scene: assets/scenes/polyhaven_tech_demo.hela", ImVec4(0.95f, 0.75f, 0.25f, 1.0f));
+                            ShowStatusMessage("Loaded Poly Haven Tech Demo Canyon!");
+                        }
+                    });
                 } else if (isPrimitives) {
                     drawAssetCard("[Actor]", "Cube Mesh", "PBR Textured Cube", "+ Instantiate", [&]() {
                         if (scene) {
@@ -4686,6 +4744,35 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
 }
 
 void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio, Scene* scene) {
+    ImGuiIO& io = ImGui::GetIO();
+
+    // Check F6 shortcut to toggle Cinematic Tech Demo
+    if (m_CinematicSequencer && scene) {
+        if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
+            m_CinematicSequencer->ToggleDemo(camera, renderer, *scene);
+            ShowStatusMessage(m_CinematicSequencer->IsActive() ? "Cinematic Tech Demo Started [F6]! Press Space or ESC to exit." : "Exited Cinematic Tech Demo.");
+        }
+
+        // If Cinematic Sequencer is currently running
+        if (m_CinematicSequencer->IsActive()) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+                m_CinematicSequencer->StopDemo(camera);
+                ShowStatusMessage("Exited Cinematic Tech Demo.");
+            } else if (ImGui::IsKeyPressed(ImGuiKey_N, false) || ImGui::IsKeyPressed(ImGuiKey_RightArrow, false)) {
+                m_CinematicSequencer->NextShot();
+            } else if (ImGui::IsKeyPressed(ImGuiKey_P, false)) {
+                m_CinematicSequencer->TogglePause();
+            } else if (ImGui::IsKeyPressed(ImGuiKey_R, false)) {
+                m_CinematicSequencer->RestartDemo();
+            }
+
+            m_CinematicSequencer->Update(deltaTime, camera, renderer, *scene);
+            m_CinematicSequencer->RenderCinematicHUD(static_cast<int>(io.DisplaySize.x), static_cast<int>(io.DisplaySize.y));
+            m_CinematicSequencer->CaptureFrame(static_cast<int>(io.DisplaySize.x), static_cast<int>(io.DisplaySize.y));
+            return; // In full-screen cinematic mode, hide standard editor docking/panels!
+        }
+    }
+
     DrawHUD(renderer, camera, scene);
 
     // Update Active Gemini AI Dynamic Blueprint Systems (Physics, Oscillators & Proximity Sensors)
@@ -4785,7 +4872,6 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     if (!m_Visible) return;
 
-    ImGuiIO& io = ImGui::GetIO();
     UpdateViewportBounds(io.DisplaySize.x, io.DisplaySize.y);
     float viewportX = m_ViewportX;
     float viewportY = m_ViewportY;

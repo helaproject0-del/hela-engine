@@ -89,6 +89,7 @@ public:
     void CreateBlankPlaygroundTemplate();
     void CreateArchVizShowcaseTemplate();
     void CreateFirstPersonDungeonTemplate();
+    void CreatePolyHavenTechDemoScene();
 
     // Enemy Management
     void RemoveBossEnemy();

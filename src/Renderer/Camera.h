@@ -350,6 +350,11 @@ public:
         m_HeadBobOffset = 0.0f;
     }
 
+    void SetThirdPerson(bool tp) noexcept {
+        m_ThirdPerson = tp;
+        m_HeadBobOffset = 0.0f;
+    }
+
     void ToggleFlyMode() {
         SetFlyMode(!m_FlyMode);
     }

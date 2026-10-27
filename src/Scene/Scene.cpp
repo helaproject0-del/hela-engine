@@ -1164,4 +1164,339 @@ void Scene::CreateFirstPersonDungeonTemplate() {
     std::cout << "[HELA TEMPLATE] First-Person Dungeon & Horror Template generated with dynamic flickering torches & labyrinth ruins!" << std::endl;
 }
 
+void Scene::CreatePolyHavenTechDemoScene() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/polyhaven_tech_demo.hela";
+
+    // =========================================================================
+    // 1. Natural Ground Base & Horizon Terrain
+    // =========================================================================
+    {
+        Entity ground = CreateEntity("Sanctuary Cobblestone Ground Platform");
+        ground.GetTransform().Position = {0.0f, -0.4f, 0.0f};
+        ground.GetTransform().Scale = {64.0f, 0.4f, 64.0f};
+        ground.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 4.0f));
+    }
+
+    // =========================================================================
+    // 2. Towering Coastal Cliffs (Photogrammetry Enclosed Canyon)
+    // =========================================================================
+    {
+        Entity cliffW = CreateEntity("Coastal Cliff Ridge (West Wall)");
+        cliffW.GetTransform().Position = {-18.0f, -0.2f, 0.0f};
+        cliffW.GetTransform().Rotation = {0.0f, 35.0f, 0.0f};
+        cliffW.GetTransform().Scale = {1.2f, 1.4f, 1.2f};
+        cliffW.AddMesh(MeshComponent("assets/models/polyhaven/coastal_cliff_02/coastal_cliff_02_1k.gltf", PBRMaterialType::PillarMarble));
+
+        Entity cliffE = CreateEntity("Coastal Cliff Ridge (East Wall)");
+        cliffE.GetTransform().Position = {18.0f, -0.2f, -2.0f};
+        cliffE.GetTransform().Rotation = {0.0f, -40.0f, 0.0f};
+        cliffE.GetTransform().Scale = {1.3f, 1.5f, 1.3f};
+        cliffE.AddMesh(MeshComponent("assets/models/polyhaven/coastal_cliff_02/coastal_cliff_02_1k.gltf", PBRMaterialType::PillarMarble));
+
+        Entity cliffN = CreateEntity("Coastal Cliff Monolith (North Canyon)");
+        cliffN.GetTransform().Position = {0.0f, -0.2f, -24.0f};
+        cliffN.GetTransform().Rotation = {0.0f, 10.0f, 0.0f};
+        cliffN.GetTransform().Scale = {1.5f, 1.6f, 1.4f};
+        cliffN.AddMesh(MeshComponent("assets/models/polyhaven/coastal_cliff_02/coastal_cliff_02_1k.gltf", PBRMaterialType::PillarMarble));
+
+        Entity cliffS = CreateEntity("Coastal Cliff Entrance (South Ridge)");
+        cliffS.GetTransform().Position = {14.0f, -0.2f, 18.0f};
+        cliffS.GetTransform().Rotation = {0.0f, -120.0f, 0.0f};
+        cliffS.GetTransform().Scale = {1.1f, 1.2f, 1.1f};
+        cliffS.AddMesh(MeshComponent("assets/models/polyhaven/coastal_cliff_02/coastal_cliff_02_1k.gltf", PBRMaterialType::PillarMarble));
+    }
+
+    // =========================================================================
+    // 3. Natural Weathered Boulders
+    // =========================================================================
+    {
+        Entity b1 = CreateEntity("Weathered Granite Boulder 1 (West Outpost)");
+        b1.GetTransform().Position = {-7.0f, -0.1f, 5.0f};
+        b1.GetTransform().Rotation = {10.0f, 45.0f, 0.0f};
+        b1.GetTransform().Scale = {2.2f, 2.0f, 2.2f};
+        b1.AddMesh(MeshComponent("assets/models/polyhaven/boulder_01/boulder_01_1k.gltf", PBRMaterialType::PillarMarble));
+
+        Entity b2 = CreateEntity("Weathered Granite Boulder 2 (East Vista)");
+        b2.GetTransform().Position = {8.5f, -0.1f, 4.0f};
+        b2.GetTransform().Rotation = {-5.0f, 120.0f, 10.0f};
+        b2.GetTransform().Scale = {2.5f, 2.2f, 2.5f};
+        b2.AddMesh(MeshComponent("assets/models/polyhaven/boulder_01/boulder_01_1k.gltf", PBRMaterialType::PillarMarble));
+
+        Entity b3 = CreateEntity("Weathered Granite Boulder 3 (North Path)");
+        b3.GetTransform().Position = {-4.0f, -0.1f, -10.0f};
+        b3.GetTransform().Rotation = {0.0f, 75.0f, 0.0f};
+        b3.GetTransform().Scale = {1.8f, 1.5f, 1.8f};
+        b3.AddMesh(MeshComponent("assets/models/polyhaven/boulder_01/boulder_01_1k.gltf", PBRMaterialType::PillarMarble));
+
+        Entity b4 = CreateEntity("Weathered Granite Boulder 4 (Deep Canyon)");
+        b4.GetTransform().Position = {6.0f, -0.1f, -13.0f};
+        b4.GetTransform().Rotation = {12.0f, 200.0f, -8.0f};
+        b4.GetTransform().Scale = {2.8f, 2.4f, 2.6f};
+        b4.AddMesh(MeshComponent("assets/models/polyhaven/boulder_01/boulder_01_1k.gltf", PBRMaterialType::PillarMarble));
+    }
+
+    // =========================================================================
+    // 4. Lush Flora, Trees & Organic Ground Debris
+    // =========================================================================
+    {
+        Entity tree1 = CreateEntity("Small Green Foliage Tree 1 (West Outpost)");
+        tree1.GetTransform().Position = {-10.5f, 0.0f, -3.0f};
+        tree1.GetTransform().Rotation = {0.0f, 60.0f, 0.0f};
+        tree1.GetTransform().Scale = {1.3f, 1.3f, 1.3f};
+        tree1.AddMesh(MeshComponent("assets/models/polyhaven/tree_small_02/tree_small_02_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity tree2 = CreateEntity("Small Green Foliage Tree 2 (East Grove)");
+        tree2.GetTransform().Position = {11.0f, 0.0f, -5.0f};
+        tree2.GetTransform().Rotation = {0.0f, 175.0f, 0.0f};
+        tree2.GetTransform().Scale = {1.4f, 1.4f, 1.4f};
+        tree2.AddMesh(MeshComponent("assets/models/polyhaven/tree_small_02/tree_small_02_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity tree3 = CreateEntity("Small Green Foliage Tree 3 (South Entrance)");
+        tree3.GetTransform().Position = {-5.5f, 0.0f, 12.0f};
+        tree3.GetTransform().Rotation = {0.0f, 290.0f, 0.0f};
+        tree3.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        tree3.AddMesh(MeshComponent("assets/models/polyhaven/tree_small_02/tree_small_02_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity stump1 = CreateEntity("Mossy Forest Tree Stump 1");
+        stump1.GetTransform().Position = {-5.0f, 0.0f, 2.2f};
+        stump1.GetTransform().Rotation = {0.0f, 40.0f, 0.0f};
+        stump1.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        stump1.AddMesh(MeshComponent("assets/models/polyhaven/tree_stump_02/tree_stump_02_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity stump2 = CreateEntity("Mossy Forest Tree Stump 2");
+        stump2.GetTransform().Position = {6.2f, 0.0f, 7.0f};
+        stump2.GetTransform().Rotation = {0.0f, 135.0f, 0.0f};
+        stump2.GetTransform().Scale = {1.3f, 1.3f, 1.3f};
+        stump2.AddMesh(MeshComponent("assets/models/polyhaven/tree_stump_02/tree_stump_02_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity plant1 = CreateEntity("Calathea Orbifolia Botanical Plant 1");
+        plant1.GetTransform().Position = {-5.8f, 0.0f, 2.8f};
+        plant1.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        plant1.AddMesh(MeshComponent("assets/models/polyhaven/calathea_orbifolia_01/calathea_orbifolia_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity plant2 = CreateEntity("Calathea Orbifolia Botanical Plant 2");
+        plant2.GetTransform().Position = {6.8f, 0.0f, 6.2f};
+        plant2.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        plant2.AddMesh(MeshComponent("assets/models/polyhaven/calathea_orbifolia_01/calathea_orbifolia_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity anth1 = CreateEntity("Anthurium Flowering Botanical Plant 1");
+        anth1.GetTransform().Position = {-2.8f, 0.0f, 4.0f};
+        anth1.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        anth1.AddMesh(MeshComponent("assets/models/polyhaven/anthurium_botany_01/anthurium_botany_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity anth2 = CreateEntity("Anthurium Flowering Botanical Plant 2");
+        anth2.GetTransform().Position = {3.8f, 0.0f, 3.2f};
+        anth2.GetTransform().Scale = {0.95f, 0.95f, 0.95f};
+        anth2.AddMesh(MeshComponent("assets/models/polyhaven/anthurium_botany_01/anthurium_botany_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity succ = CreateEntity("Cheiridopsis Succulent Garden Cluster");
+        succ.GetTransform().Position = {-4.6f, 0.0f, 3.2f};
+        succ.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        succ.AddMesh(MeshComponent("assets/models/polyhaven/cheiridopsis_succulent/cheiridopsis_succulent_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity debris = CreateEntity("Forest Bark Debris Ground Scatter");
+        debris.GetTransform().Position = {-4.0f, 0.0f, 1.0f};
+        debris.GetTransform().Scale = {1.4f, 1.0f, 1.4f};
+        debris.AddMesh(MeshComponent("assets/models/polyhaven/bark_debris_01/bark_debris_01_1k.gltf", PBRMaterialType::TeakWood));
+    }
+
+    // =========================================================================
+    // 5. Expedition Vehicle & Outpost Equipment
+    // =========================================================================
+    {
+        Entity car = CreateEntity("Tarp Covered Expedition Transport");
+        car.GetTransform().Position = {-9.0f, 0.0f, 8.5f};
+        car.GetTransform().Rotation = {0.0f, 38.0f, 0.0f};
+        car.GetTransform().Scale = {1.15f, 1.15f, 1.15f};
+        car.AddMesh(MeshComponent("assets/models/polyhaven/covered_car/covered_car_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity barrier1 = CreateEntity("Heavy Concrete Road Barrier 1");
+        barrier1.GetTransform().Position = {-12.0f, 0.0f, 6.5f};
+        barrier1.GetTransform().Rotation = {0.0f, 18.0f, 0.0f};
+        barrier1.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        barrier1.AddMesh(MeshComponent("assets/models/polyhaven/concrete_road_barrier/concrete_road_barrier_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity barrier2 = CreateEntity("Heavy Concrete Road Barrier 2");
+        barrier2.GetTransform().Position = {-6.5f, 0.0f, 12.5f};
+        barrier2.GetTransform().Rotation = {0.0f, 52.0f, 0.0f};
+        barrier2.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        barrier2.AddMesh(MeshComponent("assets/models/polyhaven/concrete_road_barrier/concrete_road_barrier_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity ladder = CreateEntity("Rustic Wooden Ladder (Leaning)");
+        ladder.GetTransform().Position = {-6.8f, 0.0f, 4.5f};
+        ladder.GetTransform().Rotation = {16.0f, 55.0f, 0.0f};
+        ladder.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        ladder.AddMesh(MeshComponent("assets/models/polyhaven/wooden_ladder/wooden_ladder_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity trash = CreateEntity("Weathered Metal Trash Can");
+        trash.GetTransform().Position = {-5.2f, 0.0f, 7.5f};
+        trash.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        trash.AddMesh(MeshComponent("assets/models/polyhaven/metal_trash_can/metal_trash_can_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity spray = CreateEntity("Aerosol Spray Paint Bottles");
+        spray.GetTransform().Position = {-4.6f, 0.0f, 7.2f};
+        spray.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        spray.AddMesh(MeshComponent("assets/models/polyhaven/spray_paint_bottles_02/spray_paint_bottles_02_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity drill = CreateEntity("Heavy Duty Cordless Drill");
+        drill.GetTransform().Position = {-2.6f, 0.0f, 1.2f};
+        drill.GetTransform().Rotation = {0.0f, 85.0f, 0.0f};
+        drill.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        drill.AddMesh(MeshComponent("assets/models/polyhaven/Drill_01/Drill_01_1k.gltf", PBRMaterialType::FloorCobblestone));
+    }
+
+    // =========================================================================
+    // 6. Barrels, Crates & Supply Cache
+    // =========================================================================
+    {
+        Entity b1 = CreateEntity("Weathered Wood & Iron Barrel 1");
+        b1.GetTransform().Position = {-2.2f, 0.0f, 2.0f};
+        b1.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        b1.AddMesh(MeshComponent("assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity b2 = CreateEntity("Weathered Wood & Iron Barrel 2");
+        b2.GetTransform().Position = {-2.9f, 0.0f, 2.4f};
+        b2.GetTransform().Rotation = {0.0f, 50.0f, 0.0f};
+        b2.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        b2.AddMesh(MeshComponent("assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity b3 = CreateEntity("Weathered Wood & Iron Barrel 3 (Stacked)");
+        b3.GetTransform().Position = {-2.5f, 0.92f, 2.2f};
+        b3.GetTransform().Rotation = {90.0f, 25.0f, 0.0f};
+        b3.GetTransform().Scale = {0.95f, 0.95f, 0.95f};
+        b3.AddMesh(MeshComponent("assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity b4 = CreateEntity("Weathered Wood & Iron Barrel 4 (East Path)");
+        b4.GetTransform().Position = {3.2f, 0.0f, 1.8f};
+        b4.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        b4.AddMesh(MeshComponent("assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity ammo1 = CreateEntity("Military Metal Ammo Crate 1");
+        ammo1.GetTransform().Position = {-1.8f, 0.0f, 0.8f};
+        ammo1.GetTransform().Rotation = {0.0f, 12.0f, 0.0f};
+        ammo1.GetTransform().Scale = {2.2f, 2.2f, 2.2f};
+        ammo1.AddMesh(MeshComponent("assets/models/polyhaven/ammo_box/ammo_box_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity ammo2 = CreateEntity("Military Metal Ammo Crate 2 (Stacked)");
+        ammo2.GetTransform().Position = {-1.6f, 0.45f, 0.7f};
+        ammo2.GetTransform().Rotation = {0.0f, -28.0f, 0.0f};
+        ammo2.GetTransform().Scale = {2.0f, 2.0f, 2.0f};
+        ammo2.AddMesh(MeshComponent("assets/models/polyhaven/ammo_box/ammo_box_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity megaphone = CreateEntity("Handheld Emergency Megaphone");
+        megaphone.GetTransform().Position = {-1.5f, 0.90f, 0.8f};
+        megaphone.GetTransform().Rotation = {-10.0f, 45.0f, 0.0f};
+        megaphone.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        megaphone.AddMesh(MeshComponent("assets/models/polyhaven/Megaphone_01/Megaphone_01_1k.gltf", PBRMaterialType::FloorCobblestone));
+    }
+
+    // =========================================================================
+    // 7. Explorer's Artifact Showcase & Micro-Detail Props
+    // =========================================================================
+    {
+        Entity cabinet = CreateEntity("Antique Chinese Rosewood Cabinet");
+        cabinet.GetTransform().Position = {0.0f, 0.0f, -2.5f};
+        cabinet.GetTransform().Scale = {1.15f, 1.15f, 1.15f};
+        cabinet.AddMesh(MeshComponent("assets/models/polyhaven/chinese_cabinet/chinese_cabinet_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity bed = CreateEntity("Ornate Gothic Carved Bedstead");
+        bed.GetTransform().Position = {7.2f, 0.0f, -3.5f};
+        bed.GetTransform().Rotation = {0.0f, -75.0f, 0.0f};
+        bed.GetTransform().Scale = {1.05f, 1.05f, 1.05f};
+        bed.AddMesh(MeshComponent("assets/models/polyhaven/GothicBed_01/GothicBed_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity shutter = CreateEntity("Rollershutter Window 03 (Ruins Wall)");
+        shutter.GetTransform().Position = {0.0f, 3.2f, -5.0f};
+        shutter.GetTransform().Scale = {1.4f, 1.4f, 1.4f};
+        shutter.AddMesh(MeshComponent("assets/models/polyhaven/rollershutter_window_03/rollershutter_window_03_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity chem = CreateEntity("Alchemical Glass Chemistry Set");
+        chem.GetTransform().Position = {0.55f, 1.15f, -2.4f};
+        chem.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        chem.AddMesh(MeshComponent("assets/models/polyhaven/chemistry_set/chemistry_set_1k.gltf", PBRMaterialType::PillarMarble));
+
+        Entity camera = CreateEntity("Vintage 35mm Film Camera");
+        camera.GetTransform().Position = {-0.65f, 1.15f, -2.3f};
+        camera.GetTransform().Rotation = {0.0f, 30.0f, 0.0f};
+        camera.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        camera.AddMesh(MeshComponent("assets/models/polyhaven/Camera_01/Camera_01_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity register_ = CreateEntity("Antique Ornate Brass Cash Register");
+        register_.GetTransform().Position = {-2.0f, 0.0f, -2.2f};
+        register_.GetTransform().Rotation = {0.0f, 20.0f, 0.0f};
+        register_.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        register_.AddMesh(MeshComponent("assets/models/polyhaven/CashRegister_01/CashRegister_01_1k.gltf", PBRMaterialType::RelicCyberGold));
+
+        Entity cheese = CreateEntity("Vintage Wooden Cheese Box");
+        cheese.GetTransform().Position = {1.4f, 0.0f, -1.8f};
+        cheese.GetTransform().Rotation = {0.0f, -15.0f, 0.0f};
+        cheese.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        cheese.AddMesh(MeshComponent("assets/models/polyhaven/CheeseBox_01/CheeseBox_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity circuit = CreateEntity("Silicon Integrated Circuit Board");
+        circuit.GetTransform().Position = {-0.2f, 1.15f, -2.1f};
+        circuit.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        circuit.AddMesh(MeshComponent("assets/models/polyhaven/circuit_board/circuit_board_1k.gltf", PBRMaterialType::FloorCobblestone));
+
+        Entity ukulele = CreateEntity("Acoustic Wooden Ukulele Instrument");
+        ukulele.GetTransform().Position = {0.0f, 1.15f, -2.4f};
+        ukulele.GetTransform().Rotation = {15.0f, 12.0f, -32.0f};
+        ukulele.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        ukulele.AddMesh(MeshComponent("assets/models/polyhaven/Ukulele_01/Ukulele_01_1k.gltf", PBRMaterialType::TeakWood));
+
+        Entity chess = CreateEntity("Handcrafted Wooden Chess Set");
+        chess.GetTransform().Position = {3.8f, 0.0f, -2.2f};
+        chess.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+        chess.AddMesh(MeshComponent("assets/models/polyhaven/chess_set/chess_set_1k.gltf", PBRMaterialType::TeakWood));
+    }
+
+    // =========================================================================
+    // 8. Dynamic Real-Time Point Lights & Illuminated Lanterns
+    // =========================================================================
+    {
+        // Lantern 1 (atop barrel cache) with flickering warm flame
+        Entity lantern1 = CreateEntity("Iron Hurricane Lantern 1 (Supply Cache)");
+        lantern1.GetTransform().Position = {-2.2f, 0.95f, 2.0f};
+        lantern1.GetTransform().Scale = {2.2f, 2.2f, 2.2f};
+        lantern1.AddMesh(MeshComponent("assets/models/polyhaven/Lantern_01/Lantern_01_1k.gltf", PBRMaterialType::RelicCyberGold));
+        lantern1.AddPointLight(PointLightComponent({1.0f, 0.65f, 0.20f}, 3.5f, 12.0f, true, 8.5f));
+
+        // Lantern 2 (on explorer's cabinet)
+        Entity lantern2 = CreateEntity("Iron Hurricane Lantern 2 (Rosewood Cabinet)");
+        lantern2.GetTransform().Position = {0.95f, 1.15f, -2.3f};
+        lantern2.GetTransform().Scale = {2.2f, 2.2f, 2.2f};
+        lantern2.AddMesh(MeshComponent("assets/models/polyhaven/Lantern_01/Lantern_01_1k.gltf", PBRMaterialType::RelicCyberGold));
+        lantern2.AddPointLight(PointLightComponent({1.0f, 0.70f, 0.25f}, 3.0f, 11.0f, true, 9.2f));
+
+        // Lantern 3 (near east path)
+        Entity lantern3 = CreateEntity("Iron Hurricane Lantern 3 (Stone Path)");
+        lantern3.GetTransform().Position = {5.2f, 0.8f, 2.5f};
+        lantern3.GetTransform().Scale = {2.2f, 2.2f, 2.2f};
+        lantern3.AddMesh(MeshComponent("assets/models/polyhaven/Lantern_01/Lantern_01_1k.gltf", PBRMaterialType::RelicCyberGold));
+        lantern3.AddPointLight(PointLightComponent({1.0f, 0.58f, 0.16f}, 3.2f, 12.0f, true, 7.8f));
+
+        // Suspended Ornate Chandelier
+        Entity chande = CreateEntity("Suspended Wrought Iron Chandelier 03");
+        chande.GetTransform().Position = {0.0f, 4.8f, -2.5f};
+        chande.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        chande.AddMesh(MeshComponent("assets/models/polyhaven/Chandelier_03/Chandelier_03_1k.gltf", PBRMaterialType::RelicCyberGold));
+        chande.AddPointLight(PointLightComponent({1.0f, 0.85f, 0.55f}, 2.8f, 16.0f, false));
+
+        // Industrial Wall Lamp on barrier
+        Entity indLamp = CreateEntity("Industrial Cast Iron Wall Lamp");
+        indLamp.GetTransform().Position = {-8.5f, 2.6f, 7.8f};
+        indLamp.GetTransform().Scale = {1.8f, 1.8f, 1.8f};
+        indLamp.AddMesh(MeshComponent("assets/models/polyhaven/industrial_wall_lamp/industrial_wall_lamp_1k.gltf", PBRMaterialType::FloorCobblestone));
+        indLamp.AddPointLight(PointLightComponent({1.0f, 0.52f, 0.12f}, 2.5f, 9.0f, false));
+
+        // Cyan Twilight Accent Light in Deep Canyon Vista
+        Entity mysticAccent = CreateEntity("Sanctuary Mystic Cyan Twilight Light");
+        mysticAccent.GetTransform().Position = {0.0f, 0.6f, -14.0f};
+        mysticAccent.AddPointLight(PointLightComponent({0.20f, 0.75f, 1.0f}, 3.5f, 16.0f, false));
+    }
+
+    std::cout << "[HELA TECH DEMO] Poly Haven Photogrammetry Tech Demo Level generated with 30 high-detail CC0 models and dynamic lighting!" << std::endl;
+}
+
 } // namespace Hela

@@ -40,6 +40,7 @@ add_executable(HelaEngine
     src/Renderer/Water.cpp
     src/Renderer/Model.cpp
     src/Renderer/PostProcessing.cpp
+    src/Renderer/CinematicSequencer.cpp
     src/Audio/AudioEngine.cpp
     src/Combat/CombatSystem.cpp
     src/Combat/RogueGuardian.cpp

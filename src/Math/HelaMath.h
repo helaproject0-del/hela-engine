@@ -76,6 +76,14 @@ struct Vec3 {
             a.x * b.y - a.y * b.x
         };
     }
+
+    [[nodiscard]] static constexpr Vec3 Lerp(const Vec3& a, const Vec3& b, float t) noexcept {
+        return {
+            a.x + (b.x - a.x) * t,
+            a.y + (b.y - a.y) * t,
+            a.z + (b.z - a.z) * t
+        };
+    }
 };
 
 // =============================================================================

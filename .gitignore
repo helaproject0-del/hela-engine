@@ -4,3 +4,5 @@ build/
 *.obj
 !assets/**
 imgui.ini
+*.mp4
+shot*.jpg

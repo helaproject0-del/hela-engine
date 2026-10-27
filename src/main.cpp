@@ -640,17 +640,21 @@ namespace Hela {
         std::shared_ptr<Scene> m_Scene;
         LinearArena m_FrameArena;
         bool m_Running = false;
+        bool m_AutoExitOnDemoFinish = false;
 
     public:
         Engine() : m_FrameArena(16 * 1024 * 1024) {} // 16MB Linear Arena
 
-        void Initialize(bool isGameMode = false) {
+        void Initialize(bool isGameMode = false, bool isDemoMode = false, bool isRecordDemo = false) {
+            m_AutoExitOnDemoFinish = isRecordDemo;
             Logger::Log(LogLevel::Info, "Initializing HELA Engine (HELA-X Next-Gen 3D World)...");
             Logger::Log(LogLevel::Success, "Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
 
-            std::string windowTitle = isGameMode ?
-                "HELA: Arcane Colosseum // Directed by Risindu" :
-                "HELA Studio v1.0 // Unreal-Style 3D Engine Editor - Directed by Risindu";
+            std::string windowTitle = isRecordDemo ?
+                "HELA Cinematic Sequencer // Exporting PolyHaven Tech Demo to MP4..." :
+                (isDemoMode ? "HELA Cinematic Sequencer // Poly Haven Next-Gen Tech Demo" :
+                (isGameMode ? "HELA: Arcane Colosseum // Directed by Risindu" :
+                              "HELA Studio v1.0 // Unreal-Style 3D Engine Editor - Directed by Risindu"));
 
             m_Window = std::make_unique<Window>(1280, 720, windowTitle);
             if (!m_Window->Initialize()) {
@@ -683,6 +687,10 @@ namespace Hela {
             actionRpgScene.CreateActionRPGTemplate();
             SceneSerializer::Save("assets/scenes/ActionRPG_Adventure.hela", actionRpgScene);
 
+            Scene polyHavenScene;
+            polyHavenScene.CreatePolyHavenTechDemoScene();
+            SceneSerializer::Save("assets/scenes/polyhaven_tech_demo.hela", polyHavenScene);
+
             m_Renderer->SetScene(m_Scene);
 
             m_Audio = std::make_unique<AudioEngine>();
@@ -696,7 +704,18 @@ namespace Hela {
                 return;
             }
 
-            if (isGameMode) {
+            if (isDemoMode) {
+                // Direct Launch into Next-Gen Cinematic Tech Demo
+                m_Editor->SetVisible(true);
+                m_Scene->CreatePolyHavenTechDemoScene();
+                if (m_Editor->GetCinematicSequencer()) {
+                    m_Editor->GetCinematicSequencer()->StartDemo(g_Camera, *m_Renderer, *m_Scene);
+                    if (isRecordDemo) {
+                        m_Editor->GetCinematicSequencer()->StartRecording("Hela_PolyHaven_TechDemo.mp4", 1280, 720, 60);
+                    }
+                }
+                Logger::Log(LogLevel::Success, "HELA Cinematic Tech Demo Mode Active! Capturing next-gen photogrammetry sequence.");
+            } else if (isGameMode) {
                 // Direct Standalone Game Mode: Fullscreen gameplay, mouse captured, HUD active!
                 m_Editor->SetVisible(false);
                 m_Scene->SetState(SceneState::Play);
@@ -732,6 +751,7 @@ namespace Hela {
                 auto currentTime = std::chrono::high_resolution_clock::now();
                 float deltaTime = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - lastTime).count();
                 lastTime = currentTime;
+                deltaTime = std::clamp(deltaTime, 0.001f, 0.05f);
 
                 m_Window->PollEvents();
                 float dt = deltaTime > 0.0f ? deltaTime : 0.016f;
@@ -845,6 +865,15 @@ namespace Hela {
                     std::string title = "HELA Studio v1.0 // " + modeStr + " // " + viewStr + " // " + cursorStr + " // Directed by Risindu";
                     m_Window->SetTitle(title);
                 }
+
+                // If auto-recording demo, terminate loop when recording finishes
+                if (m_AutoExitOnDemoFinish && m_Editor && m_Editor->GetCinematicSequencer()) {
+                    if (m_Editor->GetCinematicSequencer()->GetRecordedFrames() > 100 &&
+                        !m_Editor->GetCinematicSequencer()->IsRecording()) {
+                        m_Running = false;
+                        break;
+                    }
+                }
             }
 
             Logger::Log(LogLevel::Success, "3D Walkaround session concluded with Zero Memory Leaks!");
@@ -872,16 +901,27 @@ namespace Hela {
 
 int main(int argc, char* argv[]) {
     bool isGameMode = false;
+    bool isDemoMode = false;
+    bool isRecordDemo = false;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--game" || arg == "-game" || arg == "-g" || arg == "--play" || arg == "-play") {
             isGameMode = true;
+        } else if (arg == "--record-demo" || arg == "-record-demo" || arg == "--record" || arg == "-record") {
+            isRecordDemo = true;
+            isDemoMode = true;
+        } else if (arg == "--demo" || arg == "-demo") {
+            isDemoMode = true;
         }
     }
 
     std::cout << "================================================================================\n";
     std::cout << "       HELA ENGINE (HELA-X) // 3D INTERACTIVE WORLD\n";
-    if (isGameMode) {
+    if (isRecordDemo) {
+        std::cout << "       >>> EXPORTING NEXT-GEN POLY HAVEN TECH DEMO TO MP4 (60 FPS) <<<\n";
+    } else if (isDemoMode) {
+        std::cout << "       >>> CINEMATIC TECH DEMO MODE ACTIVE: POLY HAVEN SHOWCASE <<<\n";
+    } else if (isGameMode) {
         std::cout << "       >>> STANDALONE GAME MODE ACTIVE: ACTION RPG ARENA <<<\n";
     }
     std::cout << "       Player Physics, Gravity & Collision Active\n";
@@ -889,7 +929,7 @@ int main(int argc, char* argv[]) {
     std::cout << "================================================================================\n\n";
 
     Hela::Engine engine;
-    engine.Initialize(isGameMode);
+    engine.Initialize(isGameMode, isDemoMode, isRecordDemo);
     engine.Run();
     engine.Shutdown();
 
