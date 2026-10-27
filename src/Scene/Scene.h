@@ -30,6 +30,8 @@ struct EntityRecord {
     InteractiveComponent Interactive;
     bool HasTriggerVolume = false;
     TriggerVolumeComponent TriggerVolume;
+    bool HasRigidBody = false;
+    RigidBodyComponent RigidBody;
 };
 
 class Scene {
@@ -54,6 +56,7 @@ private:
     };
     std::vector<TriggerEvent> m_PendingEvents;
     std::string m_ActiveNotification = "";
+    std::string m_Objective = "";
     float m_NotificationTimer = 0.0f;
     bool m_ArenaGateLocked = false;
     bool m_ExcaliburEmpowered = false;
@@ -89,7 +92,10 @@ public:
     void CreateBlankPlaygroundTemplate();
     void CreateArchVizShowcaseTemplate();
     void CreateFirstPersonDungeonTemplate();
+    void CreateFirstPersonStarterTemplate();
+    void CreateThirdPersonStarterTemplate();
     void CreatePolyHavenTechDemoScene();
+    void CreateAlpineValleyTemplate();
 
     // Enemy Management
     void RemoveBossEnemy();
@@ -105,6 +111,8 @@ public:
     [[nodiscard]] Vec3 GetRelicPosition() const noexcept { return m_RelicOrbitPos; }
 
     [[nodiscard]] const std::string& GetActiveNotification() const noexcept { return m_ActiveNotification; }
+    [[nodiscard]] const std::string& GetObjective() const noexcept { return m_Objective; }
+    void SetObjective(const std::string& objective) { m_Objective = objective; }
     [[nodiscard]] float GetNotificationTimer() const noexcept { return m_NotificationTimer; }
     void SetNotification(const std::string& msg, float duration = 4.0f) { m_ActiveNotification = msg; m_NotificationTimer = duration; }
 

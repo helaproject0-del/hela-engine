@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <sstream>
 #include <filesystem>
+#include <fstream>
 #include <chrono>
 #include <ctime>
 
@@ -157,6 +158,14 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
+    {
+        std::ifstream recent("assets/projects/recent_projects.txt");
+        std::string path;
+        while (std::getline(recent, path)) {
+            if (!path.empty() && std::filesystem::exists(path)) m_RecentProjectPaths.push_back(path);
+        }
+    }
+
     // Load High-DPI Razor-Sharp Font Engine (Segoe UI & Consolas - Smooth Anti-Aliased Typography)
     ImFontConfig fontConfig;
     fontConfig.OversampleH = 3;             // 3x horizontal subpixel oversampling for butter-smooth curves
@@ -236,9 +245,8 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     AddLog("OK", "HELA Studio Workspace loaded (docked professional layout).", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
     AddLog("OK", "Segoe UI High-DPI Typography Engine active with subpixel anti-aliasing.", ImVec4(0.2f, 0.75f, 1.0f, 1.0f));
     AddLog("OK", "Linear Memory Arena allocated: 16.0 MB with 64-byte SIMD cache alignment.", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
-    AddLog("OK", "PBR Pipeline active (4x MSAA, 2048x2048 PCF Cascaded Shadows).", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
-    AddLog("OK", "SK_Mannequin MoCap Biomechanical Rig loaded (41,052 Polygons, 16 Joints).", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
-    AddLog("OK", "Default Clean Empty Sandbox Level loaded. Ready to build!", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+    AddLog("INFO", "Renderer, physics and character animation load after a project is selected.", ImVec4(0.3f, 0.78f, 1.0f, 1.0f));
+    AddLog("INFO", "No level opened. Choose First Person, Third Person, or Blank in Project Manager.", ImVec4(0.3f, 0.78f, 1.0f, 1.0f));
     AddLog("INFO", "Ready. Hold RMB or hover Viewport to Fly (WASD); Press [> PLAY] or Alt+P to test gameplay.", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
 
     // Initialize Poly Haven Fab Bridge & Gemini Blueprint AI
@@ -260,6 +268,22 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
 
     std::cout << "[HELA OK] HELA Studio Editor Initialized!" << std::endl;
     return true;
+}
+
+void EditorLayer::RememberProjectPath(const std::string& scenePath) {
+    if (scenePath.empty()) return;
+    const auto normalized = std::filesystem::path(scenePath).lexically_normal().string();
+    m_RecentProjectPaths.erase(std::remove(m_RecentProjectPaths.begin(), m_RecentProjectPaths.end(), normalized),
+                               m_RecentProjectPaths.end());
+    m_RecentProjectPaths.insert(m_RecentProjectPaths.begin(), normalized);
+    if (m_RecentProjectPaths.size() > 12) m_RecentProjectPaths.resize(12);
+    try {
+        std::filesystem::create_directories("assets/projects");
+        std::ofstream recent("assets/projects/recent_projects.txt", std::ios::trunc);
+        for (const auto& path : m_RecentProjectPaths) recent << path << '\n';
+    } catch (...) {
+        AddLog("WARN", "Could not update the recent-project list.", ImVec4(1.0f, 0.65f, 0.25f, 1.0f));
+    }
 }
 
 void EditorLayer::AddLog(const std::string& level, const std::string& text, const ImVec4& color) {
@@ -465,6 +489,8 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             for (int m = 0; m < 5; ++m) {
                 if (ImGui::MenuItem(ue5Modes[m], nullptr, m_EditorMode == m)) {
                     m_EditorMode = m;
+                    if (m == 1) m_TerrainPaintMode = true;
+                    else if (m == 0) m_TerrainPaintMode = false;
                     ShowStatusMessage(std::string("Switched to ") + ue5Modes[m]);
                 }
             }
@@ -531,6 +557,15 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     m_SelectedEntityID = 1;
                     ShowStatusMessage("Opened Poly Haven Photogrammetry Tech Demo Level!");
                     AddLog("OK", "Loaded Level: Poly Haven Tech Demo (30 CC0 Models, Dynamic Lighting)", ImVec4(0.95f, 0.75f, 0.25f, 1.0f));
+                }
+            }
+            if (ImGui::MenuItem("Open Level: Alpine Valley (Physics & Heightmap Terrain)", "F7")) {
+                if (scene) {
+                    scene->CreateAlpineValleyTemplate();
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
+                    m_SelectedEntityID = 1;
+                    ShowStatusMessage("Opened Alpine Highlands Valley with Heightmap Terrain & Dynamic Physics!");
+                    AddLog("OK", "Loaded Level: Alpine Valley (Heightmap Terrain, Dynamic Rigid Bodies, Skeletal Rig)", ImVec4(0.35f, 0.95f, 0.45f, 1.0f));
                 }
             }
             ImGui::Separator();
@@ -2157,6 +2192,188 @@ void EditorLayer::DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D&
                 }
                 ImGui::EndTabItem();
             }
+
+            // =================================================================
+            // TAB: PHYSICS & DYNAMICS ENGINE
+            // =================================================================
+            if (ImGui::BeginTabItem("Physics")) {
+                PhysicsEngine* physics = renderer.GetPhysicsEngine();
+                if (physics) {
+                    ImGui::TextColored(ImVec4(0.25f, 0.70f, 0.95f, 1.0f), "Newton-Euler 3D Dynamic Rigid Body Engine");
+                    ImGui::Separator();
+
+                    Vec3 grav = physics->GetGravity();
+                    float gArr[3] = { grav.x, grav.y, grav.z };
+                    if (ImGui::SliderFloat3("World Gravity (m/s2)", gArr, -25.0f, 25.0f, "%.1f")) {
+                        physics->SetGravity({ gArr[0], gArr[1], gArr[2] });
+                    }
+
+                    ImGui::Text("Active Rigid Bodies: %zu", physics->GetBodies().size());
+                    ImGui::Separator();
+
+                    ImGui::TextDisabled("Spawn Interactive Physics Actors:");
+                    if (ImGui::Button(" + Spawn Physics Crate ", ImVec2(190.0f, 28.0f))) {
+                        Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+                        if (spawnPos.y < 1.0f) spawnPos.y = 1.5f;
+                        if (scene) {
+                            Entity e = scene->CreateEntity("Dynamic Timber Crate #" + std::to_string(scene->GetEntities().size() + 1));
+                            e.GetTransform().Position = spawnPos;
+                            e.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
+                            e.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 1.0f));
+                            RigidBodyComponent rb(true, PhysicsColliderType::Box, 4.0f, 0.30f);
+                            rb.BoxExtents = {0.45f, 0.45f, 0.45f};
+                            e.AddRigidBody(rb);
+                            ShowStatusMessage("Spawned Dynamic Physics Crate!");
+                        }
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button(" + Spawn Stone Sphere ", ImVec2(190.0f, 28.0f))) {
+                        Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+                        if (spawnPos.y < 1.0f) spawnPos.y = 1.5f;
+                        if (scene) {
+                            Entity e = scene->CreateEntity("Dynamic Stone Sphere #" + std::to_string(scene->GetEntities().size() + 1));
+                            e.GetTransform().Position = spawnPos;
+                            e.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+                            e.AddMesh(MeshComponent(MeshShape::Sphere, PBRMaterialType::FloorCobblestone, true, 1.2f));
+                            RigidBodyComponent rb(true, PhysicsColliderType::Sphere, 20.0f, 0.50f);
+                            rb.SphereRadius = 0.55f;
+                            e.AddRigidBody(rb);
+                            ShowStatusMessage("Spawned Rolling Physics Stone Sphere!");
+                        }
+                    }
+
+                    ImGui::Spacing();
+                    if (ImGui::Button(" Detonate Radial Shockwave (15m Force) ", ImVec2(390.0f, 32.0f))) {
+                        physics->ApplyExplosionImpulse(camera.GetPlayerPosition(), 15.0f, 45.0f);
+                        if (renderer.GetParticleSystem()) {
+                            renderer.GetParticleSystem()->SpawnShockwaveRing(camera.GetPlayerPosition(), Vec3(0, 1, 0), Vec4(0.2f, 0.8f, 1.0f, 1.0f));
+                        }
+                        ShowStatusMessage("Detonated Radial Kinetic Shockwave!");
+                    }
+                }
+                ImGui::EndTabItem();
+            }
+
+            // =================================================================
+            // TAB: 3D HEIGHTMAP TERRAIN
+            // =================================================================
+            if (ImGui::BeginTabItem("Terrain")) {
+                Terrain* terrain = renderer.GetTerrain();
+                if (terrain) {
+                    ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "Next-Gen 3D Multi-Layer PBR Heightmap Landscape");
+                    ImGui::Separator();
+
+                    float hScale = terrain->GetHeightScale();
+                    if (ImGui::SliderFloat("Elevation Scale (m)", &hScale, 2.0f, 40.0f, "%.1f m")) {
+                        terrain->SetHeightScale(hScale);
+                    }
+                    ImGui::Text("Terrain Dimensions: %.0f x %.0f meters", terrain->GetWorldWidth(), terrain->GetWorldDepth());
+                    ImGui::Text("Grid Resolution:    %d x %d vertices", terrain->GetResolution(), terrain->GetResolution());
+
+                    ImGui::Separator();
+                    ImGui::TextColored(ImVec4(0.35f, 0.68f, 1.0f, 1.0f), "Landscape Material Paint");
+                    if (ImGui::Checkbox("Enable Paint Mode", &m_TerrainPaintMode))
+                        m_EditorMode = m_TerrainPaintMode ? 1 : 0;
+                    const char* paintLayers[] = {"Grass", "Dirt", "Rock", "Snow"};
+                    ImGui::SetNextItemWidth(220.0f);
+                    ImGui::Combo("Paint Layer", &m_TerrainPaintLayer, paintLayers, IM_ARRAYSIZE(paintLayers));
+                    ImGui::SetNextItemWidth(220.0f);
+                    ImGui::SliderFloat("Brush Radius (m)", &m_TerrainBrushRadius, 0.5f, 24.0f, "%.1f m");
+                    ImGui::SetNextItemWidth(220.0f);
+                    ImGui::SliderFloat("Brush Strength", &m_TerrainBrushStrength, 0.1f, 8.0f, "%.1f / sec");
+                    ImGui::TextDisabled("Viewport: hold LMB to paint; hold Shift + LMB to erase.");
+                    if (ImGui::Button("Clear Material Paint", ImVec2(220.0f, 25.0f))) {
+                        terrain->ClearMaterialPaint();
+                    }
+                    if (scene && !scene->GetCurrentScenePath().empty()) {
+                        const std::string paintPath = scene->GetCurrentScenePath() + ".terrainpaint";
+                        if (ImGui::Button("Save Paint", ImVec2(105.0f, 25.0f))) {
+                            ShowStatusMessage(terrain->SaveMaterialPaint(paintPath)
+                                ? "Saved terrain paint: " + paintPath : "Could not save terrain paint.");
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::Button("Load Paint", ImVec2(105.0f, 25.0f))) {
+                            ShowStatusMessage(terrain->LoadMaterialPaint(paintPath)
+                                ? "Loaded terrain paint: " + paintPath : "No compatible terrain paint sidecar found.");
+                        }
+                    }
+
+                    ImGui::Separator();
+                    ImGui::TextDisabled("Procedural Landscape Presets:");
+                    if (ImGui::Button(" Alpine Highlands (Peaks & Meadows) ", ImVec2(320.0f, 26.0f))) {
+                        terrain->GenerateAlpineHighlands(1337);
+                        ShowStatusMessage("Generated Alpine Highlands Landscape!");
+                    }
+                    if (ImGui::Button(" Rolling Nordic Foothills ", ImVec2(320.0f, 26.0f))) {
+                        terrain->GenerateRollingHills(42);
+                        ShowStatusMessage("Generated Rolling Nordic Foothills!");
+                    }
+                    if (ImGui::Button(" Volcanic Caldera Valley ", ImVec2(320.0f, 26.0f))) {
+                        terrain->GenerateVolcanicValley(777);
+                        ShowStatusMessage("Generated Volcanic Caldera Valley!");
+                    }
+
+                    ImGui::Separator();
+                    Vec3 camPos = camera.GetPosition();
+                    float sampledH = terrain->GetHeightAt(camPos.x, camPos.z);
+                    Vec3 sampledN = terrain->GetNormalAt(camPos.x, camPos.z);
+                    ImGui::Text("Camera Pos:  (%.1f, %.1f, %.1f)", camPos.x, camPos.y, camPos.z);
+                    ImGui::Text("Ground Elevation at (X,Z):  %.2f m", sampledH);
+                    ImGui::Text("Surface Normal:             (%.2f, %.2f, %.2f)", sampledN.x, sampledN.y, sampledN.z);
+                }
+                ImGui::EndTabItem();
+            }
+
+            // =================================================================
+            // TAB: SKELETAL ANIMATION CONTROLLER
+            // =================================================================
+            if (ImGui::BeginTabItem("Animation")) {
+                AnimationController* anim = renderer.GetAnimationController();
+                if (anim) {
+                    ImGui::TextColored(ImVec4(0.85f, 0.45f, 0.95f, 1.0f), "Skeletal MoCap Keyframe & Bone Blending Engine");
+                    ImGui::Separator();
+
+                    const auto& clips = anim->GetClips();
+                    const std::string& curClip = anim->GetCurrentClipName();
+
+                    if (ImGui::BeginCombo("Active Clip", curClip.c_str())) {
+                        for (const auto& c : clips) {
+                            bool isSel = (c->Name == curClip);
+                            if (ImGui::Selectable(c->Name.c_str(), isSel)) {
+                                anim->Play(c->Name, 0.25f);
+                            }
+                            if (isSel) ImGui::SetItemDefaultFocus();
+                        }
+                        ImGui::EndCombo();
+                    }
+
+                    bool playing = anim->IsPlaying();
+                    if (ImGui::Button(playing ? " || Pause " : " > Play ", ImVec2(100.0f, 26.0f))) {
+                        anim->SetPlaying(!playing);
+                    }
+                    ImGui::SameLine();
+                    float speed = anim->GetPlaybackSpeed();
+                    if (ImGui::SliderFloat("Speed", &speed, 0.1f, 3.0f, "%.2fx")) {
+                        anim->SetPlaybackSpeed(speed);
+                    }
+
+                    float curTime = anim->GetTime();
+                    AnimationClip* activeClipObj = anim->GetClip(curClip);
+                    float duration = activeClipObj ? activeClipObj->Duration : 1.0f;
+                    if (ImGui::SliderFloat("Timeline", &curTime, 0.0f, duration, "%.2f s")) {
+                        anim->SetTime(curTime);
+                    }
+
+                    ImGui::Separator();
+                    ImGui::TextDisabled("17-Bone Humanoid Skeletal Tree:");
+                    const Skeleton& skel = anim->GetSkeleton();
+                    for (const auto& bone : skel.Bones) {
+                        std::string indent(bone.ParentID < 0 ? 0 : 2, ' ');
+                        ImGui::Text("%s- [%d] %s (Parent: %d)", indent.c_str(), bone.ID, bone.Name.c_str(), bone.ParentID);
+                    }
+                }
+                ImGui::EndTabItem();
+            }
             ImGui::EndTabBar();
         }
     }
@@ -3702,6 +3919,19 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* s
     }
 
     // 7. Hero Player Health Bar (Bottom-Left)
+    if (scene && !scene->GetObjective().empty()) {
+        const std::string& objective = scene->GetObjective();
+        const ImVec2 textSize = ImGui::CalcTextSize(objective.c_str());
+        const float panelW = std::min(std::max(textSize.x + 30.0f, 340.0f), io.DisplaySize.x - 36.0f);
+        const ImVec2 panelMin(18.0f, 18.0f);
+        const ImVec2 panelMax(panelMin.x + panelW, panelMin.y + 42.0f);
+        drawList->AddRectFilled(panelMin, panelMax, IM_COL32(12, 17, 25, 224), 7.0f);
+        drawList->AddRect(panelMin, panelMax, IM_COL32(64, 145, 235, 220), 7.0f, 0, 1.2f);
+        drawList->AddText(ImVec2(panelMin.x + 14.0f, panelMin.y + 13.0f),
+                          IM_COL32(235, 244, 255, 255), objective.c_str());
+    }
+
+    // 7. Hero Player Health Bar (Bottom-Left)
     if (combat) {
         float pHpW = 230.0f;
         float pHpH = 48.0f;
@@ -4401,7 +4631,7 @@ void EditorLayer::DrawSplashScreen(float deltaTime) {
     ImGui::End();
 }
 
-void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
+void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3D& camera) {
     if (!m_ShowProjectManager) return;
 
     ImGuiIO& io = ImGui::GetIO();
@@ -4429,6 +4659,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
         ImGui::SameLine(ImGui::GetWindowWidth() - 170.0f);
         if (ImGui::Button(" Close Hub ", ImVec2(150.0f, 28.0f))) {
             m_ShowProjectManager = false;
+            if (scene && scene->GetCurrentScenePath().empty()) scene->CreateEmptySandboxScene();
         }
 
         ImGui::Spacing();
@@ -4536,6 +4767,14 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
                             "Clean minimal sandbox with direction light and infinite 3D grid ready for building.",
                             "[ Blank ] [ High Performance ] [ Fast Prototyping ]", 3);
 
+            for (const auto& recentPath : m_RecentProjectPaths) {
+                const std::string projectName = std::filesystem::path(recentPath).parent_path().parent_path().filename().string();
+                const std::string title = projectName.empty() ? "Recent HELA Project" : projectName;
+                drawProjectCard(title.c_str(), recentPath.c_str(),
+                                "Your saved project scene. Select Launch Project to continue editing.",
+                                "[ Your Projects ] [ Saved Scene ]", 0);
+            }
+
             // Dynamic scan of any other .hela files
             auto available = SceneSerializer::GetAvailableScenes("assets/scenes");
             for (const auto& scenePath : available) {
@@ -4571,56 +4810,36 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
                 const char* lightingType;
                 const char* defaultName;
                 ImVec4 tagCol;
-            } templates[5] = {
+            } templates[3] = {
                 {
-                    "Third-Person Blank Playground",
-                    "[ PLAYGROUND / ZERO ENEMIES ]",
-                    "Clean open 3rd-person arena with Hero mannequin, Greatsword combo mechanics, and camera. 100% free of enemies and bosses for pure level building.",
-                    "3rd-Person Camera  *  Hero Locomotion  *  Greatsword Slashes  *  Zero Enemies",
+                    "First Person",
+                    "[ FIRST PERSON STARTER ]",
+                    "A small playable courtyard with boundaries, cover blocks, practice targets, lighting and an immersive first-person camera.",
+                    "WASD  *  Mouse Look  *  Jump  *  Practice Targets",
+                    "First-Person Camera",
+                    "Warm daylight, shadows and PBR stone materials",
+                    "FirstPersonGame",
+                    ImVec4(0.34f, 0.72f, 0.98f, 1.0f)
+                },
+                {
+                    "Third Person",
+                    "[ THIRD PERSON STARTER ]",
+                    "A compact action playground with the articulated HELA mannequin, over-the-shoulder camera, locomotion, traversal blocks and target dummies. Press Play to try it.",
+                    "3rd-Person Camera  *  Animated Mannequin  *  Locomotion  *  Practice Targets",
                     "3rd-Person Over-the-Shoulder Camera",
-                    "DirectX 12 Clean Soft Shadows + Atmospheric Sky",
-                    "BlankPlayground_Clean",
-                    ImVec4(0.18f, 0.85f, 0.52f, 1.0f) // Emerald Green
+                    "Soft shadows, PBR stone and warm sky",
+                    "ThirdPersonGame",
+                    ImVec4(0.24f, 0.86f, 0.62f, 1.0f)
                 },
                 {
-                    "Third-Person Action RPG Boss Arena",
-                    "[ GAMES / ACTION RPG ]",
-                    "Over-the-shoulder 3rd-person camera, Greatsword combat combo, Spartan Boss AI with HP bar, and Colosseum arena triggers.",
-                    "3rd-Person Camera  *  Spartan Boss AI  *  Knight Locomotion  *  Greatsword Combat",
-                    "3rd-Person Over-the-Shoulder Camera",
-                    "DirectX 12 PCF Cascaded Soft Shadows + Atmospheric Sky",
-                    "ActionRPG_Adventure",
-                    ImVec4(0.22f, 0.74f, 0.98f, 1.0f) // Electric Cyan
-                },
-                {
-                    "Cinematic ArchViz Showcase",
-                    "[ ARCHVIZ / VIRTUAL PRODUCTION ]",
-                    "Photorealistic Ancient Classical Greek Sanctuary with 32-segment smooth columns, Roman archways, ceremonial altars, dynamic procedural sky, and PolyHaven props.",
-                    "High-Poly Architecture  *  Atmospheric Sky  *  PBR Cook-Torrance  *  PolyHaven 3D",
-                    "Free Orbit & Cinematic Dolly Camera",
-                    "High-Fidelity AAA Cascades + Rayleigh & Mie Scattering",
-                    "ArchViz_Sanctuary",
-                    ImVec4(0.96f, 0.65f, 0.12f, 1.0f) // Gold Amber
-                },
-                {
-                    "First-Person Dungeon / Horror",
-                    "[ GAMES / SURVIVAL HORROR ]",
-                    "Atmospheric claustrophobic dungeon ruins, dynamic shadow-casting flickering torches, point lights, fog haze, and spooky ambient exploration.",
-                    "1st-Person Perspective  *  Dynamic Wall Torches  *  Ruined Crypt Labyrinth  *  Atmospheric Dark",
-                    "1st-Person Immersive Eye Camera",
-                    "Point-Light Shadow Cast + Night Ambient Skybox",
-                    "DungeonHorror_Experience",
-                    ImVec4(0.68f, 0.35f, 0.98f, 1.0f) // Spooky Violet
-                },
-                {
-                    "Blank C++ Sandbox",
-                    "[ CORE / CLEAN SLATE ]",
-                    "Ultra-clean minimalist blank slate with infinite ground plane, directional sun light, physics ready, for developers building custom worlds from scratch.",
-                    "Maximum 60+ FPS  *  Zero Bloat  *  Pristine Canvas  *  Fast Prototyping",
-                    "Standard Editor Viewport Camera",
-                    "Clean Sun Light + Infinite 3D Plane",
-                    "BlankSandbox_Project",
-                    ImVec4(0.70f, 0.75f, 0.85f, 1.0f) // Silver Slate
+                    "Blank",
+                    "[ CLEAN PROJECT ]",
+                    "A clean, small ground plane and daylight setup with no enemies or gameplay props. Build your own level, then press Play to test movement.",
+                    "Clean Scene  *  Ground  *  Daylight  *  Ready to Extend",
+                    "First-Person by default; change camera in settings",
+                    "Neutral daylight",
+                    "BlankGame",
+                    ImVec4(0.72f, 0.76f, 0.84f, 1.0f)
                 }
             };
 
@@ -4629,7 +4848,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
             float tmplCardW = (totalW - cardSpacing) / 2.0f;
             float tmplCardH = 145.0f;
 
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < 3; ++i) {
                 bool isSelected = (m_SelectedTemplateIndex == i);
                 ImGui::PushID(i);
                 ImVec2 cursor = ImGui::GetCursorScreenPos();
@@ -4697,6 +4916,35 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
             ImGui::Spacing();
             ImGui::Spacing();
 
+            auto buildSelectedTemplate = [&]() {
+                if (m_SelectedTemplateIndex == 0) {
+                    scene->CreateFirstPersonStarterTemplate();
+                    camera.SetThirdPerson(false);
+                    m_SelectedEntityID = 1;
+                } else if (m_SelectedTemplateIndex == 1) {
+                    scene->CreateThirdPersonStarterTemplate();
+                    camera.SetThirdPerson(true);
+                    m_SelectedEntityID = 4;
+                } else {
+                    scene->CreateEmptySandboxScene();
+                    camera.SetThirdPerson(false);
+                    m_SelectedEntityID = 1;
+                }
+                if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
+                const float spawnEyeHeight = m_SelectedTemplateIndex == 1 ? 1.31f :
+                                             (m_SelectedTemplateIndex == 0 ? 1.40f : 1.20f);
+                camera.SetPosition({0.0f, spawnEyeHeight, m_SelectedTemplateIndex == 1 ? 9.0f : 8.0f});
+                camera.SetRotation(-90.0f, m_SelectedTemplateIndex == 1 ? -14.0f : -4.0f);
+            };
+            auto getProjectScenePath = [&]() {
+                std::string cleanName = m_NewProjectNameBuf;
+                cleanName = std::filesystem::path(cleanName).filename().string();
+                if (cleanName.empty() || cleanName == "." || cleanName == "..") cleanName = "MyHELAProject";
+                std::filesystem::path root(m_NewProjectPathBuf);
+                if (root.empty()) root = "assets/projects";
+                return (root / cleanName / "Scenes" / "Main.hela").string();
+            };
+
             // Create Project Action Button
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.075f, 0.400f, 0.780f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.470f, 0.880f, 1.0f));
@@ -4706,38 +4954,20 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
 
             if (ImGui::Button(" Create & Launch Project ", ImVec2(320.0f, 38.0f))) {
                 if (scene) {
-                    if (m_SelectedTemplateIndex == 0) {
-                        scene->CreateBlankPlaygroundTemplate();
-                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
-                        m_SelectedEntityID = 4;
-                    } else if (m_SelectedTemplateIndex == 1) {
-                        scene->CreateActionRPGTemplate();
-                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
-                        m_SelectedEntityID = 4;
-                    } else if (m_SelectedTemplateIndex == 2) {
-                        scene->CreateArchVizShowcaseTemplate();
-                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
-                        m_SelectedEntityID = 4;
-                    } else if (m_SelectedTemplateIndex == 3) {
-                        scene->CreateFirstPersonDungeonTemplate();
-                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
-                        m_SelectedEntityID = 5;
+                    buildSelectedTemplate();
+                    const std::string fullPath = getProjectScenePath();
+                    scene->SetCurrentScenePath("");
+                    if (std::filesystem::exists(fullPath)) {
+                        ShowStatusMessage("A project already exists there. Change the name or project location.");
+                    } else if (SceneSerializer::Save(fullPath, *scene)) {
+                        scene->SetCurrentScenePath(fullPath);
+                        RememberProjectPath(fullPath);
+                        ShowStatusMessage("Created & launched project: " + std::string(templates[m_SelectedTemplateIndex].title));
+                        AddLog("OK", "Initialized project: " + fullPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                        m_ShowProjectManager = false;
                     } else {
-                        scene->CreateEmptySandboxScene();
-                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
-                        m_SelectedEntityID = 3;
+                        ShowStatusMessage("Could not save the new project scene.");
                     }
-
-                    std::string cleanName = m_NewProjectNameBuf;
-                    if (cleanName.empty()) cleanName = "MyHelaAdventure";
-                    std::string fullPath = "assets/scenes/" + cleanName + ".hela";
-
-                    SceneSerializer::Save(fullPath, *scene);
-                    scene->SetCurrentScenePath(fullPath);
-
-                    ShowStatusMessage("Created & Launched Project: " + cleanName);
-                    AddLog("OK", "Initialized Project: " + fullPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
-                    m_ShowProjectManager = false;
                 }
             }
             ImGui::PopStyleVar();
@@ -4751,14 +4981,9 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer) {
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
             if (ImGui::Button(" Play Standalone Game (F5) ", ImVec2(240.0f, 38.0f))) {
                 if (scene) {
-                    if (m_SelectedTemplateIndex == 0) {
-                        scene->CreateBlankPlaygroundTemplate();
-                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
-                    } else {
-                        scene->CreateActionRPGTemplate();
-                        if (renderer && renderer->GetRogueGuardian()) renderer->GetRogueGuardian()->SetEnabled(false);
-                    }
+                    buildSelectedTemplate();
                     scene->SetState(SceneState::Play);
+                    camera.SetFlyMode(false);
                 }
                 m_Visible = false;
                 m_ShowProjectManager = false;
@@ -4863,6 +5088,13 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
             m_CinematicSequencer->CaptureFrame(static_cast<int>(io.DisplaySize.x), static_cast<int>(io.DisplaySize.y));
             return; // In full-screen cinematic mode, hide standard editor docking/panels!
         }
+    }
+
+    // The project hub is a dedicated startup workspace: keep level-editor panels
+    // dormant until a template or project has been opened.
+    if (m_ShowProjectManager) {
+        DrawProjectManager(scene, &renderer, camera);
+        return;
     }
 
     DrawHUD(renderer, camera, scene);
@@ -5027,7 +5259,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     // Interactive Viewport Mouse Raycast Picking
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        if (m_ViewportHovered && !m_Gizmo.IsInteracting()) {
+        if (m_ViewportHovered && !m_Gizmo.IsInteracting() && !m_TerrainPaintMode) {
             if (!io.WantCaptureMouse) {
                 uint32_t pickedID = m_Gizmo.PickEntity(scene, camera, mouse.x, mouse.y, viewportX, viewportY, viewportW, viewportH);
                 if (pickedID != 0) {
@@ -5047,11 +5279,46 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     DrawEditorGrid(viewportX, viewportY, viewportW, viewportH, camera);
 
     // 2. Render & Update 3D Transform Gizmo and Entity Bounding Box
-    m_Gizmo.UpdateAndRender(scene, m_SelectedEntityID, camera, viewportX, viewportY, viewportW, viewportH);
+    if (!m_TerrainPaintMode)
+        m_Gizmo.UpdateAndRender(scene, m_SelectedEntityID, camera, viewportX, viewportY, viewportW, viewportH);
 
     DrawMainMenuBar(renderer, camera, scene);
     DrawLeftSidebar(scene, camera, deltaTime, &renderer);
     DrawRightSidebar(scene, renderer, camera, audio);
+
+    // Landscape paint strokes are raycast against the heightfield from the editor viewport.
+    Terrain* paintTerrain = renderer.GetTerrain();
+    const bool painting = m_TerrainPaintMode && paintTerrain && m_ViewportHovered &&
+                          ImGui::IsMouseDown(ImGuiMouseButton_Left) && !io.WantCaptureMouse &&
+                          !ImGui::IsMouseDown(ImGuiMouseButton_Right);
+    if (painting && viewportW > 0.0f && viewportH > 0.0f) {
+        const Mat4 projection = Mat4::Perspective(ToRadians(55.0f), viewportW / viewportH, 0.1f, 150.0f);
+        const Mat4 inverseViewProjection = (projection * camera.GetViewMatrix()).Inverse();
+        const Ray brushRay = Gizmo::ScreenToWorldRay(mouse.x, mouse.y, inverseViewProjection,
+            camera.GetPosition(), viewportW, viewportH, viewportX, viewportY);
+        Vec3 hitPoint, hitNormal;
+        if (paintTerrain->Raycast(brushRay, 500.0f, hitPoint, hitNormal)) {
+            paintTerrain->PaintMaterialAt(hitPoint.x, hitPoint.z, m_TerrainPaintLayer,
+                m_TerrainBrushRadius, m_TerrainBrushStrength, std::clamp(deltaTime, 0.0f, 0.05f),
+                ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift));
+            ImDrawList* brushDraw = ImGui::GetForegroundDrawList();
+            const Mat4 viewProjection = projection * camera.GetViewMatrix();
+            ImVec2 center;
+            if (Gizmo::WorldToScreen(hitPoint + hitNormal * 0.03f, viewProjection,
+                                     viewportW, viewportH, center, viewportX, viewportY)) {
+                ImVec2 edge;
+                if (Gizmo::WorldToScreen(hitPoint + hitNormal * 0.03f + Vec3(m_TerrainBrushRadius, 0.0f, 0.0f),
+                                         viewProjection, viewportW, viewportH, edge, viewportX, viewportY)) {
+                    const float screenRadius = std::max(std::sqrt((edge.x-center.x)*(edge.x-center.x) +
+                                                                  (edge.y-center.y)*(edge.y-center.y)), 4.0f);
+                    const ImU32 brushColor = IM_COL32(80, 185, 255, 210);
+                    brushDraw->AddCircle(center, screenRadius, brushColor, 48, 1.7f);
+                    brushDraw->AddCircle(center, screenRadius * 0.72f, IM_COL32(80, 185, 255, 75), 48, 1.0f);
+                }
+            }
+        }
+    }
+
     DrawBottomStatusBar(scene, deltaTime);
 
     // 3. Draw Godot 4 Unified Viewport Header Ribbon & Diagnostics HUD
@@ -5071,8 +5338,6 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Draw Universal 3D Model Importer Modal
     DrawImportModelDialog(scene, camera);
 
-    // Draw Dedicated Unreal/Godot-Style Project Manager Hub
-    DrawProjectManager(scene, &renderer);
 }
 
 void EditorLayer::EndFrame() {

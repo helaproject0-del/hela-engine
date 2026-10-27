@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include <unordered_set>
 #include "../Scene/Scene.h"
 #include <iostream>
 #include <vector>
@@ -854,6 +855,22 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     }
     m_RogueGuardian->SetEnabled(false);
 
+    // Initialize Next-Gen 3D Heightmap Terrain System
+    m_Terrain = std::make_unique<Terrain>();
+    if (!m_Terrain->Initialize(128, 160.0f, 18.0f)) {
+        std::cerr << "[HELA ERROR] Failed to initialize Terrain System!" << std::endl;
+        return false;
+    }
+
+    // Initialize Newton-Euler 3D Dynamic Rigid Body Physics Engine
+    m_PhysicsEngine = std::make_unique<PhysicsEngine>();
+    m_PhysicsEngine->Initialize();
+    m_PhysicsEngine->SetActiveTerrain(m_Terrain.get());
+
+    // Initialize 17-Bone Humanoid Skeletal Animation & MoCap Controller
+    m_AnimationController = std::make_unique<AnimationController>();
+    m_AnimationController->InitializeDefaultHumanoidRig();
+
     m_PostProcessing = std::make_unique<PostProcessing>();
     if (!m_PostProcessing->Initialize(1280, 720)) {
         std::cerr << "[HELA ERROR] Failed to initialize PostProcessing Pipeline!" << std::endl;
@@ -895,7 +912,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 glBindVertexArray(m_CubeVAO);
             }
 
-            if (entity.Mesh.Shape == MeshShape::CustomModel && customModel) {
+            const bool hasImportedAlbedo = customModel && customModel->HasCustomTextures();
+            if (hasImportedAlbedo) {
                 if (!isShadowPass) {
                     customModel->BindCustomTextures();
                     glUniform2f(m_LocUVScale, 1.0f, 1.0f);
@@ -926,7 +944,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 }
 
                 if (mat && !isShadowPass) {
-                    applyMat(*mat, 1.0f, 1.0f, entity.Mesh.Emissive, entity.Mesh.UseTriplanar ? 1.0f : 0.0f, entity.Mesh.TriplanarScale);
+                    // Textureless OBJ/FBX meshes must use their scene material;
+                    // binding the white fallback erased the assigned palette.
+                    const bool useTriplanar = customModel || entity.Mesh.UseTriplanar;
+                    const float triScale = customModel ? 0.75f : entity.Mesh.TriplanarScale;
+                    applyMat(*mat, 1.0f, 1.0f, entity.Mesh.Emissive,
+                             useTriplanar ? 1.0f : 0.0f, triScale);
                 }
             }
 
@@ -938,6 +961,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
             }
 
             Mat4 model = entity.Transform.GetTransform();
+            if (m_PhysicsEngine && entity.HasRigidBody) {
+                RigidBody* rb = m_PhysicsEngine->GetBodyByEntityID(entity.ID);
+                if (rb) {
+                    model = rb->GetTransformMatrix() * Mat4::Scale(entity.Transform.Scale);
+                }
+            }
             glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
 
             if (entity.Mesh.Shape == MeshShape::CustomModel) {
@@ -1271,6 +1300,79 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get(), m_CombatSystem.get(), &camera);
     }
 
+    // Connect Camera Elevation to Terrain
+    bool sceneHasTerrain = (m_Scene && m_Scene->GetCurrentScenePath().find("alpine") != std::string::npos);
+    if (sceneHasTerrain && m_Terrain) {
+        camera.SetTerrainCallback([](float x, float z, void* userData) -> float {
+            return static_cast<Terrain*>(userData)->GetHeightAt(x, z);
+        }, m_Terrain.get());
+    } else {
+        camera.SetTerrainCallback(nullptr, nullptr);
+    }
+
+    // Sync Scene Entities with Physics Engine
+    if (m_PhysicsEngine && m_Scene) {
+        std::unordered_set<uint32_t> sceneBodyIDs;
+        for (const auto& e : m_Scene->GetEntities()) {
+            if (e.HasRigidBody) {
+                sceneBodyIDs.insert(e.ID);
+                RigidBody* b = m_PhysicsEngine->GetBodyByEntityID(e.ID);
+                if (!b) {
+                    BodyType bt = e.RigidBody.IsDynamic ? BodyType::Dynamic : BodyType::Static;
+                    ColliderShape cs = (e.RigidBody.Collider == PhysicsColliderType::Sphere) ? ColliderShape::Sphere : ColliderShape::Box;
+                    b = m_PhysicsEngine->CreateBody(e.ID, bt, cs, e.RigidBody.Mass);
+                    b->Position = e.Transform.Position;
+                    b->Rotation = Quat::FromEuler(ToRadians(e.Transform.Rotation.x), ToRadians(e.Transform.Rotation.y), ToRadians(e.Transform.Rotation.z));
+                    b->LinearVelocity = e.RigidBody.LinearVelocity;
+                    b->Restitution = e.RigidBody.Restitution;
+                    b->Friction = e.RigidBody.Friction;
+                    b->BoxHalfExtents = e.RigidBody.BoxExtents;
+                    b->SphereRadius = e.RigidBody.SphereRadius;
+                }
+                const BodyType bodyType = e.RigidBody.IsDynamic ? BodyType::Dynamic : BodyType::Static;
+                const ColliderShape colliderShape = e.RigidBody.Collider == PhysicsColliderType::Sphere
+                    ? ColliderShape::Sphere : ColliderShape::Box;
+                if (b->Type != bodyType || b->Shape != colliderShape) {
+                    b->Type = bodyType;
+                    b->Shape = colliderShape;
+                }
+                b->SetMass(e.RigidBody.Mass);
+                const bool simulating = m_Scene->GetState() == SceneState::Play && e.RigidBody.IsDynamic;
+                if (!simulating) {
+                    b->Position = e.Transform.Position;
+                    b->Rotation = Quat::FromEuler(ToRadians(e.Transform.Rotation.x), ToRadians(e.Transform.Rotation.y), ToRadians(e.Transform.Rotation.z));
+                    b->LinearVelocity = e.RigidBody.LinearVelocity;
+                    b->AngularVelocity = {0.0f, 0.0f, 0.0f};
+                }
+                b->Restitution = std::clamp(e.RigidBody.Restitution, 0.0f, 1.0f);
+                b->Friction = std::max(e.RigidBody.Friction, 0.0f);
+                b->BoxHalfExtents = {std::max(std::abs(e.RigidBody.BoxExtents.x * e.Transform.Scale.x), 0.001f),
+                                     std::max(std::abs(e.RigidBody.BoxExtents.y * e.Transform.Scale.y), 0.001f),
+                                     std::max(std::abs(e.RigidBody.BoxExtents.z * e.Transform.Scale.z), 0.001f)};
+                const float sphereScale = std::max({std::abs(e.Transform.Scale.x), std::abs(e.Transform.Scale.y), std::abs(e.Transform.Scale.z)});
+                b->SphereRadius = std::max(std::abs(e.RigidBody.SphereRadius) * sphereScale, 0.001f);
+                b->ComputeInertia();
+            }
+        }
+        std::vector<uint32_t> staleBodyIDs;
+        for (const auto& body : m_PhysicsEngine->GetBodies()) {
+            if (sceneBodyIDs.find(body->EntityID) == sceneBodyIDs.end()) staleBodyIDs.push_back(body->EntityID);
+        }
+        for (uint32_t id : staleBodyIDs) m_PhysicsEngine->RemoveBody(id);
+
+        if (m_Scene->GetState() == SceneState::Play) {
+            m_PhysicsEngine->StepSimulation(deltaTime);
+            m_PhysicsEngine->ResolveCharacterKinematics(camera.GetPlayerPosition(), 0.45f, camera.GetMovementVelocity(), deltaTime);
+        } else {
+            m_PhysicsEngine->StepSimulation(0.0f);
+        }
+    }
+
+    // Update Skeletal Animation Controller
+    if (m_AnimationController) {
+        m_AnimationController->Update(deltaTime);
+    }
+
     // Smoothly animate & interpolate Relic Position
     if (m_RelicCarried) {
         m_RelicOrbitAngle += deltaTime * 1.8f;
@@ -1397,6 +1499,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixNear.Data());
 
     RenderSceneGeometry(m_ShadowShader, true);
+    if (sceneHasTerrain && m_Terrain) {
+        m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+    }
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
@@ -1413,6 +1518,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixMid.Data());
 
     RenderSceneGeometry(m_ShadowShader, true);
+    if (sceneHasTerrain && m_Terrain) {
+        m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+    }
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
@@ -1429,6 +1537,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixFar.Data());
 
     RenderSceneGeometry(m_ShadowShader, true);
+    if (sceneHasTerrain && m_Terrain) {
+        m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+    }
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
@@ -1513,6 +1624,12 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniform1f(m_LocVolumetricRayIntensity, m_VolumetricRayIntensity);
     glUniform1f(m_LocAtmosphericFogDensity, m_AtmosphericFogDensity);
     glUniform1i(m_LocShadowMap, 3); // legacy compat
+
+    if (sceneHasTerrain && m_Terrain) {
+        m_Terrain->Render(camera, projection, lightSpaceMatrixNear, lightSpaceMatrixMid, lightSpaceMatrixFar,
+                          m_ShadowMapNear, m_ShadowMapMid, m_ShadowMapFar,
+                          lightDir, lightColor, ambientColor);
+    }
 
     RenderSceneGeometry(m_ShaderProgram, false);
     if (m_Character) {

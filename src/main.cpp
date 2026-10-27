@@ -19,7 +19,6 @@
 #include "Editor/EditorLayer.h"
 #include "Audio/AudioEngine.h"
 #include "Scene/Scene.h"
-#include "Scene/SceneSerializer.h"
 #include "RHI/RHIManager.h"
 #include "Vendor/stb_image.h"
 
@@ -252,7 +251,7 @@ namespace Hela {
             bool altPressed = (glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
             static bool playKeyWasPressed = false;
             if ((altPressed && glfwGetKey(m_Window, GLFW_KEY_P) == GLFW_PRESS) || glfwGetKey(m_Window, GLFW_KEY_F5) == GLFW_PRESS) {
-                if (!playKeyWasPressed && scene) {
+                if (!playKeyWasPressed && scene && !scene->GetCurrentScenePath().empty()) {
                     if (scene->IsPlaying()) {
                         scene->SetState(SceneState::Edit);
                         g_Camera.SetFlyMode(true);
@@ -641,6 +640,45 @@ namespace Hela {
         LinearArena m_FrameArena;
         bool m_Running = false;
         bool m_AutoExitOnDemoFinish = false;
+        bool m_RuntimeInitialized = false;
+        bool m_BossEncounterStarted = false;
+        bool m_BossVictoryAnnounced = false;
+        std::string m_RuntimeInitFailedPath;
+
+        bool InitializeRuntime() {
+            if (m_RuntimeInitialized) return true;
+            if (!m_Renderer->Initialize(m_FrameArena)) {
+                Logger::Log(LogLevel::Error, "Renderer3D initialization failed!");
+                return false;
+            }
+            m_Renderer->SetScene(m_Scene);
+
+            // Apply one neutral baseline to every project, regardless of how
+            // the runtime was entered (standalone game, demo, or editor Play).
+            m_Renderer->SetTimeOfDay(12.0f);
+            m_Renderer->SetSunIntensityMultiplier(0.75f);
+            if (PostProcessing* post = m_Renderer->GetPostProcessing()) {
+                auto& colorSettings = post->GetSettings();
+                colorSettings.EnableChromaticAberration = false;
+                colorSettings.ChromaticAberration = 0.0f;
+                colorSettings.EnableSSAO = false;
+                colorSettings.EnableSSR = false;
+                colorSettings.BloomIntensity = 0.045f;
+                colorSettings.Exposure = 0.90f;
+                colorSettings.Saturation = 1.0f;
+                colorSettings.Contrast = 1.0f;
+            }
+            Hela::RHI::RHIManager::Get().SetTimeOfDay(12.0f);
+            Hela::RHI::RHIManager::Get().SetSunIntensityMultiplier(0.50f);
+            Hela::RHI::RHIManager::Get().SetFogDensity(0.45f);
+
+            m_Audio = std::make_unique<AudioEngine>();
+            if (!m_Audio->Initialize())
+                Logger::Log(LogLevel::Warning, "AudioEngine initialization failed (running silently).");
+            m_RuntimeInitialized = true;
+            Logger::Log(LogLevel::Success, "HELA game runtime loaded for the selected project.");
+            return true;
+        }
 
     public:
         Engine() : m_FrameArena(16 * 1024 * 1024) {} // 16MB Linear Arena
@@ -654,7 +692,7 @@ namespace Hela {
                 "HELA Cinematic Sequencer // Exporting PolyHaven Tech Demo to MP4..." :
                 (isDemoMode ? "HELA Cinematic Sequencer // Poly Haven Next-Gen Tech Demo" :
                 (isGameMode ? "HELA: Arcane Colosseum // Directed by RISINDU SANUTHAKA" :
-                              "HELA Studio v1.0 // Unreal-Style 3D Engine Editor - Directed by RISINDU SANUTHAKA"));
+                              "HELA Studio // Project Manager"));
 
             m_Window = std::make_unique<Window>(1280, 720, windowTitle);
             if (!m_Window->Initialize()) {
@@ -663,39 +701,12 @@ namespace Hela {
             }
 
             m_Renderer = std::make_unique<Renderer3D>();
-            if (!m_Renderer->Initialize(m_FrameArena)) {
-                Logger::Log(LogLevel::Error, "Renderer3D initialization failed!");
-                return;
-            }
-
-            // Initialize ECS Scene with Default Clean Empty Sandbox Level
             m_Scene = std::make_shared<Scene>();
-            m_Scene->CreateEmptySandboxScene();
 
-            // Populate disk scene presets if first time
-            SceneSerializer::Save("assets/scenes/empty_sandbox.hela", *m_Scene);
-
-            Scene courtyardScene;
-            courtyardScene.CreateDefaultCourtyardScene();
-            SceneSerializer::Save("assets/scenes/courtyard_benchmark.hela", courtyardScene);
-
-            Scene monolithScene;
-            monolithScene.CreateMonolithSanctuaryScene();
-            SceneSerializer::Save("assets/scenes/monolith_sanctuary.hela", monolithScene);
-
-            Scene actionRpgScene;
-            actionRpgScene.CreateActionRPGTemplate();
-            SceneSerializer::Save("assets/scenes/ActionRPG_Adventure.hela", actionRpgScene);
-
-            Scene polyHavenScene;
-            polyHavenScene.CreatePolyHavenTechDemoScene();
-            SceneSerializer::Save("assets/scenes/polyhaven_tech_demo.hela", polyHavenScene);
-
-            m_Renderer->SetScene(m_Scene);
-
-            m_Audio = std::make_unique<AudioEngine>();
-            if (!m_Audio->Initialize()) {
-                Logger::Log(LogLevel::Warning, "AudioEngine initialization failed (running silently).");
+            // Full game systems stay dormant while the project/template manager is open.
+            if (isGameMode) m_Scene->CreateActionRPGTemplate();
+            if (isGameMode || isDemoMode) {
+                if (!InitializeRuntime()) return;
             }
 
             m_Editor = std::make_unique<EditorLayer>();
@@ -720,15 +731,21 @@ namespace Hela {
                 m_Editor->SetVisible(false);
                 m_Scene->SetState(SceneState::Play);
                 g_Camera.SetFlyMode(false);
-                g_Camera.SetPosition({0.0f, 1.2f, 8.5f});
-                g_Camera.SetRotation(-90.0f, -8.0f);
+                g_Camera.SetThirdPerson(true);
+                // Keep the spring arm clear of the south ring column at z=12.
+                g_Camera.SetPosition({0.0f, 1.2f, 7.5f});
+                g_Camera.SetRotation(-90.0f, -6.0f);
+                m_BossEncounterStarted = false;
+                m_BossVictoryAnnounced = false;
                 g_CursorCaptured = true;
                 glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                 g_FirstMouse = true;
                 Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active! Enjoy the battle, RISINDU SANUTHAKA!");
             } else {
-                // Launch directly into Pro Unreal Engine 5 Style Editor Workspace!
+                // Show the project/template chooser before opening a level in the editor.
                 m_Editor->SetVisible(true);
+                m_Editor->OpenProjectManager();
+                m_Scene->SetCurrentScenePath("");
                 m_Scene->SetState(SceneState::Edit);
                 g_Camera.SetFlyMode(true);
                 g_Camera.SetPosition({0.0f, 2.7f, 9.0f});
@@ -748,6 +765,16 @@ namespace Hela {
             float titleUpdateTimer = 0.0f;
 
             while (!m_Window->ShouldClose()) {
+                if (!m_RuntimeInitialized && m_Scene && !m_Scene->GetCurrentScenePath().empty()) {
+                    const std::string scenePath = m_Scene->GetCurrentScenePath();
+                    if (scenePath != m_RuntimeInitFailedPath && !InitializeRuntime()) {
+                        m_RuntimeInitFailedPath = scenePath;
+                        Logger::Log(LogLevel::Error, "Runtime initialization failed for '" + scenePath + "'. Returning to the Project Manager.");
+                        if (m_Editor) m_Editor->OpenProjectManager();
+                    } else if (m_RuntimeInitialized) {
+                        m_RuntimeInitFailedPath.clear();
+                    }
+                }
                 auto currentTime = std::chrono::high_resolution_clock::now();
                 float deltaTime = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - lastTime).count();
                 lastTime = currentTime;
@@ -775,6 +802,12 @@ namespace Hela {
                                 }
                             } else if (evt.Action == TriggerAction::PickupSword) {
                                 m_Scene->SetExcaliburEmpowered(true);
+                                m_Scene->SetObjective("OBJECTIVE 2  //  Defeat the Rogue Guardian in the north arena");
+                                if (m_Renderer && m_Renderer->GetRogueGuardian()) {
+                                    m_Renderer->GetRogueGuardian()->SetEnabled(true);
+                                    m_Renderer->GetRogueGuardian()->Awaken();
+                                    m_BossEncounterStarted = true;
+                                }
                                 g_Camera.AddTrauma(0.35f);
                                 if (m_Audio) {
                                     m_Audio->PlaySpellCast(g_Camera.GetPlayerPosition(), 1.25f);
@@ -807,6 +840,14 @@ namespace Hela {
                     }
                 }
 
+                if (m_BossEncounterStarted && !m_BossVictoryAnnounced && m_Renderer &&
+                    m_Renderer->GetRogueGuardian() &&
+                    m_Renderer->GetRogueGuardian()->GetState() == GuardianAIState::Dead) {
+                    m_BossVictoryAnnounced = true;
+                    m_Scene->SetObjective("VICTORY  //  The Rogue Guardian is defeated. The arena is yours.");
+                    m_Scene->SetNotification("VICTORY // THE COLOSSEUM IS LIBERATED", 8.0f);
+                }
+
                 int w = 1280, h = 720;
                 m_Window->GetSize(w, h);
 
@@ -821,7 +862,7 @@ namespace Hela {
                 if (isD3D12) {
                     // Direct3D 12 Native Explicit Low-Overhead Render Pass
                     Hela::RHI::RHIManager::Get().BeginFrame();
-                    if (m_Scene) {
+                    if (m_RuntimeInitialized && m_Scene) {
                         Hela::RHI::RHIManager::Get().RenderScene(m_Scene.get(), &g_Camera, dt);
                     }
                     if (m_Editor) {
@@ -833,7 +874,12 @@ namespace Hela {
                     Hela::RHI::RHIManager::Get().EndFrame();
                 } else {
                     // OpenGL Compatible Fallback Pass
-                    m_Renderer->DrawScene(g_Camera, dt, w, h, m_Audio.get(), vpX, vpY, vpW, vpH);
+                    if (m_RuntimeInitialized)
+                        m_Renderer->DrawScene(g_Camera, dt, w, h, m_Audio.get(), vpX, vpY, vpW, vpH);
+                    else {
+                        glClearColor(0.035f, 0.045f, 0.065f, 1.0f);
+                        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                    }
                     if (m_Editor) {
                         m_Editor->BeginFrame();
                         m_Editor->RenderUI(*m_Renderer, g_Camera, dt, m_Audio.get(), m_Scene.get());
@@ -859,6 +905,10 @@ namespace Hela {
                 titleUpdateTimer += deltaTime;
                 if (titleUpdateTimer > 0.20f) {
                     titleUpdateTimer = 0.0f;
+                    if (!m_RuntimeInitialized) {
+                        m_Window->SetTitle("HELA Studio // Project Manager");
+                        continue;
+                    }
                     std::string modeStr = (m_Scene && m_Scene->IsPlaying()) ? "[PLAY IN EDITOR]" : (m_Scene && m_Scene->GetState() == SceneState::Pause ? "[PAUSED]" : "[EDIT MODE]");
                     std::string viewStr = g_Camera.IsThirdPerson() ? "[3RD PERSON TPS]" : (g_Camera.IsFlyMode() ? "[FLY SPECTATOR]" : "[1ST PERSON FPS]");
                     std::string cursorStr = g_CursorCaptured ? "[MOUSE: GAMEPLAY]" : "[MOUSE: EDITOR UI]";

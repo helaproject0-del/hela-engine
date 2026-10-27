@@ -55,6 +55,7 @@ private:
     bool m_FlyMode = false;       // Default is Walk Mode with Gravity & Physics!
     bool m_IsGrounded = true;
     float m_VelocityY = 0.0f;
+    Vec3 m_MovementVelocity = {0.0f, 0.0f, 0.0f};
 
     const float GRAVITY = -24.0f;
     const float JUMP_FORCE = 8.6f;
@@ -206,7 +207,20 @@ private:
     }
 
 public:
+    using TerrainElevationCallback = float (*)(float x, float z, void* userData);
+    TerrainElevationCallback m_TerrainElevationFunc = nullptr;
+    void* m_TerrainUserData = nullptr;
+
+    void SetTerrainCallback(TerrainElevationCallback func, void* userData) noexcept {
+        m_TerrainElevationFunc = func;
+        m_TerrainUserData = userData;
+    }
+
     [[nodiscard]] float GetGroundElevation(float x, float z, float currentFeetY) const noexcept {
+        if (m_TerrainElevationFunc) {
+            return m_TerrainElevationFunc(x, z, m_TerrainUserData);
+        }
+
         float absX = std::abs(x);
         float absZ = std::abs(z);
 
@@ -331,6 +345,7 @@ public:
     [[nodiscard]] Vec3 GetPlayerPosition() const noexcept {
         return {m_Position.x, m_Position.y - EYE_HEIGHT, m_Position.z};
     }
+    [[nodiscard]] Vec3 GetMovementVelocity() const noexcept { return m_MovementVelocity; }
     [[nodiscard]] const Vec3& GetPlayerHeadPosition() const noexcept { return m_Position; }
     [[nodiscard]] const Vec3& GetFront() const noexcept { return m_Front; }
     [[nodiscard]] const Vec3& GetRight() const noexcept { return m_Right; }
@@ -432,6 +447,7 @@ public:
         }
 
         Vec3 horizontalVelocity = moveDir * (speed * deltaTime);
+        m_MovementVelocity = moveDir * speed;
 
         // 1. Horizontal Movement & Step-Up Wall-Sliding Collision Resolution
         float currentFeetY = m_Position.y - EYE_HEIGHT;

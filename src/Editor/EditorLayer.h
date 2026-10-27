@@ -62,6 +62,7 @@ private:
     float m_ContentDrawerHeight = 295.0f;
     int m_SelectedDrawerTab = -1; // 0: Content Browser, 1: PolyHaven, 2: Gemini Studio, 3: Output Log
     std::string m_ContentBrowserPath = "assets/models";
+    std::vector<std::string> m_RecentProjectPaths;
 
     // Pro Viewport & Studio Settings
     bool m_ShowEditorGrid = true;
@@ -117,16 +118,16 @@ private:
     std::shared_ptr<Texture2D> m_DevPhoto;
 
     // Cinematic Splash Screen & Startup Branding
-    bool m_ShowSplashScreen = true;
+    bool m_ShowSplashScreen = false;
     float m_SplashScreenTimer = 3.6f;
     float m_SplashScreenTotalTime = 3.6f;
 
     // Dedicated Unreal/Godot-Style Project Manager Hub
     bool m_ShowProjectManager = false;
-    int m_ProjectManagerTab = 0; // 0: Recent Projects, 1: New Project & Templates, 2: Engine Settings
-    char m_NewProjectNameBuf[64] = "MyHelaAdventure";
+    int m_ProjectManagerTab = 1; // 0: Recent Projects, 1: New Project & Templates, 2: Engine Settings
+    char m_NewProjectNameBuf[64] = "FirstPersonGame";
     char m_NewProjectPathBuf[256] = "C:/Users/Risidu/Desktop/HelaProjects";
-    int m_SelectedTemplateIndex = 0; // 0: Sacred Sanctuary, 1: Monolith Sanctuary, 2: Empty Sandbox
+    int m_SelectedTemplateIndex = 0; // 0: First Person, 1: Third Person, 2: Blank
 
     // Modern High-DPI Fonts (Godot & Unreal Studio Standard)
     ImFont* m_FontRegular = nullptr;
@@ -139,6 +140,10 @@ private:
 
     // Unreal Engine 5 Editor States
     int m_EditorMode = 0; // 0: Select, 1: Landscape, 2: Foliage, 3: Modeling, 4: Animation
+    bool m_TerrainPaintMode = false;
+    int m_TerrainPaintLayer = 1; // Grass, Dirt, Rock, Snow
+    float m_TerrainBrushRadius = 5.0f;
+    float m_TerrainBrushStrength = 2.5f;
     int m_SelectedMobility = 0; // 0: Static, 1: Stationary, 2: Movable
     bool m_ShowAtmospherePopup = false;
 
@@ -159,7 +164,8 @@ private:
     void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
     void DrawSplashScreen(float deltaTime);
     void DrawAboutDialog();
-    void DrawProjectManager(Scene* scene, Renderer3D* renderer = nullptr);
+    void DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3D& camera);
+    void RememberProjectPath(const std::string& scenePath);
 
 public:
     EditorLayer() = default;

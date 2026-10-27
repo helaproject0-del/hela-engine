@@ -1049,6 +1049,7 @@ float4 PSMain(PS_INPUT input) : SV_TARGET {
         color = lerp(color, g_FogColor, fogFactor);
     }
 
+    // Keep the D3D12 path on the same neutral exposure as the material values.
     color = ACESFilm(color);
     color = pow(color, float3(1.0f / 2.2f, 1.0f / 2.2f, 1.0f / 2.2f));
 
@@ -1713,7 +1714,8 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     if (sunHeight > 0.08f) {
         float dayT = std::clamp((sunHeight - 0.08f) / 0.40f, 0.0f, 1.0f);
         sunColor = Vec3(1.0f, 0.96f, 0.88f) * (1.15f + 0.35f * dayT);
-        ambientColor = Vec3(0.14f, 0.18f, 0.26f) * (0.85f + 0.30f * dayT);
+        // A neutral daylight fill keeps unlit stone faces from falling to black.
+        ambientColor = Vec3(0.32f, 0.30f, 0.26f) * (0.85f + 0.30f * dayT);
         fogColor = Vec3(0.68f, 0.78f, 0.92f);
     } else if (sunHeight > -0.15f) {
         float sunsetT = (sunHeight + 0.15f) / 0.23f;
@@ -1801,7 +1803,7 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
 
             switch (entity.Mesh.MaterialType) {
                 case PBRMaterialType::FloorCobblestone:
-                    obj.Albedo = Vec4(0.52f, 0.50f, 0.48f, 1.0f);
+                    obj.Albedo = Vec4(0.38f, 0.34f, 0.29f, 1.0f);
                     if (obj.Roughness == 0.5f) obj.Roughness = 0.85f;
                     obj.Metallic = 0.04f;
                     break;
@@ -1812,8 +1814,8 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
                     obj.Emissive = 0.55f;
                     break;
                 case PBRMaterialType::PillarMarble:
-                    obj.Albedo = Vec4(0.92f, 0.93f, 0.95f, 1.0f);
-                    if (obj.Roughness == 0.5f) obj.Roughness = 0.32f;
+                    obj.Albedo = Vec4(0.50f, 0.44f, 0.36f, 1.0f);
+                    if (obj.Roughness == 0.5f) obj.Roughness = 0.72f;
                     obj.Metallic = 0.02f;
                     break;
                 case PBRMaterialType::TeakWood:
@@ -1906,10 +1908,10 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
 
         D3D12ObjectConstants heroObj;
         heroObj.World = heroTransform.GetTransform();
-        heroObj.Albedo = Vec4(0.88f, 0.90f, 0.94f, 1.0f);
-        heroObj.Roughness = 0.28f;
-        heroObj.Metallic = 0.85f;
-        heroObj.Emissive = (m_HeroAttackTimer > 0.0f) ? 0.65f : 0.08f;
+        heroObj.Albedo = Vec4(0.34f, 0.47f, 0.55f, 1.0f);
+        heroObj.Roughness = 0.58f;
+        heroObj.Metallic = 0.38f;
+        heroObj.Emissive = (m_HeroAttackTimer > 0.0f) ? 0.45f : 0.015f;
 
         heroObjIdx = nextObjIdx++;
         memcpy(objMappedBase + (heroObjIdx * sizeof(D3D12ObjectConstants)), &heroObj, sizeof(D3D12ObjectConstants));

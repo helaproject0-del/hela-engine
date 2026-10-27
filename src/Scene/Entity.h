@@ -58,6 +58,11 @@ public:
     TriggerVolumeComponent& GetTriggerVolume();
     const TriggerVolumeComponent& GetTriggerVolume() const;
     void AddTriggerVolume(const TriggerVolumeComponent& trigger);
+
+    bool HasRigidBody() const;
+    RigidBodyComponent& GetRigidBody();
+    const RigidBodyComponent& GetRigidBody() const;
+    void AddRigidBody(const RigidBodyComponent& rb);
 };
 
 } // namespace Hela

@@ -130,4 +130,50 @@ struct InteractiveComponent {
         : Type(type), Index(index), IsLit(lit), Health(hp), MaxHealth(hp) {}
 };
 
+enum class PhysicsColliderType {
+    Box,
+    Sphere,
+    Capsule,
+    Plane,
+    Terrain
+};
+
+struct RigidBodyComponent {
+    bool IsDynamic = true;
+    PhysicsColliderType Collider = PhysicsColliderType::Box;
+    float Mass = 1.0f;
+    float Restitution = 0.35f;
+    float Friction = 0.55f;
+    Vec3 BoxExtents = {0.5f, 0.5f, 0.5f};
+    float SphereRadius = 0.5f;
+    Vec3 LinearVelocity = {0.0f, 0.0f, 0.0f};
+
+    RigidBodyComponent() = default;
+    RigidBodyComponent(bool isDynamic, PhysicsColliderType collider, float mass = 1.0f, float restitution = 0.35f)
+        : IsDynamic(isDynamic), Collider(collider), Mass(mass), Restitution(restitution) {}
+};
+
+struct TerrainComponent {
+    bool Enabled = true;
+    int Resolution = 128;
+    float WorldSize = 160.0f;
+    float HeightScale = 18.0f;
+    std::string HeightmapPath = "";
+
+    TerrainComponent() = default;
+    TerrainComponent(int res, float size, float scale)
+        : Resolution(res), WorldSize(size), HeightScale(scale) {}
+};
+
+struct AnimationComponent {
+    std::string ActiveClip = "Hero_Idle";
+    float PlaybackSpeed = 1.0f;
+    bool Loop = true;
+    bool Playing = true;
+
+    AnimationComponent() = default;
+    AnimationComponent(const std::string& clip, float speed = 1.0f, bool loop = true)
+        : ActiveClip(clip), PlaybackSpeed(speed), Loop(loop) {}
+};
+
 } // namespace Hela

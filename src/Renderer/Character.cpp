@@ -1138,6 +1138,8 @@ void CharacterModel::DrawMeshPart(const std::shared_ptr<Model>& model, const Mat
                                   MannequinMaterialType matType) {
     if (!model || !model->IsLoaded()) return;
     ApplyMaterial(matType, locMetallic, locRoughness, locAO, locEmissive);
+    // UE mannequin chunks are authored around local joint origins, so apply
+    // the articulated joint transform directly to each mesh.
     glUniformMatrix4fv(locModel, 1, GL_FALSE, transform.Data());
     model->Draw();
 }
@@ -1147,8 +1149,8 @@ void CharacterModel::DrawMeshPart(const std::shared_ptr<Model>& model, const Mat
 // =============================================================================
 void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                             int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera) {
-    if (!camera.IsThirdPerson() || camera.IsFlyMode()) {
-        return; // Spectator / FPS mode
+    if (!camera.IsThirdPerson()) {
+        return; // First-person view
     }
 
     Vec3 playerPos = camera.GetPlayerPosition();
@@ -1213,7 +1215,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 1. Pelvis Core & Mechanical Hip Belt (UE4 SK_Mannequin Pelvis)
     // -------------------------------------------------------------------------
-    Mat4 pelvisMat = root * Mat4::Translation({0.0f, 0.9675f, 0.0f});
+    Mat4 pelvisMat = root * Mat4::Translation({0.0f, 0.9757f, 0.0019f});
     if (m_UseHighPolyMeshes && m_MeshPelvis && m_MeshPelvis->IsLoaded()) {
         DrawMeshPart(m_MeshPelvis, pelvisMat, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
         // Cyan hip accent notches
@@ -1235,7 +1237,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 2. Lumbar Spine & Segmented Abdominal Core
     // -------------------------------------------------------------------------
-    Mat4 spineMat = pelvisMat * Mat4::Translation({0.0f, 0.1081f, 0.0f}) * m_CurrentPose.SpineRot.ToMat4();
+    Mat4 spineMat = pelvisMat * Mat4::Translation({0.0f, 0.1328f, -0.0081f}) * m_CurrentPose.SpineRot.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshSpine && m_MeshSpine->IsLoaded()) {
         DrawMeshPart(m_MeshSpine, spineMat, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
     } else {
@@ -1250,7 +1252,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 3. Thoracic Ribcage & Sculpted Pectoral Cuirass (UE4 SK_Mannequin Chest)
     // -------------------------------------------------------------------------
-    Mat4 chestMat = spineMat * Mat4::Translation({0.0f, 0.1920f, 0.0135f}) * m_CurrentPose.ChestRot.ToMat4();
+    Mat4 chestMat = spineMat * Mat4::Translation({0.0f, 0.1746f, 0.0254f}) * m_CurrentPose.ChestRot.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshChest && m_MeshChest->IsLoaded()) {
         DrawMeshPart(m_MeshChest, chestMat, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
 
@@ -1295,7 +1297,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // 4. Cervical Neck & Sculpted Aerodynamic Helmet (UE4 SK_Mannequin Head)
     // -------------------------------------------------------------------------
     float pitchClamp = std::clamp(camera.GetPitch() * 0.45f, -30.0f, 30.0f);
-    Mat4 neckMat = chestMat * Mat4::Translation({0.0f, 0.2966f, 0.0435f});
+    Mat4 neckMat = chestMat * Mat4::Translation({0.0f, 0.2635f, 0.0521f});
     Mat4 headMat = neckMat * m_CurrentPose.HeadRot.ToMat4() * Mat4::RotateX(ToRadians(pitchClamp));
 
     if (m_UseHighPolyMeshes && m_MeshHead && m_MeshHead->IsLoaded()) {
@@ -1319,7 +1321,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 5. Left Arm Articulation (Shoulder -> Bicep -> Elbow -> Forearm -> Hand)
     // -------------------------------------------------------------------------
-    Mat4 clavicleMatL = chestMat * Mat4::Translation({-0.1770f, 0.2277f, 0.0819f}) * m_CurrentPose.LeftClavicle.ToMat4();
+    Mat4 clavicleMatL = chestMat * Mat4::Translation({-0.2667f, 0.2157f, 0.0966f}) * m_CurrentPose.LeftClavicle.ToMat4();
     Mat4 shoulderL = clavicleMatL * m_CurrentPose.LeftArm.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshUpperArmL && m_MeshUpperArmL->IsLoaded()) {
         DrawMeshPart(m_MeshUpperArmL, shoulderL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
@@ -1336,7 +1338,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                  MannequinMaterialType::WhiteArmor, false);
     }
 
-    Mat4 elbowL = shoulderL * Mat4::Translation({0.0f, -0.3033f, 0.0f}) * m_CurrentPose.LeftForearm.ToMat4();
+    Mat4 elbowL = shoulderL * Mat4::Translation({-0.1490f, -0.1541f, -0.0284f}) * m_CurrentPose.LeftForearm.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshLowerArmL && m_MeshLowerArmL->IsLoaded()) {
         DrawMeshPart(m_MeshLowerArmL, elbowL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
     } else {
@@ -1347,7 +1349,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                  MannequinMaterialType::WhiteArmor, false);
     }
 
-    Mat4 handL = elbowL * Mat4::Translation({0.0f, -0.2699f, 0.0f}) * m_CurrentPose.LeftHand.ToMat4();
+    Mat4 handL = elbowL * Mat4::Translation({-0.2608f, -0.2342f, -0.1467f}) * m_CurrentPose.LeftHand.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshHandL && m_MeshHandL->IsLoaded()) {
         DrawMeshPart(m_MeshHandL, handL, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint);
         // Embedded Arcane Palm Conduit Focus Jewel
@@ -1363,7 +1365,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 6. Right Arm Articulation (Walk Swing + Arcane Spell Conduit Stance)
     // -------------------------------------------------------------------------
-    Mat4 clavicleMatR = chestMat * Mat4::Translation({0.1770f, 0.2277f, 0.0819f}) * m_CurrentPose.RightClavicle.ToMat4();
+    Mat4 clavicleMatR = chestMat * Mat4::Translation({0.2667f, 0.2157f, 0.0966f}) * m_CurrentPose.RightClavicle.ToMat4();
     Mat4 shoulderR = clavicleMatR * m_CurrentPose.RightArm.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshUpperArmR && m_MeshUpperArmR->IsLoaded()) {
         DrawMeshPart(m_MeshUpperArmR, shoulderR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
@@ -1380,7 +1382,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                  MannequinMaterialType::WhiteArmor, false);
     }
 
-    Mat4 elbowR = shoulderR * Mat4::Translation({0.0f, -0.3033f, 0.0f}) * m_CurrentPose.RightForearm.ToMat4();
+    Mat4 elbowR = shoulderR * Mat4::Translation({0.1490f, -0.1541f, -0.0284f}) * m_CurrentPose.RightForearm.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshLowerArmR && m_MeshLowerArmR->IsLoaded()) {
         DrawMeshPart(m_MeshLowerArmR, elbowR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
     } else {
@@ -1391,7 +1393,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                  MannequinMaterialType::WhiteArmor, false);
     }
 
-    Mat4 handR = elbowR * Mat4::Translation({0.0f, -0.2699f, 0.0f}) * m_CurrentPose.RightHand.ToMat4();
+    Mat4 handR = elbowR * Mat4::Translation({0.2608f, -0.2342f, -0.1467f}) * m_CurrentPose.RightHand.ToMat4();
     if (m_UseHighPolyMeshes && m_MeshHandR && m_MeshHandR->IsLoaded()) {
         DrawMeshPart(m_MeshHandR, handR, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint);
         DrawLimb(handR * Mat4::Translation({-0.02f, -0.06f, 0.015f}), {0.032f, 0.032f, 0.032f},
@@ -1406,11 +1408,11 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 7. Left Leg Articulation (Hip -> Thigh -> Patella -> Shin -> Ankle -> Boot)
     // -------------------------------------------------------------------------
-    const float L1 = 0.4255f;
-    const float L2 = 0.3970f;
+    const float L1 = 0.3537f;
+    const float L2 = 0.4570f;
 
-    Mat4 hipSocketL = pelvisMat * Mat4::Translation({-0.0901f, -0.0145f, -0.0053f});
-    TwoBoneIKResult ikL = SolveTwoBoneIK(0.9530f, 0.1347f + m_LeftFootIKOffset, 0.0f, L1, L2);
+    Mat4 hipSocketL = pelvisMat * Mat4::Translation({-0.1114f, -0.0400f, -0.0023f});
+    TwoBoneIKResult ikL = SolveTwoBoneIK(0.9357f, 0.1301f + m_LeftFootIKOffset, 0.0f, L1, L2);
     Mat4 hipL = hipSocketL * m_CurrentPose.LeftHip.ToMat4();
     if (m_EnableFootIK && std::abs(m_LeftFootIKOffset) > 0.015f && ikL.Solved) {
         hipL = hipL * Mat4::RotateX(ikL.HipPitch * 0.45f);
@@ -1426,7 +1428,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                  MannequinMaterialType::WhiteArmor, false);
     }
 
-    Mat4 kneeL = hipL * Mat4::Translation({0.0f, -L1, 0.0f}) * m_CurrentPose.LeftKnee.ToMat4();
+    Mat4 kneeL = hipL * Mat4::Translation({-0.0327f, -0.3515f, 0.0225f}) * m_CurrentPose.LeftKnee.ToMat4();
     if (m_EnableFootIK && std::abs(m_LeftFootIKOffset) > 0.015f && ikL.Solved) {
         kneeL = kneeL * Mat4::RotateX(ikL.KneePitch * 0.45f);
     }
@@ -1447,7 +1449,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                  MannequinMaterialType::WhiteArmor, false);
     }
 
-    Mat4 ankleL = kneeL * Mat4::Translation({0.0f, -L2, 0.0f}) * m_CurrentPose.LeftAnkle.ToMat4();
+    Mat4 ankleL = kneeL * Mat4::Translation({-0.0238f, -0.4541f, 0.0982f}) * m_CurrentPose.LeftAnkle.ToMat4();
     if (m_EnableFootIK && std::abs(m_LeftFootIKOffset) > 0.015f && ikL.Solved) {
         ankleL = ankleL * Mat4::RotateX(ikL.FootPitch * 0.45f);
     }
@@ -1468,8 +1470,8 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     // -------------------------------------------------------------------------
     // 8. Right Leg Articulation (Hip -> Thigh -> Patella -> Shin -> Ankle -> Boot)
     // -------------------------------------------------------------------------
-    Mat4 hipSocketR = pelvisMat * Mat4::Translation({0.0901f, -0.0145f, -0.0053f});
-    TwoBoneIKResult ikR = SolveTwoBoneIK(0.9530f, 0.1347f + m_RightFootIKOffset, 0.0f, L1, L2);
+    Mat4 hipSocketR = pelvisMat * Mat4::Translation({0.1114f, -0.0400f, -0.0023f});
+    TwoBoneIKResult ikR = SolveTwoBoneIK(0.9357f, 0.1301f + m_RightFootIKOffset, 0.0f, L1, L2);
     Mat4 hipR = hipSocketR * m_CurrentPose.RightHip.ToMat4();
     if (m_EnableFootIK && std::abs(m_RightFootIKOffset) > 0.015f && ikR.Solved) {
         hipR = hipR * Mat4::RotateX(ikR.HipPitch * 0.45f);
@@ -1485,7 +1487,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                  MannequinMaterialType::WhiteArmor, false);
     }
 
-    Mat4 kneeR = hipR * Mat4::Translation({0.0f, -L1, 0.0f}) * m_CurrentPose.RightKnee.ToMat4();
+    Mat4 kneeR = hipR * Mat4::Translation({0.0327f, -0.3515f, 0.0225f}) * m_CurrentPose.RightKnee.ToMat4();
     if (m_EnableFootIK && std::abs(m_RightFootIKOffset) > 0.015f && ikR.Solved) {
         kneeR = kneeR * Mat4::RotateX(ikR.KneePitch * 0.45f);
     }
@@ -1506,7 +1508,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                  MannequinMaterialType::WhiteArmor, false);
     }
 
-    Mat4 ankleR = kneeR * Mat4::Translation({0.0f, -L2, 0.0f}) * m_CurrentPose.RightAnkle.ToMat4();
+    Mat4 ankleR = kneeR * Mat4::Translation({0.0238f, -0.4541f, 0.0982f}) * m_CurrentPose.RightAnkle.ToMat4();
     if (m_EnableFootIK && std::abs(m_RightFootIKOffset) > 0.015f && ikR.Solved) {
         ankleR = ankleR * Mat4::RotateX(ikR.FootPitch * 0.45f);
     }

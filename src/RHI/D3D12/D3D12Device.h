@@ -34,9 +34,9 @@ struct alignas(256) D3D12SceneConstants {
     Vec3 SunColor = {1.0f, 0.95f, 0.85f};
     float HasShadowMap = 1.0f;
     Vec3 AmbientColor = {0.18f, 0.22f, 0.32f};
-    float FogDensity = 1.0f;
+    float FogDensity = 0.45f;
     Vec3 FogColor = {0.68f, 0.74f, 0.85f};
-    float TimeOfDay = 17.5f;
+    float TimeOfDay = 12.0f;
     uint8_t Padding[48]; // Pad to 256 bytes exactly
 };
 
@@ -198,9 +198,9 @@ private:
     std::array<D3D12SparkParticle, MAX_D3D12_SPARKS> m_Sparks;
 
     // Atmosphere & Volumetric Fog
-    float m_TimeOfDay = 17.5f;
-    float m_FogDensity = 1.0f;
-    float m_SunIntensityMultiplier = 1.0f;
+    float m_TimeOfDay = 12.0f;
+    float m_FogDensity = 0.45f;
+    float m_SunIntensityMultiplier = 0.50f;
     Vec3 m_FogColor = {0.68f, 0.74f, 0.85f};
 
 public:

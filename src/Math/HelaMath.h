@@ -253,6 +253,16 @@ struct Mat4 {
         };
     }
 
+    [[nodiscard]] Mat4 Transposed() const noexcept {
+        Mat4 res;
+        for (int i = 0; i < 4; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                res.m[i * 4 + j] = m[j * 4 + i];
+            }
+        }
+        return res;
+    }
+
     [[nodiscard]] Mat4 Inverse() const noexcept {
         Mat4 inv;
         const float* src = m;

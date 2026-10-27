@@ -1,0 +1,125 @@
+#pragma once
+
+#include <string>
+#include <vector>
+#include <unordered_map>
+#include <memory>
+#include "../Math/HelaMath.h"
+
+namespace Hela {
+
+// =============================================================================
+// Skeletal Bone & Joint Representation
+// =============================================================================
+struct Bone {
+    int ID = -1;
+    std::string Name;
+    int ParentID = -1;
+    Mat4 OffsetMatrix = Mat4::Identity(); // Inverse Bind Pose
+    Mat4 LocalTransform = Mat4::Identity();
+    Mat4 ModelTransform = Mat4::Identity();
+    Mat4 FinalTransform = Mat4::Identity(); // ModelTransform * OffsetMatrix (Skinning Matrix)
+};
+
+class Skeleton {
+public:
+    std::vector<Bone> Bones;
+    std::unordered_map<std::string, int> BoneMapping;
+
+    int AddBone(const std::string& name, int parentID, const Mat4& offsetMatrix = Mat4::Identity());
+    [[nodiscard]] int FindBoneIndex(const std::string& name) const noexcept;
+    void ComputeTransforms();
+    [[nodiscard]] std::vector<Mat4> GetSkinningMatrices() const;
+    [[nodiscard]] size_t GetBoneCount() const noexcept { return Bones.size(); }
+};
+
+// =============================================================================
+// Keyframes & Animation Channels
+// =============================================================================
+struct VecKey {
+    float Time = 0.0f;
+    Vec3 Value = {0.0f, 0.0f, 0.0f};
+};
+
+struct QuatKey {
+    float Time = 0.0f;
+    Quat Value = Quat::Identity();
+};
+
+struct BoneTrack {
+    int BoneIndex = -1;
+    std::string BoneName;
+    std::vector<VecKey> PositionKeys;
+    std::vector<QuatKey> RotationKeys;
+    std::vector<VecKey> ScaleKeys;
+
+    [[nodiscard]] Vec3 SamplePosition(float time) const noexcept;
+    [[nodiscard]] Quat SampleRotation(float time) const noexcept;
+    [[nodiscard]] Vec3 SampleScale(float time) const noexcept;
+};
+
+// =============================================================================
+// Animation Clip
+// =============================================================================
+class AnimationClip {
+public:
+    std::string Name;
+    float Duration = 1.0f;        // in seconds
+    float TicksPerSecond = 30.0f;
+    std::vector<BoneTrack> Tracks;
+
+    AnimationClip() = default;
+    AnimationClip(const std::string& name, float duration, float tps = 30.0f)
+        : Name(name), Duration(duration), TicksPerSecond(tps) {}
+
+    void SamplePose(float time, Skeleton& skeleton) const;
+};
+
+// =============================================================================
+// Animation Controller & Cross-Fading State Machine
+// =============================================================================
+class AnimationController {
+private:
+    Skeleton m_Skeleton;
+    std::vector<std::shared_ptr<AnimationClip>> m_Clips;
+    std::unordered_map<std::string, size_t> m_ClipIndices;
+
+    int m_CurrentClipIndex = -1;
+    int m_TargetClipIndex = -1;
+    float m_CurrentTime = 0.0f;
+    float m_TargetTime = 0.0f;
+    float m_TransitionDuration = 0.25f;
+    float m_TransitionTimer = 0.0f;
+    bool m_IsTransitioning = false;
+
+    float m_PlaybackSpeed = 1.0f;
+    bool m_IsPlaying = true;
+    bool m_Loop = true;
+
+public:
+    AnimationController() = default;
+
+    void InitializeDefaultHumanoidRig();
+    void BuildBuiltInClips();
+
+    void AddClip(std::shared_ptr<AnimationClip> clip);
+    [[nodiscard]] AnimationClip* GetClip(const std::string& name);
+    [[nodiscard]] const std::vector<std::shared_ptr<AnimationClip>>& GetClips() const noexcept { return m_Clips; }
+
+    void Play(const std::string& name, float fadeDuration = 0.25f);
+    void Update(float deltaTime);
+
+    void SetPlaybackSpeed(float speed) noexcept { m_PlaybackSpeed = speed; }
+    [[nodiscard]] float GetPlaybackSpeed() const noexcept { return m_PlaybackSpeed; }
+    void SetPlaying(bool playing) noexcept { m_IsPlaying = playing; }
+    [[nodiscard]] bool IsPlaying() const noexcept { return m_IsPlaying; }
+    void SetTime(float time) noexcept { m_CurrentTime = time; }
+    [[nodiscard]] float GetTime() const noexcept { return m_CurrentTime; }
+    [[nodiscard]] const std::string& GetCurrentClipName() const;
+
+    Skeleton& GetSkeleton() noexcept { return m_Skeleton; }
+    [[nodiscard]] const Skeleton& GetSkeleton() const noexcept { return m_Skeleton; }
+    [[nodiscard]] std::vector<Mat4> GetSkinningMatrices() const { return m_Skeleton.GetSkinningMatrices(); }
+};
+
+} // namespace Hela

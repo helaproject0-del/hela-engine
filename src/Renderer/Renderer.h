@@ -18,6 +18,9 @@
 #include "../Combat/CombatSystem.h"
 #include "../Combat/RogueGuardian.h"
 #include "Water.h"
+#include "Terrain.h"
+#include "../Physics/PhysicsEngine.h"
+#include "../Animation/AnimationSystem.h"
 
 namespace Hela {
 
@@ -134,7 +137,7 @@ private:
     float m_LumenGroundBounce = 0.50f;
     float m_LumenWallBleed = 0.40f;
     float m_ShadowSoftness = 1.0f;
-    float m_SunIntensityMultiplier = 1.0f;
+    float m_SunIntensityMultiplier = 0.75f;
     float m_VolumetricRayIntensity = 0.065f;
     float m_AtmosphericFogDensity = 1.0f;
 
@@ -142,7 +145,7 @@ private:
     float m_FlameFlickerTimer = 0.0f;
 
     // Celestial Day-Night Atmosphere (Preset at Dramatic Golden Sunset by default)
-    float m_TimeOfDay = 17.2f; // Starts at scenic Golden Hour Sunset with long shadows
+    float m_TimeOfDay = 17.2f; // Starts at scenic Golden Hour Sunset with rich atmospheric lighting
     bool m_CycleTime = false;
     float m_TimeSpeed = 0.35f;
 
@@ -155,6 +158,9 @@ private:
     std::unique_ptr<CombatSystem> m_CombatSystem;
     std::unique_ptr<RogueGuardian> m_RogueGuardian;
     std::unique_ptr<PostProcessing> m_PostProcessing;
+    std::unique_ptr<Terrain> m_Terrain;
+    std::unique_ptr<PhysicsEngine> m_PhysicsEngine;
+    std::unique_ptr<AnimationController> m_AnimationController;
 
     // AAA Physically Based Materials with Tangent-Space Normal Maps
     std::unique_ptr<PBRMaterial> m_FloorMaterial;
@@ -196,7 +202,11 @@ public:
     [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
+    [[nodiscard]] FoliageSystem* GetFoliageSystem() const noexcept { return m_Foliage.get(); }
     [[nodiscard]] WaterSystem* GetWaterSystem() const noexcept { return m_Water.get(); }
+    [[nodiscard]] Terrain* GetTerrain() const noexcept { return m_Terrain.get(); }
+    [[nodiscard]] PhysicsEngine* GetPhysicsEngine() const noexcept { return m_PhysicsEngine.get(); }
+    [[nodiscard]] AnimationController* GetAnimationController() const noexcept { return m_AnimationController.get(); }
     [[nodiscard]] unsigned int GetShadowMapNear() const noexcept { return m_ShadowMapNear; }
     [[nodiscard]] unsigned int GetShadowMapMid() const noexcept { return m_ShadowMapMid; }
     [[nodiscard]] unsigned int GetShadowMapFar() const noexcept { return m_ShadowMapFar; }

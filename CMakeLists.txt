@@ -27,6 +27,23 @@ set(GLAD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLAD_NO_LOADER OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(glad)
 
+# 3. Jolt Physics (pinned to a stable upstream release)
+set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
+set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(JPH_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(JPH_USE_DX12 OFF CACHE BOOL "" FORCE)
+set(JPH_USE_VK OFF CACHE BOOL "" FORCE)
+set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
+set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    JoltPhysics
+    GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
+    GIT_TAG v5.6.0
+    SOURCE_SUBDIR Build
+)
+FetchContent_MakeAvailable(JoltPhysics)
+
 add_executable(HelaEngine
     src/main.cpp
     src/Core/MemoryArena.cpp
@@ -41,6 +58,9 @@ add_executable(HelaEngine
     src/Renderer/Model.cpp
     src/Renderer/PostProcessing.cpp
     src/Renderer/CinematicSequencer.cpp
+    src/Renderer/Terrain.cpp
+    src/Physics/PhysicsEngine.cpp
+    src/Animation/AnimationSystem.cpp
     src/Audio/AudioEngine.cpp
     src/Combat/CombatSystem.cpp
     src/Combat/RogueGuardian.cpp
@@ -62,7 +82,7 @@ add_executable(HelaEngine
     src/Vendor/ufbx.c
 )
 
-target_link_libraries(HelaEngine PRIVATE glfw glad wininet d3d12 dxgi dxguid)
+target_link_libraries(HelaEngine PRIVATE glfw glad Jolt wininet d3d12 dxgi dxguid)
 target_include_directories(HelaEngine PRIVATE
     src
     src/Vendor/imgui

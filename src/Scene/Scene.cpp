@@ -122,6 +122,29 @@ void Entity::AddTriggerVolume(const TriggerVolumeComponent& trigger) {
     }
 }
 
+bool Entity::HasRigidBody() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec ? rec->HasRigidBody : false;
+}
+
+RigidBodyComponent& Entity::GetRigidBody() {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->RigidBody;
+}
+
+const RigidBodyComponent& Entity::GetRigidBody() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->RigidBody;
+}
+
+void Entity::AddRigidBody(const RigidBodyComponent& rb) {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    if (rec) {
+        rec->RigidBody = rb;
+        rec->HasRigidBody = true;
+    }
+}
+
 // =============================================================================
 // Scene Method Implementations
 // =============================================================================
@@ -168,6 +191,14 @@ Entity Scene::GetEntity(uint32_t id) {
 void Scene::Clear() {
     m_Entities.clear();
     m_NextEntityID = 1;
+    m_State = SceneState::Edit;
+    m_PendingEvents.clear();
+    m_ActiveNotification.clear();
+    m_Objective.clear();
+    m_NotificationTimer = 0.0f;
+    m_RelicCarried = false;
+    m_ArenaGateLocked = false;
+    m_ExcaliburEmpowered = false;
 }
 
 void Scene::CreateDefaultCourtyardScene() {
@@ -614,6 +645,59 @@ void Scene::CreateEmptySandboxScene() {
     std::cout << "[HELA SCENE] Clean Developer Empty Sandbox created with pristine canvas!" << std::endl;
 }
 
+void Scene::CreateFirstPersonStarterTemplate() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/first_person_starter.hela";
+
+    Entity floor = CreateEntity("Starter Courtyard Ground");
+    floor.GetTransform().Position = {0.0f, -0.35f, 0.0f};
+    floor.GetTransform().Scale = {30.0f, 0.3f, 30.0f};
+    floor.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.65f));
+
+    const Vec3 wallPositions[] = {{0, 1.4f, -14.2f}, {0, 1.4f, 14.2f}, {-14.2f, 1.4f, 0}, {14.2f, 1.4f, 0}};
+    for (int i = 0; i < 4; ++i) {
+        Entity wall = CreateEntity("Starter Courtyard Boundary " + std::to_string(i + 1));
+        wall.GetTransform().Position = wallPositions[i];
+        wall.GetTransform().Scale = i < 2 ? Vec3(15.0f, 2.0f, 0.6f) : Vec3(0.6f, 2.0f, 15.0f);
+        wall.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+    }
+
+    const Vec3 coverPositions[] = {{-4.0f, 0.4f, -3.0f}, {4.0f, 0.4f, -6.0f}, {-5.0f, 0.4f, -9.0f}};
+    for (int i = 0; i < 3; ++i) {
+        Entity cover = CreateEntity("Practice Cover Block " + std::to_string(i + 1));
+        cover.GetTransform().Position = coverPositions[i];
+        cover.GetTransform().Scale = {1.7f, 0.8f, 1.2f};
+        cover.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 0.8f));
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        Entity target = CreateEntity("First Person Practice Target " + std::to_string(i + 1));
+        target.GetTransform().Position = {-5.0f + i * 5.0f, 0.0f, -10.0f};
+        target.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+        target.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+        target.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, i, true, 1000.0f));
+    }
+
+    Entity sunlight = CreateEntity("Starter Warm Fill Light");
+    sunlight.GetTransform().Position = {4.0f, 9.0f, 5.0f};
+    sunlight.AddPointLight(PointLightComponent({1.0f, 0.91f, 0.76f}, 3.0f, 38.0f, false));
+}
+
+void Scene::CreateThirdPersonStarterTemplate() {
+    CreateBlankPlaygroundTemplate();
+    m_CurrentScenePath = "assets/scenes/third_person_starter.hela";
+
+    // A compact playable training ground around the built-in articulated hero mannequin.
+    const Vec3 obstaclePositions[] = {{-6.0f, 0.5f, -4.5f}, {6.0f, 0.5f, -4.5f}, {0.0f, 0.5f, -8.0f}};
+    for (int i = 0; i < 3; ++i) {
+        Entity obstacle = CreateEntity("Traversal Block " + std::to_string(i + 1));
+        obstacle.GetTransform().Position = obstaclePositions[i];
+        obstacle.GetTransform().Scale = {2.0f, 1.0f, 1.4f};
+        obstacle.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.8f));
+    }
+    m_State = SceneState::Edit;
+}
+
 void Scene::CreateMonolithSanctuaryScene() {
     Clear();
     m_CurrentScenePath = "assets/scenes/monolith_sanctuary.hela";
@@ -762,6 +846,8 @@ void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
 void Scene::CreateActionRPGTemplate() {
     Clear();
     m_CurrentScenePath = "assets/scenes/action_rpg_template.hela";
+    m_Objective = "OBJECTIVE 1  //  Claim Excalibur at the central altar";
+    SetNotification("Find the glowing sword at the central altar.", 7.0f);
 
     // 1. Grand Colosseum Stone Arena Ground
     {
@@ -887,7 +973,7 @@ void Scene::CreateActionRPGTemplate() {
             Vec3(0.0f, 0.5f, 0.0f),
             Vec3(2.8f, 2.0f, 2.8f),
             true,
-            "EXCALIBUR EMPOWERED // ARCANE LIGHTNING INFUSES YOUR GREATSWORD!"
+            "EXCALIBUR CLAIMED // THE ROGUE GUARDIAN AWAKENS!"
         ));
 
         // 9c. Sacred Healing Fountain Trigger (Continuous Restoration Zone)
@@ -1469,6 +1555,74 @@ void Scene::CreatePolyHavenTechDemoScene() {
     }
 
     std::cout << "[HELA TECH DEMO] Poly Haven Photogrammetry Tech Demo Level generated with 30 high-detail CC0 models and dynamic lighting!" << std::endl;
+}
+
+void Scene::CreateAlpineValleyTemplate() {
+    Clear();
+    m_CurrentScenePath = "assets/scenes/alpine_highlands_physics.hela";
+
+    // 1. Stacked Physics Wooden Crates (Box Colliders with Mass = 4.0kg, Friction = 0.6)
+    for (int i = 0; i < 4; ++i) {
+        Entity crate = CreateEntity("Dynamic Physics Timber Crate #" + std::to_string(i + 1));
+        crate.GetTransform().Position = {0.0f, 0.4f + i * 0.95f, -4.5f};
+        crate.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
+        crate.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 1.0f));
+        RigidBodyComponent rb(true, PhysicsColliderType::Box, 4.0f, 0.25f);
+        rb.BoxExtents = {0.45f, 0.45f, 0.45f};
+        crate.AddRigidBody(rb);
+    }
+
+    // 2. Rolling Granite Boulder Spheres on Mountain Slope (Mass = 25.0kg, Restitution = 0.45)
+    for (int i = 0; i < 3; ++i) {
+        Entity boulder = CreateEntity("Rolling Granite Boulder #" + std::to_string(i + 1));
+        boulder.GetTransform().Position = {-8.0f + i * 3.5f, 5.5f + i * 1.5f, -12.0f};
+        boulder.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        boulder.AddMesh(MeshComponent(MeshShape::Sphere, PBRMaterialType::FloorCobblestone, true, 1.5f));
+        RigidBodyComponent rb(true, PhysicsColliderType::Sphere, 25.0f, 0.45f);
+        rb.SphereRadius = 0.6f;
+        boulder.AddRigidBody(rb);
+    }
+
+    // 3. Destructible Explosive Alchemy Urns (Mass = 2.5kg)
+    for (int i = 0; i < 4; ++i) {
+        Entity urn = CreateEntity("Volatile Alchemy Urn #" + std::to_string(i + 1));
+        urn.GetTransform().Position = {4.5f + (i % 2) * 1.4f, 0.5f, -2.0f + (i / 2) * 1.4f};
+        urn.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
+        urn.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+        RigidBodyComponent rb(true, PhysicsColliderType::Box, 2.5f, 0.35f);
+        rb.BoxExtents = {0.42f, 0.55f, 0.42f};
+        urn.AddRigidBody(rb);
+        urn.AddInteractive(InteractiveComponent(InteractiveType::DestructibleUrn, 0, true, 30.0f));
+    }
+
+    // 4. Central Sanctuary Altar Pedestal (Static Kinematic Body)
+    Entity dais = CreateEntity("Alpine Sanctuary Megalith Altar");
+    dais.GetTransform().Position = {0.0f, -0.15f, 0.0f};
+    dais.GetTransform().Scale = {3.2f, 0.6f, 3.2f};
+    dais.AddMesh(MeshComponent("assets/models/temple_altar.obj", PBRMaterialType::PillarMarble));
+    RigidBodyComponent staticRb(false, PhysicsColliderType::Box, 0.0f, 0.1f);
+    staticRb.BoxExtents = {1.6f, 0.3f, 1.6f};
+    dais.AddRigidBody(staticRb);
+
+    // 5. Nordic Runestone Pillars framing the valley
+    for (int i = 0; i < 4; ++i) {
+        float angle = i * (3.14159f * 0.5f) + 0.35f;
+        float dist = 10.5f;
+        Entity pillar = CreateEntity("Ancient Nordic Runestone Pillar #" + std::to_string(i + 1));
+        pillar.GetTransform().Position = {std::cos(angle) * dist, 0.8f, std::sin(angle) * dist};
+        pillar.GetTransform().Scale = {1.4f, 2.2f, 1.4f};
+        pillar.AddMesh(MeshComponent("assets/models/greek_pillar.obj", PBRMaterialType::PillarMarble));
+        RigidBodyComponent pillarRb(false, PhysicsColliderType::Box, 0.0f, 0.1f);
+        pillarRb.BoxExtents = {0.7f, 2.2f, 0.7f};
+        pillar.AddRigidBody(pillarRb);
+    }
+
+    // 6. Campfire & Lantern Warm Illumination
+    Entity fire = CreateEntity("Alpine Explorer Campfire");
+    fire.GetTransform().Position = {0.0f, 0.45f, 2.8f};
+    fire.AddPointLight(PointLightComponent({1.0f, 0.55f, 0.15f}, 4.5f, 16.0f, true, 8.5f));
+
+    std::cout << "[HELA TEMPLATE] Alpine Highlands Valley (Heightmap Terrain + Dynamic Physics Bodies) Generated!" << std::endl;
 }
 
 } // namespace Hela
