@@ -39,6 +39,7 @@ private:
     GizmoAxis m_ActiveAxis = GizmoAxis::None;
 
     bool m_IsDragging = false;
+    bool m_IsAltDuplicating = false;
     ImVec2 m_DragStartMouse = {0.0f, 0.0f};
 
     Vec3 m_InitialPosition = {0.0f, 0.0f, 0.0f};
@@ -82,8 +83,8 @@ public:
     [[nodiscard]] bool IsInteracting() const noexcept { return m_IsDragging || (m_HoveredAxis != GizmoAxis::None); }
     [[nodiscard]] bool IsDragging() const noexcept { return m_IsDragging; }
 
-    // Renders the interactive 3D Gizmo and processes drag manipulation on the selected entity
-    void UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camera3D& camera, float vpX, float vpY, float vpW, float vpH);
+    // Renders the interactive 3D Gizmo and processes drag manipulation on the selected entity (supports Alt+Drag duplication)
+    void UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Camera3D& camera, float vpX, float vpY, float vpW, float vpH);
 
     // Raycast viewport picking: returns the entity ID under the mouse, or 0 if none
     uint32_t PickEntity(Scene* scene, const Camera3D& camera, float mouseX, float mouseY, float vpX, float vpY, float vpW, float vpH);

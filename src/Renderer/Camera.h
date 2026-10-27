@@ -351,19 +351,15 @@ public:
     }
 
     void ToggleFlyMode() {
-        m_FlyMode = !m_FlyMode;
-        m_VelocityY = 0.0f;
-        m_HeadBobOffset = 0.0f;
-        if (m_FlyMode) {
-            m_Position = m_CameraEyePos;
-        }
+        SetFlyMode(!m_FlyMode);
     }
 
     void SetFlyMode(bool fly) {
+        if (m_FlyMode == fly) return;
         m_FlyMode = fly;
         m_VelocityY = 0.0f;
         m_HeadBobOffset = 0.0f;
-        if (m_FlyMode) {
+        if (m_FlyMode && m_ThirdPerson) {
             m_Position = m_CameraEyePos;
         }
     }
@@ -476,7 +472,7 @@ public:
 
         float absX = std::abs(m_Position.x);
         float absZ = std::abs(m_Position.z);
-        bool overPlayArea = (absX <= 13.8f && absZ <= 13.8f);
+        bool overPlayArea = (absX <= 500.0f && absZ <= 500.0f); // Wide open world boundary to eliminate accidental falls & resets
 
         if (overPlayArea && m_Position.y <= standingEyeY) {
             m_Position.y = standingEyeY;
@@ -486,8 +482,8 @@ public:
             m_IsGrounded = false;
         }
 
-        // 4. Void Fall Respawn (If player jumps off the floating courtyard edge)
-        if (m_Position.y < -15.0f) {
+        // 4. Void Fall Respawn (Only if player truly falls into deep infinite void abyss)
+        if (m_Position.y < -120.0f) {
             m_Position = {0.0f, standingEyeY + 0.2f, 5.5f};
             m_VelocityY = 0.0f;
             m_IsGrounded = true;

@@ -144,7 +144,7 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
     }
 }
 
-void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camera3D& camera, float vpX, float vpY, float vpW, float vpH) {
+void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Camera3D& camera, float vpX, float vpY, float vpW, float vpH) {
     if (!scene || selectedEntityID == 0 || vpW <= 0.0f || vpH <= 0.0f) {
         m_HoveredAxis = GizmoAxis::None;
         m_IsDragging = false;
@@ -243,12 +243,38 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camer
     if (io.MouseDown[0]) {
         if (!m_IsDragging) {
             if (m_HoveredAxis != GizmoAxis::None) {
+                // UNREAL ENGINE 5 SIGNATURE FEATURE: ALT + DRAG TO DUPLICATE ACTOR
+                if (io.KeyAlt && scene && selected) {
+                    m_IsAltDuplicating = true;
+                    std::string newTag = selected->Tag.Tag + "_Copy";
+                    Entity clone = scene->CreateEntity(newTag);
+                    clone.GetTransform().Position = selected->Transform.Position;
+                    clone.GetTransform().Rotation = selected->Transform.Rotation;
+                    clone.GetTransform().Scale = selected->Transform.Scale;
+                    if (selected->HasMesh) clone.AddMesh(selected->Mesh);
+                    if (selected->HasPointLight) clone.AddPointLight(selected->PointLight);
+                    if (selected->HasInteractive) clone.AddInteractive(selected->Interactive);
+
+                    selectedEntityID = clone.GetID();
+                    selected = nullptr;
+                    for (auto& rec : scene->GetEntities()) {
+                        if (rec.ID == selectedEntityID) {
+                            selected = &rec;
+                            break;
+                        }
+                    }
+                } else {
+                    m_IsAltDuplicating = false;
+                }
+
                 m_IsDragging = true;
                 m_ActiveAxis = m_HoveredAxis;
                 m_DragStartMouse = mouse;
-                m_InitialPosition = selected->Transform.Position;
-                m_InitialRotation = selected->Transform.Rotation;
-                m_InitialScale = selected->Transform.Scale;
+                if (selected) {
+                    m_InitialPosition = selected->Transform.Position;
+                    m_InitialRotation = selected->Transform.Rotation;
+                    m_InitialScale = selected->Transform.Scale;
+                }
             }
         } else {
             // Currently dragging
@@ -320,6 +346,7 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camer
         }
     } else {
         m_IsDragging = false;
+        m_IsAltDuplicating = false;
         m_ActiveAxis = GizmoAxis::None;
     }
 
@@ -440,6 +467,9 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camer
     // Floating Tooltip Badge during active dragging
     if (m_IsDragging) {
         std::stringstream ss;
+        if (m_IsAltDuplicating) {
+            ss << "[ALT DUPLICATE] ";
+        }
         if (m_Operation == GizmoOperation::Translate) {
             ss << "[Translate " << (m_ActiveAxis == GizmoAxis::X ? "X" : (m_ActiveAxis == GizmoAxis::Y ? "Y" : "Z")) << "] "
                << "Pos: (" << std::fixed << std::setprecision(2)
@@ -465,12 +495,13 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t selectedEntityID, const Camer
         ImVec2 tipPos = ImVec2(mouse.x + 16.0f, mouse.y + 16.0f);
         ImVec2 txtSize = ImGui::CalcTextSize(tipStr.c_str());
 
+        ImU32 tipBorderCol = m_IsAltDuplicating ? IM_COL32(50, 225, 120, 240) : IM_COL32(255, 235, 40, 200);
         drawList->AddRectFilled(ImVec2(tipPos.x - 6.0f, tipPos.y - 4.0f),
                                 ImVec2(tipPos.x + txtSize.x + 6.0f, tipPos.y + txtSize.y + 4.0f),
                                 IM_COL32(14, 16, 20, 230), 4.0f);
         drawList->AddRect(ImVec2(tipPos.x - 6.0f, tipPos.y - 4.0f),
                           ImVec2(tipPos.x + txtSize.x + 6.0f, tipPos.y + txtSize.y + 4.0f),
-                          IM_COL32(255, 235, 40, 200), 4.0f, 0, 1.0f);
+                          tipBorderCol, 4.0f, 0, 1.2f);
         drawList->AddText(tipPos, IM_COL32(255, 255, 255, 255), tipStr.c_str());
     }
 }
