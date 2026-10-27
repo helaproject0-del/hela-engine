@@ -2019,11 +2019,11 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         // 4b. Next-Gen RHI Pipeline (DirectX 12 & Vulkan Architecture)
         auto& rhi = Hela::RHI::RHIManager::Get();
         const auto& caps = rhi.GetCaps();
-        const char* rhiPill = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) ? " ⚡ D3D12 ▼ " : " ⚡ RHI ▼ ";
+        const char* rhiPill = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) ? " ⚡ D3D12 ▼ " : " 💎 AAA High-Res ▼ ";
         if (ImGui::SmallButton(rhiPill)) {
             ImGui::OpenPopup("RHIMenu");
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Render Hardware Interface (D3D12 / Vulkan / OpenGL)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Render Hardware Interface (AAA Visuals vs D3D12 Hardware RHI)");
         if (ImGui::BeginPopup("RHIMenu")) {
             ImGui::TextColored(ImVec4(0.35f, 0.75f, 1.0f, 1.0f), "NEXT-GEN GRAPHICS RHI PIPELINE");
             ImGui::Separator();
@@ -2040,14 +2040,17 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
             bool isVulkan = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::Vulkan);
             bool isGL = (rhi.GetActiveAPI() == Hela::RHI::GraphicsAPI::OpenGL);
 
-            if (ImGui::MenuItem("DirectX 12 (Direct3D 12 Low-Overhead)", nullptr, isD3D12)) {
-                ShowStatusMessage("Active RHI Backend: DirectX 12 (D3D12)");
+            if (ImGui::MenuItem("💎 HELA High-Fidelity AAA Visuals (Full PBR + Shadows + Sky)", nullptr, isGL)) {
+                rhi.SetActiveAPI(Hela::RHI::GraphicsAPI::OpenGL);
+                ShowStatusMessage("Active Pipeline: HELA High-Fidelity AAA Visuals (OpenGL 4.5)");
             }
-            if (ImGui::MenuItem("Vulkan 1.3 (Cross-Platform Explicit)", nullptr, isVulkan)) {
-                ShowStatusMessage("Active RHI Backend: Vulkan 1.3");
+            if (ImGui::MenuItem("⚡ DirectX 12 Low-Overhead RHI (Hardware Pipeline)", nullptr, isD3D12)) {
+                rhi.SetActiveAPI(Hela::RHI::GraphicsAPI::DirectX12);
+                ShowStatusMessage("Active Pipeline: DirectX 12 Low-Overhead RHI");
             }
-            if (ImGui::MenuItem("OpenGL 4.5 Core (Legacy / Fallback)", nullptr, isGL)) {
-                ShowStatusMessage("Active RHI Backend: OpenGL 4.5 Core");
+            if (ImGui::MenuItem("🌋 Vulkan 1.3 (Cross-Platform Driver)", nullptr, isVulkan)) {
+                rhi.SetActiveAPI(Hela::RHI::GraphicsAPI::Vulkan);
+                ShowStatusMessage("Active Pipeline: Vulkan 1.3 Driver");
             }
 
             ImGui::Separator();

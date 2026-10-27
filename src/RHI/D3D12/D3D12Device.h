@@ -125,6 +125,8 @@ private:
     // Standard 3D Primitive Meshes
     D3D12MeshBuffer m_CubeMesh;
     D3D12MeshBuffer m_FloorMesh;
+    D3D12MeshBuffer m_CylinderMesh;
+    D3D12MeshBuffer m_SkyDomeMesh;
 
     // Command Allocation & Recording
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_CommandAllocators[FRAME_COUNT];

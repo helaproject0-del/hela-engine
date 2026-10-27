@@ -24,6 +24,7 @@ public:
 
     [[nodiscard]] RHIDevice* GetDevice() const noexcept { return m_ActiveDevice.get(); }
     [[nodiscard]] GraphicsAPI GetActiveAPI() const noexcept { return m_ActiveAPI; }
+    void SetActiveAPI(GraphicsAPI api) noexcept { m_ActiveAPI = api; }
     [[nodiscard]] const RHIDeviceCaps& GetCaps() const noexcept;
     [[nodiscard]] bool HasHardwareD3D12() const noexcept { return m_HasHardwareD3D12; }
     [[nodiscard]] bool HasVulkanRuntime() const noexcept { return m_HasVulkanRuntime; }

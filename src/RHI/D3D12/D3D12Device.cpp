@@ -394,7 +394,8 @@ void D3D12Device::BeginFrame() {
     D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
     m_CommandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
 
-    const float clearColor[4] = { 0.038f, 0.040f, 0.046f, 1.0f };
+    // Clear Render Target to Daytime Atmospheric Sky Blue (#85B3EB)
+    const float clearColor[4] = { 0.52f, 0.70f, 0.92f, 1.0f };
     m_CommandList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
     m_CommandList->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 }
@@ -1005,9 +1006,40 @@ bool D3D12Device::CreatePrimitiveMeshes() {
     };
     m_FloorMesh = CreateMeshBuffer(floorVertices, sizeof(floorVertices), sizeof(Vertex3D));
 
+    // 3. Generate High-Detail 32-Segment Cylinder Mesh (Columns & Pillars)
+    std::vector<Vertex3D> cylinderVerts;
+    const int segments = 32;
+    for (int i = 0; i < segments; ++i) {
+        float theta0 = 2.0f * PI * i / segments;
+        float theta1 = 2.0f * PI * (i + 1) / segments;
+        float c0 = std::cos(theta0) * 0.5f, s0 = std::sin(theta0) * 0.5f;
+        float c1 = std::cos(theta1) * 0.5f, s1 = std::sin(theta1) * 0.5f;
+
+        // Side Quad (2 Triangles)
+        cylinderVerts.push_back({c0, -0.5f, s0, c0 * 2.0f, 0.0f, s0 * 2.0f, (float)i / segments, 0.0f});
+        cylinderVerts.push_back({c1, -0.5f, s1, c1 * 2.0f, 0.0f, s1 * 2.0f, (float)(i + 1) / segments, 0.0f});
+        cylinderVerts.push_back({c1,  0.5f, s1, c1 * 2.0f, 0.0f, s1 * 2.0f, (float)(i + 1) / segments, 1.0f});
+
+        cylinderVerts.push_back({c1,  0.5f, s1, c1 * 2.0f, 0.0f, s1 * 2.0f, (float)(i + 1) / segments, 1.0f});
+        cylinderVerts.push_back({c0,  0.5f, s0, c0 * 2.0f, 0.0f, s0 * 2.0f, (float)i / segments, 1.0f});
+        cylinderVerts.push_back({c0, -0.5f, s0, c0 * 2.0f, 0.0f, s0 * 2.0f, (float)i / segments, 0.0f});
+
+        // Top Cap
+        cylinderVerts.push_back({0.0f, 0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.5f, 0.5f});
+        cylinderVerts.push_back({c1, 0.5f, s1, 0.0f, 1.0f, 0.0f, c1 + 0.5f, s1 + 0.5f});
+        cylinderVerts.push_back({c0, 0.5f, s0, 0.0f, 1.0f, 0.0f, c0 + 0.5f, s0 + 0.5f});
+
+        // Bottom Cap
+        cylinderVerts.push_back({0.0f, -0.5f, 0.0f, 0.0f, -1.0f, 0.0f, 0.5f, 0.5f});
+        cylinderVerts.push_back({c0, -0.5f, s0, 0.0f, -1.0f, 0.0f, c0 + 0.5f, s0 + 0.5f});
+        cylinderVerts.push_back({c1, -0.5f, s1, 0.0f, -1.0f, 0.0f, c1 + 0.5f, s1 + 0.5f});
+    }
+    m_CylinderMesh = CreateMeshBuffer(cylinderVerts.data(), cylinderVerts.size() * sizeof(Vertex3D), sizeof(Vertex3D));
+
     std::cout << "[D3D12] Native 3D Primitive Meshes (Cube: " << m_CubeMesh.VertexCount
-              << " verts, Floor: " << m_FloorMesh.VertexCount << " verts) created in GPU memory." << std::endl;
-    return (m_CubeMesh.VertexCount > 0 && m_FloorMesh.VertexCount > 0);
+              << " verts, Floor: " << m_FloorMesh.VertexCount
+              << " verts, Cylinder: " << m_CylinderMesh.VertexCount << " verts) created in GPU memory." << std::endl;
+    return (m_CubeMesh.VertexCount > 0 && m_FloorMesh.VertexCount > 0 && m_CylinderMesh.VertexCount > 0);
 }
 
 void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float deltaTime) {
@@ -1127,7 +1159,13 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
             m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (objectIndex * sizeof(D3D12ObjectConstants)));
             objectIndex++;
 
-            m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
+            if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder && m_CylinderMesh.VertexCount > 0) {
+                m_CommandList->IASetVertexBuffers(0, 1, &m_CylinderMesh.VertexBufferView);
+                m_CommandList->DrawInstanced(m_CylinderMesh.VertexCount, 1, 0, 0);
+            } else {
+                m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
+                m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
+            }
         }
     }
 }
