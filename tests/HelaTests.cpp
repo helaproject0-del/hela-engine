@@ -1,0 +1,761 @@
+// HELA automated tests. Usage: HelaTests <arena|entity|serializer|math>
+#include "Core/MemoryArena.h"
+#include "Core/Input.h"
+#include "Math/HelaMath.h"
+#include "Physics/PhysicsEngine.h"
+#include "Scene/Scene.h"
+#include "Scene/SceneSerializer.h"
+#include "Scripting/ScriptEngine.h"
+#include "Renderer/Camera.h"
+#include "Animation/MotionMatching.h"
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+
+static int g_failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++g_failures; } } while (0)
+
+static void TestArena() {
+    using Hela::LinearArena;
+    LinearArena a(1024);
+    CHECK(a.Allocate(16, 0) == nullptr);                 // zero alignment rejected (no div-by-zero)
+    CHECK(a.Allocate(16, 3) == nullptr);                 // non power-of-two rejected
+    void* p = a.Allocate(100, 64);
+    CHECK(p != nullptr);
+    CHECK(reinterpret_cast<uintptr_t>(p) % 64 == 0);
+    CHECK(a.Allocate(static_cast<size_t>(-1), 16) == nullptr);   // overflow-safe
+    CHECK(a.Allocate(static_cast<size_t>(-1) - 8, 64) == nullptr);
+    CHECK(a.Allocate(4096, 16) == nullptr);              // over capacity
+    CHECK(a.Allocate(0, 16) == nullptr);
+    a.Reset();
+    CHECK(a.GetUsedMemory() == 0);
+}
+
+static void TestMath() {
+    Hela::Vec3 v(3.0f, 4.0f, 0.0f);
+    CHECK(std::abs(v.Length() - 5.0f) < 1e-5f);
+}
+
+static void TestEntity() {
+    Hela::Scene s;
+    Hela::Entity a = s.CreateEntity("A");
+    Hela::Entity b = s.CreateEntity("B");
+    CHECK(a.IsValid() && b.IsValid());
+    CHECK(s.FindRecord(b.GetID()) != nullptr);
+    s.DestroyEntity(a);
+    CHECK(!a.IsValid());                                  // destroyed handle is invalid
+    CHECK(b.IsValid());
+    s.Clear();
+    Hela::Entity c = s.CreateEntity("C");                 // reuses ID 1 after Clear()
+    CHECK(c.IsValid());
+    CHECK(!b.IsValid());                                  // stale handle must NOT alias the new entity
+    CHECK(!a.IsValid());
+
+    // Parent destruction unparents child while preserving child's world position
+    Hela::Entity parent = s.CreateEntity("Parent");
+    parent.GetTransform().Position = {10.0f, 5.0f, -2.0f};
+    Hela::Entity child = s.CreateEntity("Child");
+    child.GetTransform().Position = {2.0f, 1.0f, 3.0f};
+    s.FindRecord(child.GetID())->ParentID = parent.GetID();
+    CHECK(std::abs(s.GetWorldPosition(child.GetID()).x - 12.0f) < 1e-3f);
+
+    // Push Undo state before destroying parent
+    s.PushUndoState();
+    CHECK(s.CanUndo() && !s.CanRedo());
+    s.DestroyEntity(parent);
+
+    const auto* childRec = s.FindRecord(child.GetID());
+    CHECK(childRec != nullptr);
+    if (childRec) {
+        CHECK(childRec->ParentID == 0);
+        CHECK(std::abs(childRec->Transform.Position.x - 12.0f) < 1e-3f);
+        CHECK(std::abs(childRec->Transform.Position.y - 6.0f) < 1e-3f);
+        CHECK(std::abs(childRec->Transform.Position.z - 1.0f) < 1e-3f);
+    }
+
+    // Undo brings back Parent and restores Child's ParentID & local offset
+    CHECK(s.Undo());
+    CHECK(s.CanRedo());
+    CHECK(s.FindRecord(parent.GetID()) != nullptr);
+    CHECK(s.FindRecord(child.GetID())->ParentID == parent.GetID());
+    CHECK(std::abs(s.FindRecord(child.GetID())->Transform.Position.x - 2.0f) < 1e-3f);
+
+    // Redo re-applies parent destruction
+    CHECK(s.Redo());
+    CHECK(s.FindRecord(parent.GetID()) == nullptr);
+    CHECK(s.FindRecord(child.GetID())->ParentID == 0);
+}
+
+static void TestSerializer() {
+    namespace fs = std::filesystem;
+    const std::string path = "hela_test_scene.hela";
+    Hela::Scene s;
+    Hela::Entity e = s.CreateEntity("Rock With Spaces");
+    e.GetTransform().Position = {1.5f, 2.0f, -3.0f};
+    Hela::MeshComponent m; m.ModelPath = "assets/my models/rock one.obj";
+    e.AddMesh(m);
+    e.AddRigidBody(Hela::RigidBodyComponent(true, Hela::PhysicsColliderType::Sphere, 7.5f, 0.2f));
+    e.AddTriggerVolume(Hela::TriggerVolumeComponent(Hela::TriggerAction::None, {1, 2, 3}, {4, 5, 6}, false, "hello world"));
+    CHECK(Hela::SceneSerializer::Save(path, s));
+
+    Hela::Scene t;
+    CHECK(Hela::SceneSerializer::Load(path, t));
+    CHECK(t.GetEntities().size() == 1);
+    if (t.GetEntities().size() == 1) {
+        const auto& r = t.GetEntities()[0];
+        CHECK(r.Tag.Tag == "Rock With Spaces");
+        CHECK(r.HasMesh && r.Mesh.ModelPath == "assets/my models/rock one.obj");   // spaces preserved
+        CHECK(r.HasRigidBody && std::abs(r.RigidBody.Mass - 7.5f) < 1e-3f);
+        CHECK(r.HasRigidBody && r.RigidBody.Collider == Hela::PhysicsColliderType::Sphere);
+        CHECK(r.HasTriggerVolume && r.TriggerVolume.EventMessage == "hello world");
+        CHECK(r.HasTriggerVolume && !r.TriggerVolume.TriggerOnce);
+    }
+
+    // A malformed file must fail AND leave the existing scene untouched.
+    { std::ofstream bad("hela_bad_scene.hela"); bad << "SCENE_VERSION 2\nNUM_ENTITIES 3\nENTITY_START\n  TAG X\n"; }
+    Hela::Scene keep;
+    keep.CreateEntity("Keep Me");
+    CHECK(!Hela::SceneSerializer::Load("hela_bad_scene.hela", keep));
+    CHECK(keep.GetEntities().size() == 1 && keep.GetEntities()[0].Tag.Tag == "Keep Me");
+    CHECK(!Hela::SceneSerializer::Load("does_not_exist.hela", keep));
+    CHECK(keep.GetEntities().size() == 1);
+
+    std::error_code ec; fs::remove(path, ec); fs::remove("hela_bad_scene.hela", ec);
+}
+
+static void TestScripting() {
+    { std::ofstream f("hela_t_move.lua");
+      f << "local n = 0\nfunction OnStart(self) self:set_name(\"Started\") end\n"
+           "function OnUpdate(self, dt) n = n + 1; self:translate(1, 0, 0); if n == 3 then hela.log(\"three\") end end\n"; }
+    { std::ofstream f("hela_t_bad.lua"); f << "function OnUpdate(self, dt) error(\"boom\") end\n"; }
+    { std::ofstream f("hela_t_syntax.lua"); f << "function OnUpdate(self, dt) this is not lua\n"; }
+    { std::ofstream f("hela_t_sandbox.lua"); f << "function OnStart(self) if io == nil and os == nil and load == nil then self:set_name(\"Sandboxed\") end end\n"; }
+
+    Hela::Scene s;
+    Hela::Entity a = s.CreateEntity("A");  s.FindRecord(a.GetID())->HasScript = true; s.FindRecord(a.GetID())->Script = Hela::ScriptComponent("hela_t_move.lua");
+    Hela::Entity b = s.CreateEntity("B");  s.FindRecord(b.GetID())->HasScript = true; s.FindRecord(b.GetID())->Script = Hela::ScriptComponent("hela_t_bad.lua");
+    Hela::Entity c = s.CreateEntity("C");  s.FindRecord(c.GetID())->HasScript = true; s.FindRecord(c.GetID())->Script = Hela::ScriptComponent("hela_t_syntax.lua");
+    Hela::Entity d = s.CreateEntity("D");  s.FindRecord(d.GetID())->HasScript = true; s.FindRecord(d.GetID())->Script = Hela::ScriptComponent("hela_t_sandbox.lua");
+    Hela::Entity e = s.CreateEntity("E");  s.FindRecord(e.GetID())->HasScript = true; s.FindRecord(e.GetID())->Script = Hela::ScriptComponent("does_not_exist.lua");
+
+    Hela::ScriptEngine eng;
+    eng.SetLogCallback([](const std::string&) {});
+    CHECK(eng.Start(&s) == 5);
+    CHECK(eng.GetFailedCount() == 2);                       // syntax error + missing file
+    CHECK(s.FindRecord(a.GetID())->Tag.Tag == "Started");   // OnStart ran
+    CHECK(s.FindRecord(d.GetID())->Tag.Tag == "Sandboxed"); // io/os/load unavailable
+
+    Hela::Camera3D cam({0.0f, 0.0f, 0.0f}, -90.0f, 0.0f);
+    for (int i = 0; i < 5; ++i) eng.Update(0.016f, cam);
+    CHECK(std::abs(s.FindRecord(a.GetID())->Transform.Position.x - 5.0f) < 1e-4f);   // OnUpdate ran 5x
+    CHECK(eng.GetFailedCount() == 3);                       // runtime error disabled script B, others keep running
+    eng.Stop();
+    CHECK(!eng.IsRunning());
+
+    // Script component survives a save/load round trip.
+    CHECK(Hela::SceneSerializer::Save("hela_t_script_scene.hela", s));
+    Hela::Scene t;
+    CHECK(Hela::SceneSerializer::Load("hela_t_script_scene.hela", t));
+    const Hela::EntityRecord* r0 = t.GetEntities().empty() ? nullptr : &t.GetEntities()[0];
+    CHECK(r0 && r0->HasScript && r0->Script.Path == "hela_t_move.lua");
+
+    // Clearing the scene underneath a running engine stops it safely.
+    eng.Start(&s);
+    s.Clear();
+    eng.Update(0.016f, cam);
+    CHECK(!eng.IsRunning());
+
+    // Verify In-Game UI commands, Player Controller, OnInteract, OnDamage, Raycast & Weapons toggle.
+    { std::ofstream f("hela_t_ui.lua");
+      f << "function OnStart(self)\n"
+           "  self:set_max_health(200)\n"
+           "  self:set_health(200)\n"
+           "  self:set_prompt(\"USE CONSOLE\")\n"
+           "  self:set_texture(\"assets/textures/custom_wall.png\")\n"
+           "  hela.set_weapons_enabled(false)\n"
+           "  local child = hela.spawn(\"ChildOrb\", \"sphere\", 2.0, 3.0, 4.0)\n"
+           "  child:set_parent(self)\n"
+           "  hela.clear_save_data()\n"
+           "  hela.save_data(\"highscore\", 950)\n"
+           "  hela.save_data(\"rank\", \"S_PLUS\")\n"
+           "end\n"
+           "function OnInteract(self)\n"
+           "  local loadedScore = hela.load_data(\"highscore\", 0)\n"
+           "  local loadedRank = hela.load_data(\"rank\", \"NONE\")\n"
+           "  self:set_prompt(loadedRank .. \"_\" .. tostring(math.floor(loadedScore)))\n"
+           "  local hitEnt, hx, hy, hz, dist = hela.raycast(0, 0, 0, 0, 0, -1, 50)\n"
+           "  if hitEnt then hitEnt:damage(45) end\n"
+           "end\n"
+           "function OnDamage(self, amt, hp)\n"
+           "  self:set_name(\"HP_\" .. tostring(math.floor(hp)))\n"
+           "end\n"
+           "function OnUpdate(self, dt)\n"
+           "  hela.ui_panel(0.1, 0.1, 0.3, 0.2, \"Status\")\n"
+           "  hela.ui_bar(0.12, 0.15, 0.2, 0.03, 0.75, \"HP\")\n"
+           "  hela.ui_text(0.12, 0.20, \"Score: 100\")\n"
+           "  hela.ui_banner(\"VICTORY\", \"Wave Cleared\")\n"
+           "  hela.set_player_position(10.0, 5.0, -4.0)\n"
+           "  hela.push_player(0.0, 12.0, 0.0)\n"
+           "end\n"; }
+    Hela::Scene uiScene;
+    Hela::Entity u = uiScene.CreateEntity("UIHost");
+    u.GetTransform().Position = {0.0f, 0.0f, -10.0f};
+    u.GetTransform().Scale = {2.0f, 2.0f, 2.0f};
+    u.AddMesh(Hela::MeshComponent(Hela::MeshShape::Cube, Hela::PBRMaterialType::TeakWood));
+    uiScene.FindRecord(u.GetID())->HasScript = true;
+    uiScene.FindRecord(u.GetID())->Script = Hela::ScriptComponent("hela_t_ui.lua");
+    CHECK(eng.Start(&uiScene) == 1);
+    CHECK(!uiScene.AreWeaponsEnabled());
+    CHECK(uiScene.FindRecord(u.GetID())->Script.HasOnInteract);
+    CHECK(uiScene.FindRecord(u.GetID())->Interactive.PromptText == "USE CONSOLE");
+    CHECK(uiScene.FindRecord(u.GetID())->Mesh.AlbedoTexturePath == "assets/textures/custom_wall.png");
+
+    // Verify Parent-Child hierarchy & GetWorldPosition (parent at (0, 0, -10) scale (2, 2, 2), child local (2, 3, 4) -> world (4, 6, -2))
+    CHECK(uiScene.GetEntities().size() == 2);
+    const Hela::EntityRecord& childRec = uiScene.GetEntities()[1];
+    CHECK(childRec.ParentID == u.GetID());
+    Hela::Vec3 childWorld = uiScene.GetWorldPosition(childRec.ID);
+    CHECK(std::abs(childWorld.x - 4.0f) < 1e-3f && std::abs(childWorld.y - 6.0f) < 1e-3f && std::abs(childWorld.z - (-2.0f)) < 1e-3f);
+
+    // Verify ParentID & AlbedoTexturePath survive SceneSerializer Save/Load round-trip
+    CHECK(Hela::SceneSerializer::Save("hela_t_hier.hela", uiScene));
+    Hela::Scene loadedHier;
+    CHECK(Hela::SceneSerializer::Load("hela_t_hier.hela", loadedHier));
+    CHECK(loadedHier.GetEntities().size() == 2);
+    CHECK(loadedHier.GetEntities()[0].Mesh.AlbedoTexturePath == "assets/textures/custom_wall.png");
+    CHECK(loadedHier.GetEntities()[1].ParentID == loadedHier.GetEntities()[0].ID);
+
+    // Verify dynamic surface material lookup (TeakWood at y = 1.0 top surface)
+    Hela::PBRMaterialType groundMat = Hela::PBRMaterialType::FloorCobblestone;
+    CHECK(uiScene.GetGroundMaterialAt(0.0f, 1.0f, -10.0f, groundMat));
+    CHECK(groundMat == Hela::PBRMaterialType::TeakWood);
+
+    // Trigger [E] interaction -> loads savegame.dat ("S_PLUS_950"), raycasts along -Z, hits UIHost at z=-10, deals 45 damage -> OnDamage sets name to HP_155
+    CHECK(eng.InvokeInteract(u.GetID(), &cam));
+    CHECK(uiScene.FindRecord(u.GetID())->Interactive.PromptText == "S_PLUS_950");
+    CHECK(std::abs(uiScene.FindRecord(u.GetID())->Health - 155.0f) < 1e-3f);
+    CHECK(uiScene.FindRecord(u.GetID())->Tag.Tag == "HP_155");
+
+    eng.Update(0.016f, cam);
+    CHECK(uiScene.GetUICommands().size() == 4);
+    CHECK(cam.ConsumeTeleportPending());
+    CHECK(std::abs(cam.GetPosition().x - 10.0f) < 1e-4f);
+    Hela::Vec3 imp = cam.ConsumePendingImpulse();
+    CHECK(std::abs(imp.y - 12.0f) < 1e-4f);
+    eng.Stop();
+    CHECK(uiScene.GetUICommands().empty());
+
+    // Verify Play-In-Editor Snapshot/Restore, OnTriggerEnter/OnTriggerExit, Camera Forward, Custom Model Spawn & hela.load_scene
+    {
+        Hela::Scene nextLevel;
+        Hela::Entity boss = nextLevel.CreateEntity("Level2Boss");
+        boss.GetTransform().Position = {0.0f, 2.0f, -5.0f};
+        CHECK(Hela::SceneSerializer::Save("hela_t_level2.hela", nextLevel));
+    }
+    { std::ofstream f("hela_t_trig.lua");
+      f << "function OnStart(self)\n"
+           "  self:set_collider(4.0, 4.0, 4.0, true)\n"
+           "  local prop = hela.spawn(\"CustomUrn\", \"assets/models/ancient_urn.obj\", 1, 2, 3)\n"
+           "  local fx, fy, fz = hela.camera_forward()\n"
+           "  if math.abs(fx) + math.abs(fy) + math.abs(fz) > 0.5 then\n"
+           "    self:set_prompt(\"CAM_OK\")\n"
+           "  end\n"
+           "end\n"
+           "function OnTriggerEnter(self)\n"
+           "  self:set_name(\"ENTERED_ZONE\")\n"
+           "end\n"
+           "function OnTriggerExit(self)\n"
+           "  hela.load_scene(\"hela_t_level2.hela\")\n"
+           "end\n"; }
+
+    Hela::Scene trigScene;
+    Hela::Entity zone = trigScene.CreateEntity("PortalZone");
+    zone.GetTransform().Position = {0.0f, 0.0f, 0.0f};
+    trigScene.FindRecord(zone.GetID())->HasScript = true;
+    trigScene.FindRecord(zone.GetID())->Script = Hela::ScriptComponent("hela_t_trig.lua");
+
+    // Save Play-In-Editor snapshot before starting Play
+    trigScene.SavePlaySnapshot();
+    CHECK(trigScene.HasPlaySnapshot());
+    CHECK(eng.Start(&trigScene) == 1);
+    CHECK(trigScene.GetEntities().size() == 2); // PortalZone + spawned CustomUrn
+    CHECK(trigScene.GetEntities()[1].Mesh.Shape == Hela::MeshShape::CustomModel);
+    CHECK(trigScene.GetEntities()[1].Mesh.ModelPath == "assets/models/ancient_urn.obj");
+    CHECK(trigScene.FindRecord(zone.GetID())->Interactive.PromptText == "CAM_OK");
+
+    // Move player inside trigger box at (0, 0, 0) -> triggers OnTriggerEnter
+    cam.SetPlayerFeetPosition({0.0f, 0.0f, 0.0f});
+    eng.Update(0.016f, cam);
+    CHECK(trigScene.FindRecord(zone.GetID())->Tag.Tag == "ENTERED_ZONE");
+
+    // Move player outside trigger box to (20, 0, 20) -> triggers OnTriggerExit -> calls hela.load_scene("hela_t_level2.hela")
+    cam.SetPlayerFeetPosition({20.0f, 0.0f, 20.0f});
+    eng.Update(0.016f, cam);
+    CHECK(trigScene.GetEntities().size() == 1);
+    CHECK(trigScene.GetEntities()[0].Tag.Tag == "Level2Boss");
+
+    // Stopping Play & restoring Play-In-Editor snapshot brings back original PortalZone!
+    eng.Stop();
+    trigScene.RestorePlaySnapshot();
+    CHECK(!trigScene.HasPlaySnapshot());
+    CHECK(trigScene.GetEntities().size() == 1);
+    CHECK(trigScene.GetEntities()[0].Tag.Tag == "PortalZone");
+
+    // 7. Prefab cloning, runtime script attachment, UI buttons, Atmosphere/Sky serialization & AI helpers
+    { std::ofstream f("hela_t_clone_child.lua"); f << "function OnStart(self) self:set_prompt('CLONE_ALIVE') end\n"; }
+    { std::ofstream f("hela_t_adv.lua"); f <<
+        "function OnStart(self)\n"
+        "  hela.set_time_of_day(18.5)\n"
+        "  hela.set_fog(0.025)\n"
+        "  hela.set_sun_intensity(4.2)\n"
+        "  hela.set_cursor_visible(true)\n"
+        "  self:set_material('gold')\n"
+        "  self:set_velocity(10.0, 0.0, 0.0)\n"
+        "  self:look_at(0.0, 0.0, 10.0)\n"
+        "  local tmpl = hela.find('TemplateProp')\n"
+        "  local copy = hela.clone(tmpl, 5.0, 2.0, 3.0)\n"
+        "  copy:set_script('hela_t_clone_child.lua')\n"
+        "end\n"
+        "function OnUpdate(self, dt)\n"
+        "  if hela.ui_button(0.4, 0.5, 0.2, 0.08, 'Start Game') then\n"
+        "    self:set_name('BTN_CLICKED')\n"
+        "  end\n"
+        "end\n"; }
+
+    Hela::Scene advScene;
+    auto tmplEnt = advScene.CreateEntity("TemplateProp");
+    advScene.FindRecord(tmplEnt.GetID())->Mesh.MaterialType = Hela::PBRMaterialType::RelicCyberGold;
+    auto spawner = advScene.CreateEntity("Spawner");
+    auto* spRec = advScene.FindRecord(spawner.GetID());
+    spRec->HasScript = true;
+    spRec->Script.Path = "hela_t_adv.lua";
+    spRec->HasRigidBody = true;
+    spRec->RigidBody.IsDynamic = false;
+
+    CHECK(eng.Start(&advScene) >= 1);
+
+    CHECK(std::abs(advScene.GetTimeOfDay() - 18.5f) < 1e-3f);
+    CHECK(std::abs(advScene.GetFogDensity() - 0.025f) < 1e-4f);
+    CHECK(std::abs(advScene.GetSunIntensity() - 4.2f) < 1e-3f);
+    CHECK(advScene.IsCursorVisible());
+    CHECK(advScene.GetEntities().size() == 3); // TemplateProp + Spawner + cloned entity
+
+    // Verify cloned entity ran its dynamically attached script OnStart and inherited gold material
+    const Hela::EntityRecord* clonedRec = nullptr;
+    for (const auto& r : advScene.GetEntities()) {
+        if (r.ID != spawner.GetID() && r.ID != tmplEnt.GetID()) clonedRec = &r;
+    }
+    CHECK(clonedRec != nullptr);
+    if (clonedRec) {
+        CHECK(std::abs(clonedRec->Transform.Position.x - 5.0f) < 1e-3f);
+        CHECK(clonedRec->Interactive.PromptText == "CLONE_ALIVE");
+        CHECK(clonedRec->Mesh.MaterialType == Hela::PBRMaterialType::RelicCyberGold); // gold
+    }
+
+    // Verify kinematic velocity moves entity during Scene::OnUpdate
+    advScene.OnUpdate(0.5f, cam);
+    CHECK(std::abs(advScene.FindRecord(spawner.GetID())->Transform.Position.x - 5.0f) < 1e-2f);
+
+    // Simulate clicking UI button 'Start Game'
+    advScene.TriggerUIButtonClick("Start Game");
+    eng.Update(0.016f, cam);
+    CHECK(advScene.FindRecord(spawner.GetID())->Tag.Tag == "BTN_CLICKED");
+    CHECK(advScene.GetUICommands().size() == 1);
+    CHECK(advScene.GetUICommands()[0].Type == Hela::GameUICommandType::Button);
+
+    // Verify Atmosphere settings round-trip through SceneSerializer
+    {
+        CHECK(Hela::SceneSerializer::Save("hela_t_atmo.hela", advScene));
+        Hela::Scene loadedAtmo;
+        CHECK(Hela::SceneSerializer::Load("hela_t_atmo.hela", loadedAtmo));
+        CHECK(std::abs(loadedAtmo.GetTimeOfDay() - 18.5f) < 1e-3f);
+        CHECK(std::abs(loadedAtmo.GetFogDensity() - 0.025f) < 1e-4f);
+        CHECK(std::abs(loadedAtmo.GetSunIntensity() - 4.2f) < 1e-3f);
+    }
+    eng.Stop();
+
+    std::error_code ec;
+    for (const char* f : {"hela_t_move.lua", "hela_t_bad.lua", "hela_t_syntax.lua", "hela_t_sandbox.lua", "hela_t_script_scene.hela", "hela_t_ui.lua", "hela_t_hier.hela", "hela_t_trig.lua", "hela_t_level2.hela", "hela_t_clone_child.lua", "hela_t_adv.lua", "hela_t_atmo.hela", "savegame.dat"})
+        std::filesystem::remove(f, ec);
+}
+
+static void TestPhysics() {
+    Hela::PhysicsEngine phys;
+    phys.Initialize();
+
+    // Sync a static floor collider box at y in [-1.0, 0.0]
+    std::vector<Hela::AABB> colliders = {
+        Hela::AABB({-10.0f, -1.0f, -10.0f}, {10.0f, 0.0f, 10.0f})
+    };
+    phys.SyncSceneColliders(colliders);
+
+    phys.InitCharacterVirtual({0.0f, 2.0f, 0.0f});
+    CHECK(phys.HasCharacterVirtual());
+
+    phys.SetCharacterVirtualFeetPosition({3.0f, 0.05f, -2.0f});
+    Hela::Vec3 feet = phys.GetCharacterVirtualFeetPosition();
+    CHECK(std::abs(feet.x - 3.0f) < 1e-2f && std::abs(feet.z - (-2.0f)) < 1e-2f);
+
+    phys.ApplyCharacterVirtualImpulse({0.0f, 8.0f, 0.0f});
+    phys.UpdateCharacterVirtual({0.0f, 0.0f, 0.0f}, false, 1.0f / 60.0f);
+    Hela::Vec3 newFeet = phys.GetCharacterVirtualFeetPosition();
+    CHECK(newFeet.y > 0.05f); // upward impulse moved character up
+
+    phys.Reset();
+}
+
+static void TestSkeletalAnimation() {
+    Hela::Scene scene;
+    Hela::Entity hero = scene.CreateEntity("HeroActor");
+    Hela::SkeletalMeshComponent skel("assets/models/player/ue4_mannequin/UE4_Mannequin.fbx");
+    skel.ActiveClipIndex = 1;
+    skel.PlaybackSpeed = 1.5f;
+    skel.Loop = true;
+    skel.IsPlaying = true;
+    skel.SocketBoneName = "RightHand";
+    hero.AddSkeletalMesh(skel);
+
+    CHECK(hero.HasSkeletalMesh());
+    CHECK(hero.GetSkeletalMesh().ModelPath == "assets/models/player/ue4_mannequin/UE4_Mannequin.fbx");
+    CHECK(hero.GetSkeletalMesh().ActiveClipIndex == 1);
+    CHECK(hero.GetSkeletalMesh().SocketBoneName == "RightHand");
+
+    // Add child sword entity
+    Hela::Entity sword = scene.CreateEntity("SwordActor");
+    hero.GetSkeletalMesh().AttachedChildID = sword.GetID();
+    CHECK(hero.GetSkeletalMesh().AttachedChildID == sword.GetID());
+
+    // Test SceneSerializer Save & Load round-trip with SkeletalMeshComponent
+    CHECK(Hela::SceneSerializer::Save("hela_t_skel.hela", scene));
+    Hela::Scene loadedScene;
+    CHECK(Hela::SceneSerializer::Load("hela_t_skel.hela", loadedScene));
+    CHECK(loadedScene.GetEntities().size() == 2);
+    const Hela::EntityRecord* rHero = loadedScene.FindRecord(hero.GetID());
+    CHECK(rHero && rHero->HasSkeletalMesh);
+    CHECK(rHero->SkeletalMesh.ModelPath == "assets/models/player/ue4_mannequin/UE4_Mannequin.fbx");
+    CHECK(rHero->SkeletalMesh.ActiveClipIndex == 1);
+    CHECK(rHero->SkeletalMesh.SocketBoneName == "RightHand");
+    CHECK(rHero->SkeletalMesh.AttachedChildID == sword.GetID());
+    std::filesystem::remove("hela_t_skel.hela");
+}
+
+static void TestMaterials() {
+    Hela::Scene scene;
+    Hela::Entity e = scene.CreateEntity("PbrActor");
+    Hela::MeshComponent mesh(Hela::MeshShape::Cube, Hela::PBRMaterialType::PillarMarble);
+    mesh.Metallic = 0.85f;
+    mesh.Roughness = 0.25f;
+    mesh.AO = 0.9f;
+    mesh.BaseColor = {0.8f, 0.4f, 0.2f};
+    mesh.UVScale = {4.0f, 4.0f};
+    mesh.NormalTexturePath = "assets/textures/custom_norm.png";
+    mesh.RoughnessTexturePath = "assets/textures/custom_orm.png";
+    e.AddMesh(mesh);
+
+    CHECK(e.HasMesh());
+    CHECK(std::abs(e.GetMesh().Metallic - 0.85f) < 1e-4f);
+    CHECK(std::abs(e.GetMesh().Roughness - 0.25f) < 1e-4f);
+    CHECK(e.GetMesh().NormalTexturePath == "assets/textures/custom_norm.png");
+    CHECK(e.GetMesh().RoughnessTexturePath == "assets/textures/custom_orm.png");
+
+    CHECK(Hela::SceneSerializer::Save("hela_t_pbr.hela", scene));
+    Hela::Scene loaded;
+    CHECK(Hela::SceneSerializer::Load("hela_t_pbr.hela", loaded));
+    CHECK(loaded.GetEntities().size() == 1);
+    const auto& r = loaded.GetEntities()[0];
+    CHECK(r.HasMesh);
+    CHECK(std::abs(r.Mesh.Metallic - 0.85f) < 1e-4f);
+    CHECK(std::abs(r.Mesh.Roughness - 0.25f) < 1e-4f);
+    CHECK(std::abs(r.Mesh.UVScale.x - 4.0f) < 1e-4f);
+    CHECK(r.Mesh.NormalTexturePath == "assets/textures/custom_norm.png");
+    CHECK(r.Mesh.RoughnessTexturePath == "assets/textures/custom_orm.png");
+    std::filesystem::remove("hela_t_pbr.hela");
+}
+
+static void TestAudioAndCamera() {
+    Hela::Scene scene;
+    Hela::Entity e = scene.CreateEntity("MediaActor");
+    Hela::AudioSourceComponent audioComp("assets/audio/ambient_wind.wav", 0.75f, true);
+    audioComp.Spatial3D = true;
+    audioComp.MinDistance = 2.0f;
+    audioComp.MaxDistance = 50.0f;
+    audioComp.Pitch = 1.2f;
+    audioComp.PlayOnStart = true;
+    e.AddAudioSource(audioComp);
+
+    Hela::CameraComponent camComp;
+    camComp.FOV = 75.0f;
+    camComp.NearPlane = 0.05f;
+    camComp.FarPlane = 1000.0f;
+    camComp.IsPrimary = true;
+    camComp.IsOrthographic = false;
+    e.AddCamera(camComp);
+
+    CHECK(e.HasAudioSource());
+    CHECK(e.GetAudioSource().ClipPath == "assets/audio/ambient_wind.wav");
+    CHECK(std::abs(e.GetAudioSource().Volume - 0.75f) < 1e-4f);
+    CHECK(std::abs(e.GetAudioSource().Pitch - 1.2f) < 1e-4f);
+    CHECK(e.GetAudioSource().Loop == true);
+    CHECK(e.GetAudioSource().PlayOnStart == true);
+
+    CHECK(e.HasCamera());
+    CHECK(std::abs(e.GetCamera().FOV - 75.0f) < 1e-4f);
+    CHECK(std::abs(e.GetCamera().NearPlane - 0.05f) < 1e-4f);
+    CHECK(std::abs(e.GetCamera().FarPlane - 1000.0f) < 1e-4f);
+    CHECK(e.GetCamera().IsPrimary == true);
+
+    // Test Serialization roundtrip
+    CHECK(Hela::SceneSerializer::Save("hela_t_media.hela", scene));
+    Hela::Scene loaded;
+    CHECK(Hela::SceneSerializer::Load("hela_t_media.hela", loaded));
+    CHECK(loaded.GetEntities().size() == 1);
+    const auto& r = loaded.GetEntities()[0];
+    CHECK(r.HasAudioSource);
+    CHECK(r.AudioSource.ClipPath == "assets/audio/ambient_wind.wav");
+    CHECK(std::abs(r.AudioSource.Volume - 0.75f) < 1e-4f);
+    CHECK(std::abs(r.AudioSource.Pitch - 1.2f) < 1e-4f);
+    CHECK(r.AudioSource.Loop == true);
+    CHECK(r.AudioSource.PlayOnStart == true);
+
+    CHECK(r.HasCamera);
+    CHECK(std::abs(r.Camera.FOV - 75.0f) < 1e-4f);
+    CHECK(std::abs(r.Camera.NearPlane - 0.05f) < 1e-4f);
+    CHECK(std::abs(r.Camera.FarPlane - 1000.0f) < 1e-4f);
+    CHECK(r.Camera.IsPrimary == true);
+    std::filesystem::remove("hela_t_media.hela");
+}
+
+static void TestSceneTemplate() {
+    Hela::Scene scene;
+    scene.CreateVerdantRuinsMocapScene();
+    CHECK(scene.GetEntities().size() >= 20);
+
+    int skeletal = 0;
+    int players = 0;
+    for (const auto& e : scene.GetEntities()) {
+        if (e.HasSkeletalMesh) ++skeletal;
+        if (Hela::IsPlayerEntity(e)) ++players;
+    }
+    CHECK(skeletal == 3);            // three mocap characters
+    CHECK(players == 1);             // exactly one player actor, identified by data not by tag
+    CHECK(scene.AreWeaponsEnabled());
+
+    // Heightmap data must survive the scene file too (this is what used to be lost).
+    Hela::TerrainSnapshot terrain;
+    terrain.HasData = true;
+    terrain.Resolution = 32;
+    terrain.WorldSize = 80.0f;
+    terrain.HeightScale = 12.0f;
+    terrain.Heights.assign(32 * 32, 1.5f);
+    terrain.Heights[0] = -0.5f;
+    terrain.Heights[32 * 32 - 1] = 7.25f;
+    scene.SetTerrainSnapshot(terrain);
+
+    // The generated level must survive a save/load round trip including IS_PLAYER.
+    const std::string path = "hela_t_template.hela";
+    CHECK(Hela::SceneSerializer::Save(path, scene));
+    Hela::Scene loaded;
+    CHECK(Hela::SceneSerializer::Load(path, loaded));
+    CHECK(loaded.GetEntities().size() == scene.GetEntities().size());
+    int loadedPlayers = 0;
+    int loadedSkeletal = 0;
+    for (const auto& e : loaded.GetEntities()) {
+        if (Hela::IsPlayerEntity(e)) ++loadedPlayers;
+        if (e.HasSkeletalMesh) ++loadedSkeletal;
+    }
+    CHECK(loadedPlayers == 1);
+    CHECK(loadedSkeletal == 3);
+
+    const auto& loadedTerrain = loaded.GetTerrainSnapshot();
+    CHECK(loadedTerrain.HasData);
+    CHECK(loadedTerrain.Resolution == 32);
+    CHECK(std::abs(loadedTerrain.WorldSize - 80.0f) < 1e-3f);
+    CHECK(std::abs(loadedTerrain.HeightScale - 12.0f) < 1e-3f);
+    CHECK(loadedTerrain.Heights.size() == 32u * 32u);
+    CHECK(!loadedTerrain.Heights.empty() && std::abs(loadedTerrain.Heights[0] + 0.5f) < 1e-2f);
+    CHECK(loadedTerrain.Heights.size() > 1 && std::abs(loadedTerrain.Heights.back() - 7.25f) < 1e-2f);
+    std::filesystem::remove(path);
+}
+
+static void TestMultiTerrain() {
+    Hela::Scene scene;
+    Hela::Entity mainEntity = scene.CreateEntity("Main Terrain");
+    Hela::Entity farEntity = scene.CreateEntity("Far Terrain");
+
+    auto* mainRecord = scene.FindRecord(mainEntity.GetID());
+    auto* farRecord = scene.FindRecord(farEntity.GetID());
+    CHECK(mainRecord != nullptr);
+    CHECK(farRecord != nullptr);
+    if (!mainRecord || !farRecord) return;
+
+    mainRecord->HasTerrainComponent = true;
+    mainRecord->TerrainData.Resolution = 16;
+    mainRecord->TerrainData.WorldSize = 120.0f;
+    mainRecord->TerrainData.HeightScale = 20.0f;
+    mainRecord->TerrainData.Heights.assign(16u * 16u, 2.0f);
+    mainRecord->TerrainData.Heights[0] = -1.25f;
+
+    farRecord->HasTerrainComponent = true;
+    farRecord->TerrainData.Resolution = 8;
+    farRecord->TerrainData.WorldSize = 60.0f;
+    farRecord->TerrainData.HeightScale = 9.5f;
+    farRecord->TerrainData.Heights.assign(8u * 8u, -0.75f);
+    farRecord->TerrainData.Heights[63] = 4.5f;
+    farRecord->Transform.Position = {150.0f, 0.0f, -40.0f};
+
+    CHECK(scene.HasAnyTerrain());
+
+    const std::string path = "hela_t_multiterrain.hela";
+    CHECK(Hela::SceneSerializer::Save(path, scene));
+    Hela::Scene loaded;
+    CHECK(Hela::SceneSerializer::Load(path, loaded));
+    CHECK(loaded.HasAnyTerrain());
+
+    const auto& records = loaded.GetEntities();
+    size_t mainIndex = records.size();
+    size_t farIndex = records.size();
+    size_t terrainCount = 0;
+    for (size_t i = 0; i < records.size(); ++i) {
+        if (!records[i].HasTerrainComponent) continue;
+        ++terrainCount;
+        if (records[i].TerrainData.Resolution == 16) mainIndex = i;
+        if (records[i].TerrainData.Resolution == 8) farIndex = i;
+    }
+    CHECK(terrainCount == 2);
+    CHECK(mainIndex < records.size());
+    CHECK(farIndex < records.size());
+    if (mainIndex < records.size()) {
+        const auto& rec = records[mainIndex];
+        CHECK(rec.HasTerrainComponent);
+        CHECK(rec.TerrainData.Resolution == 16);
+        CHECK(std::abs(rec.TerrainData.WorldSize - 120.0f) < 1e-3f);
+        CHECK(std::abs(rec.TerrainData.HeightScale - 20.0f) < 1e-3f);
+        CHECK(rec.TerrainData.Heights.size() == 256u);
+        CHECK(!rec.TerrainData.Heights.empty() && std::abs(rec.TerrainData.Heights[0] + 1.25f) < 1e-2f);
+        CHECK(rec.TerrainData.PendingRestore);
+    }
+    if (farIndex < records.size()) {
+        const auto& rec = records[farIndex];
+        CHECK(rec.HasTerrainComponent);
+        CHECK(rec.TerrainData.Resolution == 8);
+        CHECK(rec.TerrainData.Heights.size() == 64u);
+        CHECK(std::abs(rec.TerrainData.Heights[63] - 4.5f) < 1e-2f);
+        CHECK(std::abs(rec.Transform.Position.x - 150.0f) < 1e-2f);
+    }
+
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+static void TestSaveData() {
+    { std::ofstream f("hela_t_save.lua");
+      f << "function OnStart(self)\n"
+           "  hela.clear_save_data()\n"
+           "  hela.save_data(\"weird\", \"a=b\\nc\\\\d\")\n"
+           "  local v = hela.load_data(\"weird\")\n"
+           "  hela.save_data(\"num\", 42)\n"
+           "  local n = hela.load_data(\"num\", 0)\n"
+           "  if v == \"a=b\\nc\\\\d\" and n == 42 then self:set_name(\"SaveRoundTripOK\")\n"
+           "  else self:set_name(\"SaveRoundTripFAIL\") end\n"
+           "end\n"; }
+
+    Hela::Scene s;
+    Hela::Entity e = s.CreateEntity("Saver");
+    s.FindRecord(e.GetID())->HasScript = true;
+    s.FindRecord(e.GetID())->Script = Hela::ScriptComponent("hela_t_save.lua");
+
+    Hela::ScriptEngine eng;
+    eng.SetLogCallback([](const std::string&) {});
+    CHECK(eng.Start(&s) == 1);
+    // '=' and newline in a value must survive the escaped save format.
+    CHECK(s.FindRecord(e.GetID())->Tag.Tag == "SaveRoundTripOK");
+    eng.Stop();
+
+    std::error_code ec;
+    std::filesystem::remove("hela_t_save.lua", ec);
+    std::filesystem::remove("saves/sandbox.dat", ec);
+}
+
+static void TestScriptBudget() {
+    { std::ofstream f("hela_t_hang.lua");
+      f << "function OnUpdate(self, dt) while true do end end\n"; }
+
+    Hela::Scene s;
+    Hela::Entity e = s.CreateEntity("Hang");
+    s.FindRecord(e.GetID())->HasScript = true;
+    s.FindRecord(e.GetID())->Script = Hela::ScriptComponent("hela_t_hang.lua");
+
+    Hela::ScriptEngine eng;
+    eng.SetLogCallback([](const std::string&) {});
+    CHECK(eng.Start(&s) == 1);
+
+    Hela::Camera3D cam({0.0f, 0.0f, 0.0f}, -90.0f, 0.0f);
+    // Must return instead of spinning forever, and disable the runaway script.
+    eng.Update(0.016f, cam);
+    CHECK(eng.GetFailedCount() == 1);
+    eng.Stop();
+
+    std::error_code ec;
+    std::filesystem::remove("hela_t_hang.lua", ec);
+}
+
+static void TestInputManager() {
+    Hela::Input::Initialize(nullptr);
+    Hela::Input::BindAction("Jump", Hela::KeyCode::Space);
+    Hela::Input::BindAxis("MoveForward", Hela::KeyCode::W, Hela::KeyCode::S);
+    CHECK(!Hela::Input::IsActionPressed("Jump"));
+    CHECK(std::abs(Hela::Input::GetAxis("MoveForward")) < 1e-4f);
+}
+
+static void TestTLOUDemoScene() {
+    // The generated Quarantine Zone demo must load and every one of its Lua scripts must start & run.
+    Hela::Scene s;
+    const char* path = "assets/scenes/tlou_quarantine_zone.hela";
+    if (!std::filesystem::exists(path)) path = "../assets/scenes/tlou_quarantine_zone.hela";
+    CHECK(Hela::SceneSerializer::Load(path, s));
+    CHECK(s.GetEntities().size() > 100);
+    bool hasPlayer = false;
+    int scripted = 0;
+    for (const auto& r : s.GetEntities()) {
+        if (r.IsPlayer) hasPlayer = true;
+        if (r.HasScript) ++scripted;
+    }
+    CHECK(hasPlayer);
+    CHECK(scripted > 8);
+
+    Hela::ScriptEngine eng;
+    eng.SetLogCallback([](const std::string&) {});
+    const int started = eng.Start(&s);
+    CHECK(started == scripted);
+    Hela::Camera3D cam({0.0f, 1.7f, 40.0f}, -90.0f, 0.0f);
+    for (int i = 0; i < 30; ++i) eng.Update(0.016f, cam);
+    CHECK(eng.GetFailedCount() == 0);
+    eng.Stop();
+}
+
+int main(int argc, char** argv) {
+    const char* which = argc > 1 ? argv[1] : "all";
+    auto run = [&](const char* name, void (*fn)()) {
+        if (!std::strcmp(which, "all") || !std::strcmp(which, name)) { fn(); std::printf("[test] %s done\n", name); }
+    };
+    run("arena", TestArena);
+    run("math", TestMath);
+    run("entity", TestEntity);
+    run("serializer", TestSerializer);
+    run("scripting", TestScripting);
+    run("skeletal", TestSkeletalAnimation);
+    run("materials", TestMaterials);
+    run("physics", TestPhysics);
+    run("media", TestAudioAndCamera);
+    run("input", TestInputManager);
+    run("template", TestSceneTemplate);
+    run("savedata", TestSaveData);
+    run("multiterrain", TestMultiTerrain);
+    run("budget", TestScriptBudget);
+    run("tlou", TestTLOUDemoScene);
+    if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
+    std::printf("ALL TESTS PASSED\n");
+    return 0;
+}

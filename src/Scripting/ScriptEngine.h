@@ -1,0 +1,93 @@
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+struct lua_State;
+
+namespace Hela {
+
+class Scene;
+class Camera3D;
+class PhysicsEngine;
+class AudioEngine;
+class ParticleSystem;
+
+// Lua 5.4 scripting host. Scripts are attached to entities through ScriptComponent and
+// define optional callbacks:
+//   function OnStart(self)                    -- once, when Play starts
+//   function OnUpdate(self, dt)               -- every frame while playing
+//   function OnInteract(self)                 -- when player presses [E] on this entity
+//   function OnDamage(self, amount, health)   -- when this entity takes damage
+//   function OnTriggerEnter(self)             -- when player enters this entity's trigger collider
+//   function OnTriggerExit(self)              -- when player exits this entity's trigger collider
+//   function OnStop(self)                     -- when Play stops
+// Scripts are (re)loaded from disk every time Play starts, so edit-and-press-Play just works.
+class ScriptEngine {
+public:
+    using KeyQuery   = std::function<bool(int glfwKey)>;
+    using MouseQuery = std::function<bool(int button)>;
+
+    ScriptEngine();
+    ~ScriptEngine();
+
+    void SetInputCallbacks(KeyQuery key, MouseQuery mouse);
+    void SetPhysicsEngine(PhysicsEngine* physics) noexcept { m_Physics = physics; }
+    void SetAudioEngine(AudioEngine* audio) noexcept { m_Audio = audio; }
+    void SetParticleSystem(ParticleSystem* particles) noexcept { m_Particles = particles; }
+    void SetLogCallback(std::function<void(const std::string&)> cb) { m_LogCallback = std::move(cb); }
+
+    // Loads every enabled script found in the scene and calls OnStart. Returns number of scripts running.
+    size_t Start(Scene* scene);
+    void Update(float deltaTime, Camera3D& camera);
+    bool AttachOrReloadScript(uint32_t entityID, const std::string& path);
+    bool InvokeInteract(uint32_t entityID, Camera3D* camera = nullptr);
+    bool InvokeDamage(uint32_t entityID, float amount, Camera3D* camera = nullptr);
+    void Stop();
+
+    [[nodiscard]] bool IsRunning() const noexcept { return m_L != nullptr; }
+    [[nodiscard]] size_t GetScriptCount() const noexcept { return m_Instances.size(); }
+    [[nodiscard]] size_t GetFailedCount() const noexcept;
+
+    // Used by the Lua bindings.
+    Scene* GetScene() const noexcept { return m_Scene; }
+    Camera3D* GetCamera() const noexcept { return m_Camera; }
+    PhysicsEngine* GetPhysicsEngine() const noexcept { return m_Physics; }
+    AudioEngine* GetAudioEngine() const noexcept { return m_Audio; }
+    ParticleSystem* GetParticleSystem() const noexcept { return m_Particles; }
+    double GetTime() const noexcept { return m_Time; }
+    bool QueryKey(int key) const { return m_Key && m_Key(key); }
+    bool QueryMouse(int b) const { return m_Mouse && m_Mouse(b); }
+    void Log(const std::string& msg);
+
+private:
+    struct Instance {
+        uint32_t EntityID = 0;
+        std::string Path;
+        int EnvRef = -1;      // registry reference to the script's private environment table
+        bool Failed = false;
+        bool InsideTrigger = false;
+    };
+
+    bool LoadInstance(Instance& inst);
+    bool CallCallback(Instance& inst, const char* name, bool pushDt, float dt);
+    void PushEntity(uint32_t id);
+    void ProcessPendingSceneLoad();
+
+    lua_State* m_L = nullptr;
+    Scene* m_Scene = nullptr;
+    Camera3D* m_Camera = nullptr;
+    PhysicsEngine* m_Physics = nullptr;
+    AudioEngine* m_Audio = nullptr;
+    ParticleSystem* m_Particles = nullptr;
+    uint32_t m_SceneGeneration = 0;
+    double m_Time = 0.0;
+    std::vector<Instance> m_Instances;
+    KeyQuery m_Key;
+    MouseQuery m_Mouse;
+    std::function<void(const std::string&)> m_LogCallback;
+};
+
+} // namespace Hela
