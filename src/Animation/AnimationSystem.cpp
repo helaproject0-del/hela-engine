@@ -105,6 +105,9 @@ void AnimationClip::SamplePose(float time, Skeleton& skeleton) const {
             Quat rot = track.SampleRotation(time);
             Vec3 scale = track.SampleScale(time);
 
+            skeleton.Bones[idx].LocalTranslation = pos;
+            skeleton.Bones[idx].LocalRotation = rot;
+            skeleton.Bones[idx].LocalScale = scale;
             skeleton.Bones[idx].LocalTransform = Mat4::Translation(pos) * rot.ToMat4() * Mat4::Scale(scale);
         }
     }

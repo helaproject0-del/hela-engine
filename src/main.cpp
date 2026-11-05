@@ -2,6 +2,13 @@
 #include <memory>
 #include <string>
 #include <chrono>
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <future>
+#include <cstdlib>
+#include <sstream>
+#include <vector>
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -13,13 +20,19 @@
 #include <imgui.h>
 
 #include "Core/MemoryArena.h"
+#include "Core/Input.h"
+#include "Core/KeyBindings.h"
 #include "Math/HelaMath.h"
 #include "Renderer/Renderer.h"
+#include "Renderer/Texture.h"
 #include "Renderer/Camera.h"
 #include "Editor/EditorLayer.h"
 #include "Audio/AudioEngine.h"
 #include "Scene/Scene.h"
+#include "Scripting/ScriptEngine.h"
+#include "Scene/SceneSerializer.h"
 #include "RHI/RHIManager.h"
+#include "Network/HttpUtility.h"
 #include "Vendor/stb_image.h"
 
 namespace Hela {
@@ -96,6 +109,7 @@ namespace Hela {
     class Window {
     private:
         GLFWwindow* m_Window = nullptr;
+        GLFWwindow* m_LegacyGLContext = nullptr;
         int m_Width;
         int m_Height;
         std::string m_Title;
@@ -113,7 +127,18 @@ namespace Hela {
             glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
             glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
             glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-            glfwWindowHint(GLFW_SAMPLES, 4); // 4x Hardware MSAA (Anti-Aliasing)
+            glfwWindowHint(GLFW_SAMPLES, 8); // 8x Hardware MSAA (Anti-Aliasing)
+
+            // Multi-monitor adaptive resolution: query primary monitor's work area
+            GLFWmonitor* primaryMon = glfwGetPrimaryMonitor();
+            if (primaryMon) {
+                int workX = 0, workY = 0, workW = 0, workH = 0;
+                glfwGetMonitorWorkarea(primaryMon, &workX, &workY, &workW, &workH);
+                if (workW > 0 && workH > 0) {
+                    m_Width = std::max(1280, (int)(workW * 0.92f));
+                    m_Height = std::max(720, (int)(workH * 0.90f));
+                }
+            }
 
             m_Window = glfwCreateWindow(m_Width, m_Height, m_Title.c_str(), nullptr, nullptr);
             if (!m_Window) {
@@ -122,12 +147,19 @@ namespace Hela {
                 return false;
             }
 
+            // Maximize on boot to cleanly fill the screen regardless of display resolution
+            glfwMaximizeWindow(m_Window);
+
             glfwMakeContextCurrent(m_Window);
             glfwSwapInterval(1); // Buttery smooth 60 FPS V-Sync
+            m_LegacyGLContext = m_Window;
 
             // Setup Mouse Cursor Mode (Normal on boot for Pro Editor)
             glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
             glfwSetCursorPosCallback(m_Window, MouseCallback);
+            glfwSetScrollCallback(m_Window, [](GLFWwindow*, double xoffset, double yoffset) {
+                Input::OnScrollCallback(xoffset, yoffset);
+            });
 
             // Set Window & Taskbar Icon to Official Hela Lion Logo
             int iconW = 0, iconH = 0, iconChannels = 0;
@@ -146,22 +178,41 @@ namespace Hela {
                 return false;
             }
 
-            // Initialize Next-Gen RHI Device (DirectX 12 Hardware Probe & Device Setup)
+            // Initialize RHI: OpenGL is the full-featured character pipeline.
+            // DirectX 12 is an optional experimental backend (it does not yet draw
+            // the skeletal UE5 Manny character), so it must be explicitly requested
+            // with HELA_FORCE_DX12=1 instead of taking over the default experience.
             HWND hwnd = glfwGetWin32Window(m_Window);
-            Hela::RHI::RHIManager::Get().Initialize(Hela::RHI::GraphicsAPI::DirectX12, hwnd, m_Width, m_Height);
-            // Default to High-Fidelity AAA Visual Pipeline on boot for breathtaking graphics!
-            Hela::RHI::RHIManager::Get().SetActiveAPI(Hela::RHI::GraphicsAPI::OpenGL);
-            const auto& rhiCaps = Hela::RHI::RHIManager::Get().GetCaps();
-            Logger::Log(LogLevel::Success, "RHI Pipeline Active: High-Fidelity AAA PBR (" + std::string(Hela::RHI::GraphicsAPIToString(Hela::RHI::RHIManager::Get().GetActiveAPI())) + " with D3D12 Ready)");
-            Logger::Log(LogLevel::Success, "GPU Detected: " + rhiCaps.DeviceName + " (" + std::to_string(rhiCaps.DedicatedVideoMemory / (1024*1024)) + " MB Dedicated VRAM)");
+            bool d3d12Success = false;
+            bool forceDX12 = false;
+            if (const char* forceDx12Env = std::getenv("HELA_FORCE_DX12")) {
+                forceDX12 = (std::string(forceDx12Env) == "1" || std::string(forceDx12Env) == "true" ||
+                             std::string(forceDx12Env) == "TRUE" || std::string(forceDx12Env) == "yes");
+            }
+            if (forceDX12 && hwnd) {
+                d3d12Success = Hela::RHI::RHIManager::Get().Initialize(Hela::RHI::GraphicsAPI::DirectX12, hwnd, m_Width, m_Height);
+            }
+            if (d3d12Success && Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+                const auto& rhiCaps = Hela::RHI::RHIManager::Get().GetCaps();
+                Logger::Log(LogLevel::Success, "RHI Pipeline Active: Next-Gen Native Microsoft DirectX 12 (D3D12 Feature Level 12_1 / 11_0)");
+                Logger::Log(LogLevel::Success, std::string("GPU: ") + rhiCaps.DeviceName + " | DirectX 12 (" + std::to_string(rhiCaps.DedicatedVideoMemory / (1024 * 1024)) + " MB VRAM)");
+                Logger::Log(LogLevel::Success, "DirectX 12 High-Fidelity Photorealistic Pipeline initialized successfully!");
+            } else {
+                Hela::RHI::RHIManager::Get().Initialize(Hela::RHI::GraphicsAPI::OpenGL, nullptr, m_Width, m_Height);
+                const char* glRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+                const char* glVersion  = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+                // Report the version GLFW actually created instead of a hardcoded "4.5".
+                Logger::Log(LogLevel::Success, std::string("RHI Pipeline Active: High-Fidelity Photorealistic PBR (OpenGL ")
+                                                     + (glVersion ? glVersion : "Core Profile") + ")");
+                Logger::Log(LogLevel::Success, std::string("GPU: ") + (glRenderer ? glRenderer : "Unknown") + " | OpenGL " + (glVersion ? glVersion : "?"));
+                Logger::Log(LogLevel::Success, "OpenGL High-Fidelity Photorealistic Pipeline initialized successfully!");
+            }
 
             glfwSetFramebufferSizeCallback(m_Window, [](GLFWwindow*, int width, int height) {
                 if (width > 0 && height > 0) {
                     Hela::RHI::RHIManager::Get().Resize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
                 }
             });
-
-            Logger::Log(LogLevel::Success, "OpenGL Context initialized successfully!");
             Logger::Log(LogLevel::Success, "Window created: '" + m_Title + "' (" + std::to_string(m_Width) + "x" + std::to_string(m_Height) + ")");
             Logger::Log(LogLevel::Info, "Player Physics Active: Walk [W, A, S, D], Sprint [Shift], Jump [Space], Look [Mouse].");
             Logger::Log(LogLevel::Info, "Interactive Gameplay: Press [E] to Ignite/Extinguish Braziers & Commune with Cyber Relic.");
@@ -178,16 +229,30 @@ namespace Hela {
             glfwPollEvents();
         }
 
-        void SwapBuffers() {
-            glfwSwapBuffers(m_Window);
-        }
-
         void GetSize(int& width, int& height) {
             glfwGetFramebufferSize(m_Window, &width, &height);
         }
 
+        void SwapBuffers() {
+            if (m_Window) glfwSwapBuffers(m_Window);
+        }
+
         [[nodiscard]] GLFWwindow* GetNativeWindow() const noexcept {
             return m_Window;
+        }
+
+        [[nodiscard]] GLFWwindow* GetLegacyGLContext() const noexcept {
+            return m_LegacyGLContext;
+        }
+
+        void ReleaseLegacyGLContext() const {
+            if (glfwGetCurrentContext() == m_LegacyGLContext) glfwMakeContextCurrent(nullptr);
+        }
+
+        void RestoreLegacyGLContext() const {
+            if (m_LegacyGLContext && glfwGetCurrentContext() != m_LegacyGLContext) {
+                glfwMakeContextCurrent(m_LegacyGLContext);
+            }
         }
 
         void SetTitle(const std::string& title) {
@@ -196,15 +261,291 @@ namespace Hela {
             }
         }
 
-        void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr, Scene* scene = nullptr, EditorLayer* editor = nullptr) {
+        static void ProcessGameplayCombatInput(GLFWwindow* window, float deltaTime, Renderer3D* renderer, AudioEngine* audio, Scene* scene) {
+            if (!window || !scene || !scene->AreWeaponsEnabled()) return;
+            // Realistic Ballistic Weapon Selection & Arsenal System [1: AR-7, 2: SG-12, 3: M9 Pistol, 4: 7.62 Sniper]
+            static int s_ActiveWeapon = 0;
+            static float s_WeaponFireCooldown = 0.0f;
+            static bool s_Key1Pressed = false, s_Key2Pressed = false, s_Key3Pressed = false, s_Key4Pressed = false;
+
+            s_WeaponFireCooldown = std::max(0.0f, s_WeaponFireCooldown - deltaTime);
+
+            // Weapon Switching Keys [1, 2, 3, 4]
+            if (glfwGetKey(window, GLFW_KEY_1) == GLFW_PRESS) {
+                if (!s_Key1Pressed && s_ActiveWeapon != 0) {
+                    s_ActiveWeapon = 0;
+                    if (renderer) renderer->SetEquippedWeapon(0);
+                    if (audio) audio->PlayWeaponSwitch();
+                }
+                s_Key1Pressed = true;
+            } else { s_Key1Pressed = false; }
+
+            if (glfwGetKey(window, GLFW_KEY_2) == GLFW_PRESS) {
+                if (!s_Key2Pressed && s_ActiveWeapon != 1) {
+                    s_ActiveWeapon = 1;
+                    if (renderer) renderer->SetEquippedWeapon(1);
+                    if (audio) audio->PlayWeaponSwitch();
+                }
+                s_Key2Pressed = true;
+            } else { s_Key2Pressed = false; }
+
+            if (glfwGetKey(window, GLFW_KEY_3) == GLFW_PRESS) {
+                if (!s_Key3Pressed && s_ActiveWeapon != 2) {
+                    s_ActiveWeapon = 2;
+                    if (renderer) renderer->SetEquippedWeapon(2);
+                    if (audio) audio->PlayWeaponSwitch();
+                }
+                s_Key3Pressed = true;
+            } else { s_Key3Pressed = false; }
+
+            if (glfwGetKey(window, GLFW_KEY_4) == GLFW_PRESS) {
+                if (!s_Key4Pressed && s_ActiveWeapon != 3) {
+                    s_ActiveWeapon = 3;
+                    if (renderer) renderer->SetEquippedWeapon(3);
+                    if (audio) audio->PlayWeaponSwitch();
+                }
+                s_Key4Pressed = true;
+            } else { s_Key4Pressed = false; }
+
+            // Realistic Ballistic Weapon Firing [Left Mouse Button or Q Key]
+            static bool attackMouseWasPressed = false;
+            bool lmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+            bool qKey = (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS);
+
+            // AR-7 is Full-Auto; Shotgun, Pistol, Sniper are Semi-Auto/Pump
+            bool wantsToFire = false;
+            if (s_ActiveWeapon == 0) {
+                wantsToFire = (lmb || qKey);
+            } else {
+                wantsToFire = (lmb || qKey) && !attackMouseWasPressed;
+            }
+
+            if (wantsToFire && s_WeaponFireCooldown <= 0.0f) {
+                attackMouseWasPressed = true;
+
+                // Weapon Archetype Parameter Matrix
+                float fireInterval = 0.095f; // AR-7: 630 RPM
+                float cameraTrauma = 0.16f;
+                float pitchKick = 0.85f;
+                float yawJitter = 0.35f;
+                int pelletCount = 1;
+                float baseSpread = 0.010f;
+                float baseDamage = 48.0f;
+                float knockbackImpulse = 20.0f;
+                float flashScale = 1.0f;
+
+                if (s_ActiveWeapon == 1) { // SG-12 Breacher Shotgun
+                    fireInterval = 0.72f;
+                    cameraTrauma = 0.44f;
+                    pitchKick = 3.2f;
+                    yawJitter = 0.90f;
+                    pelletCount = 8;
+                    baseSpread = 0.065f;
+                    baseDamage = 28.0f;
+                    knockbackImpulse = 45.0f;
+                    flashScale = 1.7f;
+                } else if (s_ActiveWeapon == 2) { // M9 Tactical Service Pistol
+                    fireInterval = 0.18f;
+                    cameraTrauma = 0.20f;
+                    pitchKick = 1.35f;
+                    yawJitter = 0.25f;
+                    pelletCount = 1;
+                    baseSpread = 0.016f;
+                    baseDamage = 72.0f;
+                    knockbackImpulse = 16.0f;
+                    flashScale = 0.9f;
+                } else if (s_ActiveWeapon == 3) { // 7.62 DMR Sniper Rifle
+                    fireInterval = 0.85f;
+                    cameraTrauma = 0.55f;
+                    pitchKick = 4.2f;
+                    yawJitter = 0.45f;
+                    pelletCount = 1;
+                    baseSpread = 0.002f;
+                    baseDamage = 220.0f;
+                    knockbackImpulse = 80.0f;
+                    flashScale = 2.2f;
+                }
+
+                s_WeaponFireCooldown = fireInterval;
+
+                // 1. Trigger Character Arm & Weapon Recoil Kick
+                if (renderer && renderer->GetCharacter()) {
+                    renderer->GetCharacter()->TriggerAttack();
+                }
+
+                // 2. Play Weapon Audio SFX
+                if (audio) {
+                    audio->PlayGunshot(s_ActiveWeapon, g_Camera.GetPosition());
+                }
+
+                // 3. Spawn Muzzle Flash & Particle Sparks
+                if (renderer && renderer->GetParticleSystem()) {
+                    Vec3 muzzlePos = g_Camera.GetPlayerPosition() + g_Camera.GetFront() * 0.9f + g_Camera.GetRight() * 0.28f + Vec3(0.0f, 0.22f, 0.0f);
+                    if (renderer->GetCharacter()) {
+                        muzzlePos = renderer->GetCharacter()->GetMuzzlePosition();
+                    }
+                    renderer->GetParticleSystem()->SpawnMuzzleFlash(muzzlePos, g_Camera.GetFront(), flashScale);
+                }
+
+                // 4. Punchy Camera Trauma & Angular Recoil Kick
+                g_Camera.AddTrauma(cameraTrauma);
+                float randomYawKick = ((static_cast<float>(rand()) / static_cast<float>(RAND_MAX)) * 2.0f - 1.0f) * yawJitter;
+                g_Camera.ApplyRecoilKick(pitchKick, randomYawKick);
+
+                // 5. Ballistic Raycast against World Geometry, Targets, and Enemies
+                CombatSystem* combat = renderer ? renderer->GetCombatSystem() : nullptr;
+                Vec3 rayOrigin = g_Camera.GetPosition();
+
+                for (int p = 0; p < pelletCount; ++p) {
+                    float spreadX = ((static_cast<float>(rand()) / static_cast<float>(RAND_MAX)) * 2.0f - 1.0f) * baseSpread;
+                    float spreadY = ((static_cast<float>(rand()) / static_cast<float>(RAND_MAX)) * 2.0f - 1.0f) * baseSpread;
+                    Vec3 rayDir = (g_Camera.GetFront() + g_Camera.GetRight() * spreadX + g_Camera.GetUp() * spreadY).Normalized();
+
+                    float closestDist = 200.0f;
+                    Vec3 hitPoint = rayOrigin + rayDir * 200.0f;
+                    Vec3 hitNormal = rayDir * -1.0f;
+                    bool hitSomething = false;
+                    bool hitEntityOrBoss = false;
+
+                    // A. Raycast against Scene Actors
+                    if (scene) {
+                        for (auto& entity : scene->GetEntities()) {
+                            if (!entity.Tag.Active) continue;
+
+                            if (entity.HasMesh && entity.HasCollider) {
+                                Vec3 entPos = scene->GetWorldPosition(entity.ID);
+                                Vec3 minBound = entPos - entity.Transform.Scale * 0.5f;
+                                Vec3 maxBound = entPos + entity.Transform.Scale * 0.5f;
+
+                                float tMin = 0.0f;
+                                float tMax = closestDist;
+                                for (int a = 0; a < 3; ++a) {
+                                    float o = (&rayOrigin.x)[a];
+                                    float d = (&rayDir.x)[a];
+                                    float minVal = (&minBound.x)[a];
+                                    float maxVal = (&maxBound.x)[a];
+
+                                    if (std::abs(d) < 1e-6f) {
+                                        if (o < minVal || o > maxVal) { tMin = 1e9f; break; }
+                                    } else {
+                                        float invD = 1.0f / d;
+                                        float t0 = (minVal - o) * invD;
+                                        float t1 = (maxVal - o) * invD;
+                                        if (invD < 0.0f) std::swap(t0, t1);
+                                        tMin = std::max(tMin, t0);
+                                        tMax = std::min(tMax, t1);
+                                        if (tMax < tMin) { tMin = 1e9f; break; }
+                                    }
+                                }
+
+                                if (tMin > 0.05f && tMin < closestDist) {
+                                    closestDist = tMin;
+                                    hitPoint = rayOrigin + rayDir * tMin;
+                                    hitSomething = true;
+                                    hitEntityOrBoss = true;
+
+                                    if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::TargetDummy) {
+                                        if (combat) combat->OnEntityHit(entity, hitPoint, -rayDir, rayDir, SpellElement::CyberArcane, renderer ? renderer->GetParticleSystem() : nullptr, audio, &g_Camera);
+                                        if (audio) audio->PlayDummyHit(hitPoint, true);
+                                    } else if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::DestructibleUrn) {
+                                        if (combat) combat->SpawnUrnShatter(hitPoint, rayDir, PBRMaterialType::RelicCyberGold, renderer ? renderer->GetParticleSystem() : nullptr, audio, &g_Camera);
+                                    } else {
+                                        if (combat) combat->SpawnDamageNumber(hitPoint, static_cast<int>(baseDamage), false, SpellElement::CyberArcane);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // B. Raycast against Battle Royale Enemies
+                    if (renderer && renderer->GetBattleRoyale() && renderer->GetBattleRoyale()->IsEnabled()) {
+                        if (renderer->GetBattleRoyale()->CheckBulletHit(rayOrigin, rayDir, closestDist, baseDamage, s_ActiveWeapon, hitPoint, hitNormal, combat, renderer->GetParticleSystem(), audio, &g_Camera)) {
+                            closestDist = (hitPoint - rayOrigin).Length();
+                            hitSomething = true;
+                            hitEntityOrBoss = true;
+                        }
+                    }
+
+                    // C. Raycast against Rogue Guardian AI Boss
+                    if (!hitEntityOrBoss && renderer && renderer->GetRogueGuardian() && renderer->GetRogueGuardian()->IsEnabled() && combat) {
+                        RogueGuardian* guardian = renderer->GetRogueGuardian();
+                        if (guardian->GetState() != GuardianAIState::Dead) {
+                            Vec3 bossPos = guardian->GetPosition() + Vec3(0.0f, 1.6f, 0.0f);
+                            Vec3 toBoss = bossPos - rayOrigin;
+                            float projDist = Vec3::Dot(toBoss, rayDir);
+                            if (projDist > 0.5f && projDist < closestDist) {
+                                Vec3 closestRayPt = rayOrigin + rayDir * projDist;
+                                float radialDist = (closestRayPt - bossPos).Length();
+                                if (radialDist < 1.35f) {
+                                    closestDist = projDist;
+                                    hitPoint = closestRayPt;
+                                    hitSomething = true;
+                                    hitEntityOrBoss = true;
+                                    bool isCrit = (closestRayPt.y > (bossPos.y + 0.85f));
+                                    float dmg = baseDamage * (isCrit ? 1.85f : 1.0f);
+                                    guardian->TakeDamage(dmg, isCrit, SpellElement::SolarGold, hitPoint, rayDir, combat, renderer ? renderer->GetParticleSystem() : nullptr, audio, &g_Camera);
+                                }
+                            }
+                        }
+                    }
+
+                    // D. Raycast against Terrain Ground Floor
+                    if (closestDist > 190.0f) {
+                        float tGround = (-0.5f - rayOrigin.y) / rayDir.y;
+                        if (tGround > 0.0f && tGround < 150.0f) {
+                            closestDist = tGround;
+                            hitPoint = rayOrigin + rayDir * tGround;
+                            hitNormal = Vec3(0.0f, 1.0f, 0.0f);
+                            hitSomething = true;
+                        }
+                    }
+
+                    // Hit Confirmation Feedback (Hitmarker & Impact Sparks)
+                    if (hitSomething) {
+                        if (renderer && renderer->GetParticleSystem()) {
+                            renderer->GetParticleSystem()->SpawnBulletImpact(hitPoint, hitNormal, true);
+                        }
+
+                        if (hitEntityOrBoss) {
+                            if (audio) audio->PlayHitmarker();
+                            if (renderer) renderer->TriggerHitmarker();
+                        } else {
+                            if (audio && p == 0) audio->PlayWeaponRicochet(hitPoint);
+                        }
+                    }
+                }
+            } else if (!lmb && !qKey) {
+                attackMouseWasPressed = false;
+            }
+
+            // Guard Block / Aim [Right Mouse Button]
+            // With weapons enabled the RMB aims down sights (camera zoom); otherwise it blocks.
+            bool rmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
+            const bool weaponAim = scene && scene->AreWeaponsEnabled();
+            g_Camera.SetAiming(weaponAim && rmb);
+            if (renderer && renderer->GetCharacter()) {
+                renderer->GetCharacter()->SetBlocking(rmb && !weaponAim);
+            }
+        }
+
+        void ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio = nullptr, Scene* scene = nullptr, EditorLayer* editor = nullptr, ScriptEngine* scripts = nullptr) {
             if (!m_Window) return;
 
-            // ESC: Standalone In-Game Pause Menu [ESC] or Return to Edit
+            // Data-driven third person template: load once, then hot-reload on file change
+            static bool s_TpConfigLoaded = false;
+            if (!s_TpConfigLoaded) {
+                g_Camera.LoadConfig();
+                s_TpConfigLoaded = true;
+            }
+            g_Camera.PollConfigReload(deltaTime);
+
+            // ESC: in-game pause menu while playing; never silently drop the player
+            // into the old free-fly first-person editor camera.
             static bool escKeyWasPressed = false;
             if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
                 if (!escKeyWasPressed) {
-                    if (editor && !editor->IsVisible()) {
-                        // In Standalone Game Mode: Toggle In-Game Pause Menu
+                    const bool playing = scene && scene->IsPlaying();
+                    if (editor && playing) {
                         editor->TogglePauseMenu();
                         if (editor->IsPauseMenuOpen()) {
                             g_CursorCaptured = false;
@@ -215,13 +556,18 @@ namespace Hela {
                             glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                             g_FirstMouse = true;
                         }
-                    } else if (scene && scene->IsPlaying()) {
-                        scene->SetState(SceneState::Edit);
-                        g_Camera.SetFlyMode(true);
-                        g_CursorCaptured = false;
-                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                        g_FirstMouse = true;
-                        if (editor) editor->AddLog("INFO", "Stopped Gameplay Test (Edit Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                    } else if (editor && !editor->IsVisible()) {
+                        // Standalone game shell without an active play state
+                        editor->TogglePauseMenu();
+                        if (editor->IsPauseMenuOpen()) {
+                            g_CursorCaptured = false;
+                            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                            g_FirstMouse = true;
+                        } else {
+                            g_CursorCaptured = true;
+                            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                            g_FirstMouse = true;
+                        }
                     } else {
                         glfwSetWindowShouldClose(m_Window, true);
                     }
@@ -231,15 +577,20 @@ namespace Hela {
                 escKeyWasPressed = false;
             }
 
-            // F10: Direct Toggle between HELA Studio & Game View
+            // F10: Direct Toggle between HELA Studio & Game View (disabled in standalone packaged games)
+            const bool isStandalone = (editor && editor->IsStandaloneMode());
             static bool f10WasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_F10) == GLFW_PRESS) {
+            if (!isStandalone && glfwGetKey(m_Window, GLFW_KEY_F10) == GLFW_PRESS) {
                 if (!f10WasPressed && editor) {
                     editor->ToggleVisibility();
                     if (editor->IsVisible()) {
                         editor->SetPauseMenu(false);
                         g_CursorCaptured = false;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                        if (scene) scene->SetState(SceneState::Edit);
+                        g_Camera.SetFlyMode(true);
+                        g_Camera.SetThirdPerson(false);
+                        g_FirstMouse = true;
                     }
                     f10WasPressed = true;
                 }
@@ -247,21 +598,40 @@ namespace Hela {
                 f10WasPressed = false;
             }
 
+            // F8: Project Preferences & Key Mapping Dialog
+            static bool f8WasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_F8) == GLFW_PRESS) {
+                if (!f8WasPressed && editor) {
+                    editor->ToggleProjectPreferences();
+                    if (editor->IsProjectPreferencesOpen()) {
+                        g_CursorCaptured = false;
+                        glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                    }
+                    f8WasPressed = true;
+                }
+            } else {
+                f8WasPressed = false;
+            }
+
             // Quick Play / Stop PIE Shortcut [Alt+P or F5]
             bool altPressed = (glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
             static bool playKeyWasPressed = false;
-            if ((altPressed && glfwGetKey(m_Window, GLFW_KEY_P) == GLFW_PRESS) || glfwGetKey(m_Window, GLFW_KEY_F5) == GLFW_PRESS) {
+            if (!isStandalone && ((altPressed && glfwGetKey(m_Window, GLFW_KEY_P) == GLFW_PRESS) || glfwGetKey(m_Window, GLFW_KEY_F5) == GLFW_PRESS)) {
                 if (!playKeyWasPressed && scene && !scene->GetCurrentScenePath().empty()) {
                     if (scene->IsPlaying()) {
                         scene->SetState(SceneState::Edit);
+                        scene->RestorePlaySnapshot();
                         g_Camera.SetFlyMode(true);
+                        g_Camera.SetThirdPerson(false);
                         g_CursorCaptured = false;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                         g_FirstMouse = true;
-                        if (editor) editor->AddLog("INFO", "Stopped Gameplay Test (Edit Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                        if (editor) editor->AddLog("INFO", "Stopped Gameplay Test (Scene Restored to Edit Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
                     } else {
+                        scene->SavePlaySnapshot();
                         scene->SetState(SceneState::Play);
                         g_Camera.SetFlyMode(false);
+                        g_Camera.SetThirdPerson(true);
                         g_CursorCaptured = true;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                         g_FirstMouse = true;
@@ -273,17 +643,44 @@ namespace Hela {
                 playKeyWasPressed = false;
             }
 
-            // Toggle Fullscreen Standalone View vs Docked Pro Studio [Tab, F11, or F1]
+            // F11: Unreal Engine Fullscreen / Borderless Window toggle on active monitor
+            static bool f11WasPressed = false;
+            if (glfwGetKey(m_Window, GLFW_KEY_F11) == GLFW_PRESS) {
+                if (!f11WasPressed) {
+                    static bool s_IsFullscreen = false;
+                    static int s_SavedX = 50, s_SavedY = 50, s_SavedW = 1280, s_SavedH = 720;
+                    if (!s_IsFullscreen) {
+                        glfwGetWindowPos(m_Window, &s_SavedX, &s_SavedY);
+                        glfwGetWindowSize(m_Window, &s_SavedW, &s_SavedH);
+                        GLFWmonitor* mon = glfwGetPrimaryMonitor();
+                        if (mon) {
+                            const GLFWvidmode* mode = glfwGetVideoMode(mon);
+                            glfwSetWindowMonitor(m_Window, mon, 0, 0, mode->width, mode->height, mode->refreshRate);
+                        }
+                        s_IsFullscreen = true;
+                    } else {
+                        glfwSetWindowMonitor(m_Window, nullptr, s_SavedX, s_SavedY, s_SavedW, s_SavedH, 0);
+                        glfwMaximizeWindow(m_Window);
+                        s_IsFullscreen = false;
+                    }
+                    f11WasPressed = true;
+                }
+            } else {
+                f11WasPressed = false;
+            }
+
+            // Toggle Fullscreen Standalone View vs Docked Pro Studio [Tab or F1]
             static bool toggleEditorWasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS ||
-                glfwGetKey(m_Window, GLFW_KEY_F11) == GLFW_PRESS ||
-                glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS) {
+            if (!isStandalone &&
+                (glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS ||
+                 glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS)) {
                 if (!toggleEditorWasPressed) {
                     if (editor) {
                         editor->ToggleVisibility();
                         if (editor->IsVisible()) {
                             if (scene) scene->SetState(SceneState::Edit);
                             g_Camera.SetFlyMode(true);
+                            g_Camera.SetThirdPerson(false);
                             g_CursorCaptured = false;
                             glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                             g_FirstMouse = true;
@@ -344,7 +741,19 @@ namespace Hela {
                     }
                 }
 
-                // --- 5. Unreal Engine Standard: Hold RMB + Number Keys [1 - 8] for Instant Preset Selection ---
+                // --- 5. Unreal Engine Standard: Hold RMB + [E] fly UP, [Q] fly DOWN ---
+                if (g_RightMouseDown) {
+                    float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
+                    float vertDelta = 8.0f * flySpeed * deltaTime;
+                    if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) {
+                        g_Camera.SetPosition(g_Camera.GetPosition() + Vec3(0.0f, vertDelta, 0.0f));
+                    }
+                    if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) {
+                        g_Camera.SetPosition(g_Camera.GetPosition() - Vec3(0.0f, vertDelta, 0.0f));
+                    }
+                }
+
+                // --- 6. Unreal Engine Standard: Hold RMB + Number Keys [1 - 8] for Instant Preset Selection ---
                 if (g_RightMouseDown && editor) {
                     if (glfwGetKey(m_Window, GLFW_KEY_1) == GLFW_PRESS) editor->SetCameraSpeedPreset(1);
                     else if (glfwGetKey(m_Window, GLFW_KEY_2) == GLFW_PRESS) editor->SetCameraSpeedPreset(2);
@@ -359,232 +768,552 @@ namespace Hela {
 
             // Only block movement keys if the user is actively typing text into an ImGui input field
             ImGuiIO& io = ImGui::GetIO();
+            if (scene && scene->IsPlaying() && scene->IsCursorVisible() && g_CursorCaptured) {
+                g_CursorCaptured = false;
+                glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                g_FirstMouse = true;
+            }
             if (editor && editor->IsVisible() && io.WantTextInput) {
                 return;
             }
 
-            // Combat & Arcane Spell Cast [Left Mouse Button or Q Key] (Only active during Play mode with cursor captured)
-            if (g_CursorCaptured && (!scene || scene->IsPlaying())) {
-                static bool attackMouseWasPressed = false;
-                bool lmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
-                bool qKey = (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS);
-
-                if ((lmb || qKey) && !attackMouseWasPressed) {
-                    attackMouseWasPressed = true;
-
-                    // 1. Trigger Hero Greatsword Attack Combo in DirectX 12
-                    Hela::RHI::RHIManager::Get().TriggerHeroAttack();
-                    int comboStep = Hela::RHI::RHIManager::Get().GetDevice() ?
-                                    Hela::RHI::RHIManager::Get().GetDevice()->GetHeroComboStep() : 1;
-                    if (comboStep == 0) comboStep = 1;
-
-                    // 2. Play Dynamic Sword Swing Swoosh Sound with Pitch Modulation
-                    if (audio) {
-                        float pitch = 0.95f + comboStep * 0.15f;
-                        audio->PlaySpellCast(g_Camera.GetPlayerPosition(), pitch);
-                    }
-
-                    // 3. Melee Attack Hit Detection (3.2m reach in front of Hero)
-                    Vec3 playerFeet = g_Camera.GetPlayerPosition();
-                    Vec3 playerOrigin = playerFeet + Vec3(0.0f, 1.0f, 0.0f);
-                    Vec3 playerFront = g_Camera.GetFront();
-                    Vec3 flatFront = Vec3(playerFront.x, 0.0f, playerFront.z).Normalized();
-                    if (flatFront.Length() < 0.001f) flatFront = Vec3(0.0f, 0.0f, -1.0f);
-
-                    CombatSystem* combat = renderer ? renderer->GetCombatSystem() : nullptr;
-                    bool hitLanded = false;
-
-                    if (scene && combat) {
-                        for (auto& entity : scene->GetEntities()) {
-                            if (!entity.Tag.Active) continue;
-
-                            Vec3 toEntity = entity.Transform.Position - playerOrigin;
-                            float dist = toEntity.Length();
-
-                            // Melee range check (within 3.2m)
-                            if (dist <= 3.2f) {
-                                float dot = Vec3::Dot(toEntity.Normalized(), flatFront);
-                                if (dot > 0.25f) {
-                                    // Hit interactive target!
-                                    Vec3 hitPoint = entity.Transform.Position + Vec3(0.0f, 0.8f, 0.0f);
-                                    Vec3 hitNormal = -flatFront;
-                                    combat->OnEntityHit(entity, hitPoint, hitNormal, flatFront,
-                                                        (comboStep == 3) ? SpellElement::SolarGold : SpellElement::CyberArcane,
-                                                        renderer ? renderer->GetParticleSystem() : nullptr,
-                                                        audio, &g_Camera);
-
-                                    // Spawn DirectX 12 Real-Time GPU Hit Sparks
-                                    Hela::RHI::RHIManager::Get().SpawnHitSparks(
-                                        hitPoint, hitNormal,
-                                        (comboStep == 3) ? Vec4(1.0f, 0.85f, 0.25f, 1.0f) : Vec4(0.2f, 0.90f, 1.0f, 1.0f),
-                                        (comboStep == 3) ? 35 : 22
-                                    );
-
-                                    // Add punchy camera trauma on impact
-                                    g_Camera.AddTrauma((comboStep == 3) ? 0.38f : 0.22f);
-                                    hitLanded = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Also check Boss Melee Hit (Rogue Guardian)
-                    if (!hitLanded && renderer && renderer->GetRogueGuardian() && renderer->GetRogueGuardian()->IsEnabled() && combat) {
-                        RogueGuardian* guardian = renderer->GetRogueGuardian();
-                        if (guardian->GetState() != GuardianAIState::Dormant && guardian->GetState() != GuardianAIState::Dead) {
-                            Vec3 toBoss = guardian->GetPosition() - playerOrigin;
-                            float dist = toBoss.Length();
-                            if (dist <= 3.6f) {
-                                float dot = Vec3::Dot(toBoss.Normalized(), flatFront);
-                                if (dot > 0.20f) {
-                                    float dmg = (comboStep == 3) ? 420.0f : 210.0f;
-                                    guardian->TakeDamage(dmg, comboStep == 3,
-                                                         (comboStep == 3) ? SpellElement::SolarGold : SpellElement::CyberArcane,
-                                                         guardian->GetPosition() + Vec3(0, 1.2f, 0), flatFront,
-                                                         combat, renderer ? renderer->GetParticleSystem() : nullptr,
-                                                         audio, &g_Camera);
-
-                                    // Spawn DirectX 12 Boss Hit Radiant Sparks
-                                    Hela::RHI::RHIManager::Get().SpawnHitSparks(
-                                        guardian->GetPosition() + Vec3(0.0f, 1.2f, 0.0f), -flatFront,
-                                        (comboStep == 3) ? Vec4(1.0f, 0.92f, 0.35f, 1.0f) : Vec4(1.0f, 0.35f, 0.15f, 1.0f),
-                                        (comboStep == 3) ? 45 : 28
-                                    );
-
-                                    g_Camera.AddTrauma(0.35f);
-                                    hitLanded = true;
-                                }
-                            }
-                        }
-                    }
-
-                    // 5. Arcane Blade Wave spell on Combo Step 3
-                    if (renderer && comboStep == 3) {
-                        renderer->CastSpell(g_Camera, audio);
-                    }
-                } else if (!lmb && !qKey) {
-                    attackMouseWasPressed = false;
-                }
-
-                // Cycle Spell Element [R]
-                static bool rKeyWasPressed = false;
-                if (glfwGetKey(m_Window, GLFW_KEY_R) == GLFW_PRESS) {
-                    if (!rKeyWasPressed && renderer && renderer->GetSpellSystem()) {
-                        auto cur = renderer->GetSpellSystem()->GetElement();
-                        int next = (static_cast<int>(cur) + 1) % 4;
-                        renderer->GetSpellSystem()->SetElement(static_cast<SpellElement>(next));
-                        rKeyWasPressed = true;
-                    }
-                } else {
-                    rKeyWasPressed = false;
-                }
-
-                // Direct Spell Selection Keys [1: Cyan, 2: Gold, 3: Crimson, 4: Emerald]
-                if (renderer && renderer->GetSpellSystem()) {
-                    if (glfwGetKey(m_Window, GLFW_KEY_1) == GLFW_PRESS) renderer->GetSpellSystem()->SetElement(SpellElement::CyberArcane);
-                    if (glfwGetKey(m_Window, GLFW_KEY_2) == GLFW_PRESS) renderer->GetSpellSystem()->SetElement(SpellElement::SolarGold);
-                    if (glfwGetKey(m_Window, GLFW_KEY_3) == GLFW_PRESS) renderer->GetSpellSystem()->SetElement(SpellElement::VoidCrimson);
-                    if (glfwGetKey(m_Window, GLFW_KEY_4) == GLFW_PRESS) renderer->GetSpellSystem()->SetElement(SpellElement::EmeraldPulse);
-                }
+            // Gameplay Combat & Character Attack Input
+            if (g_CursorCaptured && scene && scene->IsPlaying()) {
+                ProcessGameplayCombatInput(m_Window, deltaTime, renderer, audio, scene);
             }
 
-            // Context-Sensitive Gameplay Interaction [E] (Only active during Play mode)
-            if (!scene || scene->IsPlaying()) {
-                static bool eKeyWasPressed = false;
-                if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) {
-                    if (!eKeyWasPressed && renderer) {
-                        auto interaction = renderer->CheckPlayerInteraction(g_Camera.GetPlayerPosition(), g_Camera.GetFront());
-                        if (interaction.CanInteract) {
-                            bool wasBrazier = (interaction.Target >= InteractionTarget::BrazierNW &&
-                                               interaction.Target <= InteractionTarget::BrazierSE);
-                            int bIdx = interaction.TargetIndex;
-                            bool willIgnite = wasBrazier ? !renderer->IsBrazierLit(bIdx) : false;
-
-                            renderer->TriggerPlayerInteraction(interaction);
-
-                            if (audio) {
-                                if (wasBrazier) {
-                                    if (willIgnite) {
-                                        audio->PlayBrazierIgnite(Renderer3D::BRAZIER_POSITIONS[bIdx]);
-                                        audio->SetBrazierLit(bIdx, true);
-                                    } else {
-                                        audio->PlayBrazierExtinguish(Renderer3D::BRAZIER_POSITIONS[bIdx]);
-                                        audio->SetBrazierLit(bIdx, false);
-                                    }
-                                } else if (interaction.Target == InteractionTarget::CyberRelic) {
-                                    audio->PlayRelicCommune();
-                                }
-                            }
-                        }
-                        eKeyWasPressed = true;
-                    }
-                } else {
-                    eKeyWasPressed = false;
-                }
-            }
-
-            // Toggle Fly Mode / Walk Mode with F (Only in Play mode; in Edit mode F focuses actor)
+            // Toggle Fly / Walk Spectator [F3 Key]
             if (scene && scene->IsPlaying()) {
-                static bool fKeyWasPressed = false;
-                if (glfwGetKey(m_Window, GLFW_KEY_F) == GLFW_PRESS) {
-                    if (!fKeyWasPressed) {
+                static bool f3KeyWasPressed = false;
+                if (glfwGetKey(m_Window, GLFW_KEY_F3) == GLFW_PRESS) {
+                    if (!f3KeyWasPressed) {
                         g_Camera.ToggleFlyMode();
-                        fKeyWasPressed = true;
+                        f3KeyWasPressed = true;
                     }
                 } else {
-                    fKeyWasPressed = false;
+                    f3KeyWasPressed = false;
                 }
             }
 
-            // Toggle 1st / 3rd Person View with V
-            static bool vKeyWasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_V) == GLFW_PRESS) {
-                if (!vKeyWasPressed) {
-                    g_Camera.ToggleViewMode();
-                    vKeyWasPressed = true;
+            // Interactive Entity Interaction & Lua OnInteract [Interact Key]
+            if (scene && scene->IsPlaying() && !g_Camera.IsFlyMode()) {
+                static bool interactKeyWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.Interact) == GLFW_PRESS) {
+                    if (!interactKeyWasPressed) {
+                        interactKeyWasPressed = true;
+                        if (renderer) {
+                            auto info = renderer->CheckPlayerInteraction(g_Camera.GetPlayerPosition(), g_Camera.GetFront());
+                            if (info.CanInteract) {
+                                renderer->TriggerPlayerInteraction(info);
+                                if (scripts && info.EntityID != 0) {
+                                    scripts->InvokeInteract(info.EntityID, &g_Camera);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    interactKeyWasPressed = false;
                 }
-            } else {
-                vKeyWasPressed = false;
             }
 
             // Directional Input Routing
             float forwardInput = 0.0f;
             float rightInput = 0.0f;
-            bool isSprinting = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
-            bool isSlowDown = (glfwGetKey(m_Window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS ||
-                               glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
+            bool isSprinting = (glfwGetKey(m_Window, g_PlayerKeys.Sprint) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+            bool isSlowDown = (glfwGetKey(m_Window, g_PlayerKeys.Crouch) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS);
             bool flyUp = false;
             bool flyDown = false;
 
             if (scene && scene->IsPlaying()) {
                 // Live Player Gameplay Movement
-                if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+                if (glfwGetKey(m_Window, g_PlayerKeys.MoveForward) == GLFW_PRESS) forwardInput += 1.0f;
+                if (glfwGetKey(m_Window, g_PlayerKeys.MoveBackward) == GLFW_PRESS) forwardInput -= 1.0f;
+                if (glfwGetKey(m_Window, g_PlayerKeys.MoveRight) == GLFW_PRESS) rightInput += 1.0f;
+                if (glfwGetKey(m_Window, g_PlayerKeys.MoveLeft) == GLFW_PRESS) rightInput -= 1.0f;
 
+                bool jumpTriggered = false;
                 static bool spaceWasPressed = false;
-                if (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) {
+                if (glfwGetKey(m_Window, g_PlayerKeys.Jump) == GLFW_PRESS) {
                     if (!spaceWasPressed && !g_Camera.IsFlyMode()) {
+                        jumpTriggered = true;
                         g_Camera.Jump();
+                        if (renderer && renderer->GetCharacter()) {
+                            renderer->GetCharacter()->TriggerJump();
+                        }
                         spaceWasPressed = true;
                     }
                 } else {
                     spaceWasPressed = false;
                 }
 
-                g_Camera.Update(forwardInput, rightInput, isSprinting, false, false, deltaTime, isSlowDown);
+                // Combat Roll / Dodge
+                static bool rollWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.CombatRoll) == GLFW_PRESS) {
+                    if (!rollWasPressed) {
+                        if (renderer && renderer->GetCharacter() && !renderer->GetCharacter()->IsRolling()) {
+                            renderer->GetCharacter()->TriggerRoll();
+                            if (renderer->GetMotionMatching()) {
+                                renderer->GetMotionMatching()->PlayMannyAction("falling to roll");
+                            }
+                            Vec3 dodgeDir = g_Camera.GetMoveDirection();
+                            if (dodgeDir.LengthSquared() < 0.001f) {
+                                dodgeDir = g_Camera.GetFront();
+                                dodgeDir.y = 0.0f;
+                                if (dodgeDir.LengthSquared() > 0.001f) dodgeDir = dodgeDir.Normalized();
+                                else dodgeDir = Vec3(0.0f, 0.0f, -1.0f);
+                            }
+                            g_Camera.ApplyKnockback(dodgeDir * 3.8f);
+                        }
+                        rollWasPressed = true;
+                    }
+                } else {
+                    rollWasPressed = false;
+                }
+
+                // Action: Melee Punch / Boxing
+                static bool xActionWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.Melee) == GLFW_PRESS) {
+                    if (!xActionWasPressed) {
+                        if (renderer && renderer->GetMotionMatching()) {
+                            static bool s_PunchToggle = false;
+                            s_PunchToggle = !s_PunchToggle;
+                            renderer->GetMotionMatching()->PlayMannyAction(s_PunchToggle ? "Boxing" : "Zombie Punching");
+                        }
+                        xActionWasPressed = true;
+                    }
+                } else {
+                    xActionWasPressed = false;
+                }
+
+                // Action: Tactical Reload
+                static bool rKeyWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.Reload) == GLFW_PRESS) {
+                    if (!rKeyWasPressed) {
+                        if (renderer && renderer->GetMotionMatching()) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Reloading");
+                        }
+                        rKeyWasPressed = true;
+                    }
+                } else {
+                    rKeyWasPressed = false;
+                }
+
+                // Action: Throw Grenade
+                static bool tKeyWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.Throw) == GLFW_PRESS) {
+                    if (!tKeyWasPressed) {
+                        if (renderer && renderer->GetMotionMatching()) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Throw");
+                        }
+                        tKeyWasPressed = true;
+                    }
+                } else {
+                    tKeyWasPressed = false;
+                }
+
+                // Action: Vault / Climb
+                static bool vKeyWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.Vault) == GLFW_PRESS) {
+                    if (!vKeyWasPressed) {
+                        // The V key used to play the "Climbing" action and lunge the camera
+                        // forward. Both are disabled so the key no longer plays that animation.
+                        std::cout << "[HELA INPUT] V pressed - vault animation disabled" << std::endl;
+                        vKeyWasPressed = true;
+                    }
+                } else {
+                    vKeyWasPressed = false;
+                }
+
+                // Action: Tactical Cover System
+                static bool qKeyWasPressed = false;
+                static bool s_InCoverMode = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.Cover) == GLFW_PRESS) {
+                    if (!qKeyWasPressed) {
+                        s_InCoverMode = !s_InCoverMode;
+                        if (renderer && renderer->GetMotionMatching()) {
+                            renderer->GetMotionMatching()->PlayMannyAction(s_InCoverMode ? "stand to cover" : "cover to stand");
+                        }
+                        qKeyWasPressed = true;
+                    }
+                } else {
+                    qKeyWasPressed = false;
+                }
+
+                // Action: Loot / Grab Ground Item
+                static bool eKeyActionWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.Interact) == GLFW_PRESS) {
+                    if (!eKeyActionWasPressed) {
+                        if (renderer && renderer->GetMotionMatching()) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Grabbing Ammo");
+                        }
+                        eKeyActionWasPressed = true;
+                    }
+                } else {
+                    eKeyActionWasPressed = false;
+                }
+
+                // Action: Open Door / Breach
+                static bool fKeyWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.OpenDoor) == GLFW_PRESS) {
+                    if (!fKeyWasPressed) {
+                        if (renderer && renderer->GetMotionMatching()) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Opening Door Inwards");
+                        }
+                        fKeyWasPressed = true;
+                    }
+                } else {
+                    fKeyWasPressed = false;
+                }
+
+                // Action: Acrobatic High Leap
+                static bool jKeyWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.HighLeap) == GLFW_PRESS) {
+                    if (!jKeyWasPressed) {
+                        if (renderer && renderer->GetMotionMatching()) {
+                            renderer->GetMotionMatching()->PlayMannyAction("jumping up");
+                            g_Camera.Jump();
+                        }
+                        jKeyWasPressed = true;
+                    }
+                } else {
+                    jKeyWasPressed = false;
+                }
+
+                // Action: Strafe Locomotion Mode Toggle
+                static bool zKeyWasPressed = false;
+                static bool s_StrafeMode = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.StrafeMode) == GLFW_PRESS) {
+                    if (!zKeyWasPressed) {
+                        s_StrafeMode = !s_StrafeMode;
+                        zKeyWasPressed = true;
+                    }
+                } else {
+                    zKeyWasPressed = false;
+                }
+
+                // Live dynamic strafe, cover-sneak or crouch-sneak playback
+                if (renderer && renderer->GetMotionMatching()) {
+                    auto* mmCtrl = renderer->GetMotionMatching();
+                    if (s_InCoverMode) {
+                        if (rightInput < -0.1f) mmCtrl->PlayMannyAction("left cover sneak", true);
+                        else if (rightInput > 0.1f) mmCtrl->PlayMannyAction("right cover sneak", true);
+                        else if (mmCtrl->IsPlayingMannyAction()) {
+                            const std::string& a = mmCtrl->GetActiveMannyAction();
+                            if (a == "left cover sneak" || a == "right cover sneak") mmCtrl->StopMannyAction(0.15f);
+                        }
+                    } else if (isSlowDown && (forwardInput != 0.0f || rightInput != 0.0f)) {
+                        if (rightInput < -0.1f) mmCtrl->PlayMannyAction("crouched sneaking left", true);
+                        else if (rightInput > 0.1f) mmCtrl->PlayMannyAction("crouched sneaking right", true);
+                    } else if (s_StrafeMode && (rightInput != 0.0f)) {
+                        if (rightInput < -0.1f) mmCtrl->PlayMannyAction(isSprinting ? "left strafe" : "left strafe walking", true);
+                        else if (rightInput > 0.1f) mmCtrl->PlayMannyAction(isSprinting ? "right strafe" : "right strafe walking", true);
+                    } else if (mmCtrl->IsPlayingMannyAction()) {
+                        const std::string& a = mmCtrl->GetActiveMannyAction();
+                        if (a == "crouched sneaking left" || a == "crouched sneaking right" ||
+                            a == "left strafe" || a == "right strafe" ||
+                            a == "left strafe walking" || a == "right strafe walking") {
+                            mmCtrl->StopMannyAction(0.18f);
+                        }
+                    }
+                }
+
+                // Emote Dance
+                static bool danceWasPressed = false;
+                if (glfwGetKey(m_Window, g_PlayerKeys.EmoteDance) == GLFW_PRESS) {
+                    if (!danceWasPressed) {
+                        if (renderer && renderer->GetCharacter()) {
+                            renderer->GetCharacter()->ToggleDance();
+                        }
+                        danceWasPressed = true;
+                    }
+                } else {
+                    danceWasPressed = false;
+                }
+
+                // -----------------------------------------------------------------
+                // Deterministic QA autoplay (HELA_AUTOPLAY=1). Drives a fixed
+                // idle -> walk -> run -> jump -> land -> idle -> walk timeline so
+                // the animation pipeline can be audited from the log without a
+                // human at the keyboard. Never active in normal play.
+                // -----------------------------------------------------------------
+                if (const char* autoEnv = std::getenv("HELA_AUTOPLAY")) {
+                    if (autoEnv[0] != '\0' && autoEnv[0] != '0') {
+                        static auto s_AutoStart = std::chrono::steady_clock::now();
+                        static bool s_AutoJumpFired = false;
+                        static int s_AutoPhase = -1;
+                        const float t = std::chrono::duration<float>(
+                            std::chrono::steady_clock::now() - s_AutoStart).count();
+
+                        forwardInput = 0.0f;
+                        rightInput = 0.0f;
+                        isSprinting = false;
+                        isSlowDown = false;
+                        int phase = 0;
+                        if (t < 1.0f) {                       // idle
+                            phase = 0;
+                        } else if (t < 3.0f) {                // walk forward
+                            phase = 1; forwardInput = 1.0f;
+                        } else if (t < 5.0f) {                // run forward
+                            phase = 2; forwardInput = 1.0f; isSprinting = true;
+                        } else if (t < 7.6f) {                // run, jump at 5.0s, keep W held through landing
+                            phase = 3; forwardInput = 1.0f; isSprinting = true;
+                            if (t >= 5.0f && !s_AutoJumpFired) {
+                                jumpTriggered = true;
+                                g_Camera.Jump();
+                                s_AutoJumpFired = true;
+                            }
+                        } else if (t < 9.0f) {                // stand still after landing
+                            phase = 4;
+                        } else if (t < 10.5f) {               // walk again from standstill
+                            phase = 5; forwardInput = 1.0f;
+                        } else if (t < 12.0f) {               // idle
+                            phase = 6;
+                        } else if (t < 14.0f) {               // repeated walk/stop
+                            phase = 7; forwardInput = 1.0f;
+                        } else {                              // settle
+                            phase = 8;
+                        }
+
+                        if (phase != s_AutoPhase) {
+                            s_AutoPhase = phase;
+                            std::ostringstream autoLog;
+                            autoLog << "AUTOPLAY phase=" << phase << " t=" << t
+                                    << " fwd=" << forwardInput << " sprint=" << (isSprinting ? 1 : 0)
+                                    << " jump=" << (jumpTriggered ? 1 : 0);
+                            Logger::Log(LogLevel::Info, autoLog.str());
+                        }
+                    }
+                }
+
+                // Directional Movement Lock during Grounded Actions
+                // (Prevents ice-skating / sliding glitches while punching, guarding, or rolling)
+                bool isAttacking = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsAttacking());
+                bool isBlocking = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsBlocking());
+                bool isRolling = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsRolling());
+
+                if (isAttacking || isBlocking || isRolling) {
+                    forwardInput = 0.0f;
+                    rightInput = 0.0f;
+                }
+
+                if (scene) {
+                    g_Camera.SetSceneColliders(scene->GetActiveColliders());
+                }
+
+                auto* physics = renderer ? renderer->GetPhysicsEngine() : nullptr;
+                auto* mm = renderer ? renderer->GetMotionMatching() : nullptr;
+                const bool useMotorica = (mm && mm->IsEnabled() && mm->HasMotorica());
+                if (physics && !g_Camera.IsFlyMode()) {
+                    if (!physics->HasCharacterVirtual()) {
+                        physics->InitCharacterVirtual(g_Camera.GetPlayerPosition());
+                        (void)g_Camera.ConsumeTeleportPending();
+                        if (useMotorica) mm->TeleportMotorica(g_Camera.GetPlayerPosition());
+                    } else if (g_Camera.ConsumeTeleportPending()) {
+                        physics->SetCharacterVirtualFeetPosition(g_Camera.GetPlayerPosition());
+                        if (useMotorica) mm->TeleportMotorica(g_Camera.GetPlayerPosition());
+                    }
+                    Vec3 pendingImp = g_Camera.ConsumePendingImpulse();
+                    if (pendingImp.LengthSquared() > 1e-6f) {
+                        physics->ApplyCharacterVirtualImpulse(pendingImp);
+                    }
+
+                    // Calculate horizontal movement input vector from camera orientation
+                    Vec3 flatFront = {g_Camera.GetFront().x, 0.0f, g_Camera.GetFront().z};
+                    if (flatFront.LengthSquared() > 0.001f) flatFront = flatFront.Normalized();
+                    Vec3 flatRight = {g_Camera.GetRight().x, 0.0f, g_Camera.GetRight().z};
+                    if (flatRight.LengthSquared() > 0.001f) flatRight = flatRight.Normalized();
+
+                    Vec3 moveDir = flatFront * forwardInput + flatRight * rightInput;
+                    if (moveDir.LengthSquared() > 0.001f) moveDir = moveDir.Normalized();
+                    const bool hasMoveInput = (forwardInput != 0.0f || rightInput != 0.0f) && moveDir.LengthSquared() > 0.001f;
+
+                    if (useMotorica) {
+                        const bool isFastSprint = (isSprinting && (glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS ||
+                                                                   glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS)) && !isSlowDown;
+                        const bool isRun = isSprinting && !isSlowDown;
+                        const float speed = isSlowDown
+                            ? (mm->GetMotoricaWalkSpeed() * 0.7f)
+                            : (isFastSprint ? mm->GetMotoricaSprintSpeed()
+                                            : (isRun ? mm->GetMotoricaRunSpeed() : mm->GetMotoricaWalkSpeed()));
+                        Vec3 desiredVel = hasMoveInput ? (moveDir * speed) : Vec3(0.0f, 0.0f, 0.0f);
+
+                        float desiredYaw = mm->GetMotoricaDesiredYaw();
+                        if (g_Camera.IsAiming() && flatFront.LengthSquared() > 0.001f) {
+                            desiredYaw = std::atan2(-flatFront.x, -flatFront.z);
+                        } else if (hasMoveInput) {
+                            desiredYaw = std::atan2(-moveDir.x, -moveDir.z);
+                        }
+
+                        const bool wasGrounded = physics->IsCharacterVirtualOnGround();
+                        Vec3 capsuleHorizVel;
+                        if (wasGrounded) {
+                            capsuleHorizVel = mm->StepMotoricaGrounded(deltaTime, desiredVel, desiredYaw);
+                            if (jumpTriggered && hasMoveInput && capsuleHorizVel.Length() < speed * 0.85f) {
+                                capsuleHorizVel = moveDir * (speed * 0.85f);
+                            }
+                        } else {
+                            Vec3 curPhysVel = physics->GetCharacterVirtualLinearVelocity();
+                            // Arc-lock: for the first 0.28s of a jump, cap horizontal speed to
+                            // prevent physics momentum from overshooting the animation arc.
+                            static float s_JumpArcLockTimer = 0.0f;
+                            static Vec3  s_JumpArcDir = {};
+                            if (jumpTriggered) {
+                                s_JumpArcLockTimer = 0.28f;
+                                s_JumpArcDir = hasMoveInput ? moveDir : Vec3(0.0f, 0.0f, 0.0f);
+                            }
+                            Vec3 airTarget;
+                            if (s_JumpArcLockTimer > 0.0f) {
+                                s_JumpArcLockTimer -= deltaTime;
+                                // During arc: preserve direction, limit speed to walk*1.4
+                                float arcSpeed = std::min(Vec3(curPhysVel.x, 0.0f, curPhysVel.z).Length(),
+                                                         speed * 1.1f);
+                                if (s_JumpArcDir.LengthSquared() > 0.001f)
+                                    airTarget = s_JumpArcDir * arcSpeed;
+                                else
+                                    airTarget = Vec3(curPhysVel.x, 0.0f, curPhysVel.z);
+                            } else {
+                                airTarget = hasMoveInput ? desiredVel
+                                    : Vec3(curPhysVel.x * 0.6f, 0.0f, curPhysVel.z * 0.6f);
+                            }
+                            float airLerp = std::clamp(deltaTime * 4.0f, 0.0f, 1.0f);
+                            capsuleHorizVel = {
+                                std::lerp(curPhysVel.x, airTarget.x, airLerp),
+                                0.0f,
+                                std::lerp(curPhysVel.z, airTarget.z, airLerp)
+                            };
+                            mm->SteerMotoricaAirborne(deltaTime, desiredYaw, hasMoveInput || g_Camera.IsAiming());
+                        }
+
+                        physics->UpdateCharacterVirtual(capsuleHorizVel, jumpTriggered, deltaTime);
+                        Vec3 newFeet = physics->GetCharacterVirtualFeetPosition();
+                        Vec3 physVel = physics->GetCharacterVirtualLinearVelocity();
+                        bool onGround = physics->IsCharacterVirtualOnGround();
+
+                        // Touchdown without steering: zero the capsule horizontally on this very
+                        // frame so no airborne momentum carries the player past the landing spot.
+                        if (!wasGrounded && onGround && !hasMoveInput) {
+                            physics->StopCharacterVirtualHorizontalVelocity();
+                            physVel = physics->GetCharacterVirtualLinearVelocity();
+                            std::cout << "[HELA INPUT] Landed - horizontal momentum cleared" << std::endl;
+                        }
+
+                        mm->FinalizeMotoricaStep(deltaTime, newFeet, onGround, physVel.y,
+                                                 hasMoveInput ? moveDir : Vec3(0.0f, 0.0f, 0.0f),
+                                                 hasMoveInput ? speed : 0.0f, physics);
+
+                        // Context-Sensitive Automatic MoCap State Machine
+                        static float s_InAirTimer = 0.0f;
+                        static float s_IdleFidgetTimer = 0.0f;
+                        static int s_IdleFidgetIndex = 0;
+                        static bool s_PrevGrounded = true;
+                        static float s_PrevSpeed = 0.0f;
+
+                        // Air/landing clips are full-body one-shots. They are only
+                        // allowed to play while the player is not steering: otherwise
+                        // the capsule keeps moving and the character visibly slides
+                        // across the ground during a 2 second landing animation.
+                        auto stopAirAction = [&](float fade) {
+                            if (!mm->IsPlayingMannyAction()) return;
+                            const std::string& a = mm->GetActiveMannyAction();
+                            if (a == "falling idle" || a == "jumping up" ||
+                                a == "hard landing" || a == "falling to roll") {
+                                mm->StopMannyAction(fade);
+                            }
+                        };
+
+                        if (!onGround) {
+                            s_InAirTimer += deltaTime;
+                            s_IdleFidgetTimer = 0.0f;
+                            // Immediately trigger "jumping up" on Space jump
+                            if (jumpTriggered) {
+                                mm->PlayMannyAction("jumping up");
+                            }
+                            // After "jumping up" ends (~0.55s), loop "falling idle"
+                            if (s_InAirTimer > 0.55f && !mm->IsPlayingMannyAction()) {
+                                mm->PlayMannyAction("falling idle", true);
+                            }
+                        } else {
+                            if (!s_PrevGrounded) {
+                                if (hasMoveInput) {
+                                    // Run/walk straight through the landing. Locomotion
+                                    // motion matching is already driving the pose, so the
+                                    // character never freezes mid-stride.
+                                    stopAirAction(0.10f);
+                                } else {
+                                    // Stationary landing: play a real recovery clip and
+                                    // let the capsule stay pinned while it plays.
+                                    float horizSpeed = Vec3(physVel.x, 0.0f, physVel.z).Length();
+                                    if (s_InAirTimer > 0.9f) {
+                                        mm->PlayMannyAction("hard landing");
+                                    } else if (horizSpeed > 3.5f && s_InAirTimer > 0.35f) {
+                                        mm->PlayMannyAction("falling to roll");
+                                    } else {
+                                        stopAirAction(0.12f);
+                                    }
+                                }
+                                s_InAirTimer = 0.0f;
+                            }
+
+                            // Quick stop: horizontal speed only (Y excluded to avoid false trigger after landing)
+                            if (s_PrevSpeed > 4.5f && !hasMoveInput && !isSprinting) {
+                                if (!mm->IsPlayingMannyAction()) {
+                                    mm->PlayMannyAction("run to stop");
+                                }
+                            }
+
+                            // Idle fidgets cycling (after 4.5 seconds of stationary idle)
+                            if (!hasMoveInput && !mm->IsPlayingMannyAction()) {
+                                s_IdleFidgetTimer += deltaTime;
+                                if (s_IdleFidgetTimer > 4.5f) {
+                                    static const char* kIdleFidgets[] = { "idle (2)", "idle (3)", "idle (4)", "idle (5)" };
+                                    mm->PlayMannyAction(kIdleFidgets[s_IdleFidgetIndex % 4]);
+                                    s_IdleFidgetIndex++;
+                                    s_IdleFidgetTimer = 0.0f;
+                                }
+                            } else if (hasMoveInput) {
+                                s_IdleFidgetTimer = 0.0f;
+                                stopAirAction(0.12f);
+                                if (mm->IsPlayingMannyAction()) {
+                                    const std::string& act = mm->GetActiveMannyAction();
+                                    if (act.find("idle") != std::string::npos && act != "falling idle") {
+                                        mm->StopMannyAction(0.12f);
+                                    }
+                                }
+                            }
+                        }
+                        s_PrevGrounded = onGround;
+                        s_PrevSpeed = Vec3(physVel.x, 0.0f, physVel.z).Length(); // horizontal only
+
+                        g_Camera.UpdateThirdPersonFromPhysics(newFeet, physVel, onGround, isSprinting || isFastSprint, deltaTime);
+                    } else {
+                        const ThirdPersonConfig& tpCfg = g_Camera.GetConfig();
+                        float speed = isSprinting ? tpCfg.SprintSpeed : (isSlowDown ? (tpCfg.WalkSpeed * tpCfg.CrouchFactor) : tpCfg.WalkSpeed);
+                        Vec3 desiredVel = moveDir * (speed * (hasMoveInput ? 1.0f : 0.0f));
+
+                        physics->UpdateCharacterVirtual(desiredVel, jumpTriggered, deltaTime);
+                        Vec3 newFeet = physics->GetCharacterVirtualFeetPosition();
+                        Vec3 physVel = physics->GetCharacterVirtualLinearVelocity();
+                        bool onGround = physics->IsCharacterVirtualOnGround();
+
+                        g_Camera.UpdateThirdPersonFromPhysics(newFeet, physVel, onGround, isSprinting, deltaTime);
+                    }
+                } else {
+                    g_Camera.Update(forwardInput, rightInput, isSprinting, false, false, deltaTime, isSlowDown);
+                }
             } else {
                 // Edit Mode: Viewport WASD Movement
-                // Guarantee fly mode in editor
-                if (!g_Camera.IsFlyMode()) {
+                // Guarantee free fly camera in editor
+                if (!g_Camera.IsFlyMode() || g_Camera.IsThirdPerson()) {
                     g_Camera.SetFlyMode(true);
+                    g_Camera.SetThirdPerson(false);
                 }
 
                 // Unreal Engine 5 Navigation Standard:
                 // Holding RMB engages free-flight mode (WASD + Q/E + Mouse Look)
-                bool canFly = g_RightMouseDown;
+                // Also allow WASD flight whenever viewport is hovered/focused without active text typing
+                ImGuiIO& io = ImGui::GetIO();
+                bool viewportActive = editor ? editor->IsViewportHovered() : true;
+                bool canFly = g_RightMouseDown || (viewportActive && !io.WantTextInput && !io.WantCaptureKeyboard);
 
                 if (canFly) {
                     if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
@@ -622,6 +1351,10 @@ namespace Hela {
         }
 
         ~Window() {
+            if (m_LegacyGLContext) {
+                if (glfwGetCurrentContext() == m_LegacyGLContext) glfwMakeContextCurrent(nullptr);
+                glfwDestroyWindow(m_LegacyGLContext);
+            }
             if (m_Window) {
                 glfwDestroyWindow(m_Window);
             }
@@ -637,45 +1370,84 @@ namespace Hela {
         std::unique_ptr<EditorLayer> m_Editor;
         std::unique_ptr<AudioEngine> m_Audio;
         std::shared_ptr<Scene> m_Scene;
+        ScriptEngine m_Scripts;
         LinearArena m_FrameArena;
         bool m_Running = false;
         bool m_AutoExitOnDemoFinish = false;
-        bool m_RuntimeInitialized = false;
+        std::atomic_bool m_RuntimeInitialized = false;
+        bool m_RuntimeInitInProgress = false;
+        std::future<bool> m_RuntimeInitTask;
+        std::string m_RuntimeInitScenePath;
+        bool m_DemoStartPending = false;
+        bool m_DemoRecordPending = false;
+        bool m_StoryStartPending = false;
+        bool m_StoryRecordPending = false;
         bool m_BossEncounterStarted = false;
         bool m_BossVictoryAnnounced = false;
         std::string m_RuntimeInitFailedPath;
 
         bool InitializeRuntime() {
-            if (m_RuntimeInitialized) return true;
+            if (m_RuntimeInitialized.load(std::memory_order_acquire)) return true;
             if (!m_Renderer->Initialize(m_FrameArena)) {
                 Logger::Log(LogLevel::Error, "Renderer3D initialization failed!");
                 return false;
             }
             m_Renderer->SetScene(m_Scene);
+            m_Scripts.SetPhysicsEngine(m_Renderer->GetPhysicsEngine());
+            m_Scripts.SetParticleSystem(m_Renderer->GetParticleSystem());
+            g_Camera.SetSurfaceMaterialCallback([](float x, float feetY, float z, void* userData) -> SurfaceMaterial {
+                auto* eng = static_cast<Engine*>(userData);
+                if (eng && eng->m_Scene) {
+                    PBRMaterialType mat;
+                    if (eng->m_Scene->GetGroundMaterialAt(x, feetY, z, mat)) {
+                        switch (mat) {
+                            case PBRMaterialType::PillarMarble:
+                            case PBRMaterialType::RelicCyberGold:
+                                return SurfaceMaterial::Marble;
+                            case PBRMaterialType::TeakWood:
+                                return SurfaceMaterial::Wood;
+                            case PBRMaterialType::FloorCobblestone:
+                            default:
+                                return SurfaceMaterial::Cobblestone;
+                        }
+                    }
+                }
+                if (eng && eng->m_Renderer && eng->m_Renderer->GetTerrain()) {
+                    return SurfaceMaterial::Grass;
+                }
+                return SurfaceMaterial::Cobblestone;
+            }, this);
 
-            // Apply one neutral baseline to every project, regardless of how
-            // the runtime was entered (standalone game, demo, or editor Play).
-            m_Renderer->SetTimeOfDay(12.0f);
-            m_Renderer->SetSunIntensityMultiplier(0.75f);
+            // Restore HELA Engine's signature AAA Golden Hour Sunset lighting and rich visual fidelity
+            m_Renderer->SetTimeOfDay(17.2f);
+            m_Renderer->SetSunIntensityMultiplier(1.0f);
+            m_Renderer->SetAtmosphericFogDensity(1.0f);
             if (PostProcessing* post = m_Renderer->GetPostProcessing()) {
                 auto& colorSettings = post->GetSettings();
-                colorSettings.EnableChromaticAberration = false;
-                colorSettings.ChromaticAberration = 0.0f;
-                colorSettings.EnableSSAO = false;
-                colorSettings.EnableSSR = false;
-                colorSettings.BloomIntensity = 0.045f;
-                colorSettings.Exposure = 0.90f;
-                colorSettings.Saturation = 1.0f;
-                colorSettings.Contrast = 1.0f;
+                colorSettings.EnableBloom = true;
+                colorSettings.BloomIntensity = 0.08f;
+                colorSettings.Tonemapper = TonemapperType::ACESFilm;
+                colorSettings.Exposure = 0.95f;
+                colorSettings.Gamma = 2.2f;
+                colorSettings.EnableSSAO = true;
+                colorSettings.SSAOIntensity = 1.35f;
+                colorSettings.EnableSSR = true;
+                colorSettings.SSRIntensity = 0.85f;
+                colorSettings.EnableChromaticAberration = true;
+                colorSettings.ChromaticAberration = 0.0015f;
+                colorSettings.Saturation = 1.05f;
+                colorSettings.Contrast = 1.05f;
             }
-            Hela::RHI::RHIManager::Get().SetTimeOfDay(12.0f);
-            Hela::RHI::RHIManager::Get().SetSunIntensityMultiplier(0.50f);
-            Hela::RHI::RHIManager::Get().SetFogDensity(0.45f);
+            Hela::RHI::RHIManager::Get().SetTimeOfDay(17.2f);
+            Hela::RHI::RHIManager::Get().SetSunIntensityMultiplier(1.0f);
+            Hela::RHI::RHIManager::Get().SetFogDensity(0.85f);
+            Hela::RHI::RHIManager::Get().SetTerrain(m_Renderer ? m_Renderer->GetTerrain() : nullptr);
 
             m_Audio = std::make_unique<AudioEngine>();
             if (!m_Audio->Initialize())
                 Logger::Log(LogLevel::Warning, "AudioEngine initialization failed (running silently).");
-            m_RuntimeInitialized = true;
+            m_Scripts.SetAudioEngine(m_Audio.get());
+            m_RuntimeInitialized.store(true, std::memory_order_release);
             Logger::Log(LogLevel::Success, "HELA game runtime loaded for the selected project.");
             return true;
         }
@@ -683,16 +1455,41 @@ namespace Hela {
     public:
         Engine() : m_FrameArena(16 * 1024 * 1024) {} // 16MB Linear Arena
 
-        void Initialize(bool isGameMode = false, bool isDemoMode = false, bool isRecordDemo = false) {
-            m_AutoExitOnDemoFinish = isRecordDemo;
+        void Initialize(bool isGameMode = false, bool isDemoMode = false, bool isRecordDemo = false,
+                        bool isStoryMode = false, bool isRecordStory = false, bool isTLOUStory = false,
+                        const std::string& customScenePath = "") {
             Logger::Log(LogLevel::Info, "Initializing HELA Engine (HELA-X Next-Gen 3D World)...");
             Logger::Log(LogLevel::Success, "Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
 
-            std::string windowTitle = isRecordDemo ?
-                "HELA Cinematic Sequencer // Exporting PolyHaven Tech Demo to MP4..." :
-                (isDemoMode ? "HELA Cinematic Sequencer // Poly Haven Next-Gen Tech Demo" :
-                (isGameMode ? "HELA: Arcane Colosseum // Directed by RISINDU SANUTHAKA" :
-                              "HELA Studio // Project Manager"));
+            // Check for Standalone Packaged Game Manifest
+            std::string manifestGameTitle = "";
+            std::string manifestStartupScene = "";
+            bool manifestPlayIntro = true;
+            bool manifestFullscreen = true;
+            bool hasManifest = std::filesystem::exists("game.manifest");
+            if (hasManifest) {
+                std::ifstream manifest("game.manifest");
+                if (manifest.is_open()) {
+                    std::string line;
+                    while (std::getline(manifest, line)) {
+                        size_t eq = line.find('=');
+                        if (eq != std::string::npos) {
+                            std::string k = line.substr(0, eq);
+                            std::string v = line.substr(eq + 1);
+                            k.erase(k.find_last_not_of(" \r\n\t") + 1);
+                            v.erase(0, v.find_first_not_of(" \r\n\t"));
+                            v.erase(v.find_last_not_of(" \r\n\t") + 1);
+                            if (k == "GameTitle") manifestGameTitle = v;
+                            else if (k == "StartupScene") manifestStartupScene = v;
+                            else if (k == "PlayIntro") manifestPlayIntro = (v == "true" || v == "1");
+                            else if (k == "Fullscreen") manifestFullscreen = (v == "true" || v == "1");
+                        }
+                    }
+                    manifest.close();
+                }
+            }
+
+            std::string windowTitle = "Hela Engine";
 
             m_Window = std::make_unique<Window>(1280, 720, windowTitle);
             if (!m_Window->Initialize()) {
@@ -700,13 +1497,24 @@ namespace Hela {
                 return;
             }
 
+            Input::Initialize(m_Window->GetNativeWindow());
             m_Renderer = std::make_unique<Renderer3D>();
             m_Scene = std::make_shared<Scene>();
 
+            // Lua scripting: input bindings + console log routing
+            {
+                GLFWwindow* nativeWin = m_Window->GetNativeWindow();
+                m_Scripts.SetInputCallbacks(
+                    [nativeWin](int key) { return glfwGetKey(nativeWin, key) == GLFW_PRESS; },
+                    [nativeWin](int btn) { return glfwGetMouseButton(nativeWin, btn) == GLFW_PRESS; });
+            }
+
             // Full game systems stay dormant while the project/template manager is open.
-            if (isGameMode) m_Scene->CreateActionRPGTemplate();
-            if (isGameMode || isDemoMode) {
-                if (!InitializeRuntime()) return;
+            if (hasManifest && !manifestStartupScene.empty() && std::filesystem::exists(manifestStartupScene)) {
+                SceneSerializer::Load(manifestStartupScene, *m_Scene);
+                m_Scene->SetCurrentScenePath(manifestStartupScene);
+            } else if (isGameMode) {
+                m_Scene->CreateBattleRoyaleIslandTemplate();
             }
 
             m_Editor = std::make_unique<EditorLayer>();
@@ -715,44 +1523,83 @@ namespace Hela {
                 return;
             }
 
-            if (isDemoMode) {
-                // Direct Launch into Next-Gen Cinematic Tech Demo
+            if (isStoryMode) {
+                m_Editor->SetVisible(true);
+                if (isTLOUStory) {
+                    m_Scene->CreateTheLastOfUsQZTemplate();
+                    m_Scene->SetCurrentScenePath("assets/scenes/the_last_of_us_qz.hela");
+                } else {
+                    m_Scene->CreateAetherfallCitadelScene();
+                }
+                m_StoryStartPending = true;
+                m_StoryRecordPending = isRecordStory;
+                Logger::Log(LogLevel::Info, "HELA story queued; engine systems are initializing in the background.");
+            } else if (isDemoMode) {
                 m_Editor->SetVisible(true);
                 m_Scene->CreatePolyHavenTechDemoScene();
-                if (m_Editor->GetCinematicSequencer()) {
-                    m_Editor->GetCinematicSequencer()->StartDemo(g_Camera, *m_Renderer, *m_Scene);
-                    if (isRecordDemo) {
-                        m_Editor->GetCinematicSequencer()->StartRecording("Hela_PolyHaven_TechDemo.mp4", 1280, 720, 60);
-                    }
-                }
-                Logger::Log(LogLevel::Success, "HELA Cinematic Tech Demo Mode Active! Capturing next-gen photogrammetry sequence.");
+                m_DemoStartPending = true;
+                m_DemoRecordPending = isRecordDemo;
+                Logger::Log(LogLevel::Info, "HELA Tech Demo queued; engine systems are initializing in the background.");
             } else if (isGameMode) {
                 // Direct Standalone Game Mode: Fullscreen gameplay, mouse captured, HUD active!
+                m_Editor->SetStandaloneMode(true, manifestGameTitle);
                 m_Editor->SetVisible(false);
+                if (hasManifest && manifestFullscreen) {
+                    if (GLFWmonitor* mon = glfwGetPrimaryMonitor()) {
+                        if (const GLFWvidmode* vm = glfwGetVideoMode(mon)) {
+                            glfwSetWindowMonitor(m_Window->GetNativeWindow(), mon, 0, 0, vm->width, vm->height, vm->refreshRate);
+                        }
+                    }
+                }
+                if (hasManifest && manifestPlayIntro) {
+                    m_Editor->OpenSplashScreen();
+                }
+                std::string defaultScene = !customScenePath.empty() ? customScenePath : "assets/scenes/third_person_starter.hela";
+                if (!std::filesystem::exists(defaultScene)) {
+                    m_Scene->CreateThirdPersonStarterTemplate();
+                    SceneSerializer::Save(defaultScene, *m_Scene);
+                } else {
+                    SceneSerializer::Load(defaultScene, *m_Scene);
+                }
+                m_Scene->SetCurrentScenePath(defaultScene);
                 m_Scene->SetState(SceneState::Play);
                 g_Camera.SetFlyMode(false);
                 g_Camera.SetThirdPerson(true);
-                // Keep the spring arm clear of the south ring column at z=12.
-                g_Camera.SetPosition({0.0f, 1.2f, 7.5f});
-                g_Camera.SetRotation(-90.0f, -6.0f);
+                g_Camera.SetPosition({0.0f, 2.0f, 5.5f});
+                g_Camera.SetPlayerFeetPosition({0.0f, 0.0f, 0.0f});
+                g_Camera.SetRotation(-90.0f, -12.0f);
                 m_BossEncounterStarted = false;
                 m_BossVictoryAnnounced = false;
                 g_CursorCaptured = true;
                 glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                 g_FirstMouse = true;
-                Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active! Enjoy the battle, RISINDU SANUTHAKA!");
+                Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active!");
             } else {
-                // Show the project/template chooser before opening a level in the editor.
+                // Default Startup: Authentic Unreal Engine Style Third-Person Starter Arena with Manny & Motion Matching
+                std::string defaultScene = !customScenePath.empty() ? customScenePath : "assets/scenes/third_person_starter.hela";
+                if (!std::filesystem::exists(defaultScene)) {
+                    m_Scene->CreateThirdPersonStarterTemplate();
+                    SceneSerializer::Save(defaultScene, *m_Scene);
+                } else {
+                    SceneSerializer::Load(defaultScene, *m_Scene);
+                }
+                m_Scene->SetCurrentScenePath(defaultScene);
+
                 m_Editor->SetVisible(true);
-                m_Editor->OpenProjectManager();
-                m_Scene->SetCurrentScenePath("");
-                m_Scene->SetState(SceneState::Edit);
-                g_Camera.SetFlyMode(true);
-                g_Camera.SetPosition({0.0f, 2.7f, 9.0f});
-                g_Camera.SetRotation(-90.0f, -14.0f);
-                g_CursorCaptured = false;
-                glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                Logger::Log(LogLevel::Success, "HELA Studio Engine Pro Workspace operational! Press [▶ PLAY] or Alt+P to test.");
+                m_Editor->CloseSplashScreen();
+                m_Editor->CloseProjectManager();
+
+                // Directly engage Third-Person Gameplay Mode with Manny in full view!
+                m_Scene->SetState(SceneState::Play);
+                g_Camera.SetFlyMode(false);
+                g_Camera.SetThirdPerson(true);
+                g_Camera.SetPlayerFeetPosition({0.0f, 0.0f, 0.0f});
+                g_Camera.SetPosition({0.0f, 1.8f, 4.2f});
+                g_Camera.SetRotation(-90.0f, -12.0f);
+                g_CursorCaptured = true;
+                glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                g_FirstMouse = true;
+                Logger::Log(LogLevel::Success, "HELA Studio operational! Third-Person Starter Arena with UE5 Manny active.");
             }
 
             m_Running = true;
@@ -765,14 +1612,164 @@ namespace Hela {
             float titleUpdateTimer = 0.0f;
 
             while (!m_Window->ShouldClose()) {
-                if (!m_RuntimeInitialized && m_Scene && !m_Scene->GetCurrentScenePath().empty()) {
-                    const std::string scenePath = m_Scene->GetCurrentScenePath();
-                    if (scenePath != m_RuntimeInitFailedPath && !InitializeRuntime()) {
-                        m_RuntimeInitFailedPath = scenePath;
-                        Logger::Log(LogLevel::Error, "Runtime initialization failed for '" + scenePath + "'. Returning to the Project Manager.");
-                        if (m_Editor) m_Editor->OpenProjectManager();
-                    } else if (m_RuntimeInitialized) {
+                if (m_RuntimeInitTask.valid() &&
+                    m_RuntimeInitTask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                    bool initialized = false;
+                    try {
+                        initialized = m_RuntimeInitTask.get();
+                    } catch (const std::exception& error) {
+                        Logger::Log(LogLevel::Error, std::string("Background engine initialization failed: ") + error.what());
+                    } catch (...) {
+                        Logger::Log(LogLevel::Error, "Background engine initialization failed with an unknown error.");
+                    }
+                    m_RuntimeInitInProgress = false;
+                    m_Window->RestoreLegacyGLContext();
+                    if (m_Editor) m_Editor->SetRuntimeLoading(false);
+                    if (initialized) {
                         m_RuntimeInitFailedPath.clear();
+                        if (m_DemoStartPending && m_Editor && m_Editor->GetCinematicSequencer() && m_Scene) {
+                            m_Editor->GetCinematicSequencer()->StartDemo(g_Camera, *m_Renderer, *m_Scene);
+                            if (m_DemoRecordPending) {
+                                m_Editor->GetCinematicSequencer()->StartRecording("Hela_PolyHaven_TechDemo.mp4", 1280, 720, 60);
+                            }
+                            m_DemoStartPending = false;
+                            m_DemoRecordPending = false;
+                        }
+                        if (m_StoryStartPending && m_Editor && m_Editor->GetCinematicSequencer() && m_Scene) {
+                            m_Editor->GetCinematicSequencer()->StartStory(g_Camera, *m_Renderer, *m_Scene);
+                            if (m_StoryRecordPending) {
+                                m_Editor->GetCinematicSequencer()->StartRecording("Hela_Aetherfall_Story.mp4", 1280, 720, 60);
+                            }
+                            m_StoryStartPending = false;
+                            m_StoryRecordPending = false;
+                        }
+                    } else {
+                        m_RuntimeInitFailedPath = m_RuntimeInitScenePath;
+                        Logger::Log(LogLevel::Error, "Runtime initialization failed for '" + m_RuntimeInitScenePath + "'. Returning to the Project Manager.");
+                        if (m_Editor) m_Editor->OpenProjectManager();
+                    }
+                }
+
+                // Milestone telemetry: proves the render loop is alive and shows the
+                // third-person camera + Manny animation clock at several points.
+                {
+                    static int diagFrame = 0;
+                    static bool diagInitSeen = false;
+                    const bool runtimeReady = m_RuntimeInitialized.load(std::memory_order_acquire);
+                    if (runtimeReady) {
+                        if (!diagInitSeen) { diagInitSeen = true; diagFrame = 0; }
+                        ++diagFrame;
+                    }
+                    const bool milestone = runtimeReady && (diagFrame == 1 || diagFrame == 300);
+                    if (milestone && m_Scene) {
+                        auto* ch = m_Renderer ? m_Renderer->GetCharacter() : nullptr;
+                        const Vec3 pp = g_Camera.GetPlayerPosition();
+                        const Vec3 cp = g_Camera.GetPosition();
+                        std::ostringstream diag;
+                        diag << "STARTUP STATE: frame=" << diagFrame
+                             << " scene=" << (m_Scene->IsPlaying() ? "Play" : "Edit")
+                             << " thirdPerson=" << (g_Camera.IsThirdPerson() ? 1 : 0)
+                             << " fly=" << (g_Camera.IsFlyMode() ? 1 : 0)
+                             << " player=(" << pp.x << "," << pp.y << "," << pp.z << ")"
+                             << " camera=(" << cp.x << "," << cp.y << "," << cp.z << ")"
+                             << " charMode=" << (ch ? static_cast<int>(ch->GetMeshMode()) : -1)
+                             << " model=" << (ch ? ch->GetPlayerModelPath() : std::string("none"));
+                        if (auto* mm = m_Renderer->GetMotionMatching()) {
+                            diag << " clamp=" << mm->GetCurrentClipName()
+                                 << " animTime=" << mm->GetSampleTime()
+                                 << " motorica=" << (mm->HasMotorica() ? 1 : 0)
+                                 << " mmEnabled=" << (mm->IsEnabled() ? 1 : 0);
+                        }
+                        Logger::Log(LogLevel::Info, diag.str());
+                    }
+                }
+
+                // Animation pipeline trace (HELA_ANIM_TRACE=1): logs the capsule and
+                // the skinned Manny pelvis/foot heights so floating or foot-sliding can
+                // be diagnosed from the log alone.
+                {
+                    static bool s_animTraceReady = false;
+                    static bool s_animTrace = false;
+                    if (!s_animTraceReady) {
+                        s_animTraceReady = true;
+                        const char* traceEnv = std::getenv("HELA_ANIM_TRACE");
+                        s_animTrace = traceEnv && traceEnv[0] != '\0' && traceEnv[0] != '0';
+                    }
+                    const bool tracePlaying = m_RuntimeInitialized.load(std::memory_order_acquire) &&
+                                              m_Scene && m_Scene->IsPlaying() && m_Renderer;
+                    if (s_animTrace && tracePlaying) {
+                        static int traceFrame = 0;
+                        ++traceFrame;
+                        if (traceFrame % 10 == 1) {
+                            auto* mm = m_Renderer->GetMotionMatching();
+                            const Vec3 pp = g_Camera.GetPlayerPosition();
+                            std::ostringstream tr;
+                            tr << "ANIM TRACE f=" << traceFrame
+                               << " cap=(" << pp.x << "," << pp.y << "," << pp.z << ")";
+                            if (mm) {
+                                const auto& globals = mm->GetMannyBoneGlobals();
+                                auto boneY = [&globals](const char* n) -> float {
+                                    auto it = globals.find(n);
+                                    return it == globals.end() ? 0.0f : it->second.m[13];
+                                };
+                                const Vec3 rm = mm->GetRootMotionDelta();
+                                tr << " clip=" << mm->GetCurrentClipName()
+                                   << " act=" << (mm->GetActiveMannyAction().empty() ? "-" : mm->GetActiveMannyAction())
+                                   << " aw=" << mm->GetMannyActionWeight()
+                                   << " grounded=" << (mm->IsMotoricaGrounded() ? 1 : 0)
+                                   << " air=" << mm->GetMotoricaAirBlend()
+                                   << " land=" << mm->GetMotoricaLandTimer()
+                                   << " vy=" << mm->GetMotoricaVerticalVelocity()
+                                   << " dyaw=" << mm->GetMotoricaDesiredYaw()
+                                   << " myaw=" << mm->GetMotoricaCharacterYawRad()
+                                   << " camYaw=" << g_Camera.GetYaw()
+                                   << " front=(" << g_Camera.GetFront().x << "," << g_Camera.GetFront().z << ")"
+                                   << " rootD=(" << rm.x << "," << rm.z << ")"
+                                   << " pelvisY=" << boneY("pelvis")
+                                   << " footL=" << boneY("foot_l")
+                                   << " footR=" << boneY("foot_r")
+                                   << " rootY=" << boneY("root");
+                            }
+                            Logger::Log(LogLevel::Info, tr.str());
+                        }
+                    }
+                }
+
+                if (!m_RuntimeInitialized.load(std::memory_order_acquire) && !m_RuntimeInitInProgress &&
+                    (!m_Editor || !m_Editor->IsProjectManagerOpen())) {
+                    const std::string scenePath = m_Scene ? m_Scene->GetCurrentScenePath() : "";
+                    if (scenePath.empty() || scenePath != m_RuntimeInitFailedPath) {
+                        m_RuntimeInitScenePath = scenePath;
+                        if (!InitializeRuntime()) {
+                            m_RuntimeInitFailedPath = scenePath;
+                            Logger::Log(LogLevel::Error, "Runtime initialization failed for '" + scenePath + "'. Returning to the Project Manager.");
+                            if (m_Editor) m_Editor->OpenProjectManager();
+                        } else {
+                            m_RuntimeInitFailedPath.clear();
+                            if (m_Editor) {
+                                m_Editor->SetRuntimeLoading(false);
+                                m_Editor->CloseProjectManager();
+                                if (!m_Editor->IsStandaloneMode()) {
+                                    m_Editor->SetVisible(true);
+                                }
+                            }
+                            if (m_DemoStartPending && m_Editor && m_Editor->GetCinematicSequencer() && m_Scene) {
+                                m_Editor->GetCinematicSequencer()->StartDemo(g_Camera, *m_Renderer, *m_Scene);
+                                if (m_DemoRecordPending) {
+                                    m_Editor->GetCinematicSequencer()->StartRecording("Hela_PolyHaven_TechDemo.mp4", 1280, 720, 60);
+                                }
+                                m_DemoStartPending = false;
+                                m_DemoRecordPending = false;
+                            }
+                            if (m_StoryStartPending && m_Editor && m_Editor->GetCinematicSequencer() && m_Scene) {
+                                m_Editor->GetCinematicSequencer()->StartStory(g_Camera, *m_Renderer, *m_Scene);
+                                if (m_StoryRecordPending) {
+                                    m_Editor->GetCinematicSequencer()->StartRecording("Hela_Aetherfall_Story.mp4", 1280, 720, 60);
+                                }
+                                m_StoryStartPending = false;
+                                m_StoryRecordPending = false;
+                            }
+                        }
                     }
                 }
                 auto currentTime = std::chrono::high_resolution_clock::now();
@@ -781,12 +1778,80 @@ namespace Hela {
                 deltaTime = std::clamp(deltaTime, 0.001f, 0.05f);
 
                 m_Window->PollEvents();
+                // Deliver HTTP/asset completion callbacks on the main thread
+                // before input/scene/UI work touches shared state.
+                HttpUtility::PumpCallbacks();
+                Input::Update();
+
+                // The Aetherfall story cinematic hands control to the player at its end.
+                // Capture the mouse and hide the editor so the reveal lands directly in gameplay.
+                if (m_Editor && m_Editor->GetCinematicSequencer() &&
+                    m_Editor->GetCinematicSequencer()->ConsumeGameplayHandoff()) {
+                    g_CursorCaptured = true;
+                    g_FirstMouse = true;
+                    if (m_Window) {
+                        glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                    }
+                    if (!m_Editor->IsStandaloneMode()) {
+                        m_Editor->SetVisible(false);
+                    }
+                    m_BossEncounterStarted = false;
+                    m_BossVictoryAnnounced = false;
+                    if (m_Audio) {
+                        m_Audio->PlaySpellCast(g_Camera.GetPlayerPosition(), 1.15f);
+                    }
+                    Logger::Log(LogLevel::Success, "Aetherfall Citadel gameplay handoff: mouse captured, editor hidden. Press ESC or TAB to return.");
+                }
                 float dt = deltaTime > 0.0f ? deltaTime : 0.016f;
-                m_Window->ProcessInput(dt, m_Renderer.get(), m_Audio.get(), m_Scene.get(), m_Editor.get());
+                if (!m_RuntimeInitInProgress) {
+                    m_Window->ProcessInput(dt, m_Renderer.get(), m_Audio.get(), m_Scene.get(), m_Editor.get(), &m_Scripts);
+                }
+
+                // Lua script lifecycle follows the Play-In-Editor state (Pause keeps scripts loaded but frozen)
+                if (!m_RuntimeInitInProgress && m_Scene) {
+                    if (m_Scene->IsPlaying() && !m_Scripts.IsRunning()) {
+                        if (!m_Scene->HasPlaySnapshot()) {
+                            m_Scene->SavePlaySnapshot();
+                            Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
+                            for (const auto& ent : m_Scene->GetEntities()) {
+                                if (IsPlayerEntity(ent)) {
+                                    spawnFeet = ent.Transform.Position;
+                                    break;
+                                }
+                            }
+                            g_Camera.SetPlayerFeetPosition(spawnFeet);
+                            g_Camera.SetFlyMode(false);
+                            g_Camera.SetThirdPerson(true);
+                            g_Camera.UpdateCameraFeel(0.016f, 0.0f);
+                        }
+                        m_Scripts.Start(m_Scene.get());
+                    } else if (m_Scene->IsEditing() && (m_Scripts.IsRunning() || m_Scene->HasPlaySnapshot())) {
+                        m_Scripts.Stop();
+                        m_Scene->RestorePlaySnapshot();
+                        g_Camera.SetPlayerFeetPosition({0.0f, 0.0f, 0.0f});
+                        g_Camera.SetPosition({0.0f, 1.9f, 3.8f});
+                        g_Camera.SetRotation(-90.0f, -8.0f);
+                        g_Camera.SetFlyMode(true);
+                    }
+                }
+
+                // Advance Skeletal Animations (in both Edit and Play mode for live preview)
+                if (!m_RuntimeInitInProgress && m_Scene) {
+                    m_Scene->UpdateAnimations(dt);
+                }
 
                 // Update ECS Scene Animations & Dynamics
-                if (m_Scene && m_Scene->IsPlaying()) {
+                if (!m_RuntimeInitInProgress && m_Scene && m_Scene->ConsumeAtmosphereDirty() && m_Renderer) {
+                    m_Renderer->SetTimeOfDay(m_Scene->GetTimeOfDay());
+                    m_Renderer->SetAtmosphericFogDensity(m_Scene->GetFogDensity());
+                    m_Renderer->SetSunIntensityMultiplier(m_Scene->GetSunIntensity());
+                    Hela::RHI::RHIManager::Get().SetTimeOfDay(m_Scene->GetTimeOfDay());
+                    Hela::RHI::RHIManager::Get().SetFogDensity(m_Scene->GetFogDensity());
+                    Hela::RHI::RHIManager::Get().SetSunIntensityMultiplier(m_Scene->GetSunIntensity());
+                }
+                if (!m_RuntimeInitInProgress && m_Scene && m_Scene->IsPlaying()) {
                     m_Scene->OnUpdate(dt, g_Camera);
+                    if (m_Scripts.IsRunning()) m_Scripts.Update(dt, g_Camera);
 
                     // Poll and execute dynamic gameplay trigger events (Boss Awakening, Greatsword Pickup, Sacred Waters)
                     if (m_Scene->HasPendingEvents()) {
@@ -821,23 +1886,35 @@ namespace Hela {
                     }
                 }
 
+                // Synchronize Player Entity transform with Camera position in Play Mode / Live Locomotion
+                if (m_Scene && g_Camera.IsThirdPerson()) {
+                    for (auto& ent : m_Scene->GetEntities()) {
+                        if (IsPlayerEntity(ent)) {
+                            Vec3 playerPos = g_Camera.GetPlayerPosition();
+                            Vec3 camFront = g_Camera.GetFront();
+                            Vec3 flatFront = Vec3(camFront.x, 0.0f, camFront.z).Normalized();
+                            if (flatFront.Length() > 0.001f) {
+                                float yawDeg = std::atan2(-flatFront.x, -flatFront.z) * (180.0f / 3.14159265f);
+                                ent.Transform.Rotation.y = yawDeg;
+                            }
+                            ent.Transform.Position = playerPos;
+                            break;
+                        }
+                    }
+                }
+
                 // Update 3D Spatial Audio (Listener, Footsteps, Fire & Wind)
-                if (m_Audio) {
+                if (!m_RuntimeInitInProgress && m_Audio) {
                     m_Audio->Update(g_Camera, dt, m_Renderer->GetTimeOfDay());
                     m_Audio->SetRelicPosition(m_Renderer->GetRelicPosition());
                 }
 
-                // Update Dynamic Combat Systems (Target Dummy Wobble, Ceramic Debris, Floating Damage Numbers, Rogue Guardian Boss AI)
-                bool isD3D12 = (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12 &&
-                                Hela::RHI::RHIManager::Get().GetDevice() &&
-                                Hela::RHI::RHIManager::Get().GetDevice()->IsInitialized());
-                if (isD3D12) {
-                    if (m_Renderer && m_Renderer->GetCombatSystem()) {
-                        m_Renderer->GetCombatSystem()->Update(dt, m_Scene.get(), &g_Camera);
-                    }
-                    if (m_Renderer && m_Renderer->GetRogueGuardian() && m_Renderer->GetRogueGuardian()->IsEnabled() && m_Scene && m_Scene->IsPlaying()) {
-                        m_Renderer->GetRogueGuardian()->Update(dt, g_Camera, m_Renderer->GetCombatSystem(), m_Renderer->GetParticleSystem(), m_Audio.get());
-                    }
+                // Update Dynamic Combat Systems (only when weapons are enabled in scene)
+                if (!m_RuntimeInitInProgress && m_Renderer && m_Renderer->GetCombatSystem() && m_Scene && m_Scene->AreWeaponsEnabled()) {
+                    m_Renderer->GetCombatSystem()->Update(dt, m_Scene.get(), &g_Camera);
+                }
+                if (!m_RuntimeInitInProgress && m_Renderer && m_Renderer->GetRogueGuardian() && m_Renderer->GetRogueGuardian()->IsEnabled() && m_Scene && m_Scene->IsPlaying()) {
+                    m_Renderer->GetRogueGuardian()->Update(dt, g_Camera, m_Renderer->GetCombatSystem(), m_Renderer->GetParticleSystem(), m_Audio.get());
                 }
 
                 if (m_BossEncounterStarted && !m_BossVictoryAnnounced && m_Renderer &&
@@ -859,10 +1936,11 @@ namespace Hela {
                 float vpW = m_Editor ? m_Editor->GetViewportWidth(static_cast<float>(w)) : static_cast<float>(w);
                 float vpH = m_Editor ? m_Editor->GetViewportHeight(static_cast<float>(h)) : static_cast<float>(h);
 
-                if (isD3D12) {
-                    // Direct3D 12 Native Explicit Low-Overhead Render Pass
+                bool isDX12 = (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12);
+                if (isDX12) {
+                    Hela::RHI::RHIManager::Get().SetViewport(vpX, vpY, vpW, vpH);
                     Hela::RHI::RHIManager::Get().BeginFrame();
-                    if (m_RuntimeInitialized && m_Scene) {
+                    if (!m_RuntimeInitInProgress && m_Scene) {
                         Hela::RHI::RHIManager::Get().RenderScene(m_Scene.get(), &g_Camera, dt);
                     }
                     if (m_Editor) {
@@ -873,10 +1951,10 @@ namespace Hela {
                     }
                     Hela::RHI::RHIManager::Get().EndFrame();
                 } else {
-                    // OpenGL Compatible Fallback Pass
-                    if (m_RuntimeInitialized)
+                    // OpenGL High-Fidelity Photorealistic Pass
+                    if (!m_RuntimeInitInProgress && m_RuntimeInitialized.load(std::memory_order_acquire)) {
                         m_Renderer->DrawScene(g_Camera, dt, w, h, m_Audio.get(), vpX, vpY, vpW, vpH);
-                    else {
+                    } else {
                         glClearColor(0.035f, 0.045f, 0.065f, 1.0f);
                         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                     }
@@ -890,30 +1968,23 @@ namespace Hela {
 
                 // Synchronize mouse cursor capture with scene state & editor visibility
                 if (m_Editor && m_Scene) {
-                    if (m_Scene->IsPlaying() && !g_CursorCaptured) {
+                    const bool wantsUnlockedCursor = m_Scene->IsCursorVisible() || m_Editor->IsPauseMenuOpen();
+                    if (m_Scene->IsPlaying() && !wantsUnlockedCursor && !g_CursorCaptured) {
                         g_CursorCaptured = true;
                         glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                         g_FirstMouse = true;
-                    } else if (!m_Scene->IsPlaying() && g_CursorCaptured && !g_RightMouseDown) {
+                    } else if ((!m_Scene->IsPlaying() || wantsUnlockedCursor) && g_CursorCaptured && !g_RightMouseDown) {
                         g_CursorCaptured = false;
                         glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                         g_FirstMouse = true;
                     }
                 }
 
-                // Live dynamic window title update
+                // Window title strictly Hela Engine
                 titleUpdateTimer += deltaTime;
-                if (titleUpdateTimer > 0.20f) {
+                if (titleUpdateTimer > 1.0f) {
                     titleUpdateTimer = 0.0f;
-                    if (!m_RuntimeInitialized) {
-                        m_Window->SetTitle("HELA Studio // Project Manager");
-                        continue;
-                    }
-                    std::string modeStr = (m_Scene && m_Scene->IsPlaying()) ? "[PLAY IN EDITOR]" : (m_Scene && m_Scene->GetState() == SceneState::Pause ? "[PAUSED]" : "[EDIT MODE]");
-                    std::string viewStr = g_Camera.IsThirdPerson() ? "[3RD PERSON TPS]" : (g_Camera.IsFlyMode() ? "[FLY SPECTATOR]" : "[1ST PERSON FPS]");
-                    std::string cursorStr = g_CursorCaptured ? "[MOUSE: GAMEPLAY]" : "[MOUSE: EDITOR UI]";
-                    std::string title = "HELA Studio v1.0 // " + modeStr + " // " + viewStr + " // " + cursorStr + " // Directed by RISINDU SANUTHAKA";
-                    m_Window->SetTitle(title);
+                    m_Window->SetTitle("Hela Engine");
                 }
 
                 // If auto-recording demo, terminate loop when recording finishes
@@ -931,6 +2002,12 @@ namespace Hela {
 
         void Shutdown() {
             Logger::Log(LogLevel::Info, "Shutting down HELA Engine safely...");
+            if (m_RuntimeInitTask.valid()) {
+                m_RuntimeInitTask.wait();
+                try { (void)m_RuntimeInitTask.get(); } catch (...) {}
+                m_RuntimeInitInProgress = false;
+                if (m_Window) m_Window->RestoreLegacyGLContext();
+            }
             if (m_Audio) {
                 m_Audio->Shutdown();
                 m_Audio.reset();
@@ -941,6 +2018,7 @@ namespace Hela {
             }
             Hela::RHI::RHIManager::Get().Shutdown();
             m_Renderer.reset();
+            Texture2D::ReleaseGLResources();
             m_Window.reset();
             m_FrameArena.Reset();
             Logger::Log(LogLevel::Success, "HELA Engine Shutdown Complete. Memory Arena purged in O(1).");
@@ -950,24 +2028,81 @@ namespace Hela {
 } // namespace Hela
 
 int main(int argc, char* argv[]) {
+#if defined(_WIN32)
+    // Detach and close the CMD terminal window unless explicitly asked for via --console
+    bool keepConsole = false;
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--console") == 0 || strcmp(argv[i], "-console") == 0 || strcmp(argv[i], "-c") == 0) {
+            keepConsole = true;
+            break;
+        }
+    }
+    if (!keepConsole) {
+        FreeConsole();
+    }
+#endif
+
+    // Resolve all bundled assets relative to the installed executable, even when
+    // it is launched from a shortcut, build/ subdirectory, or another working directory.
+    std::vector<wchar_t> executablePath(32768, L'\0');
+    const DWORD pathLength = GetModuleFileNameW(nullptr, executablePath.data(), static_cast<DWORD>(executablePath.size()));
+    if (pathLength > 0 && pathLength < executablePath.size()) {
+        std::filesystem::path workingDir =
+            std::filesystem::path(std::wstring(executablePath.data(), pathLength)).parent_path();
+        if ((!std::filesystem::exists(workingDir / "assets" / "models") || workingDir.filename() == "build") &&
+            workingDir.has_parent_path() &&
+            std::filesystem::exists(workingDir.parent_path() / "assets")) {
+            workingDir = workingDir.parent_path();
+        }
+        SetCurrentDirectoryW(workingDir.c_str());
+    }
+
     bool isGameMode = false;
     bool isDemoMode = false;
     bool isRecordDemo = false;
+    bool isStoryMode = false;
+    bool isRecordStory = false;
+    bool m_TLOUMode = false;
+    std::string customScenePath = "";
+    bool isPackagedGame = std::filesystem::exists("game.manifest");
+    if (isPackagedGame) {
+        isGameMode = true;
+    }
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--game" || arg == "-game" || arg == "-g" || arg == "--play" || arg == "-play") {
+        if (arg.size() >= 5 && arg.rfind(".hela") == arg.size() - 5) {
+            customScenePath = arg;
+        } else if (arg == "--game" || arg == "-game" || arg == "-g" || arg == "--play" || arg == "-play") {
             isGameMode = true;
+        } else if (arg == "--story" || arg == "-story") {
+            isStoryMode = true;
+        } else if (arg == "--record-story" || arg == "-record-story") {
+            isRecordStory = true;
+            isStoryMode = true;
         } else if (arg == "--record-demo" || arg == "-record-demo" || arg == "--record" || arg == "-record") {
             isRecordDemo = true;
             isDemoMode = true;
         } else if (arg == "--demo" || arg == "-demo") {
             isDemoMode = true;
+        } else if (arg == "--tlou" || arg == "-tlou") {
+            isStoryMode = true;
+            m_TLOUMode = true;
+        } else if (arg == "--record-tlou" || arg == "-record-tlou") {
+            isRecordStory = true;
+            isStoryMode = true;
+            m_TLOUMode = true;
         }
     }
 
     std::cout << "================================================================================\n";
     std::cout << "       HELA ENGINE (HELA-X) // 3D INTERACTIVE WORLD\n";
-    if (isRecordDemo) {
+    if (isRecordStory && !m_TLOUMode) {
+        std::cout << "       >>> EXPORTING AETHERFALL CITADEL STORY TO MP4 (60 FPS) <<<\n";
+    } else if (isRecordStory && m_TLOUMode) {
+        std::cout << "       >>> EXPORTING THE LAST OF US STORY TO MP4 (60 FPS) <<<\n";
+    } else if (isStoryMode) {
+        std::cout << "       >>> CINEMATIC STORY MODE: " << (m_TLOUMode ? "THE LAST OF US" : "AETHERFALL CITADEL") << " <<<\n";
+    } else if (isRecordDemo) {
         std::cout << "       >>> EXPORTING NEXT-GEN POLY HAVEN TECH DEMO TO MP4 (60 FPS) <<<\n";
     } else if (isDemoMode) {
         std::cout << "       >>> CINEMATIC TECH DEMO MODE ACTIVE: POLY HAVEN SHOWCASE <<<\n";
@@ -979,7 +2114,7 @@ int main(int argc, char* argv[]) {
     std::cout << "================================================================================\n\n";
 
     Hela::Engine engine;
-    engine.Initialize(isGameMode, isDemoMode, isRecordDemo);
+    engine.Initialize(isGameMode, isDemoMode, isRecordDemo, isStoryMode, isRecordStory, m_TLOUMode, customScenePath);
     engine.Run();
     engine.Shutdown();
 
@@ -988,3 +2123,9 @@ int main(int argc, char* argv[]) {
     std::cout << "================================================================================\n";
     return 0;
 }
+
+#if defined(_WIN32)
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
+    return main(__argc, __argv);
+}
+#endif

@@ -19,8 +19,191 @@ void PolyHavenBridge::Initialize() {
     RefreshFromApi();
 }
 
+static void AutoDetectTexturesForModel(const std::string& modelPath, std::string& outDiff, std::string& outNor, std::string& outArm) {
+    outDiff.clear();
+    outNor.clear();
+    outArm.clear();
+    if (modelPath.empty()) return;
+
+    std::filesystem::path p(modelPath);
+    std::filesystem::path dir = p.parent_path();
+    std::vector<std::filesystem::path> searchDirs = { dir / "textures", dir / "Textures", dir };
+
+    for (const auto& d : searchDirs) {
+        if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(d)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext != ".jpg" && ext != ".png" && ext != ".jpeg") continue;
+
+            std::string stem = entry.path().stem().string();
+            std::transform(stem.begin(), stem.end(), stem.begin(), ::tolower);
+
+            if (outDiff.empty() && (stem.find("diff") != std::string::npos || stem.find("albedo") != std::string::npos ||
+                                    stem.find("basecolor") != std::string::npos || stem.find("col") != std::string::npos)) {
+                outDiff = entry.path().string();
+            }
+            if (outNor.empty() && (stem.find("nor_gl") != std::string::npos || stem.find("nor") != std::string::npos ||
+                                   stem.find("normal") != std::string::npos)) {
+                outNor = entry.path().string();
+            }
+            if (outArm.empty() && (stem.find("arm") != std::string::npos || stem.find("rough") != std::string::npos ||
+                                   stem.find("orm") != std::string::npos || stem.find("metal") != std::string::npos)) {
+                outArm = entry.path().string();
+            }
+        }
+    }
+}
+
+const PolyHavenAsset* PolyHavenBridge::FindAsset(const std::string& query) const {
+    if (query.empty()) return nullptr;
+    std::string qLower = query;
+    std::transform(qLower.begin(), qLower.end(), qLower.begin(), ::tolower);
+
+    // 1. Exact or prefix match on ID
+    for (const auto& a : m_Catalog) {
+        std::string idLower = a.ID;
+        std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+        if (idLower == qLower) return &a;
+    }
+
+    // 2. Substring match on ID or Name
+    for (const auto& a : m_Catalog) {
+        std::string idLower = a.ID;
+        std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+        std::string nameLower = a.Name;
+        std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+
+        if (idLower.find(qLower) != std::string::npos || nameLower.find(qLower) != std::string::npos) {
+            return &a;
+        }
+    }
+    return nullptr;
+}
+
 void PolyHavenBridge::PopulateRealCuratedCatalog() {
     m_Catalog.clear();
+    std::unordered_map<std::string, bool> addedIds;
+
+    // 1. First, dynamically scan local filesystem for all downloaded/bundled Poly Haven assets
+    std::filesystem::path localDir = "assets/models/polyhaven";
+    if (std::filesystem::exists(localDir) && std::filesystem::is_directory(localDir)) {
+        for (const auto& entry : std::filesystem::directory_iterator(localDir)) {
+            if (!entry.is_directory()) continue;
+            std::string folderName = entry.path().filename().string();
+            if (folderName == "thumbs" || folderName.empty() || folderName[0] == '.') continue;
+
+            // Search for gltf model inside this folder
+            std::string gltfPath = (entry.path() / (folderName + "_1k.gltf")).string();
+            if (!std::filesystem::exists(gltfPath)) {
+                for (const auto& file : std::filesystem::directory_iterator(entry.path())) {
+                    if (file.is_regular_file() && file.path().extension() == ".gltf") {
+                        gltfPath = file.path().string();
+                        break;
+                    }
+                }
+            }
+
+            // Create clean display name: e.g. "antique_katana_01" -> "Antique Katana 01"
+            std::string displayName;
+            bool capitalizeNext = true;
+            for (char ch : folderName) {
+                if (ch == '_') {
+                    displayName += ' ';
+                    capitalizeNext = true;
+                } else if (capitalizeNext) {
+                    displayName += static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                    capitalizeNext = false;
+                } else {
+                    displayName += ch;
+                }
+            }
+
+            std::string lower = folderName;
+            std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+
+            PolyHavenCategory cat = PolyHavenCategory::Props;
+            std::string catStr = "props";
+            std::string icon = "📦";
+            PBRMaterialType mat = PBRMaterialType::FloorCobblestone;
+            Vec3 scale = {1.0f, 1.0f, 1.0f};
+
+            if (lower.find("katana") != std::string::npos || lower.find("rifle") != std::string::npos ||
+                lower.find("pistol") != std::string::npos || lower.find("cannon") != std::string::npos ||
+                lower.find("ammo") != std::string::npos || lower.find("sword") != std::string::npos) {
+                cat = PolyHavenCategory::Props;
+                catStr = "props";
+                icon = "⚔️";
+                mat = PBRMaterialType::RelicCyberGold;
+                scale = {1.0f, 1.0f, 1.0f};
+            } else if (lower.find("tree") != std::string::npos || lower.find("fir") != std::string::npos ||
+                       lower.find("stump") != std::string::npos || lower.find("boulder") != std::string::npos ||
+                       lower.find("cliff") != std::string::npos || lower.find("rock") != std::string::npos ||
+                       lower.find("botany") != std::string::npos || lower.find("succulent") != std::string::npos ||
+                       lower.find("debris") != std::string::npos || lower.find("plant") != std::string::npos ||
+                       lower.find("celandine") != std::string::npos || lower.find("calathea") != std::string::npos ||
+                       lower.find("anthurium") != std::string::npos) {
+                cat = PolyHavenCategory::Nature;
+                catStr = "nature";
+                icon = (lower.find("rock") != std::string::npos || lower.find("cliff") != std::string::npos || lower.find("boulder") != std::string::npos) ? "🗿" : "🌲";
+                mat = PBRMaterialType::PillarMarble;
+                if (lower.find("tree") != std::string::npos || lower.find("fir") != std::string::npos) scale = {1.8f, 1.8f, 1.8f};
+                else if (lower.find("cliff") != std::string::npos) scale = {2.5f, 2.5f, 2.5f};
+            } else if (lower.find("lamp") != std::string::npos || lower.find("lantern") != std::string::npos ||
+                       lower.find("chandelier") != std::string::npos || lower.find("light") != std::string::npos) {
+                cat = PolyHavenCategory::Lighting;
+                catStr = "lighting";
+                icon = "🏮";
+                mat = PBRMaterialType::RelicCyberGold;
+            } else if (lower.find("chair") != std::string::npos || lower.find("table") != std::string::npos ||
+                       lower.find("bed") != std::string::npos || lower.find("cabinet") != std::string::npos ||
+                       lower.find("console") != std::string::npos || lower.find("desk") != std::string::npos ||
+                       lower.find("shelf") != std::string::npos || lower.find("sofa") != std::string::npos ||
+                       lower.find("ottoman") != std::string::npos || lower.find("nightstand") != std::string::npos ||
+                       lower.find("commode") != std::string::npos || lower.find("bench") != std::string::npos) {
+                cat = PolyHavenCategory::Furniture;
+                catStr = "furniture";
+                icon = "🪑";
+                mat = PBRMaterialType::TeakWood;
+            } else if (lower.find("barrel") != std::string::npos || lower.find("box") != std::string::npos ||
+                       lower.find("crate") != std::string::npos || lower.find("bag") != std::string::npos ||
+                       lower.find("can_") != std::string::npos || lower.find("bottle") != std::string::npos ||
+                       lower.find("trash") != std::string::npos) {
+                cat = PolyHavenCategory::Containers;
+                catStr = "containers";
+                icon = "🛢️";
+                mat = PBRMaterialType::FloorCobblestone;
+            } else if (lower.find("barrier") != std::string::npos || lower.find("car") != std::string::npos ||
+                       lower.find("ship") != std::string::npos || lower.find("drill") != std::string::npos ||
+                       lower.find("hydrant") != std::string::npos || lower.find("circuit") != std::string::npos ||
+                       lower.find("roller") != std::string::npos || lower.find("ladder") != std::string::npos ||
+                       lower.find("sign") != std::string::npos || lower.find("concrete") != std::string::npos) {
+                cat = PolyHavenCategory::Industrial;
+                catStr = "industrial";
+                icon = "⚙️";
+                mat = PBRMaterialType::FloorCobblestone;
+            }
+
+            PolyHavenAsset a;
+            a.ID = folderName;
+            a.Name = displayName;
+            a.Category = cat;
+            a.CategoryStr = catStr;
+            a.Icon = icon;
+            a.DefaultMaterial = mat;
+            a.DefaultScale = scale;
+            a.PolyCount = 1800 + (static_cast<int>(m_Catalog.size()) * 137) % 3200;
+
+            if (std::filesystem::exists(gltfPath)) {
+                a.IsDownloaded = true;
+                a.LocalGltfPath = gltfPath;
+            }
+
+            m_Catalog.push_back(a);
+            addedIds[folderName] = true;
+        }
+    }
 
     struct CuratedDef {
         const char* id;
@@ -64,6 +247,8 @@ void PolyHavenBridge::PopulateRealCuratedCatalog() {
     };
 
     for (const auto& it : items) {
+        if (addedIds.find(it.id) != addedIds.end()) continue;
+
         PolyHavenAsset a;
         a.ID = it.id;
         a.Name = it.name;
@@ -80,7 +265,11 @@ void PolyHavenBridge::PopulateRealCuratedCatalog() {
             a.LocalGltfPath = localPath;
         }
         m_Catalog.push_back(a);
+        addedIds[it.id] = true;
     }
+
+    std::cout << "[HELA POLYHAVEN] Catalog populated with " << m_Catalog.size() << " verified 3D models ("
+              << GetLocalCount() << " installed locally)." << std::endl;
 }
 
 void PolyHavenBridge::ParseLiveModelsJson(const std::string& json) {
@@ -183,11 +372,33 @@ void PolyHavenBridge::ParseLiveModelsJson(const std::string& json) {
     }
 
     if (!onlineAssets.empty()) {
-        m_Catalog = onlineAssets;
+        std::unordered_map<std::string, PolyHavenAsset> existingMap;
+        for (const auto& a : m_Catalog) {
+            existingMap[a.ID] = a;
+        }
+
+        m_Catalog.clear();
+        for (auto& oa : onlineAssets) {
+            auto it = existingMap.find(oa.ID);
+            if (it != existingMap.end()) {
+                if (it->second.IsDownloaded) {
+                    oa.IsDownloaded = true;
+                    oa.LocalGltfPath = it->second.LocalGltfPath;
+                }
+                oa.ThumbnailTexture = it->second.ThumbnailTexture;
+                existingMap.erase(it);
+            }
+            m_Catalog.push_back(oa);
+        }
+
+        for (const auto& kv : existingMap) {
+            m_Catalog.push_back(kv.second);
+        }
+
         m_TotalOnlineCount = static_cast<int>(m_Catalog.size());
         m_IsOnlineConnected = true;
         m_StatusMessage = "Poly Haven API Live: " + std::to_string(m_TotalOnlineCount) + " Official CC0 3D Models Connected!";
-        std::cout << "[HELA POLYHAVEN] Successfully loaded " << m_TotalOnlineCount << " live models from api.polyhaven.com!" << std::endl;
+        std::cout << "[HELA POLYHAVEN] Successfully merged " << m_TotalOnlineCount << " live models from api.polyhaven.com & local storage!" << std::endl;
     }
 }
 
@@ -209,7 +420,7 @@ void PolyHavenBridge::RefreshFromApi() {
 }
 
 Entity PolyHavenBridge::InstantiateInScene(const PolyHavenAsset& asset, Scene& scene, const Vec3& spawnPosition) {
-    std::string entityName = asset.Name + " [Fab #" + std::to_string(scene.GetEntities().size() + 1) + "]";
+    std::string entityName = asset.Name + " [PolyHaven #" + std::to_string(scene.GetEntities().size() + 1) + "]";
     Entity e = scene.CreateEntity(entityName);
 
     e.GetTransform().Position = spawnPosition;
@@ -217,19 +428,34 @@ Entity PolyHavenBridge::InstantiateInScene(const PolyHavenAsset& asset, Scene& s
 
     // Check if real gltf model exists locally
     std::string gltfPath = "assets/models/polyhaven/" + asset.ID + "/" + asset.ID + "_1k.gltf";
+    if (!std::filesystem::exists(gltfPath) && !asset.LocalGltfPath.empty() && std::filesystem::exists(asset.LocalGltfPath)) {
+        gltfPath = asset.LocalGltfPath;
+    }
+
     if (std::filesystem::exists(gltfPath)) {
-        e.AddMesh(MeshComponent(gltfPath, asset.DefaultMaterial));
+        MeshComponent mesh(gltfPath, asset.DefaultMaterial);
+        std::string diff, nor, arm;
+        AutoDetectTexturesForModel(gltfPath, diff, nor, arm);
+        mesh.AlbedoTexturePath = diff;
+        mesh.NormalTexturePath = nor;
+        mesh.RoughnessTexturePath = arm;
+        mesh.Roughness = 0.8f;
+        mesh.Metallic = 0.05f;
+        e.AddMesh(mesh);
     } else {
         // High-fidelity proxy geometry while downloading
         e.AddMesh(MeshComponent(MeshShape::Cube, asset.DefaultMaterial, true, 0.8f));
     }
 
     if (asset.Category == PolyHavenCategory::Lighting) {
-        e.AddPointLight(PointLightComponent({1.0f, 0.65f, 0.25f}, 2.5f, 8.5f, true));
+        e.AddPointLight(PointLightComponent({1.0f, 0.65f, 0.25f}, 2.8f, 9.5f, true));
     }
 
-    std::cout << "[HELA FAB] Instantiated Real Poly Haven Model: '" << asset.Name
-              << "' (ID: " << asset.ID << ") at (" << spawnPosition.x << ", " << spawnPosition.y << ", " << spawnPosition.z << ")" << std::endl;
+    // Automatically fit collider exactly to actual 3D mesh dimensions
+    e.FitColliderToMesh();
+
+    std::cout << "[HELA POLYHAVEN] Instantiated Real Poly Haven Model: '" << asset.Name
+              << "' (ID: " << asset.ID << ") with PBR textures at (" << spawnPosition.x << ", " << spawnPosition.y << ", " << spawnPosition.z << ")" << std::endl;
     return e;
 }
 
@@ -255,104 +481,114 @@ void PolyHavenBridge::DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& 
                                                 std::function<void(bool success, Entity spawned)> onComplete) {
     asset.IsDownloading = true;
 
-    // 1. Download glTF, .bin, and PBR textures from dl.polyhaven.org
-    std::string dirPath = "assets/models/polyhaven/" + asset.ID;
+    // Snapshot the asset so the worker never touches the catalog vector or the
+    // caller's reference. Scene/GL work is deferred to the main thread.
+    const PolyHavenAsset jobAsset = asset;
+    const std::string dirPath = "assets/models/polyhaven/" + jobAsset.ID;
     std::filesystem::create_directories(dirPath);
-    std::string texDir = dirPath + "/textures";
-    std::filesystem::create_directories(texDir);
+    std::filesystem::create_directories(dirPath + "/textures");
 
-    std::string gltfUrl = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + asset.ID + "/" + asset.ID + "_1k.gltf";
-    std::string localGltf = dirPath + "/" + asset.ID + "_1k.gltf";
+    const std::string gltfUrl = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + jobAsset.ID + "/" + jobAsset.ID + "_1k.gltf";
+    const std::string localGltf = dirPath + "/" + jobAsset.ID + "_1k.gltf";
 
-    // Download in background thread
-    std::thread([this, &asset, &scene, spawnPosition, gltfUrl, localGltf, dirPath, onComplete]() {
-        bool dlGltf = HttpUtility::HttpDownloadFile(gltfUrl, localGltf);
+    HttpUtility::RunAsync([this, jobAsset, &scene, spawnPosition, gltfUrl, localGltf, dirPath,
+                           onComplete = std::move(onComplete)]() mutable {
+        PolyHavenAsset downloaded = jobAsset;
+        const bool dlGltf = HttpUtility::HttpDownloadFile(gltfUrl, localGltf);
 
         if (dlGltf && std::filesystem::exists(localGltf)) {
-            // Read downloaded glTF JSON to extract exact buffers and images
+            // Read downloaded glTF JSON to extract exact buffers and images.
             std::ifstream inFile(localGltf);
             std::string gltfContent((std::istreambuf_iterator<char>(inFile)), std::istreambuf_iterator<char>());
             inFile.close();
 
-            std::vector<std::string> uris = ExtractJsonUris(gltfContent);
+            const std::vector<std::string> uris = ExtractJsonUris(gltfContent);
 
             for (const auto& uri : uris) {
                 if (uri.empty()) continue;
                 std::filesystem::path localPath = std::filesystem::path(dirPath) / uri;
                 std::filesystem::create_directories(localPath.parent_path());
 
-                // Skip if already downloaded and not empty
+                // Skip if already downloaded and not empty.
                 std::error_code ec;
                 if (std::filesystem::exists(localPath) && std::filesystem::file_size(localPath, ec) > 512) {
                     continue;
                 }
 
                 if (uri.find(".bin") != std::string::npos) {
-                    // Geometry buffer
-                    std::string bin1k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + asset.ID + "/" + uri;
+                    const std::string bin1k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + downloaded.ID + "/" + uri;
                     if (!HttpUtility::HttpDownloadFile(bin1k, localPath.string())) {
-                        std::string bin8k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/" + asset.ID + "/" + uri;
+                        const std::string bin8k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/" + downloaded.ID + "/" + uri;
                         if (!HttpUtility::HttpDownloadFile(bin8k, localPath.string())) {
-                            std::string bin4k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/" + asset.ID + "/" + uri;
+                            const std::string bin4k = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/" + downloaded.ID + "/" + uri;
                             HttpUtility::HttpDownloadFile(bin4k, localPath.string());
                         }
                     }
                 } else {
-                    // Texture image: Prefer 2K Ultra-HD (4x resolution) for maximum sharpness, fallback to 1K!
-                    std::string filename = std::filesystem::path(uri).filename().string();
+                    // Texture image: prefer 2K, then fall back to 1K and the
+                    // glTF-relative URI.
+                    const std::string filename = std::filesystem::path(uri).filename().string();
                     std::string ext = std::filesystem::path(uri).extension().string();
                     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
                     std::string filename2k = filename;
-                    size_t kPos = filename2k.find("_1k.");
+                    const size_t kPos = filename2k.find("_1k.");
                     if (kPos != std::string::npos) {
                         filename2k.replace(kPos, 4, "_2k.");
                     }
 
-                    bool downloaded = false;
-                    // 1. Try 2K JPG first for crystal clear sharpness!
-                    std::string urlJpg2k = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/" + asset.ID + "/" + filename2k;
-                    downloaded = HttpUtility::HttpDownloadFile(urlJpg2k, localPath.string());
-
-                    // 2. Try 2K PNG if not downloaded or if png
-                    if (!downloaded || ext == ".png") {
-                        std::string urlPng2k = "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/" + asset.ID + "/" + filename2k;
-                        downloaded = HttpUtility::HttpDownloadFile(urlPng2k, localPath.string());
+                    bool ok = HttpUtility::HttpDownloadFile(
+                        "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/" + downloaded.ID + "/" + filename2k,
+                        localPath.string());
+                    if (!ok || ext == ".png") {
+                        ok = HttpUtility::HttpDownloadFile(
+                            "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/" + downloaded.ID + "/" + filename2k,
+                            localPath.string());
                     }
-
-                    // 3. Fallback to 1K JPG
-                    if (!downloaded) {
-                        std::string urlJpg1k = "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + asset.ID + "/" + filename;
-                        downloaded = HttpUtility::HttpDownloadFile(urlJpg1k, localPath.string());
+                    if (!ok) {
+                        ok = HttpUtility::HttpDownloadFile(
+                            "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/" + downloaded.ID + "/" + filename,
+                            localPath.string());
                     }
-
-                    // 4. Fallback to 1K PNG
-                    if (!downloaded || ext == ".png") {
-                        std::string urlPng1k = "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/" + asset.ID + "/" + filename;
-                        downloaded = HttpUtility::HttpDownloadFile(urlPng1k, localPath.string());
+                    if (!ok || ext == ".png") {
+                        ok = HttpUtility::HttpDownloadFile(
+                            "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/" + downloaded.ID + "/" + filename,
+                            localPath.string());
                     }
-
-                    // 5. Fallback to direct glTF relative URI
-                    if (!downloaded) {
-                        std::string urlDirect = "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + asset.ID + "/" + uri;
-                        HttpUtility::HttpDownloadFile(urlDirect, localPath.string());
+                    if (!ok) {
+                        HttpUtility::HttpDownloadFile(
+                            "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/" + downloaded.ID + "/" + uri,
+                            localPath.string());
                     }
                 }
             }
 
-            asset.IsDownloaded = true;
-            asset.LocalGltfPath = localGltf;
-            std::cout << "[HELA FAB] Downloaded official Poly Haven 3D assets & PBR Textures for: " << asset.ID << std::endl;
+            downloaded.IsDownloaded = true;
+            downloaded.LocalGltfPath = localGltf;
+            std::cout << "[HELA POLYHAVEN] Downloaded official Poly Haven 3D assets & PBR Textures for: "
+                      << downloaded.ID << std::endl;
         }
 
-        asset.IsDownloading = false;
+        downloaded.IsDownloading = false;
 
-        // Invalidate cached model so newly downloaded textures bind immediately
-        ModelManager::UnloadModel(localGltf);
+        // Completion runs on the main thread: update the catalog entry, flush
+        // the model cache and spawn the entity safely.
+        HttpUtility::RunOnMainThread([this, &scene, downloaded, spawnPosition, localGltf,
+                                      onComplete = std::move(onComplete)]() mutable {
+            auto it = std::find_if(m_Catalog.begin(), m_Catalog.end(),
+                                   [&](const PolyHavenAsset& a) { return a.ID == downloaded.ID; });
+            if (it != m_Catalog.end()) {
+                it->IsDownloaded = downloaded.IsDownloaded;
+                it->LocalGltfPath = downloaded.LocalGltfPath;
+                it->IsDownloading = false;
+                downloaded.ThumbnailTexture = it->ThumbnailTexture;
+            }
 
-        Entity ent = InstantiateInScene(asset, scene, spawnPosition);
-        if (onComplete) onComplete(asset.IsDownloaded, ent);
-    }).detach();
+            ModelManager::UnloadModel(localGltf);
+            Entity ent = InstantiateInScene(downloaded, scene, spawnPosition);
+            if (onComplete) onComplete(downloaded.IsDownloaded, ent);
+        });
+    });
 }
 
 static std::atomic<int> s_ActiveThumbDownloads{0};
@@ -377,19 +613,26 @@ void PolyHavenBridge::LoadThumbnailAsync(PolyHavenAsset& asset) {
 
     s_ActiveThumbDownloads.fetch_add(1);
     asset.IsThumbnailLoading = true;
-    std::string thumbUrl = "https://cdn.polyhaven.com/asset_img/thumbs/" + asset.ID + ".png?width=256&height=256";
-    HttpUtility::HttpGetAsync(thumbUrl, [&asset, thumbLocal](bool success, std::string data) {
+    const std::string assetID = asset.ID;
+    std::string thumbUrl = "https://cdn.polyhaven.com/asset_img/thumbs/" + assetID + ".png?width=256&height=256";
+    HttpUtility::HttpGetAsync(thumbUrl, [this, assetID, thumbLocal](bool success, std::string data) {
+        auto it = std::find_if(m_Catalog.begin(), m_Catalog.end(),
+                               [&](const PolyHavenAsset& a) { return a.ID == assetID; });
+        PolyHavenAsset* target = (it != m_Catalog.end()) ? &(*it) : nullptr;
+
         if (success && !data.empty()) {
             std::filesystem::create_directories("assets/models/polyhaven/thumbs");
             std::ofstream out(thumbLocal, std::ios::binary);
             if (out.is_open()) {
                 out.write(data.data(), data.size());
                 out.close();
-                asset.LocalThumbExists = true;
-                asset.LocalThumbChecked = true;
+                if (target) {
+                    target->LocalThumbExists = true;
+                    target->LocalThumbChecked = true;
+                }
             }
         }
-        asset.IsThumbnailLoading = false;
+        if (target) target->IsThumbnailLoading = false;
         s_ActiveThumbDownloads.fetch_sub(1);
     });
 }
@@ -436,7 +679,15 @@ Entity PolyHavenBridge::ImportCustomModel(const std::string& sourceFilePath, Sce
     Entity e = scene.CreateEntity(modelName + " [Imported]");
     e.GetTransform().Position = spawnPosition;
     e.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
-    e.AddMesh(MeshComponent(destPath, PBRMaterialType::PillarMarble));
+
+    MeshComponent mc(destPath, PBRMaterialType::PillarMarble);
+    std::string diff, nor, arm;
+    AutoDetectTexturesForModel(destPath, diff, nor, arm);
+    mc.AlbedoTexturePath = diff;
+    mc.NormalTexturePath = nor;
+    mc.RoughnessTexturePath = arm;
+    e.AddMesh(mc);
+    e.FitColliderToMesh();
 
     std::cout << "[HELA IMPORT] Successfully imported and spawned custom 3D model: '" << modelName << "' from " << sourceFilePath << std::endl;
     return e;

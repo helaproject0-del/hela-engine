@@ -9,6 +9,7 @@ namespace Hela {
 class Texture2D {
 private:
     unsigned int m_RendererID = 0;
+    uintptr_t m_ImGuiTextureHandle = 0;
     int m_Width = 0;
     int m_Height = 0;
 
@@ -26,12 +27,15 @@ public:
     bool LoadFromFile(const std::string& filepath, bool sRGB = false);
     bool LoadFromMemoryEncoded(const uint8_t* encodedData, size_t length, bool flipVertically = false, bool sRGB = false);
     static std::shared_ptr<Texture2D> GetOrLoad(const std::string& filepath, bool sRGB = false);
+    static std::shared_ptr<Texture2D> GetOrLoadPackedORM(const std::string& aoPath, const std::string& roughPath, const std::string& metalPath);
     static std::shared_ptr<Texture2D> GetDefaultWhite();
     static std::shared_ptr<Texture2D> GetDefaultFlatNormal();
+    static void ReleaseGLResources();
     void Bind(unsigned int slot = 0) const;
     void Unbind() const;
 
     [[nodiscard]] unsigned int GetRendererID() const { return m_RendererID; }
+    [[nodiscard]] uintptr_t GetImGuiTextureHandle() const noexcept;
     [[nodiscard]] int GetWidth() const { return m_Width; }
     [[nodiscard]] int GetHeight() const { return m_Height; }
 

@@ -1,5 +1,6 @@
 #include "Texture.h"
 #include <glad/glad.h>
+#include "../RHI/RHIManager.h"
 #include <vector>
 #include <cmath>
 #include <algorithm>
@@ -12,6 +13,22 @@
 namespace Hela {
 
 static std::unordered_map<std::string, std::shared_ptr<Texture2D>> s_TextureCache;
+static std::shared_ptr<Texture2D> s_DefaultWhite;
+static std::shared_ptr<Texture2D> s_DefaultFlatNormal;
+
+static uintptr_t CreateImGuiTexture(int width, int height, const uint8_t* rgbaPixels, bool sRGB) {
+    if (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+        return Hela::RHI::RHIManager::Get().CreateUITexture(width, height, rgbaPixels, sRGB);
+    }
+    return 0;
+}
+
+uintptr_t Texture2D::GetImGuiTextureHandle() const noexcept {
+    if (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+        if (m_ImGuiTextureHandle != 0) return m_ImGuiTextureHandle;
+    }
+    return static_cast<uintptr_t>(m_RendererID);
+}
 
 bool Texture2D::LoadFromFile(const std::string& filepath, bool sRGB) {
     int w, h, channels;
@@ -22,6 +39,7 @@ bool Texture2D::LoadFromFile(const std::string& filepath, bool sRGB) {
     }
 
     bool success = LoadFromMemory(w, h, data, sRGB);
+    if (success) m_ImGuiTextureHandle = CreateImGuiTexture(w, h, data, sRGB);
     stbi_image_free(data);
     return success;
 }
@@ -34,6 +52,7 @@ bool Texture2D::LoadFromMemoryEncoded(const uint8_t* encodedData, size_t length,
     if (!data) return false;
 
     bool success = LoadFromMemory(w, h, data, sRGB);
+    if (success) m_ImGuiTextureHandle = CreateImGuiTexture(w, h, data, sRGB);
     stbi_image_free(data);
     return success;
 }
@@ -52,8 +71,52 @@ std::shared_ptr<Texture2D> Texture2D::GetOrLoad(const std::string& filepath, boo
     return nullptr;
 }
 
-static std::shared_ptr<Texture2D> s_DefaultWhite;
-static std::shared_ptr<Texture2D> s_DefaultFlatNormal;
+std::shared_ptr<Texture2D> Texture2D::GetOrLoadPackedORM(const std::string& aoPath, const std::string& roughPath, const std::string& metalPath) {
+    std::string key = "orm:" + aoPath + "|" + roughPath + "|" + metalPath;
+    auto it = s_TextureCache.find(key);
+    if (it != s_TextureCache.end()) return it->second;
+
+    stbi_set_flip_vertically_on_load(0);
+    int wA = 0, hA = 0, cA = 0;
+    int wR = 0, hR = 0, cR = 0;
+    int wM = 0, hM = 0, cM = 0;
+    unsigned char* aoData = !aoPath.empty() ? stbi_load(aoPath.c_str(), &wA, &hA, &cA, 1) : nullptr;
+    unsigned char* roughData = !roughPath.empty() ? stbi_load(roughPath.c_str(), &wR, &hR, &cR, 1) : nullptr;
+    unsigned char* metalData = !metalPath.empty() ? stbi_load(metalPath.c_str(), &wM, &hM, &cM, 1) : nullptr;
+
+    int w = wR > 0 ? wR : (wA > 0 ? wA : wM);
+    int h = hR > 0 ? hR : (hA > 0 ? hA : hM);
+    if (w <= 0 || h <= 0) {
+        if (aoData) stbi_image_free(aoData);
+        if (roughData) stbi_image_free(roughData);
+        if (metalData) stbi_image_free(metalData);
+        return nullptr;
+    }
+
+    const size_t pixelCount = static_cast<size_t>(w) * static_cast<size_t>(h);
+    std::vector<uint8_t> rgba(pixelCount * 4);
+    const bool aoMatch = aoData && wA == w && hA == h;
+    const bool roughMatch = roughData && wR == w && hR == h;
+    const bool metalMatch = metalData && wM == w && hM == h;
+
+    for (size_t i = 0; i < pixelCount; ++i) {
+        rgba[i * 4 + 0] = aoMatch ? aoData[i] : 255;
+        rgba[i * 4 + 1] = roughMatch ? roughData[i] : 140;
+        rgba[i * 4 + 2] = metalMatch ? metalData[i] : 0;
+        rgba[i * 4 + 3] = 255;
+    }
+
+    if (aoData) stbi_image_free(aoData);
+    if (roughData) stbi_image_free(roughData);
+    if (metalData) stbi_image_free(metalData);
+
+    auto tex = std::make_shared<Texture2D>();
+    if (tex->LoadFromMemory(w, h, rgba.data(), false)) {
+        s_TextureCache[key] = tex;
+        return tex;
+    }
+    return nullptr;
+}
 
 std::shared_ptr<Texture2D> Texture2D::GetDefaultWhite() {
     if (!s_DefaultWhite) {
@@ -62,6 +125,20 @@ std::shared_ptr<Texture2D> Texture2D::GetDefaultWhite() {
         s_DefaultWhite->LoadFromMemory(1, 1, white);
     }
     return s_DefaultWhite;
+}
+
+void Texture2D::ReleaseGLResources() {
+    auto release = [](Texture2D* texture) {
+        if (!texture || texture->m_RendererID == 0) return;
+        glDeleteTextures(1, &texture->m_RendererID);
+        texture->m_RendererID = 0;
+    };
+    for (auto& [key, texture] : s_TextureCache) {
+        (void)key;
+        release(texture.get());
+    }
+    release(s_DefaultWhite.get());
+    release(s_DefaultFlatNormal.get());
 }
 
 std::shared_ptr<Texture2D> Texture2D::GetDefaultFlatNormal() {
@@ -81,8 +158,10 @@ Texture2D::~Texture2D() {
 }
 
 Texture2D::Texture2D(Texture2D&& other) noexcept
-    : m_RendererID(other.m_RendererID), m_Width(other.m_Width), m_Height(other.m_Height) {
+    : m_RendererID(other.m_RendererID), m_ImGuiTextureHandle(other.m_ImGuiTextureHandle),
+      m_Width(other.m_Width), m_Height(other.m_Height) {
     other.m_RendererID = 0;
+    other.m_ImGuiTextureHandle = 0;
     other.m_Width = 0;
     other.m_Height = 0;
 }
@@ -93,10 +172,12 @@ Texture2D& Texture2D::operator=(Texture2D&& other) noexcept {
             glDeleteTextures(1, &m_RendererID);
         }
         m_RendererID = other.m_RendererID;
+        m_ImGuiTextureHandle = other.m_ImGuiTextureHandle;
         m_Width = other.m_Width;
         m_Height = other.m_Height;
 
         other.m_RendererID = 0;
+        other.m_ImGuiTextureHandle = 0;
         other.m_Width = 0;
         other.m_Height = 0;
     }
@@ -104,6 +185,7 @@ Texture2D& Texture2D::operator=(Texture2D&& other) noexcept {
 }
 
 bool Texture2D::LoadFromMemory(int width, int height, const uint8_t* rgbaData, bool sRGB) {
+    m_ImGuiTextureHandle = 0;
     if (m_RendererID != 0) {
         glDeleteTextures(1, &m_RendererID);
         m_RendererID = 0;

@@ -118,7 +118,7 @@ void RogueGuardian::TakeDamage(float damage, bool isCrit, SpellElement element,
 }
 
 void RogueGuardian::Update(float deltaTime, Camera3D& camera, CombatSystem* combat,
-                           ParticleSystem* particles, AudioEngine* audio) {
+                           ParticleSystem* particles, AudioEngine* audio, const NavGrid* navGrid) {
     if (!m_Enabled || m_State == GuardianAIState::Dead) return;
 
     m_StateTimer += deltaTime;
@@ -140,7 +140,22 @@ void RogueGuardian::Update(float deltaTime, Camera3D& camera, CombatSystem* comb
     Vec3 dirToPlayer = distToPlayer > 0.001f ? (toPlayer / distToPlayer) : Vec3(0, 0, 1);
 
     // -------------------------------------------------------------------------
-    // AI State Machine Logic
+    // AI Perception Update (Vision Cone + Acoustic Hearing Sensor)
+    // -------------------------------------------------------------------------
+    float playerNoise = camera.IsSprinting() ? 1.0f : (camera.IsMoving() ? 0.45f : 0.0f);
+    float playerVisibility = 1.0f;
+    Vec3 eyePos = m_Position + Vec3(0.0f, 1.9f, 0.0f);
+    Vec3 forwardDir = Vec3(std::sin(ToRadians(m_Yaw)), 0.0f, std::cos(ToRadians(m_Yaw)));
+
+    auto losOccluded = [navGrid](const Vec3& from, const Vec3& to) -> bool {
+        if (!navGrid) return false;
+        return !navGrid->LineClear(from, to);
+    };
+
+    m_Perception.Update(deltaTime, eyePos, forwardDir, playerPos, playerNoise, playerVisibility, losOccluded);
+
+    // -------------------------------------------------------------------------
+    // AI State Machine & Behavior Logic
     // -------------------------------------------------------------------------
     switch (m_State) {
         case GuardianAIState::Dormant: {
@@ -150,8 +165,12 @@ void RogueGuardian::Update(float deltaTime, Camera3D& camera, CombatSystem* comb
             // Subtle breathing idle sway
             m_StrideTimer += deltaTime * 1.5f;
 
-            // Detect player within 15 meters
-            if (distToPlayer <= 15.0f) {
+            // Detect player via Perception (Vision Cone or Hearing Radius) or Proximity
+            bool detected = m_Perception.IsDetected() ||
+                            (m_Perception.IsSuspicious() && distToPlayer <= 12.0f) ||
+                            (distToPlayer <= 6.0f);
+
+            if (detected) {
                 m_State = GuardianAIState::Alert;
                 m_StateTimer = 0.0f;
                 if (audio) audio->PlayDummyHit(m_Position, true);
@@ -174,25 +193,48 @@ void RogueGuardian::Update(float deltaTime, Camera3D& camera, CombatSystem* comb
             if (m_StateTimer >= 0.75f) {
                 m_State = GuardianAIState::Chase;
                 m_StateTimer = 0.0f;
+                if (navGrid && m_UseNavMesh) {
+                    m_PathFollower.SetPath(navGrid->FindPath(m_Position, playerPos));
+                }
             }
             break;
         }
 
         case GuardianAIState::Chase: {
-            // Turn smoothly towards player
-            float targetYaw = ToDegrees(std::atan2(dirToPlayer.x, dirToPlayer.z));
-            float diff = targetYaw - m_Yaw;
-            while (diff > 180.0f)  diff -= 360.0f;
-            while (diff < -180.0f) diff += 360.0f;
-            m_Yaw += diff * std::min(deltaTime * 7.5f, 1.0f);
-
-            // Move forward toward player at 4.4 m/s
             float speed = 4.4f;
-            m_Position = m_Position + dirToPlayer * (speed * deltaTime);
+
+            // Navigation Mesh Pathfinding Steering
+            if (navGrid && m_UseNavMesh) {
+                m_PathRecalculateTimer += deltaTime;
+                if (m_PathRecalculateTimer >= 0.35f || m_PathFollower.IsFinished()) {
+                    m_PathRecalculateTimer = 0.0f;
+                    m_PathFollower.SetPath(navGrid->FindPath(m_Position, playerPos));
+                }
+
+                bool finished = false;
+                float desiredYaw = m_Yaw;
+                m_Position = m_PathFollower.Steer(m_Position, speed, deltaTime, finished, desiredYaw);
+
+                float diff = desiredYaw - m_Yaw;
+                while (diff > 180.0f)  diff -= 360.0f;
+                while (diff < -180.0f) diff += 360.0f;
+                m_Yaw += diff * std::min(deltaTime * 8.5f, 1.0f);
+            } else {
+                // Direct Line Steering Fallback
+                float targetYaw = ToDegrees(std::atan2(dirToPlayer.x, dirToPlayer.z));
+                float diff = targetYaw - m_Yaw;
+                while (diff > 180.0f)  diff -= 360.0f;
+                while (diff < -180.0f) diff += 360.0f;
+                m_Yaw += diff * std::min(deltaTime * 7.5f, 1.0f);
+
+                m_Position = m_Position + dirToPlayer * (speed * deltaTime);
+            }
+
             m_StrideTimer += deltaTime * 11.0f;
 
             // Rest blade in forward combat hold
             m_BladePitch += (-35.0f - m_BladePitch) * std::min(deltaTime * 6.0f, 1.0f);
+            m_BladeYOffset += (0.20f - m_BladeYOffset) * std::min(deltaTime * 6.0f, 1.0f);
             m_BladeYOffset += (0.20f - m_BladeYOffset) * std::min(deltaTime * 6.0f, 1.0f);
 
             // Footstep dust and ground audio

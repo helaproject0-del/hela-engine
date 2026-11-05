@@ -1,7 +1,10 @@
 #pragma once
 
+#include <vector>
+
 #include <string>
 #include "../Math/HelaMath.h"
+#include "../UI/Canvas.h"
 
 namespace Hela {
 
@@ -50,14 +53,20 @@ struct TransformComponent {
 struct MeshComponent {
     MeshShape Shape = MeshShape::Cube;
     PBRMaterialType MaterialType = PBRMaterialType::FloorCobblestone;
+    Vec3 BaseColor = {1.0f, 1.0f, 1.0f};
     float Metallic = 0.0f;
     float Roughness = 0.5f;
     float AO = 1.0f;
     float Emissive = 0.0f;
+    Vec2 UVScale = {1.0f, 1.0f};
     bool UseTriplanar = true;
     float TriplanarScale = 1.0f;
     bool CastsShadow = true;
     std::string ModelPath = "";
+    std::string AlbedoTexturePath = "";
+    std::string NormalTexturePath = "";
+    std::string RoughnessTexturePath = "";
+    std::string MaterialAssetPath = "";
 
     MeshComponent() = default;
     MeshComponent(MeshShape shape, PBRMaterialType mat, bool triplanar = true, float triScale = 1.0f)
@@ -80,7 +89,13 @@ struct PointLightComponent {
 
 enum class InteractiveType {
     None,
-    Brazier,
+    Generic,            // Custom generic interactable (switches, buttons, doors, chests)
+    Door,
+    Chest,
+    Switch,
+    PickupItem,
+    Destructible,
+    Brazier,            // Legacy demo support
     CyberRelic,
     DestructibleUrn,
     TargetDummy
@@ -88,7 +103,10 @@ enum class InteractiveType {
 
 enum class TriggerAction {
     None,
-    AwakenBoss,
+    ShowNotification,   // Generic onscreen HUD message
+    LoadLevel,          // Generic level transition to TargetLevel
+    ExecuteScript,      // Fires Lua trigger callback
+    AwakenBoss,         // Legacy demo support
     LockGate,
     PickupSword,
     HealHero,
@@ -97,8 +115,10 @@ enum class TriggerAction {
 
 struct TriggerVolumeComponent {
     TriggerAction Action = TriggerAction::None;
+    std::string TargetLevel = "";        // e.g. "assets/scenes/dungeon.hela"
+    std::string ScriptEvent = "";        // Custom event/function name
     Vec3 Center = {0.0f, 0.0f, 0.0f};
-    Vec3 Extents = {2.0f, 2.0f, 2.0f}; // Half-extents for AABB trigger zone
+    Vec3 Extents = {2.0f, 2.0f, 2.0f};   // Half-extents for AABB trigger zone
     bool TriggerOnce = true;
     bool HasTriggered = false;
     std::string EventMessage = "";
@@ -118,16 +138,20 @@ struct TriggerVolumeComponent {
 
 struct InteractiveComponent {
     InteractiveType Type = InteractiveType::None;
-    int Index = 0; // 0..3 for braziers
-    bool IsLit = true;
-    bool IsCarried = false;
+    std::string CustomTag = "";          // e.g. "TreasureChest", "PrisonCellGate"
+    std::string PromptText = "Interact"; // e.g. "[E] Open Gate", "[E] Search Chest"
     float Health = 100.0f;
     float MaxHealth = 100.0f;
-    std::string PromptText;
+    bool DestroyOnInteract = false;
+    int Index = 0; // 0..3 for legacy demo braziers
+    bool IsLit = true;
+    bool IsCarried = false;
 
     InteractiveComponent() = default;
     InteractiveComponent(InteractiveType type, int index = 0, bool lit = true, float hp = 100.0f)
         : Type(type), Index(index), IsLit(lit), Health(hp), MaxHealth(hp) {}
+    InteractiveComponent(InteractiveType type, const std::string& prompt, float hp = 100.0f)
+        : Type(type), PromptText(prompt), Health(hp), MaxHealth(hp) {}
 };
 
 enum class PhysicsColliderType {
@@ -136,6 +160,46 @@ enum class PhysicsColliderType {
     Capsule,
     Plane,
     Terrain
+};
+
+enum class ColliderType {
+    Box,
+    Sphere,
+    MeshAABB
+};
+
+struct ColliderComponent {
+    bool Enabled = true;
+    ColliderType Type = ColliderType::Box;
+    Vec3 CenterOffset = {0.0f, 0.0f, 0.0f};
+    Vec3 BoxSize = {1.0f, 1.0f, 1.0f}; // Dimensions relative to actor scale
+    float SphereRadius = 0.5f;
+    bool IsWalkable = true; // Player can step-up and walk on top of it
+    bool IsTrigger = false; // Overlap only, no blocking
+    bool AlignBottom = false; // If true, collider base sits flush on transform.Position (floor)
+
+    ColliderComponent() = default;
+    ColliderComponent(ColliderType type, const Vec3& boxSize = {1.0f, 1.0f, 1.0f}, bool walkable = true, bool alignBottom = false)
+        : Type(type), BoxSize(boxSize), IsWalkable(walkable), AlignBottom(alignBottom) {}
+    ColliderComponent(ColliderType type, const Vec3& boxSize, const Vec3& offset, bool walkable = true)
+        : Type(type), BoxSize(boxSize), CenterOffset(offset), IsWalkable(walkable), AlignBottom(false) {}
+
+    [[nodiscard]] AABB GetWorldAABB(const TransformComponent& transform) const noexcept {
+        Vec3 halfExtents = {
+            std::abs(transform.Scale.x * BoxSize.x * 0.5f),
+            std::abs(transform.Scale.y * BoxSize.y * 0.5f),
+            std::abs(transform.Scale.z * BoxSize.z * 0.5f)
+        };
+        Vec3 worldCenter = transform.Position + Vec3(
+            CenterOffset.x * transform.Scale.x,
+            CenterOffset.y * transform.Scale.y,
+            CenterOffset.z * transform.Scale.z
+        );
+        if (AlignBottom) {
+            worldCenter.y += halfExtents.y;
+        }
+        return { worldCenter - halfExtents, worldCenter + halfExtents };
+    }
 };
 
 struct RigidBodyComponent {
@@ -154,6 +218,8 @@ struct RigidBodyComponent {
 };
 
 struct TerrainComponent {
+    std::vector<float> Heights;      // baked heightmap samples (Resolution x Resolution)
+    bool PendingRestore = false;     // set by the serializer when Heights came from disk
     bool Enabled = true;
     int Resolution = 128;
     float WorldSize = 160.0f;
@@ -165,6 +231,30 @@ struct TerrainComponent {
         : Resolution(res), WorldSize(size), HeightScale(scale) {}
 };
 
+struct SkeletalMeshComponent {
+    bool Enabled = true;
+    std::string ModelPath = "assets/animations/quaternius/UAL1_Standard.fbx";
+    std::string AlbedoTexturePath = "";
+    int ActiveClipIndex = 0;
+    std::string ActiveClipName = "";
+    float CurrentTime = 0.0f;
+    float PlaybackSpeed = 1.0f;
+    bool Loop = true;
+    bool IsPlaying = true;
+    bool CastsShadow = true;
+
+    // Bone Socket attachment (e.g. attach a weapon/shield to a bone)
+    std::string SocketBoneName = "";     // Target bone name (e.g. "RightHand", "head")
+    uint32_t AttachedChildID = 0;        // Child entity ID pinned to this bone
+    Vec3 SocketOffsetPos = {0.0f, 0.0f, 0.0f};
+    Vec3 SocketOffsetRot = {0.0f, 0.0f, 0.0f};
+    Vec3 SocketOffsetScale = {1.0f, 1.0f, 1.0f};
+
+    SkeletalMeshComponent() = default;
+    explicit SkeletalMeshComponent(const std::string& modelPath)
+        : ModelPath(modelPath) {}
+};
+
 struct AnimationComponent {
     std::string ActiveClip = "Hero_Idle";
     float PlaybackSpeed = 1.0f;
@@ -174,6 +264,57 @@ struct AnimationComponent {
     AnimationComponent() = default;
     AnimationComponent(const std::string& clip, float speed = 1.0f, bool loop = true)
         : ActiveClip(clip), PlaybackSpeed(speed), Loop(loop) {}
+};
+
+// Lua script attached to an entity (see Scripting/ScriptEngine.h).
+struct ScriptComponent {
+    std::string Path;      // e.g. "assets/scripts/spin.lua"
+    bool Enabled = true;
+    bool HasOnInteract = false; // populated at runtime by ScriptEngine::Start
+
+    ScriptComponent() = default;
+    explicit ScriptComponent(const std::string& path) : Path(path) {}
+};
+
+
+struct AudioSourceComponent {
+    std::string ClipPath = "";
+    float Volume = 1.0f;
+    float Pitch = 1.0f;
+    bool Spatial3D = true;
+    float MinDistance = 1.0f;
+    float MaxDistance = 30.0f;
+    bool Loop = false;
+    bool PlayOnStart = false;
+    bool IsPlaying = false;
+    bool RequestPlay = false;
+    bool RequestStop = false;
+
+    AudioSourceComponent() = default;
+    explicit AudioSourceComponent(const std::string& path, float vol = 1.0f, bool loop = false)
+        : ClipPath(path), Volume(vol), Loop(loop) {}
+    AudioSourceComponent(const std::string& path, float vol, float pitch, bool spatial, float minDist, float maxDist, bool loop, bool playOnStart)
+        : ClipPath(path), Volume(vol), Pitch(pitch), Spatial3D(spatial), MinDistance(minDist), MaxDistance(maxDist), Loop(loop), PlayOnStart(playOnStart) {}
+};
+
+struct CameraComponent {
+    float FOV = 60.0f;
+    float NearPlane = 0.1f;
+    float FarPlane = 500.0f;
+    bool IsPrimary = true;
+    bool IsOrthographic = false;
+    float OrthoSize = 10.0f;
+
+    CameraComponent() = default;
+};
+
+struct UICanvasComponent {
+    bool Enabled = true;
+    std::string CanvasAssetPath = "";
+    UICanvas Canvas;
+
+    UICanvasComponent() = default;
+    explicit UICanvasComponent(const std::string& name) : Canvas(name) {}
 };
 
 } // namespace Hela

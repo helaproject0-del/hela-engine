@@ -11,6 +11,7 @@ namespace Hela {
 
 class Renderer3D;
 class Camera3D;
+class Terrain;
 
 enum class SceneState {
     Edit,
@@ -18,12 +19,41 @@ enum class SceneState {
     Pause
 };
 
+enum class GameUICommandType : uint8_t {
+    Text = 0,
+    Bar = 1,
+    Panel = 2,
+    Banner = 3,
+    Button = 4
+};
+
+struct GameUICommand {
+    GameUICommandType Type = GameUICommandType::Text;
+    float X = 0.0f;
+    float Y = 0.0f;
+    float W = 0.0f;
+    float H = 0.0f;
+    float Value = 1.0f; // Bar fraction [0..1]
+    Vec4 Color = {1.0f, 1.0f, 1.0f, 1.0f};
+    std::string Text;
+    std::string SubText;
+};
+
 struct EntityRecord {
     uint32_t ID = 0;
+    uint32_t ParentID = 0;
+    // Player identity lives in the data model. Code used to compare the tag string
+    // against "ThirdPersonPlayer" in several subsystems, so renaming the actor
+    // silently broke player sync, spawn placement and collider exclusion.
+    bool IsPlayer = false;
     TagComponent Tag;
     TransformComponent Transform;
+    float Health = 100.0f;
+    float MaxHealth = 100.0f;
     bool HasMesh = false;
     MeshComponent Mesh;
+    bool HasSkeletalMesh = false;
+    SkeletalMeshComponent SkeletalMesh;
     bool HasPointLight = false;
     PointLightComponent PointLight;
     bool HasInteractive = false;
@@ -32,13 +62,50 @@ struct EntityRecord {
     TriggerVolumeComponent TriggerVolume;
     bool HasRigidBody = false;
     RigidBodyComponent RigidBody;
+    bool HasCollider = false;
+    ColliderComponent Collider;
+    bool HasScript = false;
+    ScriptComponent Script;
+    bool HasAudioSource = false;
+    AudioSourceComponent AudioSource;
+    bool HasCamera = false;
+    CameraComponent Camera;
+    bool HasUICanvas = false;
+    UICanvasComponent UICanvasComp;
+    bool HasTerrainComponent = false;
+    TerrainComponent TerrainData;
 };
+
+// Heightmap terrain is owned by the renderer, but the data has to travel with the
+// level: the scene keeps a snapshot that the serializer writes and restores.
+struct TerrainSnapshot {
+    bool HasData = false;
+    int Resolution = 128;
+    float WorldSize = 160.0f;
+    float HeightScale = 18.0f;
+    std::vector<float> Heights;
+    bool UseDevGrid = true;
+    std::string LayerAlbedo[4];
+    std::string LayerNormal[4];
+    float LayerTiling[4] = {12.0f, 14.0f, 10.0f, 16.0f};
+    float LayerRoughness[4] = {0.85f, 0.85f, 0.90f, 0.75f};
+    Vec3 LayerTint[4] = {{1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+};
+
+// Single source of truth for "is this the player actor". Legacy scenes that only
+// carry the old tag names are still recognised until they are re-saved.
+[[nodiscard]] inline bool IsPlayerEntity(const EntityRecord& rec) noexcept {
+    return rec.IsPlayer || rec.Tag.Tag == "ThirdPersonPlayer" || rec.Tag.Tag == "Player Character";
+}
 
 class Scene {
 private:
     uint32_t m_NextEntityID = 1;
+    uint32_t m_Generation = 1; // bumped by Clear() so old Entity handles become invalid
     std::vector<EntityRecord> m_Entities;
     SceneState m_State = SceneState::Edit;
+    Terrain* m_TerrainView = nullptr;      // renderer-owned terrain, bound at startup
+    TerrainSnapshot m_TerrainSnapshot;     // serialized heightmap data for this level
 
     // Interaction & Animation timers
     float m_GlobalRotation = 0.0f;
@@ -46,12 +113,15 @@ private:
     bool m_RelicCarried = false;
     Vec3 m_RelicOrbitPos = {0.0f, 1.4f, 0.0f};
     float m_RelicOrbitAngle = 0.0f;
-    std::string m_CurrentScenePath = "assets/scenes/courtyard_benchmark.hela";
+    std::string m_CurrentScenePath = "assets/scenes/third_person_starter.hela";
 
     // Gameplay Trigger Events & State
     struct TriggerEvent {
         TriggerAction Action = TriggerAction::None;
         std::string Message;
+        std::string TargetLevel;
+        std::string ScriptEvent;
+        uint32_t EntityID = 0;
         Vec3 Position{0.0f, 0.0f, 0.0f};
     };
     std::vector<TriggerEvent> m_PendingEvents;
@@ -60,15 +130,64 @@ private:
     float m_NotificationTimer = 0.0f;
     bool m_ArenaGateLocked = false;
     bool m_ExcaliburEmpowered = false;
+    bool m_WeaponsEnabled = false;
+    bool m_CursorVisibleRequest = false;
+    float m_TimeOfDay = 17.2f;
+    float m_FogDensity = 0.85f;
+    float m_SunIntensity = 1.0f;
+    bool m_AtmosphereDirty = false;
+    std::vector<GameUICommand> m_UICommands;
+    std::vector<std::string> m_ClickedUIButtons;
+    UICanvas m_HUDCanvas = UICanvas::CreateStandardActionRPGHUD();
+    bool m_HUDCanvasEnabled = true;
+
+    // Play-In-Editor state snapshot & pending level transition
+    std::vector<EntityRecord> m_PlaySnapshotEntities;
+    uint32_t m_PlaySnapshotNextID = 1;
+    bool m_PlaySnapshotWeaponsEnabled = false;
+    float m_PlaySnapshotTimeOfDay = 17.2f;
+    float m_PlaySnapshotFogDensity = 0.85f;
+    float m_PlaySnapshotSunIntensity = 1.0f;
+    bool m_HasPlaySnapshot = false;
+    std::string m_PendingSceneLoadPath;
+
+    // Editor Undo / Redo History Stack
+    struct UndoSnapshot {
+        std::vector<EntityRecord> Entities;
+        uint32_t NextEntityID = 1;
+        float TimeOfDay = 17.2f;
+        float FogDensity = 0.85f;
+        float SunIntensity = 1.0f;
+        bool WeaponsEnabled = false;
+    };
+    std::vector<UndoSnapshot> m_UndoStack;
+    std::vector<UndoSnapshot> m_RedoStack;
+    static constexpr size_t MAX_UNDO_STEPS = 32;
 
 public:
     EntityRecord* FindRecord(uint32_t id);
     const EntityRecord* FindRecord(uint32_t id) const;
 
+    [[nodiscard]] uint32_t GetGeneration() const noexcept { return m_Generation; }
+
+    [[nodiscard]] bool HasAnyTerrain() const noexcept {
+        if (m_TerrainSnapshot.HasData) return true;
+        for (const auto& record : m_Entities) {
+            if (record.HasTerrainComponent && record.TerrainData.Enabled) return true;
+        }
+        return false;
+    }
+
+    void BindTerrain(Terrain* terrain) noexcept { m_TerrainView = terrain; }
+    [[nodiscard]] Terrain* GetTerrain() const noexcept { return m_TerrainView; }
+    void SetTerrainSnapshot(TerrainSnapshot snapshot) { m_TerrainSnapshot = std::move(snapshot); }
+    [[nodiscard]] const TerrainSnapshot& GetTerrainSnapshot() const noexcept { return m_TerrainSnapshot; }
+
     Scene() = default;
     ~Scene() = default;
 
     Entity CreateEntity(const std::string& name = "Empty Actor");
+    Entity CloneEntity(uint32_t sourceID);
     void DestroyEntity(Entity entity);
     Entity GetEntity(uint32_t id);
 
@@ -81,7 +200,47 @@ public:
     [[nodiscard]] bool IsEditing() const noexcept { return m_State == SceneState::Edit; }
 
     void OnUpdate(float deltaTime, const Camera3D& camera);
+    void UpdateAnimations(float deltaTime);
     void RenderScene(Renderer3D& renderer, unsigned int shaderProgram, bool isShadowPass);
+    [[nodiscard]] std::vector<AABB> GetActiveColliders() const;
+    [[nodiscard]] bool GetGroundMaterialAt(float x, float feetY, float z, PBRMaterialType& outMat) const noexcept;
+    [[nodiscard]] Mat4 GetWorldTransform(uint32_t entityID) const noexcept;
+    [[nodiscard]] Vec3 GetWorldPosition(uint32_t entityID) const noexcept;
+
+    [[nodiscard]] bool AreWeaponsEnabled() const noexcept { return m_WeaponsEnabled; }
+    void SetWeaponsEnabled(bool enabled) noexcept { m_WeaponsEnabled = enabled; }
+
+    [[nodiscard]] bool IsCursorVisible() const noexcept { return m_CursorVisibleRequest; }
+    void SetCursorVisible(bool visible) noexcept { m_CursorVisibleRequest = visible; }
+
+    [[nodiscard]] float GetTimeOfDay() const noexcept { return m_TimeOfDay; }
+    void SetTimeOfDay(float hours) noexcept { m_TimeOfDay = hours; m_AtmosphereDirty = true; }
+    [[nodiscard]] float GetFogDensity() const noexcept { return m_FogDensity; }
+    void SetFogDensity(float density) noexcept { m_FogDensity = density; m_AtmosphereDirty = true; }
+    [[nodiscard]] float GetSunIntensity() const noexcept { return m_SunIntensity; }
+    void SetSunIntensity(float intensity) noexcept { m_SunIntensity = intensity; m_AtmosphereDirty = true; }
+    [[nodiscard]] bool ConsumeAtmosphereDirty() noexcept { bool d = m_AtmosphereDirty; m_AtmosphereDirty = false; return d; }
+
+    // Play-In-Editor snapshot & level switching
+    void SavePlaySnapshot();
+    void RestorePlaySnapshot();
+    [[nodiscard]] bool HasPlaySnapshot() const noexcept { return m_HasPlaySnapshot; }
+
+    // Editor Undo / Redo
+    void PushUndoState();
+    bool Undo();
+    bool Redo();
+    [[nodiscard]] bool CanUndo() const noexcept { return !m_UndoStack.empty(); }
+    [[nodiscard]] bool CanRedo() const noexcept { return !m_RedoStack.empty(); }
+    void ClearUndoHistory() noexcept { m_UndoStack.clear(); m_RedoStack.clear(); }
+
+    void RequestLoadScene(const std::string& path) { m_PendingSceneLoadPath = path; }
+    [[nodiscard]] bool HasPendingSceneLoad() const noexcept { return !m_PendingSceneLoadPath.empty(); }
+    std::string ConsumePendingSceneLoad() {
+        std::string p = std::move(m_PendingSceneLoadPath);
+        m_PendingSceneLoadPath.clear();
+        return p;
+    }
 
     // Scene Templates & Serialization
     void Clear();
@@ -91,11 +250,17 @@ public:
     void CreateActionRPGTemplate();
     void CreateBlankPlaygroundTemplate();
     void CreateArchVizShowcaseTemplate();
+    void CreateStudioShowcaseRoomLevel();
     void CreateFirstPersonDungeonTemplate();
     void CreateFirstPersonStarterTemplate();
     void CreateThirdPersonStarterTemplate();
     void CreatePolyHavenTechDemoScene();
+    void CreateVerdantRuinsMocapScene();
+    void CreateEmeraldFjordSanctuaryScene();
+    void CreateAetherfallCitadelScene();
     void CreateAlpineValleyTemplate();
+    void CreateBattleRoyaleIslandTemplate();
+    void CreateTheLastOfUsQZTemplate();
 
     // Enemy Management
     void RemoveBossEnemy();
@@ -121,12 +286,25 @@ public:
     [[nodiscard]] bool IsExcaliburEmpowered() const noexcept { return m_ExcaliburEmpowered; }
     void SetExcaliburEmpowered(bool emp) noexcept { m_ExcaliburEmpowered = emp; }
 
+    // In-Game UI HUD System
+    [[nodiscard]] UICanvas& GetHUDCanvas() noexcept { return m_HUDCanvas; }
+    [[nodiscard]] const UICanvas& GetHUDCanvas() const noexcept { return m_HUDCanvas; }
+    [[nodiscard]] bool IsHUDCanvasEnabled() const noexcept { return m_HUDCanvasEnabled; }
+    void SetHUDCanvasEnabled(bool enable) noexcept { m_HUDCanvasEnabled = enable; }
+
     [[nodiscard]] bool HasPendingEvents() const noexcept { return !m_PendingEvents.empty(); }
     std::vector<TriggerEvent> PollPendingEvents() {
         auto events = std::move(m_PendingEvents);
         m_PendingEvents.clear();
         return events;
     }
+
+    // Immediate-mode In-Game UI / HUD commands populated by Lua scripts each frame
+    void ClearUICommands() noexcept { m_UICommands.clear(); }
+    void AddUICommand(const GameUICommand& cmd) { m_UICommands.push_back(cmd); }
+    [[nodiscard]] const std::vector<GameUICommand>& GetUICommands() const noexcept { return m_UICommands; }
+    void TriggerUIButtonClick(const std::string& label) { m_ClickedUIButtons.push_back(label); }
+    bool ConsumeUIButtonClicked(const std::string& label);
 
     friend class Entity;
 };

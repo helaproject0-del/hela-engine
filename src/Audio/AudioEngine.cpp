@@ -6,6 +6,7 @@
 #include <vector>
 #include <cmath>
 #include <random>
+#include <filesystem>
 
 namespace Hela {
 
@@ -50,6 +51,13 @@ struct AudioEngine::Impl {
     ma_audio_buffer landingThudBuffer;
     ma_sound landingThudSound;
 
+    // Authentic Recorded WAV Footstep Sound Samples (Wood, Concrete/Marble, Grass, Dirt)
+    ma_sound realFootstepWood[2];
+    ma_sound realFootstepConcrete[2];
+    ma_sound realFootstepGrass[2];
+    ma_sound realFootstepDirt[2];
+    bool hasRealFootsteps = false;
+
     // Interactive Gameplay SFX
     std::vector<float> igniteSamples;
     ma_audio_buffer igniteBuffer;
@@ -84,6 +92,43 @@ struct AudioEngine::Impl {
     std::vector<float> dummyCritSamples;
     ma_audio_buffer dummyCritBuffer;
     ma_sound dummyCritSound;
+
+    // Authentic Recorded CC0 Weapon Audio Pools (Supports rapid fire overlap)
+    static constexpr int WEAPON_POOL_SIZE = 4;
+    ma_sound realRifleSounds[WEAPON_POOL_SIZE];
+    int nextRifleIndex = 0;
+    bool hasRifleSound = false;
+
+    ma_sound realShotgunSounds[WEAPON_POOL_SIZE];
+    int nextShotgunIndex = 0;
+    bool hasShotgunSound = false;
+
+    ma_sound realPistolSounds[WEAPON_POOL_SIZE];
+    int nextPistolIndex = 0;
+    bool hasPistolSound = false;
+
+    ma_sound realSniperSounds[WEAPON_POOL_SIZE];
+    int nextSniperIndex = 0;
+    bool hasSniperSound = false;
+
+    ma_sound realRicochetSounds[2];
+    bool hasRicochetSounds = false;
+
+    ma_sound realHitmarkerSound;
+    bool hasHitmarkerSound = false;
+
+    ma_sound realDryfireSound;
+    bool hasDryfireSound = false;
+
+    ma_sound realImpactMetalSound;
+    bool hasImpactMetalSound = false;
+
+    ma_sound customMusicSound;
+    bool hasCustomMusic = false;
+    static constexpr int CUSTOM_SFX_POOL_SIZE = 8;
+    ma_sound customSfxPool[CUSTOM_SFX_POOL_SIZE];
+    bool customSfxActive[CUSTOM_SFX_POOL_SIZE] = {false};
+    int nextCustomSfxIndex = 0;
 
     bool brazierLitState[4] = {true, true, true, true};
     Vec3 relicPos = {0.0f, 1.4f, 0.0f};
@@ -660,6 +705,31 @@ bool AudioEngine::Initialize() {
     ma_sound_set_min_distance(&m_Impl->landingThudSound, 1.2f);
     ma_sound_set_max_distance(&m_Impl->landingThudSound, 25.0f);
 
+    // 5b. Load Real Recorded CC0 WAV Footsteps from Disk
+    auto loadRealFootstep = [&](const char* path, ma_sound& snd) -> bool {
+        if (!std::filesystem::exists(path)) return false;
+        ma_result res = ma_sound_init_from_file(&m_Impl->engine, path, 0, nullptr, nullptr, &snd);
+        if (res == MA_SUCCESS) {
+            ma_sound_set_min_distance(&snd, 0.8f);
+            ma_sound_set_max_distance(&snd, 22.0f);
+            return true;
+        }
+        return false;
+    };
+
+    bool okW1 = loadRealFootstep("assets/audio/footsteps/wood.wav", m_Impl->realFootstepWood[0]);
+    bool okW2 = loadRealFootstep("assets/audio/footsteps/wood2.wav", m_Impl->realFootstepWood[1]);
+    bool okC1 = loadRealFootstep("assets/audio/footsteps/concrete.wav", m_Impl->realFootstepConcrete[0]);
+    bool okC2 = loadRealFootstep("assets/audio/footsteps/concrete2.wav", m_Impl->realFootstepConcrete[1]);
+    bool okG1 = loadRealFootstep("assets/audio/footsteps/grass.wav", m_Impl->realFootstepGrass[0]);
+    bool okG2 = loadRealFootstep("assets/audio/footsteps/grass2.wav", m_Impl->realFootstepGrass[1]);
+    bool okD1 = loadRealFootstep("assets/audio/footsteps/dirt.wav", m_Impl->realFootstepDirt[0]);
+    bool okD2 = loadRealFootstep("assets/audio/footsteps/dirt2.wav", m_Impl->realFootstepDirt[1]);
+    m_Impl->hasRealFootsteps = (okW1 && okC1 && okG1);
+    if (m_Impl->hasRealFootsteps) {
+        std::cout << "[HELA OK] Authentic High-Fidelity CC0 WAV Footstep Audio System Initialized (Wood, Marble/Concrete, Grass, Dirt)!" << std::endl;
+    }
+
     // 6. Initialize Gameplay Interaction Sound FX
     initBuffer(m_Impl->igniteSamples, m_Impl->igniteBuffer, m_Impl->igniteSound, true, false);
     ma_sound_set_min_distance(&m_Impl->igniteSound, 1.5f);
@@ -701,6 +771,53 @@ bool AudioEngine::Initialize() {
     ma_sound_set_max_distance(&m_Impl->dummyCritSound, 32.0f);
     ma_sound_set_volume(&m_Impl->dummyCritSound, 1.0f);
 
+    // 8. Initialize Authentic Recorded CC0 Weapon Audio Pools
+    auto loadWeaponSoundPool = [&](const char* path, ma_sound pool[], int size, float minD, float maxD) -> bool {
+        if (!std::filesystem::exists(path)) return false;
+        bool anyOk = false;
+        for (int i = 0; i < size; ++i) {
+            ma_result res = ma_sound_init_from_file(&m_Impl->engine, path, 0, nullptr, nullptr, &pool[i]);
+            if (res == MA_SUCCESS) {
+                ma_sound_set_min_distance(&pool[i], minD);
+                ma_sound_set_max_distance(&pool[i], maxD);
+                anyOk = true;
+            }
+        }
+        return anyOk;
+    };
+
+    m_Impl->hasRifleSound = loadWeaponSoundPool("assets/audio/weapons/rifle_shot.wav", m_Impl->realRifleSounds, Impl::WEAPON_POOL_SIZE, 3.0f, 65.0f);
+    m_Impl->hasShotgunSound = loadWeaponSoundPool("assets/audio/weapons/shotgun_shot.wav", m_Impl->realShotgunSounds, Impl::WEAPON_POOL_SIZE, 3.5f, 60.0f);
+    m_Impl->hasPistolSound = loadWeaponSoundPool("assets/audio/weapons/pistol_shot.wav", m_Impl->realPistolSounds, Impl::WEAPON_POOL_SIZE, 2.0f, 45.0f);
+    m_Impl->hasSniperSound = loadWeaponSoundPool("assets/audio/weapons/sniper_shot.wav", m_Impl->realSniperSounds, Impl::WEAPON_POOL_SIZE, 4.0f, 90.0f);
+
+    auto loadSingleSound = [&](const char* path, ma_sound& snd, bool spatial, float minD = 1.0f, float maxD = 30.0f) -> bool {
+        if (!std::filesystem::exists(path)) return false;
+        ma_result res = ma_sound_init_from_file(&m_Impl->engine, path, 0, nullptr, nullptr, &snd);
+        if (res == MA_SUCCESS) {
+            if (spatial) {
+                ma_sound_set_min_distance(&snd, minD);
+                ma_sound_set_max_distance(&snd, maxD);
+            } else {
+                ma_sound_set_spatialization_enabled(&snd, false);
+            }
+            return true;
+        }
+        return false;
+    };
+
+    bool r1 = loadSingleSound("assets/audio/weapons/ricochet_1.wav", m_Impl->realRicochetSounds[0], true, 2.0f, 35.0f);
+    bool r2 = loadSingleSound("assets/audio/weapons/ricochet_2.wav", m_Impl->realRicochetSounds[1], true, 2.0f, 35.0f);
+    m_Impl->hasRicochetSounds = (r1 || r2);
+
+    m_Impl->hasHitmarkerSound = loadSingleSound("assets/audio/weapons/hitmarker.wav", m_Impl->realHitmarkerSound, false);
+    m_Impl->hasDryfireSound = loadSingleSound("assets/audio/weapons/dryfire.wav", m_Impl->realDryfireSound, false);
+    m_Impl->hasImpactMetalSound = loadSingleSound("assets/audio/weapons/impact_metal.wav", m_Impl->realImpactMetalSound, true, 2.0f, 30.0f);
+
+    if (m_Impl->hasRifleSound) {
+        std::cout << "[HELA OK] Authentic Ballistic Weapon Audio System Initialized (AR-7, Shotgun, Pistol, Sniper, Ricochet & Hitmarkers)!" << std::endl;
+    }
+
     m_Impl->initialized = true;
     std::cout << "[HELA OK] 3D Spatial Audio Engine (miniaudio) Initialized (Footsteps, 4x Fire Braziers, Cyber Relic, Wind & Combat Spells)!" << std::endl;
     return true;
@@ -734,6 +851,42 @@ void AudioEngine::Update(const Camera3D& camera, float deltaTime, float timeOfDa
 void AudioEngine::PlayFootstep(const Vec3& pos, SurfaceMaterial material, bool isSprinting, bool isLeftFoot) {
     if (!m_Impl->initialized) return;
 
+    if (m_Impl->hasRealFootsteps) {
+        ma_sound* target = nullptr;
+        int stepIdx = isLeftFoot ? 0 : 1;
+        switch (material) {
+            case SurfaceMaterial::Wood:
+                target = &m_Impl->realFootstepWood[stepIdx];
+                break;
+            case SurfaceMaterial::Cobblestone:
+            case SurfaceMaterial::Marble:
+                target = &m_Impl->realFootstepConcrete[stepIdx];
+                break;
+            case SurfaceMaterial::Grass:
+                target = &m_Impl->realFootstepGrass[stepIdx];
+                break;
+            default:
+                target = &m_Impl->realFootstepDirt[stepIdx];
+                break;
+        }
+
+        if (target) {
+            std::uniform_real_distribution<float> microPitch(0.97f, 1.03f);
+            float footMod = isLeftFoot ? 0.98f : 1.02f;
+            float finalPitch = footMod * microPitch(m_Impl->rng);
+            float baseVolume = isSprinting ? 0.95f : 0.72f;
+            float finalVol = m_Muted ? 0.0f : baseVolume * m_SFXVolume * m_MasterVolume;
+
+            ma_sound_set_position(target, pos.x, pos.y, pos.z);
+            ma_sound_seek_to_pcm_frame(target, 0);
+            ma_sound_set_pitch(target, finalPitch);
+            ma_sound_set_volume(target, finalVol);
+            ma_sound_start(target);
+            return;
+        }
+    }
+
+    // Procedural Fallback
     ma_sound* targetSound = nullptr;
     switch (material) {
         case SurfaceMaterial::Cobblestone: targetSound = &m_Impl->footstepCobbleSound; break;
@@ -772,6 +925,24 @@ void AudioEngine::PlayLanding(const Vec3& pos, SurfaceMaterial material) {
     ma_sound_start(&m_Impl->landingThudSound);
 
     // 2. Simultaneous surface impact resonance
+    if (m_Impl->hasRealFootsteps) {
+        ma_sound* landingSurface = nullptr;
+        switch (material) {
+            case SurfaceMaterial::Wood:        landingSurface = &m_Impl->realFootstepWood[0]; break;
+            case SurfaceMaterial::Cobblestone:
+            case SurfaceMaterial::Marble:      landingSurface = &m_Impl->realFootstepConcrete[0]; break;
+            case SurfaceMaterial::Grass:       landingSurface = &m_Impl->realFootstepGrass[0]; break;
+            default:                           landingSurface = &m_Impl->realFootstepDirt[0]; break;
+        }
+        if (landingSurface) {
+            ma_sound_set_position(landingSurface, pos.x, pos.y, pos.z);
+            ma_sound_seek_to_pcm_frame(landingSurface, 0);
+            ma_sound_set_pitch(landingSurface, 0.84f);
+            ma_sound_set_volume(landingSurface, landVol * 1.1f);
+            ma_sound_start(landingSurface);
+        }
+    }
+
     ma_sound* surfaceSound = nullptr;
     switch (material) {
         case SurfaceMaterial::Cobblestone: surfaceSound = &m_Impl->footstepCobbleSound; break;
@@ -854,6 +1025,175 @@ void AudioEngine::PlayDummyHit(const Vec3& pos, bool isCrit) {
     ma_sound_start(&snd);
 }
 
+void AudioEngine::PlayGunshot(int weaponType, const Vec3& pos, float pitchVariation) {
+    if (!m_Impl->initialized || m_Muted) return;
+
+    ma_sound* soundPtr = nullptr;
+    float baseVolume = 1.0f;
+
+    std::uniform_real_distribution<float> pitchDist(-pitchVariation, pitchVariation);
+    float pitch = 1.0f + pitchDist(m_Impl->rng);
+
+    switch (weaponType) {
+        case 0: // AR-7 Assault Rifle
+            if (m_Impl->hasRifleSound) {
+                soundPtr = &m_Impl->realRifleSounds[m_Impl->nextRifleIndex];
+                m_Impl->nextRifleIndex = (m_Impl->nextRifleIndex + 1) % Impl::WEAPON_POOL_SIZE;
+                baseVolume = 1.05f;
+            }
+            break;
+        case 1: // SG-12 Shotgun
+            if (m_Impl->hasShotgunSound) {
+                soundPtr = &m_Impl->realShotgunSounds[m_Impl->nextShotgunIndex];
+                m_Impl->nextShotgunIndex = (m_Impl->nextShotgunIndex + 1) % Impl::WEAPON_POOL_SIZE;
+                baseVolume = 1.25f;
+            }
+            break;
+        case 2: // M9 Tactical Service Pistol
+            if (m_Impl->hasPistolSound) {
+                soundPtr = &m_Impl->realPistolSounds[m_Impl->nextPistolIndex];
+                m_Impl->nextPistolIndex = (m_Impl->nextPistolIndex + 1) % Impl::WEAPON_POOL_SIZE;
+                baseVolume = 0.95f;
+            }
+            break;
+        case 3: // 7.62 Sniper Rifle
+        default:
+            if (m_Impl->hasSniperSound) {
+                soundPtr = &m_Impl->realSniperSounds[m_Impl->nextSniperIndex];
+                m_Impl->nextSniperIndex = (m_Impl->nextSniperIndex + 1) % Impl::WEAPON_POOL_SIZE;
+                baseVolume = 1.30f;
+            }
+            break;
+    }
+
+    if (soundPtr) {
+        ma_sound_set_position(soundPtr, pos.x, pos.y, pos.z);
+        ma_sound_seek_to_pcm_frame(soundPtr, 0);
+        ma_sound_set_pitch(soundPtr, pitch);
+        ma_sound_set_volume(soundPtr, baseVolume * m_SFXVolume * m_MasterVolume);
+        ma_sound_start(soundPtr);
+    } else {
+        // High quality procedural synthesized fallback
+        PlaySpellCast(pos, pitch * 0.85f);
+    }
+}
+
+void AudioEngine::PlayWeaponRicochet(const Vec3& pos) {
+    if (!m_Impl->initialized || m_Muted) return;
+
+    if (m_Impl->hasRicochetSounds) {
+        int idx = (m_Impl->nextRifleIndex) % 2;
+        ma_sound& snd = m_Impl->realRicochetSounds[idx];
+        ma_sound_set_position(&snd, pos.x, pos.y, pos.z);
+        ma_sound_seek_to_pcm_frame(&snd, 0);
+        std::uniform_real_distribution<float> pDist(-0.1f, 0.1f);
+        ma_sound_set_pitch(&snd, 1.0f + pDist(m_Impl->rng));
+        ma_sound_set_volume(&snd, 0.90f * m_SFXVolume * m_MasterVolume);
+        ma_sound_start(&snd);
+    }
+}
+
+void AudioEngine::PlayHitmarker() {
+    if (!m_Impl->initialized || m_Muted) return;
+
+    if (m_Impl->hasHitmarkerSound) {
+        ma_sound_seek_to_pcm_frame(&m_Impl->realHitmarkerSound, 0);
+        ma_sound_set_volume(&m_Impl->realHitmarkerSound, 1.15f * m_SFXVolume * m_MasterVolume);
+        ma_sound_start(&m_Impl->realHitmarkerSound);
+    }
+}
+
+void AudioEngine::PlayDryFire() {
+    if (!m_Impl->initialized || m_Muted) return;
+
+    if (m_Impl->hasDryfireSound) {
+        ma_sound_seek_to_pcm_frame(&m_Impl->realDryfireSound, 0);
+        ma_sound_set_volume(&m_Impl->realDryfireSound, 0.85f * m_SFXVolume * m_MasterVolume);
+        ma_sound_start(&m_Impl->realDryfireSound);
+    }
+}
+
+void AudioEngine::PlayWeaponSwitch() {
+    PlayDryFire();
+}
+
+void AudioEngine::PlayImpactMetal(const Vec3& pos) {
+    if (!m_Impl->initialized || m_Muted) return;
+
+    if (m_Impl->hasImpactMetalSound) {
+        ma_sound_set_position(&m_Impl->realImpactMetalSound, pos.x, pos.y, pos.z);
+        ma_sound_seek_to_pcm_frame(&m_Impl->realImpactMetalSound, 0);
+        ma_sound_set_volume(&m_Impl->realImpactMetalSound, 1.0f * m_SFXVolume * m_MasterVolume);
+        ma_sound_start(&m_Impl->realImpactMetalSound);
+    }
+}
+
+bool AudioEngine::PlaySoundFile(const std::string& filepath, float volume) {
+    if (!m_Impl || !m_Impl->initialized || m_Muted || filepath.empty()) return false;
+    if (!std::filesystem::exists(filepath)) return false;
+
+    int idx = m_Impl->nextCustomSfxIndex;
+    m_Impl->nextCustomSfxIndex = (idx + 1) % Impl::CUSTOM_SFX_POOL_SIZE;
+    if (m_Impl->customSfxActive[idx]) {
+        ma_sound_uninit(&m_Impl->customSfxPool[idx]);
+        m_Impl->customSfxActive[idx] = false;
+    }
+    if (ma_sound_init_from_file(&m_Impl->engine, filepath.c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, nullptr, &m_Impl->customSfxPool[idx]) != MA_SUCCESS) {
+        return false;
+    }
+    m_Impl->customSfxActive[idx] = true;
+    ma_sound_set_volume(&m_Impl->customSfxPool[idx], std::clamp(volume, 0.0f, 4.0f) * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&m_Impl->customSfxPool[idx]);
+    return true;
+}
+
+bool AudioEngine::PlaySoundFile3D(const std::string& filepath, const Vec3& pos, float volume) {
+    if (!m_Impl || !m_Impl->initialized || m_Muted || filepath.empty()) return false;
+    if (!std::filesystem::exists(filepath)) return false;
+
+    int idx = m_Impl->nextCustomSfxIndex;
+    m_Impl->nextCustomSfxIndex = (idx + 1) % Impl::CUSTOM_SFX_POOL_SIZE;
+    if (m_Impl->customSfxActive[idx]) {
+        ma_sound_uninit(&m_Impl->customSfxPool[idx]);
+        m_Impl->customSfxActive[idx] = false;
+    }
+    if (ma_sound_init_from_file(&m_Impl->engine, filepath.c_str(), 0, nullptr, nullptr, &m_Impl->customSfxPool[idx]) != MA_SUCCESS) {
+        return false;
+    }
+    m_Impl->customSfxActive[idx] = true;
+    ma_sound_set_position(&m_Impl->customSfxPool[idx], pos.x, pos.y, pos.z);
+    ma_sound_set_volume(&m_Impl->customSfxPool[idx], std::clamp(volume, 0.0f, 4.0f) * m_SFXVolume * m_MasterVolume);
+    ma_sound_start(&m_Impl->customSfxPool[idx]);
+    return true;
+}
+
+bool AudioEngine::PlayMusicFile(const std::string& filepath, float volume, bool loop) {
+    if (!m_Impl || !m_Impl->initialized || filepath.empty()) return false;
+    if (!std::filesystem::exists(filepath)) return false;
+
+    if (m_Impl->hasCustomMusic) {
+        ma_sound_stop(&m_Impl->customMusicSound);
+        ma_sound_uninit(&m_Impl->customMusicSound);
+        m_Impl->hasCustomMusic = false;
+    }
+    if (ma_sound_init_from_file(&m_Impl->engine, filepath.c_str(), MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, nullptr, &m_Impl->customMusicSound) != MA_SUCCESS) {
+        return false;
+    }
+    m_Impl->hasCustomMusic = true;
+    ma_sound_set_looping(&m_Impl->customMusicSound, loop ? MA_TRUE : MA_FALSE);
+    ma_sound_set_volume(&m_Impl->customMusicSound, m_Muted ? 0.0f : (std::clamp(volume, 0.0f, 2.0f) * m_AmbianceVolume * m_MasterVolume));
+    ma_sound_start(&m_Impl->customMusicSound);
+    return true;
+}
+
+void AudioEngine::StopMusic() {
+    if (m_Impl && m_Impl->initialized && m_Impl->hasCustomMusic) {
+        ma_sound_stop(&m_Impl->customMusicSound);
+        ma_sound_uninit(&m_Impl->customMusicSound);
+        m_Impl->hasCustomMusic = false;
+    }
+}
+
 void AudioEngine::SetBrazierLit(int index, bool lit) {
     if (index >= 0 && index < 4) {
         m_Impl->brazierLitState[index] = lit;
@@ -895,6 +1235,16 @@ void AudioEngine::SetMuted(bool muted) {
 
 void AudioEngine::Shutdown() {
     if (m_Impl && m_Impl->initialized) {
+        if (m_Impl->hasCustomMusic) {
+            ma_sound_uninit(&m_Impl->customMusicSound);
+            m_Impl->hasCustomMusic = false;
+        }
+        for (int i = 0; i < Impl::CUSTOM_SFX_POOL_SIZE; ++i) {
+            if (m_Impl->customSfxActive[i]) {
+                ma_sound_uninit(&m_Impl->customSfxPool[i]);
+                m_Impl->customSfxActive[i] = false;
+            }
+        }
         ma_engine_uninit(&m_Impl->engine);
         m_Impl->initialized = false;
         std::cout << "[HELA OK] 3D Spatial Audio Engine safely shutdown." << std::endl;

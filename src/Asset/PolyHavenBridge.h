@@ -57,7 +57,6 @@ private:
     char m_SearchFilter[64] = "";
     int m_TotalOnlineCount = 0;
 
-    void PopulateRealCuratedCatalog();
     void ParseLiveModelsJson(const std::string& json);
 
 public:
@@ -66,6 +65,7 @@ public:
 
     void Initialize();
     void RefreshFromApi();
+    void PopulateRealCuratedCatalog();
 
     [[nodiscard]] const std::vector<PolyHavenAsset>& GetCatalog() const noexcept { return m_Catalog; }
     [[nodiscard]] bool IsFetching() const noexcept { return m_IsFetching; }
@@ -75,6 +75,16 @@ public:
 
     int& GetSelectedCategory() noexcept { return m_SelectedCategory; }
     char* GetSearchFilter() noexcept { return m_SearchFilter; }
+
+    [[nodiscard]] int GetLocalCount() const noexcept {
+        int count = 0;
+        for (const auto& a : m_Catalog) {
+            if (a.IsDownloaded) count++;
+        }
+        return count;
+    }
+
+    [[nodiscard]] const PolyHavenAsset* FindAsset(const std::string& query) const;
 
     Entity InstantiateInScene(const PolyHavenAsset& asset, Scene& scene, const Vec3& spawnPosition);
     void DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& scene, const Vec3& spawnPosition,

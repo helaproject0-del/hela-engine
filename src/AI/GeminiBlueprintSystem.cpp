@@ -11,6 +11,27 @@
 
 namespace Hela {
 
+namespace {
+// Secrets are never written into the repository. Prefer a per-user location
+// outside the working tree so a stray `git add -A` cannot leak the key.
+std::filesystem::path GeminiKeyStoragePath() {
+    if (const char* localAppData = std::getenv("LOCALAPPDATA")) {
+        return std::filesystem::path(localAppData) / "HelaEngine" / "gemini_api_key.txt";
+    }
+    if (const char* userProfile = std::getenv("USERPROFILE")) {
+        return std::filesystem::path(userProfile) / ".hela" / "gemini_api_key.txt";
+    }
+    return std::filesystem::path("hela_gemini_api_key.txt");
+}
+
+std::string TrimKey(std::string key) {
+    const size_t first = key.find_first_not_of(" \n\r\t");
+    if (first == std::string::npos) return {};
+    const size_t last = key.find_last_not_of(" \n\r\t");
+    return key.substr(first, last - first + 1);
+}
+} // namespace
+
 GeminiBlueprintSystem::GeminiBlueprintSystem() {
     LoadApiKey();
 }
@@ -21,35 +42,72 @@ void GeminiBlueprintSystem::Initialize() {
 }
 
 void GeminiBlueprintSystem::LoadApiKey() {
-    // 1. Check local engine config file
-    std::ifstream file("assets/config/gemini_api_key.txt");
-    if (file.is_open()) {
-        std::getline(file, m_ApiKey);
-        file.close();
-        // Trim whitespace
-        m_ApiKey.erase(m_ApiKey.find_last_not_of(" \n\r\t") + 1);
+    m_ApiKey.clear();
+
+    // 1. Environment variable has highest priority: CI and developer shells can
+    //    provide the key without ever writing it to disk.
+    if (const char* envKey = std::getenv("GEMINI_API_KEY")) {
+        m_ApiKey = TrimKey(envKey);
         if (!m_ApiKey.empty()) {
-            m_StatusMessage = "Gemini API Key Loaded (Ready for Prompt-to-System Generation)";
+            m_StatusMessage = "Gemini API Key Loaded from Environment Variable";
             return;
         }
     }
 
-    // 2. Check environment variable
-    const char* envKey = std::getenv("GEMINI_API_KEY");
-    if (envKey && strlen(envKey) > 0) {
-        m_ApiKey = envKey;
-        m_StatusMessage = "Gemini API Key Loaded from Environment Variable";
-    } else {
-        m_StatusMessage = "No API Key Set (Local AI Compiler Active & Ready)";
+    // 2. Per-user credential file outside the repository.
+    {
+        const std::filesystem::path keyPath = GeminiKeyStoragePath();
+        std::ifstream file(keyPath);
+        if (file.is_open()) {
+            std::string line;
+            std::getline(file, line);
+            m_ApiKey = TrimKey(line);
+            if (!m_ApiKey.empty()) {
+                m_StatusMessage = "Gemini API Key Loaded from User Credential Store";
+                return;
+            }
+        }
     }
+
+    // 3. Legacy in-repo file: read-only fallback so existing users are not
+    //    broken, but never write to it again. Remove it from git and rotate
+    //    the key; it must be treated as compromised.
+    {
+        std::ifstream file("assets/config/gemini_api_key.txt");
+        if (file.is_open()) {
+            std::string line;
+            std::getline(file, line);
+            m_ApiKey = TrimKey(line);
+            if (!m_ApiKey.empty()) {
+                m_StatusMessage = "Gemini API Key Loaded from LEGACY in-repo file - rotate and move it to the user credential store";
+                std::cerr << "[HELA SECURITY] Legacy API key file detected. Rotate the key and delete "
+                             "assets/config/gemini_api_key.txt from the working tree and git history." << std::endl;
+                return;
+            }
+        }
+    }
+
+    m_StatusMessage = "No API Key Set (Local AI Compiler Active & Ready)";
 }
 
 void GeminiBlueprintSystem::SaveApiKey() {
-    std::filesystem::create_directories("assets/config");
-    std::ofstream file("assets/config/gemini_api_key.txt");
+    const std::filesystem::path keyPath = GeminiKeyStoragePath();
+    std::error_code ec;
+    if (keyPath.has_parent_path()) {
+        std::filesystem::create_directories(keyPath.parent_path(), ec);
+    }
+    std::ofstream file(keyPath, std::ios::trunc);
     if (file.is_open()) {
         file << m_ApiKey;
         file.close();
+        // Best-effort: restrict the file to the current user on POSIX-like
+        // filesystems. Windows ACLs are managed by the user profile itself.
+        std::filesystem::permissions(keyPath,
+            std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+            std::filesystem::perm_options::replace, ec);
+    } else {
+        std::cerr << "[HELA SECURITY] Could not write API key to user credential store: "
+                  << keyPath.string() << std::endl;
     }
 }
 
@@ -92,8 +150,10 @@ void GeminiBlueprintSystem::GenerateSystemFromPrompt(const std::string& userProm
         return;
     }
 
-    // Call live Google Gemini Cloud API
-    std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + m_Model + ":generateContent?key=" + m_ApiKey;
+    // Call live Google Gemini Cloud API. The key travels in a header, never
+    // in the URL, so it cannot leak through proxy/server access logs.
+    const std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + m_Model + ":generateContent";
+    const std::string authHeader = "x-goog-api-key: " + m_ApiKey + "\r\n";
 
     std::string systemPrompt =
         "You are HELA Engine's Chief AI Systems Architect. You convert natural language requests into structured ECS gameplay systems for HELA 3D Engine.\\n"
@@ -133,7 +193,7 @@ void GeminiBlueprintSystem::GenerateSystemFromPrompt(const std::string& userProm
 
     std::string payload = "{\"contents\":[{\"parts\":[{\"text\":\"" + systemPrompt + "\"}]}],\"generationConfig\":{\"responseMimeType\":\"application/json\",\"temperature\":0.2}}";
 
-    HttpUtility::HttpPostJsonAsync(endpoint, payload, [this, userPrompt, onComplete](bool success, std::string response) {
+    HttpUtility::HttpPostJsonWithHeadersAsync(endpoint, payload, authHeader, [this, userPrompt, onComplete](bool success, std::string response) {
         m_IsGenerating = false;
         m_LastRawResponse = response;
 
@@ -712,7 +772,44 @@ bool GeminiBlueprintSystem::ParseAndInstantiateLevel(const std::string& jsonResp
         } else if (modLower.find("mannequin") != std::string::npos || modLower.find("statue") != std::string::npos) {
             ent.AddMesh(MeshComponent("assets/models/mannequin.obj", mat));
         } else {
-            ent.AddMesh(MeshComponent(MeshShape::Cube, mat, false, 1.0f));
+            // Check if model matches any downloaded Poly Haven asset
+            bool polyFound = false;
+            std::filesystem::path phDir = "assets/models/polyhaven";
+            if (std::filesystem::exists(phDir)) {
+                for (const auto& entry : std::filesystem::directory_iterator(phDir)) {
+                    if (!entry.is_directory()) continue;
+                    std::string fn = entry.path().filename().string();
+                    std::string fnLower = fn;
+                    std::transform(fnLower.begin(), fnLower.end(), fnLower.begin(), ::tolower);
+                    if (modLower.find(fnLower) != std::string::npos || fnLower.find(modLower) != std::string::npos) {
+                        std::string gltf = (entry.path() / (fn + "_1k.gltf")).string();
+                        if (std::filesystem::exists(gltf)) {
+                            MeshComponent mc(gltf, mat);
+                            std::filesystem::path texDir = entry.path() / "textures";
+                            if (std::filesystem::exists(texDir)) {
+                                for (const auto& t : std::filesystem::directory_iterator(texDir)) {
+                                    std::string tStem = t.path().stem().string();
+                                    std::transform(tStem.begin(), tStem.end(), tStem.begin(), ::tolower);
+                                    if (mc.AlbedoTexturePath.empty() && (tStem.find("diff") != std::string::npos || tStem.find("albedo") != std::string::npos))
+                                        mc.AlbedoTexturePath = t.path().string();
+                                    if (mc.NormalTexturePath.empty() && (tStem.find("nor") != std::string::npos))
+                                        mc.NormalTexturePath = t.path().string();
+                                    if (mc.RoughnessTexturePath.empty() && (tStem.find("arm") != std::string::npos || tStem.find("rough") != std::string::npos))
+                                        mc.RoughnessTexturePath = t.path().string();
+                                }
+                            }
+                            mc.Roughness = 0.8f;
+                            ent.AddMesh(mc);
+                            ent.AddCollider(ColliderComponent(ColliderType::Box, ent.GetTransform().Scale));
+                            polyFound = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!polyFound) {
+                ent.AddMesh(MeshComponent(MeshShape::Cube, mat, false, 1.0f));
+            }
         }
 
         if (objStr.find("\"lightColor\":") != std::string::npos) {
@@ -771,7 +868,8 @@ void GeminiBlueprintSystem::GenerateCompleteLevelFromPrompt(const std::string& u
         return;
     }
 
-    std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + m_Model + ":generateContent?key=" + m_ApiKey;
+    const std::string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + m_Model + ":generateContent";
+    const std::string authHeader = "x-goog-api-key: " + m_ApiKey + "\r\n";
 
     std::string systemPrompt =
         "You are HELA Engine 3D World Architect. Create a rich, unique 3D level layout specifically for this prompt: \\\"" + userPrompt + "\\\"\\n"
@@ -808,7 +906,7 @@ void GeminiBlueprintSystem::GenerateCompleteLevelFromPrompt(const std::string& u
 
     std::string payload = "{\"contents\":[{\"parts\":[{\"text\":\"" + systemPrompt + "\"}]}],\"generationConfig\":{\"responseMimeType\":\"application/json\",\"temperature\":0.4}}";
 
-    HttpUtility::HttpPostJsonAsync(endpoint, payload, [this, userPrompt, clearScene, onComplete](bool success, std::string response) {
+    HttpUtility::HttpPostJsonWithHeadersAsync(endpoint, payload, authHeader, [this, userPrompt, clearScene, onComplete](bool success, std::string response) {
         m_IsGenerating = false;
         m_LastRawResponse = response;
 

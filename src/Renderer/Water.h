@@ -43,6 +43,7 @@ private:
     int m_LocShadowMap = -1;
 
     float m_Time = 0.0f;
+    bool m_Enabled = false; // Default disabled to remove unwanted water pool in the center
 
     // Sacred Courtyard Reflecting Pool & Impluvium dimensions (Front & Center)
     Vec3 m_CenterPosition = {0.0f, -0.05f, 4.2f};
@@ -65,6 +66,7 @@ public:
                 const Vec3& lightDir, const Vec3& lightColor, const Vec3& ambientColor);
 
     [[nodiscard]] bool IsPointInWater(const Vec3& point) const noexcept {
+        if (!m_Enabled) return false;
         float halfW = m_Size.x * 0.5f;
         float halfL = m_Size.y * 0.5f;
         return (std::abs(point.x - m_CenterPosition.x) < halfW &&
@@ -72,6 +74,8 @@ public:
                 point.y <= m_CenterPosition.y + 0.25f);
     }
 
+    [[nodiscard]] bool IsEnabled() const noexcept { return m_Enabled; }
+    void SetEnabled(bool enabled) noexcept { m_Enabled = enabled; }
     [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_CenterPosition; }
     [[nodiscard]] const Vec2& GetSize() const noexcept { return m_Size; }
     void SetPosition(const Vec3& pos) noexcept { m_CenterPosition = pos; }

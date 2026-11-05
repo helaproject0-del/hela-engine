@@ -46,6 +46,20 @@ public:
     void SetBrazierLit(int index, bool lit);
     void SetRelicPosition(const Vec3& pos);
 
+    // Realistic Weapon & Ballistic Audio Triggers
+    void PlayGunshot(int weaponType, const Vec3& pos, float pitchVariation = 0.05f);
+    void PlayWeaponRicochet(const Vec3& pos);
+    void PlayHitmarker();
+    void PlayDryFire();
+    void PlayWeaponSwitch();
+    void PlayImpactMetal(const Vec3& pos);
+
+    // Custom Audio File & Music Playback (.wav, .mp3, .ogg)
+    bool PlaySoundFile(const std::string& filepath, float volume = 1.0f);
+    bool PlaySoundFile3D(const std::string& filepath, const Vec3& pos, float volume = 1.0f);
+    bool PlayMusicFile(const std::string& filepath, float volume = 0.70f, bool loop = true);
+    void StopMusic();
+
     // Volume & Mute Controls (exposed to HELA Studio Editor)
     void SetMasterVolume(float volume);
     [[nodiscard]] float GetMasterVolume() const noexcept { return m_MasterVolume; }

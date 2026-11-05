@@ -1,12 +1,21 @@
 #include "D3D12Device.h"
 #include "../../Scene/Scene.h"
 #include "../../Renderer/Camera.h"
+#include "../../Renderer/Terrain.h"
+#include "../../Vendor/cgltf.h"
+#include "../../Vendor/ufbx.h"
+#include "../../Vendor/stb_image.h"
 #include <backends/imgui_impl_dx12.h>
 #include <iostream>
 #include <vector>
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <sstream>
+#include <cstring>
+#include <limits>
+#include <filesystem>
 #include <d3dcompiler.h>
 
 // Dynamic Shim for D3DCompile across Windows versions (Load d3dcompiler_47.dll at runtime)
@@ -51,8 +60,12 @@ struct Vertex3D {
     float px, py, pz;
     float nx, ny, nz;
     float u, v;
+    float splatGrass = 1.0f;
+    float splatDirt = 0.0f;
+    float splatRock = 0.0f;
+    float splatSnow = 0.0f;
 };
-static_assert(sizeof(Vertex3D) == 32, "Vertex3D stride must be 32 bytes");
+static_assert(sizeof(Vertex3D) == 48, "Vertex3D stride must be 48 bytes");
 
 D3D12Device::D3D12Device() = default;
 
@@ -95,6 +108,22 @@ bool D3D12Device::Initialize(void* windowHandle, uint32_t width, uint32_t height
 void D3D12Device::Shutdown() {
     if (!m_Initialized) return;
 
+    // Mesh parsing and upload runs away from the render loop. Join the active job
+    // before releasing the D3D12 device it uses.
+    if (m_CustomMeshLoadFuture.valid()) {
+        m_CustomMeshLoadFuture.wait();
+        if (!m_CustomMeshLoadingPath.empty()) {
+            try {
+                m_CustomMeshCache[m_CustomMeshLoadingPath] = m_CustomMeshLoadFuture.get();
+            } catch (...) {
+                m_CustomMeshCache[m_CustomMeshLoadingPath] = m_CubeMesh;
+            }
+        }
+    }
+    m_CustomMeshLoadingPath.clear();
+    m_CustomMeshLoadQueue.clear();
+    m_CustomMeshLoadQueued.clear();
+
     WaitForPreviousFrame();
 
     for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
@@ -108,11 +137,6 @@ void D3D12Device::Shutdown() {
             m_ObjectConstantBuffer[i].Reset();
             m_ObjectConstantBufferMapped[i] = nullptr;
         }
-        if (m_RibbonVertexBuffer[i]) {
-            m_RibbonVertexBuffer[i]->Unmap(0, nullptr);
-            m_RibbonVertexBuffer[i].Reset();
-            m_RibbonVertexBufferMapped[i] = nullptr;
-        }
         m_RenderTargets[i].Reset();
         m_CommandAllocators[i].Reset();
     }
@@ -122,9 +146,17 @@ void D3D12Device::Shutdown() {
         mesh.IndexBuffer.Reset();
     }
     m_CustomMeshCache.clear();
+    m_RetiredTerrainMeshes.clear();
+    m_TerrainMesh = {};
+    m_Terrain = nullptr;
+    m_TerrainMeshRevision = 0;
+    m_UITextures.clear();
+    m_NextUITextureDescriptor = 2;
 
     m_CylinderMesh.VertexBuffer.Reset();
     m_CylinderMesh.IndexBuffer.Reset();
+    m_SphereMesh.VertexBuffer.Reset();
+    m_SphereMesh.IndexBuffer.Reset();
     m_FloorMesh.VertexBuffer.Reset();
     m_FloorMesh.IndexBuffer.Reset();
     m_CubeMesh.VertexBuffer.Reset();
@@ -307,7 +339,7 @@ bool D3D12Device::CreateDescriptorHeaps() {
 
     // 3. Shader Resource Views (SRV) for ImGui & PBR Textures
     D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc = {};
-    srvHeapDesc.NumDescriptors = 64;
+    srvHeapDesc.NumDescriptors = MAX_UI_TEXTURES;
     srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 
@@ -339,6 +371,11 @@ bool D3D12Device::CreateRenderTargets() {
 }
 
 bool D3D12Device::CreateCommandListAndSync() {
+    m_NextFenceValue = 1;
+    m_LastSubmittedFenceValue = 0;
+    m_FenceValues[0] = 0;
+    m_FenceValues[1] = 0;
+    m_RetiredTerrainMeshes.clear();
     for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
         HRESULT hr = m_Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_CommandAllocators[i]));
         if (FAILED(hr)) {
@@ -364,13 +401,11 @@ bool D3D12Device::CreateCommandListAndSync() {
     m_CommandList->Close();
 
     // Synchronization Fence
-    hr = m_Device->CreateFence(m_FenceValues[m_FrameIndex], D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_Fence));
+    hr = m_Device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_Fence));
     if (FAILED(hr)) {
         std::cerr << "[D3D12 ERROR] Failed to create D3D12 Synchronization Fence!" << std::endl;
         return false;
     }
-    m_FenceValues[m_FrameIndex]++;
-
     m_FenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     if (!m_FenceEvent) {
         std::cerr << "[D3D12 ERROR] Failed to create Fence Event handle!" << std::endl;
@@ -383,16 +418,15 @@ bool D3D12Device::CreateCommandListAndSync() {
 void D3D12Device::WaitForPreviousFrame() {
     if (!m_Device || !m_CommandQueue || !m_Fence) return;
 
-    const uint64_t fence = m_FenceValues[m_FrameIndex];
-    m_CommandQueue->Signal(m_Fence.Get(), fence);
-    m_FenceValues[m_FrameIndex]++;
+    const uint64_t fence = m_NextFenceValue++;
+    if (FAILED(m_CommandQueue->Signal(m_Fence.Get(), fence))) return;
 
     if (m_Fence->GetCompletedValue() < fence) {
-        m_Fence->SetEventOnCompletion(fence, m_FenceEvent);
-        WaitForSingleObject(m_FenceEvent, INFINITE);
+        if (SUCCEEDED(m_Fence->SetEventOnCompletion(fence, m_FenceEvent)))
+            WaitForSingleObject(m_FenceEvent, INFINITE);
     }
 
-    m_FrameIndex = m_SwapChain->GetCurrentBackBufferIndex();
+    if (m_SwapChain) m_FrameIndex = m_SwapChain->GetCurrentBackBufferIndex();
 }
 
 void D3D12Device::BeginFrame() {
@@ -450,19 +484,22 @@ void D3D12Device::EndFrame() {
     // Present swap chain buffer with 60 FPS V-Sync
     m_SwapChain->Present(1, 0);
 
-    // Advance frame index and synchronize
-    const uint64_t currentFenceValue = m_FenceValues[m_FrameIndex];
-    m_CommandQueue->Signal(m_Fence.Get(), currentFenceValue);
+    // Signal this submitted frame, then wait only if the next buffer is still in use.
+    const uint32_t submittedFrameIndex = m_FrameIndex;
+    const uint64_t currentFenceValue = m_NextFenceValue++;
+    if (SUCCEEDED(m_CommandQueue->Signal(m_Fence.Get(), currentFenceValue))) {
+        m_FenceValues[submittedFrameIndex] = currentFenceValue;
+        m_LastSubmittedFenceValue = currentFenceValue;
+    }
 
     m_FrameIndex = m_SwapChain->GetCurrentBackBufferIndex();
 
     // If next frame is still being processed on GPU, wait for its fence
-    if (m_Fence->GetCompletedValue() < m_FenceValues[m_FrameIndex]) {
-        m_Fence->SetEventOnCompletion(m_FenceValues[m_FrameIndex], m_FenceEvent);
-        WaitForSingleObject(m_FenceEvent, INFINITE);
+    const uint64_t nextFrameFence = m_FenceValues[m_FrameIndex];
+    if (nextFrameFence != 0 && m_Fence->GetCompletedValue() < nextFrameFence) {
+        if (SUCCEEDED(m_Fence->SetEventOnCompletion(nextFrameFence, m_FenceEvent)))
+            WaitForSingleObject(m_FenceEvent, INFINITE);
     }
-
-    m_FenceValues[m_FrameIndex] = currentFenceValue + 1;
 }
 
 void D3D12Device::Resize(uint32_t width, uint32_t height) {
@@ -653,28 +690,6 @@ bool D3D12Device::CreateConstantBuffers() {
             return false;
         }
         m_ObjectConstantBuffer[i]->Map(0, &readRange, &m_ObjectConstantBufferMapped[i]);
-
-        D3D12_RESOURCE_DESC ribbonDesc = {};
-        ribbonDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        ribbonDesc.Width = sizeof(Vertex3D) * MAX_RIBBON_VERTS;
-        ribbonDesc.Height = 1;
-        ribbonDesc.DepthOrArraySize = 1;
-        ribbonDesc.MipLevels = 1;
-        ribbonDesc.Format = DXGI_FORMAT_UNKNOWN;
-        ribbonDesc.SampleDesc.Count = 1;
-        ribbonDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-        hr = m_Device->CreateCommittedResource(
-            &uploadHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &ribbonDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(&m_RibbonVertexBuffer[i])
-        );
-        if (SUCCEEDED(hr)) {
-            m_RibbonVertexBuffer[i]->Map(0, &readRange, &m_RibbonVertexBufferMapped[i]);
-        }
     }
 
     std::cout << "[D3D12] Upload Constant Buffers created (Capacity: " << MAX_D3D12_OBJECTS << " objects/frame)." << std::endl;
@@ -716,7 +731,8 @@ bool D3D12Device::CreateRootSignatureAndPipelines() {
     D3D12_INPUT_ELEMENT_DESC inputElementDescs[] = {
         { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
+        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+        { "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
     };
 
     // -------------------------------------------------------------------------
@@ -747,6 +763,13 @@ bool D3D12Device::CreateRootSignatureAndPipelines() {
         }
 
         static const char* s_ShadowShaderHLSL = R"hlsl(
+struct PointLight {
+    float3 Position;
+    float Intensity;
+    float3 Color;
+    float Radius;
+};
+
 cbuffer SceneConstants : register(b0) {
     float4x4 g_ViewProj;
     float4x4 g_LightSpaceMatrix;
@@ -760,6 +783,7 @@ cbuffer SceneConstants : register(b0) {
     float g_FogDensity;
     float3 g_FogColor;
     float g_TimeOfDay;
+    PointLight g_PointLights[8];
 };
 
 cbuffer ObjectConstants : register(b1) {
@@ -775,6 +799,7 @@ struct VS_INPUT {
     float3 Position : POSITION;
     float3 Normal   : NORMAL;
     float2 TexCoord : TEXCOORD;
+    float4 SplatWeights : COLOR0;
 };
 
 float4 VSShadow(VS_INPUT input) : SV_POSITION {
@@ -798,7 +823,7 @@ float4 VSShadow(VS_INPUT input) : SV_POSITION {
         shadowPsoDesc.PS = { nullptr, 0 }; // Depth-only, zero pixel shader cost!
 
         shadowPsoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        shadowPsoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
+        shadowPsoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
         shadowPsoDesc.RasterizerState.FrontCounterClockwise = FALSE;
         shadowPsoDesc.RasterizerState.DepthBias = 2500;
         shadowPsoDesc.RasterizerState.DepthBiasClamp = 0.0f;
@@ -825,7 +850,7 @@ float4 VSShadow(VS_INPUT input) : SV_POSITION {
     }
 
     // -------------------------------------------------------------------------
-    // 2. Main PBR Cook-Torrance GGX Pipeline with 3x3 PCF Soft Shadows
+    // 2. Main PBR Cook-Torrance GGX Pipeline with 3x3 PCF Soft Shadows & Albedo Texturing
     // -------------------------------------------------------------------------
     {
         D3D12_DESCRIPTOR_RANGE srvTableRange = {};
@@ -835,7 +860,28 @@ float4 VSShadow(VS_INPUT input) : SV_POSITION {
         srvTableRange.RegisterSpace = 0;
         srvTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-        D3D12_ROOT_PARAMETER rootParams[3] = {};
+        D3D12_DESCRIPTOR_RANGE albedoTableRange = {};
+        albedoTableRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        albedoTableRange.NumDescriptors = 1;
+        albedoTableRange.BaseShaderRegister = 1; // t1: Albedo Map
+        albedoTableRange.RegisterSpace = 0;
+        albedoTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+        D3D12_DESCRIPTOR_RANGE normalTableRange = {};
+        normalTableRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        normalTableRange.NumDescriptors = 1;
+        normalTableRange.BaseShaderRegister = 2; // t2: Normal Map
+        normalTableRange.RegisterSpace = 0;
+        normalTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+        D3D12_DESCRIPTOR_RANGE armTableRange = {};
+        armTableRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        armTableRange.NumDescriptors = 1;
+        armTableRange.BaseShaderRegister = 3; // t3: ARM (AO, Roughness, Metallic) Map
+        armTableRange.RegisterSpace = 0;
+        armTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+        D3D12_ROOT_PARAMETER rootParams[6] = {};
         rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         rootParams[0].Descriptor.ShaderRegister = 0; // b0 SceneConstants
         rootParams[0].Descriptor.RegisterSpace = 0;
@@ -851,26 +897,57 @@ float4 VSShadow(VS_INPUT input) : SV_POSITION {
         rootParams[2].DescriptorTable.pDescriptorRanges = &srvTableRange;
         rootParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
-        D3D12_STATIC_SAMPLER_DESC shadowSamplerDesc = {};
-        shadowSamplerDesc.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        shadowSamplerDesc.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        shadowSamplerDesc.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        shadowSamplerDesc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        shadowSamplerDesc.MipLODBias = 0;
-        shadowSamplerDesc.MaxAnisotropy = 1;
-        shadowSamplerDesc.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-        shadowSamplerDesc.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
-        shadowSamplerDesc.MinLOD = 0.0f;
-        shadowSamplerDesc.MaxLOD = D3D12_FLOAT32_MAX;
-        shadowSamplerDesc.ShaderRegister = 0; // s0
-        shadowSamplerDesc.RegisterSpace = 0;
-        shadowSamplerDesc.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        rootParams[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParams[3].DescriptorTable.NumDescriptorRanges = 1;
+        rootParams[3].DescriptorTable.pDescriptorRanges = &albedoTableRange;
+        rootParams[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        rootParams[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParams[4].DescriptorTable.NumDescriptorRanges = 1;
+        rootParams[4].DescriptorTable.pDescriptorRanges = &normalTableRange;
+        rootParams[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        rootParams[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParams[5].DescriptorTable.NumDescriptorRanges = 1;
+        rootParams[5].DescriptorTable.pDescriptorRanges = &armTableRange;
+        rootParams[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        D3D12_STATIC_SAMPLER_DESC staticSamplers[2] = {};
+        // s0: Shadow Sampler (Clamp)
+        staticSamplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        staticSamplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        staticSamplers[0].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        staticSamplers[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        staticSamplers[0].MipLODBias = 0;
+        staticSamplers[0].MaxAnisotropy = 1;
+        staticSamplers[0].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        staticSamplers[0].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+        staticSamplers[0].MinLOD = 0.0f;
+        staticSamplers[0].MaxLOD = D3D12_FLOAT32_MAX;
+        staticSamplers[0].ShaderRegister = 0; // s0
+        staticSamplers[0].RegisterSpace = 0;
+        staticSamplers[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        // s1: Material Sampler (Anisotropic Wrap for rich PBR detail)
+        staticSamplers[1].Filter = D3D12_FILTER_ANISOTROPIC;
+        staticSamplers[1].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        staticSamplers[1].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        staticSamplers[1].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        staticSamplers[1].MipLODBias = 0;
+        staticSamplers[1].MaxAnisotropy = 16;
+        staticSamplers[1].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        staticSamplers[1].BorderColor = D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK;
+        staticSamplers[1].MinLOD = 0.0f;
+        staticSamplers[1].MaxLOD = D3D12_FLOAT32_MAX;
+        staticSamplers[1].ShaderRegister = 1; // s1
+        staticSamplers[1].RegisterSpace = 0;
+        staticSamplers[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
         D3D12_ROOT_SIGNATURE_DESC rootSigDesc = {};
-        rootSigDesc.NumParameters = 3;
+        rootSigDesc.NumParameters = 6;
         rootSigDesc.pParameters = rootParams;
-        rootSigDesc.NumStaticSamplers = 1;
-        rootSigDesc.pStaticSamplers = &shadowSamplerDesc;
+        rootSigDesc.NumStaticSamplers = 2;
+        rootSigDesc.pStaticSamplers = staticSamplers;
         rootSigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
         if (!createRootSig(rootSigDesc, m_RootSignature)) {
@@ -879,6 +956,13 @@ float4 VSShadow(VS_INPUT input) : SV_POSITION {
         }
 
         static const char* s_PbrShaderHLSL = R"hlsl(
+struct PointLight {
+    float3 Position;
+    float Intensity;
+    float3 Color;
+    float Radius;
+};
+
 cbuffer SceneConstants : register(b0) {
     float4x4 g_ViewProj;
     float4x4 g_LightSpaceMatrix;
@@ -892,6 +976,7 @@ cbuffer SceneConstants : register(b0) {
     float g_FogDensity;
     float3 g_FogColor;
     float g_TimeOfDay;
+    PointLight g_PointLights[8];
 };
 
 cbuffer ObjectConstants : register(b1) {
@@ -901,15 +986,24 @@ cbuffer ObjectConstants : register(b1) {
     float g_Roughness;
     float g_Emissive;
     float g_ObjPad;
+    float g_HasAlbedoTex;
+    float g_HasNormalTex;
+    float g_HasArmTex;
+    float g_ObjPad3;
 };
 
 Texture2D g_ShadowMap : register(t0);
+Texture2D g_AlbedoMap : register(t1);
+Texture2D g_NormalMap : register(t2);
+Texture2D g_ArmMap    : register(t3);
 SamplerState g_ShadowSampler : register(s0);
+SamplerState g_MaterialSampler : register(s1);
 
 struct VS_INPUT {
     float3 Position : POSITION;
     float3 Normal   : NORMAL;
     float2 TexCoord : TEXCOORD;
+    float4 SplatWeights : COLOR0;
 };
 
 struct PS_INPUT {
@@ -918,6 +1012,7 @@ struct PS_INPUT {
     float3 Normal        : NORMAL;
     float2 TexCoord      : TEXCOORD;
     float4 LightSpacePos : TEXCOORD1;
+    float4 SplatWeights  : COLOR0;
 };
 
 PS_INPUT VSMain(VS_INPUT input) {
@@ -928,11 +1023,44 @@ PS_INPUT VSMain(VS_INPUT input) {
     output.Normal = normalize(mul((float3x3)g_World, input.Normal));
     output.TexCoord = input.TexCoord;
     output.LightSpacePos = mul(g_LightSpaceMatrix, worldPos);
+    output.SplatWeights = input.SplatWeights;
     return output;
 }
 
 static const float PI = 3.14159265359f;
 
+// -----------------------------------------------------------------------------
+// Procedural Shader Noise & Hash Utilities for AAA PBR Detail
+// -----------------------------------------------------------------------------
+float Hash21(float2 p) {
+    p = frac(p * float2(123.34f, 456.21f));
+    p += dot(p, p + 45.32f);
+    return frac(p.x * p.y);
+}
+
+float Noise2D(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0f - 2.0f * f);
+    return lerp(lerp(Hash21(i + float2(0.0f, 0.0f)), Hash21(i + float2(1.0f, 0.0f)), u.x),
+                lerp(Hash21(i + float2(0.0f, 1.0f)), Hash21(i + float2(1.0f, 1.0f)), u.x), u.y);
+}
+
+float FBM2D(float2 p) {
+    float v = 0.0f;
+    float a = 0.5f;
+    [unroll]
+    for (int i = 0; i < 4; ++i) {
+        v += a * Noise2D(p);
+        p *= 2.05f;
+        a *= 0.5f;
+    }
+    return v;
+}
+
+// -----------------------------------------------------------------------------
+// PBR Cook-Torrance GGX Functions & Karis 2013 EnvBRDF Approximation
+// -----------------------------------------------------------------------------
 float DistributionGGX(float3 N, float3 H, float roughness) {
     float a = roughness * roughness;
     float a2 = a * a;
@@ -964,6 +1092,14 @@ float3 FresnelSchlick(float cosTheta, float3 F0) {
     return F0 + (1.0f - F0) * pow(clamp(1.0f - cosTheta, 0.0f, 1.0f), 5.0f);
 }
 
+float2 EnvBRDFApprox(float roughness, float NoV) {
+    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
+    const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
+    float4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28f * NoV)) * r.x + r.y;
+    return float2(-1.04f, 0.04f) * a004 + r.zw;
+}
+
 float3 ACESFilm(float3 x) {
     float a = 2.51f;
     float b = 0.03f;
@@ -972,6 +1108,25 @@ float3 ACESFilm(float3 x) {
     float e = 0.14f;
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
+
+static const float2 PoissonDisk16[16] = {
+    float2(-0.94201624, -0.39906216),
+    float2( 0.94558609, -0.76890725),
+    float2(-0.09418410, -0.92938870),
+    float2( 0.34495938,  0.29387760),
+    float2(-0.91588581,  0.45771432),
+    float2(-0.81544232, -0.87912464),
+    float2(-0.38277543,  0.27676845),
+    float2( 0.97484398,  0.75648379),
+    float2( 0.44323325, -0.97511554),
+    float2( 0.53742981, -0.47373420),
+    float2(-0.26496911, -0.41893023),
+    float2( 0.79197514,  0.19090188),
+    float2(-0.24188840,  0.99706507),
+    float2(-0.81409955,  0.91437590),
+    float2( 0.19984126,  0.78641367),
+    float2( 0.14383161, -0.14100790)
+};
 
 float CalculateShadow(float4 lightSpacePos, float3 normal, float3 lightDir) {
     if (g_HasShadowMap < 0.5f) return 1.0f;
@@ -988,38 +1143,237 @@ float CalculateShadow(float4 lightSpacePos, float3 normal, float3 lightDir) {
     }
 
     float NdotL = max(dot(normal, lightDir), 0.0f);
-    float bias = max(0.0028f * (1.0f - NdotL), 0.0009f);
+    float bias = max(0.0018f * (1.0f - NdotL), 0.00045f);
     float currentDepth = projCoords.z - bias;
 
-    // 3x3 Percentage-Closer Filtering (PCF) Soft Shadowing
-    float shadow = 0.0f;
-    float2 texelSize = float2(1.0f / 2048.0f, 1.0f / 2048.0f);
+    // Contact-Hardening / High-Fidelity 16-tap Poisson PCF Soft Shadows (4096x4096 Resolution)
+    float2 texelSize = float2(1.0f / 4096.0f, 1.0f / 4096.0f);
+
+    // Blocker search for contact-hardening penumbra
+    float blockerDepthSum = 0.0f;
+    int numBlockers = 0;
+    float searchRadius = 1.6f;
 
     [unroll]
-    for (int x = -1; x <= 1; ++x) {
-        [unroll]
-        for (int y = -1; y <= 1; ++y) {
-            float pcfDepth = g_ShadowMap.Sample(g_ShadowSampler, shadowUV + float2(x, y) * texelSize).r;
-            shadow += (currentDepth <= pcfDepth) ? 1.0f : 0.0f;
+    for (int b = 0; b < 4; ++b) {
+        float sampleDepth = g_ShadowMap.Sample(g_ShadowSampler, shadowUV + PoissonDisk16[b * 4] * texelSize * searchRadius).r;
+        if (sampleDepth < currentDepth) {
+            blockerDepthSum += sampleDepth;
+            numBlockers++;
         }
     }
-    return shadow / 9.0f;
+
+    if (numBlockers == 0) {
+        return 1.0f; // Fully lit
+    }
+
+    float avgBlockerDepth = blockerDepthSum / float(numBlockers);
+    float penumbra = (currentDepth - avgBlockerDepth) / max(avgBlockerDepth, 0.0001f);
+    float filterRadius = clamp(penumbra * 18.0f + 0.75f, 0.75f, 2.5f);
+
+    float shadow = 0.0f;
+    [unroll]
+    for (int i = 0; i < 16; ++i) {
+        float pcfDepth = g_ShadowMap.Sample(g_ShadowSampler, shadowUV + PoissonDisk16[i] * texelSize * filterRadius).r;
+        shadow += (currentDepth <= pcfDepth) ? 1.0f : 0.0f;
+    }
+    return shadow * (1.0f / 16.0f);
 }
 
 float4 PSMain(PS_INPUT input) : SV_TARGET {
-    float3 N = normalize(input.Normal);
+    float3 geomN = normalize(input.Normal);
     float3 V = normalize(g_CameraPos - input.WorldPos);
+    if (dot(geomN, V) < 0.0f) {
+        geomN = -geomN;
+    }
+    float3 N = geomN;
     float3 L = normalize(g_SunDir);
     float3 H = normalize(V + L);
+
+    // -------------------------------------------------------------------------
+    // 1. Analytical Cotangent Frame Normal Perturbation (Exact 2x2 Inversion)
+    // -------------------------------------------------------------------------
+    if (g_HasNormalTex > 0.5f) {
+        float4 normTex = g_NormalMap.Sample(g_MaterialSampler, input.TexCoord);
+        float3 mapN = normTex.xyz * 2.0f - 1.0f;
+        mapN.xy *= 1.45f; // Enhanced micro-surface bump depth
+        mapN = normalize(mapN);
+
+        float3 dp1 = ddx(input.WorldPos);
+        float3 dp2 = ddy(input.WorldPos);
+        float2 duv1 = ddx(input.TexCoord);
+        float2 duv2 = ddy(input.TexCoord);
+
+        float det = duv1.x * duv2.y - duv1.y * duv2.x;
+        if (abs(det) > 1e-7f) {
+            float invDet = 1.0f / det;
+            float3 T = (dp1 * duv2.y - dp2 * duv1.y) * invDet;
+            float3 B = (dp2 * duv1.x - dp1 * duv2.x) * invDet;
+            T = normalize(T - geomN * dot(geomN, T));
+            B = normalize(B - geomN * dot(geomN, B));
+            // In glTF format normal maps, green (+Y) points UP (towards -B)
+            N = normalize(mapN.x * T - mapN.y * B + mapN.z * geomN);
+        }
+    }
 
     float3 albedo = g_Albedo.rgb;
     float metallic = g_Metallic;
     float roughness = max(g_Roughness, 0.04f);
+    float emissive = g_Emissive;
+    float cavityAO = 1.0f;
 
+    // -------------------------------------------------------------------------
+    // TEXTURED / PROCEDURAL MATERIAL SYNTHESIS (100% Visual Parity with OpenGL PBR)
+    // -------------------------------------------------------------------------
+    if (g_HasAlbedoTex > 0.5f) {
+        float4 texColor = g_AlbedoMap.Sample(g_MaterialSampler, input.TexCoord);
+        albedo = texColor.rgb * g_Albedo.rgb;
+        cavityAO = clamp(texColor.a, 0.20f, 1.0f);
+    } else {
+        float matType = g_ObjPad;
+
+    if (matType >= 99.0f) {
+        // --- 1. Next-Gen 4-Layer Heightmap Terrain Splatting ---
+        float4 weights = max(input.SplatWeights, 0.0f);
+        weights /= max(dot(weights, float4(1.0f, 1.0f, 1.0f, 1.0f)), 0.0001f);
+
+        float grassNoise = FBM2D(input.WorldPos.xz * 1.8f);
+        float3 grassColor = lerp(float3(0.24f, 0.44f, 0.16f), float3(0.36f, 0.58f, 0.22f), grassNoise);
+
+        float dirtNoise = FBM2D(input.WorldPos.xz * 2.5f);
+        float3 dirtColor = lerp(float3(0.36f, 0.24f, 0.15f), float3(0.46f, 0.32f, 0.22f), dirtNoise);
+
+        float rockNoise = FBM2D(input.WorldPos.xz * 1.2f + input.WorldPos.yy * 0.8f);
+        float3 rockColor = lerp(float3(0.32f, 0.33f, 0.35f), float3(0.52f, 0.54f, 0.58f), rockNoise);
+
+        float snowNoise = Noise2D(input.WorldPos.xz * 5.0f);
+        float3 snowColor = lerp(float3(0.88f, 0.92f, 0.98f), float3(0.98f, 1.0f, 1.02f), snowNoise * 0.3f);
+
+        albedo = grassColor * weights.x + dirtColor * weights.y + rockColor * weights.z + snowColor * weights.w;
+        metallic = 0.0f;
+        roughness = lerp(0.82f, 0.35f, weights.w);
+        cavityAO = lerp(0.90f, 1.0f, weights.w);
+    }
+    else if (matType < 0.5f) {
+        // --- 2. Roman Cobblestone Courtyard Paving (Voronoi Cellular Slabs) ---
+        float2 uvStone = input.WorldPos.xz * 1.15f;
+        float2 g = floor(uvStone);
+        float2 f = frac(uvStone);
+        float d1 = 1.0f, d2 = 1.0f;
+        float2 bestCell = float2(0.0f, 0.0f);
+
+        [unroll]
+        for (int dy = -1; dy <= 1; ++dy) {
+            [unroll]
+            for (int dx = -1; dx <= 1; ++dx) {
+                float2 neighbor = float2(dx, dy);
+                float2 p = 0.5f + 0.32f * sin(Hash21(g + neighbor) * 6.28318f + float2(0.0f, 1.5707f));
+                float d = length(neighbor + p - f);
+                if (d < d1) {
+                    d2 = d1;
+                    d1 = d;
+                    bestCell = neighbor;
+                } else if (d < d2) {
+                    d2 = d;
+                }
+            }
+        }
+        float edgeDist = d2 - d1;
+        float mortar = smoothstep(0.035f, 0.11f, edgeDist);
+        float stoneSeed = Hash21(g + bestCell);
+
+        // Classical Travertine, Basalt, and Sandstone variation
+        float3 travertine = float3(0.84f, 0.78f, 0.70f);
+        float3 sandstone  = float3(0.76f, 0.68f, 0.58f);
+        float3 basalt     = float3(0.60f, 0.58f, 0.54f);
+        float3 stoneTone = (stoneSeed < 0.5f) ? lerp(travertine, sandstone, stoneSeed * 2.0f) :
+                                                lerp(sandstone, basalt, (stoneSeed - 0.5f) * 2.0f);
+        stoneTone *= (0.88f + 0.24f * FBM2D(uvStone * 3.5f));
+
+        albedo = lerp(float3(0.24f, 0.22f, 0.20f), stoneTone, mortar);
+        cavityAO = lerp(0.35f, 1.0f, mortar);
+        roughness = lerp(0.92f, 0.62f, mortar);
+        metallic = 0.0f;
+
+        // Normal perturbation for stone edges
+        float bumpX = (Noise2D(uvStone * 12.0f + float2(0.1f, 0.0f)) - Noise2D(uvStone * 12.0f)) * 0.35f;
+        float bumpZ = (Noise2D(uvStone * 12.0f + float2(0.0f, 0.1f)) - Noise2D(uvStone * 12.0f)) * 0.35f;
+        N = normalize(N + float3(bumpX, 0.0f, bumpZ) * mortar);
+    }
+    else if (matType < 1.5f) {
+        // --- 3. Ancient Cyber Gold Relic (Gleaming Metal + Animated Runic Glow) ---
+        float metallicGrain = FBM2D(input.WorldPos.xy * 6.0f) * 0.08f;
+        albedo = float3(1.0f, 0.82f + metallicGrain * 0.4f, 0.26f + metallicGrain * 0.2f);
+        metallic = 0.94f;
+        roughness = 0.22f;
+
+        // Glowing cyan/solar cyber runes
+        float runeWave = sin(g_Time * 2.5f + input.WorldPos.y * 3.0f) * 0.5f + 0.5f;
+        float runePattern = FBM2D(input.WorldPos.xz * 5.0f + input.WorldPos.yy * 3.0f);
+        if (runePattern > 0.62f) {
+            albedo = float3(0.25f, 0.92f, 1.0f);
+            emissive = 3.5f * (0.6f + 0.4f * runeWave);
+            roughness = 0.10f;
+            metallic = 0.10f;
+        }
+    }
+    else if (matType < 2.5f) {
+        // --- 4. Imperial Roman Marble Pillar (Veined White/Cream Polish) ---
+        float2 uvM = input.WorldPos.xz * 1.8f + input.WorldPos.yy * 0.65f;
+        float vein1 = sin(uvM.x * 2.8f + sin(uvM.y * 3.5f) * 1.8f + FBM2D(uvM * 2.5f) * 3.5f);
+        vein1 = smoothstep(0.68f, 0.98f, abs(vein1));
+        float vein2 = sin(uvM.y * 4.0f + FBM2D(uvM * 3.5f) * 2.5f);
+        vein2 = smoothstep(0.72f, 0.98f, abs(vein2));
+
+        float3 marbleBase = float3(0.92f, 0.90f, 0.86f);
+        float3 veinColor  = float3(0.52f, 0.48f, 0.44f);
+        albedo = lerp(marbleBase, veinColor, max(vein1 * 0.6f, vein2 * 0.4f));
+        albedo *= (0.94f + 0.12f * Noise2D(uvM * 8.0f));
+        metallic = 0.0f;
+        roughness = lerp(0.38f, 0.58f, max(vein1, vein2));
+        cavityAO = 0.98f;
+    }
+    else if (matType < 3.5f) {
+        // --- 5. Teak Wood Timber (Organic Grain Stripes) ---
+        float2 uvW = input.WorldPos.xz * 2.5f + input.WorldPos.yy * 0.4f;
+        float grain = sin(uvW.x * 22.0f + sin(uvW.y * 5.0f) * 3.2f);
+        float3 darkWood = float3(0.42f, 0.24f, 0.12f);
+        float3 lightWood = float3(0.58f, 0.36f, 0.22f);
+        albedo = lerp(darkWood, lightWood, grain * 0.5f + 0.5f);
+        metallic = 0.0f;
+        roughness = 0.65f;
+    }
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. PBR ARM / Roughness Map (Handles Packed ARM & Poly Haven Grayscale Roughness)
+    // -------------------------------------------------------------------------
+    if (g_HasArmTex > 0.5f) {
+        float4 arm = g_ArmMap.Sample(g_MaterialSampler, input.TexCoord);
+        // Poly Haven and many PBR texture packs provide standalone grayscale roughness textures where R == G == B.
+        // A true packed glTF ARM texture has Red = AO, Green = Roughness, Blue = Metallic.
+        bool isGrayscaleRoughness = (abs(arm.r - arm.g) < 0.04f) && (abs(arm.g - arm.b) < 0.04f);
+        if (isGrayscaleRoughness) {
+            roughness = clamp(arm.r, 0.04f, 1.0f);
+            metallic = g_Metallic;
+        } else {
+            cavityAO = min(cavityAO, saturate(arm.r));
+            roughness = clamp(arm.g, 0.04f, 1.0f);
+            metallic = saturate(arm.b);
+        }
+    } else if (g_HasNormalTex > 0.5f) {
+        // Fallback: check if roughness is stored in normal map alpha channel (Unreal/Source format)
+        float4 normTex = g_NormalMap.Sample(g_MaterialSampler, input.TexCoord);
+        if (normTex.a > 0.01f && normTex.a < 0.99f) {
+            roughness = clamp(normTex.a, 0.04f, 1.0f);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Cook-Torrance GGX Lighting (Sun & Indirect GI)
+    // -------------------------------------------------------------------------
     float3 F0 = float3(0.04f, 0.04f, 0.04f);
     F0 = lerp(F0, albedo, metallic);
-
-    float3 radiance = g_SunColor * g_SunIntensity;
 
     float NDF = DistributionGGX(N, H, roughness);
     float G = GeometrySmith(N, V, L, roughness);
@@ -1030,28 +1384,132 @@ float4 PSMain(PS_INPUT input) : SV_TARGET {
     float3 specular = numerator / denominator;
 
     float3 kS = F;
-    float3 kD = float3(1.0f, 1.0f, 1.0f) - kS;
-    kD *= 1.0f - metallic;
+    float3 kD = (float3(1.0f, 1.0f, 1.0f) - kS) * (1.0f - metallic);
 
     float NdotL = max(dot(N, L), 0.0f);
     float shadow = CalculateShadow(input.LightSpacePos, N, L);
 
-    float3 Lo = (kD * albedo / PI + specular) * radiance * NdotL * shadow;
-    float3 ambient = g_AmbientColor * albedo;
-    float3 color = ambient + Lo + (albedo * g_Emissive);
+    // Horizon micro-shadowing
+    float geomNdotL = max(dot(geomN, L), 0.0f);
+    float horizonFactor = saturate((NdotL / (geomNdotL + 0.12f)) * (geomNdotL * 3.2f));
+    float microShadow = lerp(0.20f, 1.0f, horizonFactor);
+    float totalDirectOcclusion = shadow * microShadow;
 
-    // Unreal Engine 5 Volumetric Exponential Height Fog
-    if (g_FogDensity > 0.001f) {
-        float dist = length(g_CameraPos - input.WorldPos);
-        float heightFactor = exp(-max(input.WorldPos.y, 0.0f) * 0.10f);
-        float fogFactor = 1.0f - exp(-dist * 0.016f * g_FogDensity * heightFactor);
-        fogFactor = saturate(fogFactor * 0.85f);
-        color = lerp(color, g_FogColor, fogFactor);
+    float3 sunRadiance = g_SunColor * g_SunIntensity;
+    float3 directSun = (kD * albedo / PI + specular) * sunRadiance * NdotL * totalDirectOcclusion;
+
+    // -------------------------------------------------------------------------
+    // Dynamic Scene Point Lights with Full Cook-Torrance GGX PBR Specular
+    // -------------------------------------------------------------------------
+    float3 localLights = float3(0.0f, 0.0f, 0.0f);
+    [unroll]
+    for (int i = 0; i < 8; ++i) {
+        if (g_PointLights[i].Intensity <= 0.001f) continue;
+        float3 toLight = g_PointLights[i].Position - input.WorldPos;
+        float dist = length(toLight);
+        if (dist < g_PointLights[i].Radius && dist > 0.001f) {
+            float3 pL = toLight / dist;
+            float3 pH = normalize(V + pL);
+
+            float pNdotL = max(dot(N, pL), 0.0f);
+            float pGeomNdotL = max(dot(geomN, pL), 0.0f);
+            float pHorizon = saturate((pNdotL / (pGeomNdotL + 0.12f)) * (pGeomNdotL * 3.2f));
+            float pMicroShadow = lerp(0.25f, 1.0f, pHorizon);
+
+            float dRatio = dist / g_PointLights[i].Radius;
+            float smoothCutoff = saturate(1.0f - dRatio * dRatio * dRatio * dRatio);
+            float attenuation = (smoothCutoff * smoothCutoff) / (dist * dist + 1.0f);
+            float3 radiance = g_PointLights[i].Color * (g_PointLights[i].Intensity * attenuation * 3.2f);
+
+            float pNDF = DistributionGGX(N, pH, roughness);
+            float pG   = GeometrySmith(N, V, pL, roughness);
+            float3 pF  = FresnelSchlick(max(dot(pH, V), 0.0f), F0);
+
+            float3 pSpec = (pNDF * pG * pF) / (4.0f * max(dot(N, V), 0.0f) * max(dot(N, pL), 0.0f) + 0.0001f);
+            float3 pkS = pF;
+            float3 pkD = (float3(1.0f, 1.0f, 1.0f) - pkS) * (1.0f - metallic);
+
+            localLights += (pkD * albedo / PI + pSpec) * radiance * pNdotL * pMicroShadow;
+        }
     }
 
-    // Keep the D3D12 path on the same neutral exposure as the material values.
-    color = ACESFilm(color);
-    color = pow(color, float3(1.0f / 2.2f, 1.0f / 2.2f, 1.0f / 2.2f));
+    // -------------------------------------------------------------------------
+    // Unreal Engine 5 Lumen Multi-Lobe Indirect GI & Split-Sum IBL
+    // -------------------------------------------------------------------------
+    // 1. Sky Dome Hemispheric Diffuse
+    float skyHemisphere = saturate(N.y * 0.5f + 0.5f);
+    float3 skyLobe = g_AmbientColor * lerp(float3(0.42f, 0.58f, 0.82f), float3(0.95f, 0.98f, 1.05f), skyHemisphere);
+
+    // 2. Secondary Sunlit Golden Ground Bounce
+    float3 groundAlbedo = float3(0.55f, 0.48f, 0.38f);
+    float groundHemisphere = saturate(-N.y * 0.5f + 0.5f);
+    float directGroundBounce = max(-N.y, 0.0f);
+    float3 groundLobe = g_SunColor * groundAlbedo * (directGroundBounce * 0.45f + groundHemisphere * 0.20f) * 0.85f;
+
+    // 3. Lateral Diffuse Wall-to-Wall Color Bleeding
+    float lateralSunAngle = max(-dot(N, L), 0.0f);
+    float verticalMask = saturate(1.0f - abs(N.y));
+    float3 lateralLobe = g_SunColor * albedo * (lateralSunAngle * verticalMask * 0.30f) * 0.65f;
+
+    float3 indirectGI = (skyLobe + groundLobe + lateralLobe);
+    float3 iblDiffuse = indirectGI * albedo * cavityAO * (float3(1.0f, 1.0f, 1.0f) - F0) * (1.0f - metallic);
+
+    // 4. Epic Games Split-Sum Specular Reflection
+    float3 refDir = reflect(-V, N);
+    float refSkyBlend = saturate(refDir.y * 0.5f + 0.5f);
+    float3 envSkyColor = lerp(g_AmbientColor * 0.55f, g_AmbientColor * 2.2f + float3(0.08f, 0.14f, 0.22f), refSkyBlend);
+
+    float refSunDot = max(dot(refDir, L), 0.0f);
+    float r4 = max(roughness * roughness * roughness * roughness, 0.0001f);
+    float specPower = clamp(2.0f / r4 - 2.0f, 2.0f, 2048.0f);
+    float sunGlossGain = lerp(4.5f, 0.5f, roughness);
+    float3 envSunColor = g_SunColor * pow(refSunDot, specPower) * sunGlossGain;
+
+    float3 envRadiance = envSkyColor + envSunColor;
+    float NoV = max(dot(N, V), 0.001f);
+    float2 envBRDF = EnvBRDFApprox(roughness, NoV);
+    float3 iblSpecular = envRadiance * (F0 * envBRDF.x + envBRDF.y) * cavityAO;
+
+    // Emissive
+    float3 totalEmissive = albedo * emissive;
+
+    // High-energy specular glint halo (Natural Bloom)
+    float3 highSpecular = max(specular * NdotL * totalDirectOcclusion - 1.0f, 0.0f) * 0.30f;
+
+    float3 color = directSun + localLights + iblDiffuse + iblSpecular + totalEmissive + highSpecular;
+
+    // -------------------------------------------------------------------------
+    // Unreal Engine 5 Volumetric Exponential Height Fog & Solar Halo
+    // -------------------------------------------------------------------------
+    if (g_FogDensity > 0.001f) {
+        float dist = length(g_CameraPos - input.WorldPos);
+        float heightFactor = exp(-max(input.WorldPos.y + 0.5f, 0.0f) * 0.12f);
+        float fogFactor = saturate((1.0f - exp(-dist * 0.015f * g_FogDensity * heightFactor)) * 0.75f);
+
+        float cosSunView = max(dot(-V, L), 0.0f);
+        float sunHalo = pow(cosSunView, 8.0f) * 0.55f + pow(cosSunView, 2.0f) * 0.25f;
+        float3 fogSunTone = lerp(g_SunColor * 1.15f, float3(1.0f, 0.88f, 0.68f), 0.45f);
+        float3 finalFogColor = lerp(g_FogColor, fogSunTone, sunHalo);
+
+        color = lerp(color, finalFogColor, fogFactor);
+    }
+
+    // -------------------------------------------------------------------------
+    // Cinematic ACES Film Tonemapping & Color Grading (Matching OpenGL HDR Pipeline)
+    // -------------------------------------------------------------------------
+    color = ACESFilm(color * 1.02f);
+
+    // Filmic Saturation & Contrast Enhancement
+    float luma = dot(color, float3(0.2126f, 0.7152f, 0.0722f));
+    color = lerp(float3(luma, luma, luma), color, 1.06f);
+
+    // Subtle Cinematic Vignette
+    float2 screenUV = input.PositionH.xy / float2(1280.0f, 720.0f);
+    float vig = length((screenUV - float2(0.5f, 0.5f)) * float2(1.0f, 0.9f));
+    color *= smoothstep(1.10f, 0.30f, vig * 0.65f);
+
+    // Gamma Correction (Linear -> sRGB swapchain)
+    color = pow(saturate(color), float3(1.0f / 2.2f, 1.0f / 2.2f, 1.0f / 2.2f));
 
     return float4(color, g_Albedo.a);
 }
@@ -1081,7 +1539,7 @@ float4 PSMain(PS_INPUT input) : SV_TARGET {
         psoDesc.PS = { psBlob->GetBufferPointer(), psBlob->GetBufferSize() };
 
         psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
+        psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
         psoDesc.RasterizerState.FrontCounterClockwise = FALSE;
         psoDesc.RasterizerState.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
         psoDesc.RasterizerState.DepthBiasClamp = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
@@ -1172,6 +1630,13 @@ bool D3D12Device::CreateSkyboxPipeline() {
     }
 
     static const char* s_SkyboxShaderHLSL = R"hlsl(
+struct PointLight {
+    float3 Position;
+    float Intensity;
+    float3 Color;
+    float Radius;
+};
+
 cbuffer SceneConstants : register(b0) {
     float4x4 g_ViewProj;
     float4x4 g_LightSpaceMatrix;
@@ -1185,6 +1650,7 @@ cbuffer SceneConstants : register(b0) {
     float g_FogDensity;
     float3 g_FogColor;
     float g_TimeOfDay;
+    PointLight g_PointLights[8];
 };
 
 struct VS_INPUT {
@@ -1521,18 +1987,496 @@ bool D3D12Device::CreatePrimitiveMeshes() {
     }
     m_CylinderMesh = CreateMeshBuffer(cylinderVerts.data(), cylinderVerts.size() * sizeof(Vertex3D), sizeof(Vertex3D));
 
+    // UV sphere with smooth normals, matching the primitive shapes exposed by the editor.
+    std::vector<Vertex3D> sphereVerts;
+    constexpr int sphereSegments = 32;
+    constexpr int sphereRings = 16;
+    sphereVerts.reserve(sphereSegments * sphereRings * 6);
+    auto appendSphereVertex = [&sphereVerts](float u, float v) {
+        const float phi = v * PI;
+        const float theta = u * 2.0f * PI;
+        const float nx = std::sin(phi) * std::cos(theta);
+        const float ny = std::cos(phi);
+        const float nz = std::sin(phi) * std::sin(theta);
+        sphereVerts.push_back({ nx * 0.5f, ny * 0.5f, nz * 0.5f, nx, ny, nz, u, v });
+    };
+    for (int ring = 0; ring < sphereRings; ++ring) {
+        const float v0 = static_cast<float>(ring) / sphereRings;
+        const float v1 = static_cast<float>(ring + 1) / sphereRings;
+        for (int segment = 0; segment < sphereSegments; ++segment) {
+            const float u0 = static_cast<float>(segment) / sphereSegments;
+            const float u1 = static_cast<float>(segment + 1) / sphereSegments;
+            appendSphereVertex(u0, v0);
+            appendSphereVertex(u0, v1);
+            appendSphereVertex(u1, v1);
+            appendSphereVertex(u0, v0);
+            appendSphereVertex(u1, v1);
+            appendSphereVertex(u1, v0);
+        }
+    }
+    m_SphereMesh = CreateMeshBuffer(sphereVerts.data(), sphereVerts.size() * sizeof(Vertex3D), sizeof(Vertex3D));
+
     std::cout << "[D3D12] Native 3D Primitive Meshes (Cube: " << m_CubeMesh.VertexCount
               << " verts, Floor: " << m_FloorMesh.VertexCount
-              << " verts, Cylinder: " << m_CylinderMesh.VertexCount << " verts) created in GPU memory." << std::endl;
-    return (m_CubeMesh.VertexCount > 0 && m_FloorMesh.VertexCount > 0 && m_CylinderMesh.VertexCount > 0);
+              << " verts, Cylinder: " << m_CylinderMesh.VertexCount
+              << " verts, Sphere: " << m_SphereMesh.VertexCount << " verts) created in GPU memory." << std::endl;
+
+    // Create 1x1 Default White Texture at Descriptor Index 2
+    uint8_t whitePixel[4] = { 255, 255, 255, 255 };
+    uintptr_t whiteHandle = CreateUITexture(1, 1, whitePixel, false);
+    if (whiteHandle != 0) {
+        m_DefaultWhiteSrvGpu.ptr = whiteHandle;
+        std::cout << "[D3D12 SUCCESS] Default 1x1 White Texture active at SRV Heap[2]!" << std::endl;
+    }
+
+    // Create 1x1 Default Flat Normal Texture at Descriptor Index 3 (0, 0, 1 tangent normal)
+    uint8_t normalPixel[4] = { 128, 128, 255, 255 };
+    uintptr_t normalHandle = CreateUITexture(1, 1, normalPixel, false);
+    if (normalHandle != 0) {
+        m_DefaultNormalSrvGpu.ptr = normalHandle;
+        std::cout << "[D3D12 SUCCESS] Default 1x1 Flat Normal Texture active at SRV Heap[3]!" << std::endl;
+    }
+
+    // Create 1x1 Default ARM Texture at Descriptor Index 4 (AO=1.0, Roughness=0.5, Metallic=0.0)
+    uint8_t armPixel[4] = { 255, 128, 0, 255 };
+    uintptr_t armHandle = CreateUITexture(1, 1, armPixel, false);
+    if (armHandle != 0) {
+        m_DefaultArmSrvGpu.ptr = armHandle;
+        std::cout << "[D3D12 SUCCESS] Default 1x1 ARM (Roughness/Metal) Texture active at SRV Heap[4]!" << std::endl;
+    }
+
+    return (m_CubeMesh.VertexCount > 0 && m_FloorMesh.VertexCount > 0 &&
+            m_CylinderMesh.VertexCount > 0 && m_SphereMesh.VertexCount > 0);
+}
+
+static std::string FindAlbedoTextureForModel(const std::string& modelPath) {
+    if (modelPath.empty()) return "";
+    std::filesystem::path p(modelPath);
+    std::filesystem::path dir = p.parent_path();
+    if (!std::filesystem::exists(dir)) return "";
+
+    std::vector<std::filesystem::path> searchDirs = { dir, dir / "textures", dir / "Textures", dir / "tex", dir / "Tex" };
+    if (dir.has_parent_path()) {
+        searchDirs.push_back(dir.parent_path() / "textures");
+    }
+
+    // 1. First priority: files containing 'diff', 'albedo', 'basecolor', 'color', 'col', 'd_1k'
+    for (const auto& d : searchDirs) {
+        if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(d)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".tga" && ext != ".bmp") continue;
+
+            std::string stem = entry.path().stem().string();
+            std::string stemLower = stem;
+            std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
+
+            if (stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos ||
+                stemLower.find("rough") != std::string::npos || stemLower.find("arm") != std::string::npos ||
+                stemLower.find("metal") != std::string::npos || stemLower.find("spec") != std::string::npos ||
+                stemLower.find("disp") != std::string::npos || stemLower.find("bump") != std::string::npos) {
+                continue;
+            }
+
+            if (stemLower.find("diff") != std::string::npos || stemLower.find("albedo") != std::string::npos ||
+                stemLower.find("basecolor") != std::string::npos || stemLower.find("color") != std::string::npos ||
+                stemLower.find("col") != std::string::npos || stemLower.find("d_1k") != std::string::npos) {
+                return entry.path().string();
+            }
+        }
+    }
+
+    // 2. Second pass: any valid image in textures/ that isn't normal/roughness/metallic
+    for (const auto& d : searchDirs) {
+        if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(d)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext != ".jpg" && ext != ".png" && ext != ".jpeg") continue;
+
+            std::string stem = entry.path().stem().string();
+            std::transform(stem.begin(), stem.end(), stem.begin(), ::tolower);
+            if (stem.find("nor") == std::string::npos && stem.find("rough") == std::string::npos &&
+                stem.find("arm") == std::string::npos && stem.find("metal") == std::string::npos &&
+                stem.find("bump") == std::string::npos) {
+                return entry.path().string();
+            }
+        }
+    }
+    return "";
+}
+
+static std::string FindNormalTextureForModel(const std::string& modelPath) {
+    if (modelPath.empty()) return "";
+    std::filesystem::path p(modelPath);
+    std::filesystem::path dir = p.parent_path();
+    if (!std::filesystem::exists(dir)) return "";
+
+    std::vector<std::filesystem::path> searchDirs = { dir, dir / "textures", dir / "Textures", dir / "tex", dir / "Tex" };
+    if (dir.has_parent_path()) {
+        searchDirs.push_back(dir.parent_path() / "textures");
+    }
+
+    // 1. First priority: OpenGL / glTF standard normal map (_nor_gl, _normal_gl)
+    for (const auto& d : searchDirs) {
+        if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(d)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".tga" && ext != ".bmp") continue;
+
+            std::string stemLower = entry.path().stem().string();
+            std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
+
+            if (stemLower.find("nor_gl") != std::string::npos || stemLower.find("normal_gl") != std::string::npos) {
+                return entry.path().string();
+            }
+        }
+    }
+
+    // 2. Second priority: standard normal maps
+    for (const auto& d : searchDirs) {
+        if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(d)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".tga" && ext != ".bmp") continue;
+
+            std::string stemLower = entry.path().stem().string();
+            std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
+
+            if (stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos ||
+                stemLower.find("norm") != std::string::npos || stemLower.find("nor_dx") != std::string::npos ||
+                stemLower.find("_n_1k") != std::string::npos || stemLower.find("_n_2k") != std::string::npos) {
+                return entry.path().string();
+            }
+        }
+    }
+    return "";
+}
+
+static std::string FindArmTextureForModel(const std::string& modelPath) {
+    if (modelPath.empty()) return "";
+    std::filesystem::path p(modelPath);
+    std::filesystem::path dir = p.parent_path();
+    if (!std::filesystem::exists(dir)) return "";
+
+    std::vector<std::filesystem::path> searchDirs = { dir, dir / "textures", dir / "Textures", dir / "tex", dir / "Tex" };
+    if (dir.has_parent_path()) {
+        searchDirs.push_back(dir.parent_path() / "textures");
+    }
+
+    // 1. First priority: ARM / ORM packed textures
+    for (const auto& d : searchDirs) {
+        if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(d)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".tga" && ext != ".bmp") continue;
+
+            std::string stemLower = entry.path().stem().string();
+            std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
+
+            if (stemLower.find("arm") != std::string::npos || stemLower.find("orm") != std::string::npos) {
+                return entry.path().string();
+            }
+        }
+    }
+
+    // 2. Second priority: pure roughness or metalness textures
+    for (const auto& d : searchDirs) {
+        if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
+        for (const auto& entry : std::filesystem::directory_iterator(d)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+            if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".tga" && ext != ".bmp") continue;
+
+            std::string stemLower = entry.path().stem().string();
+            std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
+
+            if (stemLower.find("rough") != std::string::npos || stemLower.find("rgh") != std::string::npos ||
+                stemLower.find("_r_1k") != std::string::npos || stemLower.find("_r_2k") != std::string::npos ||
+                stemLower.find("metal") != std::string::npos) {
+                return entry.path().string();
+            }
+        }
+    }
+    return "";
+}
+
+D3D12_GPU_DESCRIPTOR_HANDLE D3D12Device::GetOrCreateCustomTexture(const std::string& modelPath, const std::string& explicitTexPath, D3D12TextureRole role) {
+    std::string prefix = (role == D3D12TextureRole::Normal) ? "[NORM]" : ((role == D3D12TextureRole::ARM) ? "[ARM]" : "[ALB]");
+    std::string key = !explicitTexPath.empty() ? (prefix + explicitTexPath) : (!modelPath.empty() ? (prefix + modelPath) : "");
+
+    D3D12_GPU_DESCRIPTOR_HANDLE fallbackHandle = (role == D3D12TextureRole::Normal) ? m_DefaultNormalSrvGpu :
+        ((role == D3D12TextureRole::ARM) ? m_DefaultArmSrvGpu : m_DefaultWhiteSrvGpu);
+
+    if (key.empty()) return fallbackHandle;
+
+    auto it = m_CustomTextureCache.find(key);
+    if (it != m_CustomTextureCache.end()) return it->second;
+
+    std::string texPath = explicitTexPath;
+    if (texPath.empty() && !modelPath.empty()) {
+        if (role == D3D12TextureRole::Normal) {
+            texPath = FindNormalTextureForModel(modelPath);
+        } else if (role == D3D12TextureRole::ARM) {
+            texPath = FindArmTextureForModel(modelPath);
+        } else {
+            texPath = FindAlbedoTextureForModel(modelPath);
+        }
+    }
+
+    if (!texPath.empty() && std::filesystem::exists(texPath)) {
+        int tw = 0, th = 0, channels = 0;
+        stbi_set_flip_vertically_on_load(0);
+        unsigned char* pixels = stbi_load(texPath.c_str(), &tw, &th, &channels, 4);
+        if (pixels) {
+            // Only Albedo textures should be sRGB format. Normal and ARM (Roughness) maps are linear data!
+            bool sRGB = (role == D3D12TextureRole::Albedo);
+            uintptr_t handle = CreateUITexture(tw, th, pixels, sRGB);
+            stbi_image_free(pixels);
+            if (handle != 0) {
+                D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle;
+                gpuHandle.ptr = handle;
+                m_CustomTextureCache[key] = gpuHandle;
+                std::cout << "[D3D12 SUCCESS] PBR " << (role == D3D12TextureRole::Normal ? "Normal" : (role == D3D12TextureRole::ARM ? "ARM (Roughness/Metallic)" : "Albedo"))
+                          << " Texture Loaded (" << tw << "x" << th << ") for: " << key << std::endl;
+                return gpuHandle;
+            }
+        }
+    }
+
+    m_CustomTextureCache[key] = fallbackHandle;
+    return fallbackHandle;
 }
 
 D3D12MeshBuffer D3D12Device::GetOrCreateCustomMesh(const std::string& modelPath) {
     if (modelPath.empty()) return m_CubeMesh;
 
-    auto it = m_CustomMeshCache.find(modelPath);
-    if (it != m_CustomMeshCache.end()) {
-        return it->second;
+    // Promote completed background work to the render-thread cache.
+    if (m_CustomMeshLoadFuture.valid() &&
+        m_CustomMeshLoadFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        D3D12MeshBuffer loaded = m_CubeMesh;
+        try {
+            loaded = m_CustomMeshLoadFuture.get();
+        } catch (const std::exception& error) {
+            std::cerr << "[D3D12 WARNING] Background mesh load failed: " << error.what() << std::endl;
+        } catch (...) {
+            std::cerr << "[D3D12 WARNING] Background mesh load failed with an unknown error." << std::endl;
+        }
+        if (!m_CustomMeshLoadingPath.empty()) {
+            m_CustomMeshCache[m_CustomMeshLoadingPath] = std::move(loaded);
+            m_CustomMeshLoadQueued.erase(m_CustomMeshLoadingPath);
+            std::cout << "[D3D12] Mesh ready: " << m_CustomMeshLoadingPath << std::endl;
+        }
+        m_CustomMeshLoadingPath.clear();
+    }
+
+    auto cached = m_CustomMeshCache.find(modelPath);
+    if (cached != m_CustomMeshCache.end()) return cached->second;
+
+    // Large demo glTF files can contain tens of megabytes of geometry. Parse and
+    // stage only one at a time on a worker so the editor keeps pumping frames.
+    if (m_CustomMeshLoadQueued.insert(modelPath).second) {
+        m_CustomMeshLoadQueue.push_back(modelPath);
+    }
+    if (!m_CustomMeshLoadFuture.valid() && !m_CustomMeshLoadQueue.empty()) {
+        m_CustomMeshLoadingPath = std::move(m_CustomMeshLoadQueue.front());
+        m_CustomMeshLoadQueue.pop_front();
+        const std::string path = m_CustomMeshLoadingPath;
+        std::cout << "[D3D12] Loading mesh in background: " << path << std::endl;
+        try {
+            m_CustomMeshLoadFuture = std::async(std::launch::async, [this, path]() {
+                try {
+                    return LoadCustomMeshFromFile(path);
+                } catch (const std::exception& error) {
+                    std::cerr << "[D3D12 WARNING] Background mesh load failed for " << path << ": "
+                              << error.what() << std::endl;
+                    return m_CubeMesh;
+                } catch (...) {
+                    std::cerr << "[D3D12 WARNING] Background mesh load failed for " << path << std::endl;
+                    return m_CubeMesh;
+                }
+            });
+        } catch (const std::exception& error) {
+            std::cerr << "[D3D12 WARNING] Could not start mesh loader: " << error.what() << std::endl;
+            m_CustomMeshCache[path] = m_CubeMesh;
+            m_CustomMeshLoadQueued.erase(path);
+            m_CustomMeshLoadingPath.clear();
+        }
+    }
+    return m_CubeMesh;
+}
+
+D3D12MeshBuffer D3D12Device::LoadCustomMeshFromFile(const std::string& modelPath) {
+    std::string extension = std::filesystem::path(modelPath).extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+    if (extension == ".gltf" || extension == ".glb") {
+        cgltf_options options = {};
+        cgltf_data* data = nullptr;
+        cgltf_result result = cgltf_parse_file(&options, modelPath.c_str(), &data);
+        if (result != cgltf_result_success || !data) {
+            std::cerr << "[D3D12 WARNING] Failed to parse glTF mesh: " << modelPath << std::endl;
+            if (data) cgltf_free(data);
+            return m_CubeMesh;
+        }
+
+        result = cgltf_load_buffers(&options, data, modelPath.c_str());
+        if (result != cgltf_result_success) {
+            std::cerr << "[D3D12 WARNING] Failed to load glTF buffers: " << modelPath << std::endl;
+            cgltf_free(data);
+            return m_CubeMesh;
+        }
+
+        std::vector<Vertex3D> gltfVertices;
+        std::vector<uint32_t> gltfIndices;
+        for (cgltf_size meshIndex = 0; meshIndex < data->meshes_count; ++meshIndex) {
+            const cgltf_mesh& sourceMesh = data->meshes[meshIndex];
+            for (cgltf_size primitiveIndex = 0; primitiveIndex < sourceMesh.primitives_count; ++primitiveIndex) {
+                const cgltf_primitive& primitive = sourceMesh.primitives[primitiveIndex];
+                if (primitive.type != cgltf_primitive_type_triangles) continue;
+
+                const cgltf_accessor* positions = nullptr;
+                const cgltf_accessor* normals = nullptr;
+                const cgltf_accessor* texCoords = nullptr;
+                for (cgltf_size attributeIndex = 0; attributeIndex < primitive.attributes_count; ++attributeIndex) {
+                    const cgltf_attribute& attribute = primitive.attributes[attributeIndex];
+                    if (attribute.type == cgltf_attribute_type_position) positions = attribute.data;
+                    else if (attribute.type == cgltf_attribute_type_normal) normals = attribute.data;
+                    else if (attribute.type == cgltf_attribute_type_texcoord && attribute.index == 0) texCoords = attribute.data;
+                }
+                if (!positions || positions->count == 0 || positions->count > std::numeric_limits<uint32_t>::max() - gltfVertices.size()) continue;
+
+                const uint32_t vertexBase = static_cast<uint32_t>(gltfVertices.size());
+                const size_t vertexCount = static_cast<size_t>(positions->count);
+                gltfVertices.resize(gltfVertices.size() + vertexCount);
+                for (cgltf_size vertexIndex = 0; vertexIndex < positions->count; ++vertexIndex) {
+                    Vertex3D& vertex = gltfVertices[vertexBase + vertexIndex];
+                    float position[3] = { 0.0f, 0.0f, 0.0f };
+                    if (!cgltf_accessor_read_float(positions, vertexIndex, position, 3)) continue;
+                    vertex.px = position[0];
+                    vertex.py = position[1];
+                    vertex.pz = position[2];
+                    if (normals) {
+                        float normal[3] = { 0.0f, 1.0f, 0.0f };
+                        if (cgltf_accessor_read_float(normals, vertexIndex, normal, 3)) {
+                            Vec3 n(normal[0], normal[1], normal[2]);
+                            n = n.Normalized();
+                            vertex.nx = n.x; vertex.ny = n.y; vertex.nz = n.z;
+                        }
+                    } else {
+                        vertex.ny = 1.0f;
+                    }
+                    if (texCoords) {
+                        float uv[2] = { 0.0f, 0.0f };
+                        if (cgltf_accessor_read_float(texCoords, vertexIndex, uv, 2)) {
+                            vertex.u = uv[0]; vertex.v = uv[1];
+                        }
+                    } else {
+                        vertex.u = vertex.px; vertex.v = vertex.pz;
+                    }
+                }
+
+                const size_t primitiveIndexCount = primitive.indices ?
+                    static_cast<size_t>(primitive.indices->count) : vertexCount;
+                const size_t usableIndexCount = primitiveIndexCount - primitiveIndexCount % 3;
+                for (size_t index = 0; index < usableIndexCount; ++index) {
+                    const size_t localIndex = primitive.indices ?
+                        cgltf_accessor_read_index(primitive.indices, index) : index;
+                    if (localIndex < vertexCount) gltfIndices.push_back(vertexBase + static_cast<uint32_t>(localIndex));
+                }
+            }
+        }
+        cgltf_free(data);
+
+        if (gltfVertices.empty() || gltfIndices.empty()) {
+            std::cerr << "[D3D12 WARNING] glTF mesh had no triangle geometry: " << modelPath << std::endl;
+            return m_CubeMesh;
+        }
+        D3D12MeshBuffer mesh = CreateMeshBuffer(gltfVertices.data(), gltfVertices.size() * sizeof(Vertex3D),
+            sizeof(Vertex3D), gltfIndices.data(), static_cast<uint32_t>(gltfIndices.size()));
+        if (mesh.VertexCount == 0 || mesh.IndexCount == 0) return m_CubeMesh;
+        std::cout << "[D3D12] Parsed glTF mesh: " << modelPath << " (" << mesh.IndexCount / 3 << " triangles)." << std::endl;
+        return mesh;
+    }
+
+    if (extension == ".fbx") {
+        ufbx_load_opts options = {};
+        options.target_axes = ufbx_axes_right_handed_y_up;
+        options.target_unit_meters = 1.0f;
+        options.generate_missing_normals = true;
+        ufbx_error error = {};
+        ufbx_scene* scene = ufbx_load_file(modelPath.c_str(), &options, &error);
+        if (!scene) {
+            std::cerr << "[D3D12 WARNING] Failed to load FBX model: " << modelPath << " ("
+                      << error.description.data << ")." << std::endl;
+            return m_CubeMesh;
+        }
+
+        std::vector<Vertex3D> fbxVertices;
+        for (size_t meshIndex = 0; meshIndex < scene->meshes.count; ++meshIndex) {
+            ufbx_mesh* mesh = scene->meshes.data[meshIndex];
+            if (!mesh || mesh->num_triangles == 0) continue;
+            ufbx_node* meshNode = mesh->instances.count > 0 ? mesh->instances.data[0] : nullptr;
+            const bool hasSkin = mesh->skin_deformers.count > 0;
+            std::vector<uint32_t> triangleIndices(mesh->max_face_triangles * 3 + 1);
+            for (size_t faceIndex = 0; faceIndex < mesh->faces.count; ++faceIndex) {
+                const ufbx_face face = mesh->faces.data[faceIndex];
+                if (face.num_indices < 3) continue;
+                const uint32_t triangleCount = ufbx_triangulate_face(
+                    triangleIndices.data(), triangleIndices.size(), mesh, face);
+                for (uint32_t corner = 0; corner < triangleCount * 3; ++corner) {
+                    const uint32_t vertexIndex = triangleIndices[corner];
+                    Vertex3D vertex = {};
+                    ufbx_vec3 position = ufbx_get_vertex_vec3(&mesh->vertex_position, vertexIndex);
+                    if (meshNode && !hasSkin) position = ufbx_transform_position(&meshNode->geometry_to_world, position);
+                    vertex.px = static_cast<float>(position.x);
+                    vertex.py = static_cast<float>(position.y);
+                    vertex.pz = static_cast<float>(position.z);
+                    if (mesh->vertex_normal.exists) {
+                        ufbx_vec3 normal = ufbx_get_vertex_vec3(&mesh->vertex_normal, vertexIndex);
+                        if (meshNode && !hasSkin) normal = ufbx_transform_direction(&meshNode->geometry_to_world, normal);
+                        Vec3 normalized(static_cast<float>(normal.x), static_cast<float>(normal.y), static_cast<float>(normal.z));
+                        normalized = normalized.Normalized();
+                        vertex.nx = normalized.x;
+                        vertex.ny = normalized.y;
+                        vertex.nz = normalized.z;
+                    } else {
+                        vertex.ny = 1.0f;
+                    }
+                    if (mesh->vertex_uv.exists) {
+                        const ufbx_vec2 uv = ufbx_get_vertex_vec2(&mesh->vertex_uv, vertexIndex);
+                        vertex.u = static_cast<float>(uv.x);
+                        vertex.v = static_cast<float>(uv.y);
+                    } else {
+                        vertex.u = vertex.px;
+                        vertex.v = vertex.pz;
+                    }
+                    fbxVertices.push_back(vertex);
+                }
+            }
+        }
+        ufbx_free_scene(scene);
+
+        if (fbxVertices.empty()) {
+            std::cerr << "[D3D12 WARNING] FBX contained no renderable triangles: " << modelPath << std::endl;
+            return m_CubeMesh;
+        }
+        D3D12MeshBuffer mesh = CreateMeshBuffer(
+            fbxVertices.data(), fbxVertices.size() * sizeof(Vertex3D), sizeof(Vertex3D));
+        std::cout << "[D3D12 SUCCESS] Cached FBX model: " << modelPath << " ("
+                  << fbxVertices.size() / 3 << " triangles)." << std::endl;
+        return mesh;
     }
 
     std::ifstream file(modelPath);
@@ -1662,15 +2606,242 @@ D3D12MeshBuffer D3D12Device::GetOrCreateCustomMesh(const std::string& modelPath)
     }
 
     D3D12MeshBuffer mesh = CreateMeshBuffer(vertices.data(), vertices.size() * sizeof(Vertex3D), sizeof(Vertex3D));
-    m_CustomMeshCache[modelPath] = mesh;
-
     std::cout << "[D3D12 SUCCESS] Cached Custom 3D Model: " << modelPath << " (" << vertices.size() / 3 << " Tris, "
               << vertices.size() << " Vertices) in GPU Memory." << std::endl;
     return mesh;
 }
 
+uintptr_t D3D12Device::CreateUITexture(int width, int height, const uint8_t* rgbaPixels, bool sRGB) {
+    if (!m_Initialized || !m_Device || !m_CommandQueue || !m_SrvHeap || !rgbaPixels || width <= 0 || height <= 0 ||
+        m_NextUITextureDescriptor >= MAX_UI_TEXTURES) {
+        return 0;
+    }
+
+    // Determine mip levels: generate full mip chain for textures larger than 4x4
+    UINT mipLevels = 1;
+    if (width > 4 && height > 4) {
+        UINT maxDim = static_cast<UINT>(std::max(width, height));
+        mipLevels = 1 + static_cast<UINT>(std::floor(std::log2(static_cast<double>(maxDim))));
+    }
+
+    D3D12_RESOURCE_DESC textureDesc = {};
+    textureDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    textureDesc.Width = static_cast<UINT64>(width);
+    textureDesc.Height = static_cast<UINT>(height);
+    textureDesc.DepthOrArraySize = 1;
+    textureDesc.MipLevels = static_cast<UINT16>(mipLevels);
+    textureDesc.Format = sRGB ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+    textureDesc.SampleDesc.Count = 1;
+    textureDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+    D3D12_HEAP_PROPERTIES defaultHeap = {};
+    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+    HRESULT hr = m_Device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
+        D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture));
+    if (FAILED(hr)) return 0;
+
+    std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts(mipLevels);
+    std::vector<UINT> numRows(mipLevels);
+    std::vector<UINT64> rowSizesInBytes(mipLevels);
+    UINT64 uploadBytes = 0;
+    m_Device->GetCopyableFootprints(&textureDesc, 0, mipLevels, 0, layouts.data(), numRows.data(), rowSizesInBytes.data(), &uploadBytes);
+    if (uploadBytes == 0) return 0;
+
+    D3D12_HEAP_PROPERTIES uploadHeap = {};
+    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    D3D12_RESOURCE_DESC uploadDesc = {};
+    uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    uploadDesc.Alignment = 0;
+    uploadDesc.Width = uploadBytes;
+    uploadDesc.Height = 1;
+    uploadDesc.DepthOrArraySize = 1;
+    uploadDesc.MipLevels = 1;
+    uploadDesc.Format = DXGI_FORMAT_UNKNOWN;
+    uploadDesc.SampleDesc.Count = 1;
+    uploadDesc.SampleDesc.Quality = 0;
+    uploadDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    uploadDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
+    Microsoft::WRL::ComPtr<ID3D12Resource> uploadBuffer;
+    hr = m_Device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
+        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&uploadBuffer));
+    if (FAILED(hr)) return 0;
+
+    uint8_t* mapped = nullptr;
+    D3D12_RANGE noRead = { 0, 0 };
+    hr = uploadBuffer->Map(0, &noRead, reinterpret_cast<void**>(&mapped));
+    if (FAILED(hr) || !mapped) return 0;
+
+    std::vector<uint8_t> prevMipPixels;
+    UINT curW = static_cast<UINT>(width);
+    UINT curH = static_cast<UINT>(height);
+
+    for (UINT m = 0; m < mipLevels; ++m) {
+        const uint8_t* srcPixels = nullptr;
+        std::vector<uint8_t> currentMipPixels;
+
+        if (m == 0) {
+            srcPixels = rgbaPixels;
+            if (mipLevels > 1) {
+                prevMipPixels.assign(rgbaPixels, rgbaPixels + (static_cast<size_t>(width) * height * 4));
+            }
+        } else {
+            UINT nextW = std::max(1u, curW / 2);
+            UINT nextH = std::max(1u, curH / 2);
+            currentMipPixels.resize(static_cast<size_t>(nextW) * nextH * 4);
+
+            for (UINT y = 0; y < nextH; ++y) {
+                for (UINT x = 0; x < nextW; ++x) {
+                    UINT srcX0 = x * 2;
+                    UINT srcY0 = y * 2;
+                    UINT srcX1 = std::min(srcX0 + 1, curW - 1);
+                    UINT srcY1 = std::min(srcY0 + 1, curH - 1);
+
+                    const uint8_t* p00 = &prevMipPixels[(srcY0 * curW + srcX0) * 4];
+                    const uint8_t* p10 = &prevMipPixels[(srcY0 * curW + srcX1) * 4];
+                    const uint8_t* p01 = &prevMipPixels[(srcY1 * curW + srcX0) * 4];
+                    const uint8_t* p11 = &prevMipPixels[(srcY1 * curW + srcX1) * 4];
+
+                    uint8_t* dst = &currentMipPixels[(y * nextW + x) * 4];
+                    for (int c = 0; c < 4; ++c) {
+                        uint32_t sum = static_cast<uint32_t>(p00[c]) + static_cast<uint32_t>(p10[c]) +
+                                       static_cast<uint32_t>(p01[c]) + static_cast<uint32_t>(p11[c]);
+                        dst[c] = static_cast<uint8_t>((sum + 2) / 4);
+                    }
+                }
+            }
+
+            curW = nextW;
+            curH = nextH;
+            srcPixels = currentMipPixels.data();
+            prevMipPixels = std::move(currentMipPixels);
+        }
+
+        for (UINT row = 0; row < numRows[m]; ++row) {
+            std::memcpy(mapped + layouts[m].Offset + static_cast<size_t>(row) * layouts[m].Footprint.RowPitch,
+                        srcPixels + static_cast<size_t>(row) * curW * 4,
+                        static_cast<size_t>(rowSizesInBytes[m]));
+        }
+    }
+    uploadBuffer->Unmap(0, nullptr);
+
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
+    hr = m_Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator));
+    if (FAILED(hr)) return 0;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList;
+    hr = m_Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
+                                    IID_PPV_ARGS(&commandList));
+    if (FAILED(hr)) return 0;
+
+    for (UINT m = 0; m < mipLevels; ++m) {
+        D3D12_TEXTURE_COPY_LOCATION dst = {};
+        dst.pResource = texture.Get();
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.SubresourceIndex = m;
+        D3D12_TEXTURE_COPY_LOCATION src = {};
+        src.pResource = uploadBuffer.Get();
+        src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.PlacedFootprint = layouts[m];
+        commandList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    }
+
+    D3D12_RESOURCE_BARRIER barrier = {};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = texture.Get();
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    commandList->ResourceBarrier(1, &barrier);
+    if (FAILED(commandList->Close())) return 0;
+
+    Microsoft::WRL::ComPtr<ID3D12Fence> uploadFence;
+    hr = m_Device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&uploadFence));
+    if (FAILED(hr)) return 0;
+    HANDLE completionEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    if (!completionEvent) return 0;
+    ID3D12CommandList* lists[] = { commandList.Get() };
+    m_CommandQueue->ExecuteCommandLists(1, lists);
+    hr = m_CommandQueue->Signal(uploadFence.Get(), 1);
+    if (SUCCEEDED(hr) && uploadFence->GetCompletedValue() < 1) {
+        hr = uploadFence->SetEventOnCompletion(1, completionEvent);
+        if (SUCCEEDED(hr)) WaitForSingleObject(completionEvent, INFINITE);
+    }
+    CloseHandle(completionEvent);
+    if (FAILED(hr)) return 0;
+
+    const uint32_t descriptorIndex = m_NextUITextureDescriptor++;
+    D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
+    srv.Format = textureDesc.Format;
+    srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    srv.Texture2D.MipLevels = mipLevels;
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
+    cpu.ptr += static_cast<SIZE_T>(descriptorIndex) * m_SrvDescriptorSize;
+    m_Device->CreateShaderResourceView(texture.Get(), &srv, cpu);
+
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
+    gpu.ptr += static_cast<UINT64>(descriptorIndex) * m_SrvDescriptorSize;
+    m_UITextures.push_back(std::move(texture));
+    return static_cast<uintptr_t>(gpu.ptr);
+}
+
+void D3D12Device::SetTerrain(::Hela::Terrain* terrain) noexcept {
+    if (m_Terrain == terrain) return;
+    m_Terrain = terrain;
+    m_TerrainMeshRevision = std::numeric_limits<uint64_t>::max();
+}
+
 void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float deltaTime) {
     if (!m_Initialized || !m_CommandList) return;
+
+    const uint64_t completedFence = m_Fence ? m_Fence->GetCompletedValue() : 0;
+    std::erase_if(m_RetiredTerrainMeshes, [completedFence](const RetiredTerrainMesh& retired) {
+        return retired.FenceValue == 0 || completedFence >= retired.FenceValue;
+    });
+    auto retireCurrentTerrainMesh = [&]() {
+        if (!m_TerrainMesh.VertexBuffer && !m_TerrainMesh.IndexBuffer) return;
+        const uint64_t fence = m_LastSubmittedFenceValue;
+        if (fence != 0 && completedFence < fence) {
+            m_RetiredTerrainMeshes.push_back({ std::move(m_TerrainMesh), fence });
+        } else {
+            m_TerrainMesh = {};
+        }
+    };
+
+    if (!m_Terrain) {
+        retireCurrentTerrainMesh();
+        m_TerrainMeshRevision = 0;
+    } else if (m_Terrain->IsInitialized() && m_TerrainMeshRevision != m_Terrain->GetMeshRevision()) {
+        const auto& sourceVertices = m_Terrain->GetMeshVertices();
+        const auto& indices = m_Terrain->GetMeshIndices();
+        if (!sourceVertices.empty() && !indices.empty() && indices.size() <= std::numeric_limits<uint32_t>::max()) {
+            retireCurrentTerrainMesh();
+            std::vector<Vertex3D> vertices;
+            vertices.reserve(sourceVertices.size());
+            for (const auto& source : sourceVertices) {
+                Vertex3D vertex = {};
+                vertex.px = source.Position.x;
+                vertex.py = source.Position.y;
+                vertex.pz = source.Position.z;
+                vertex.nx = source.Normal.x;
+                vertex.ny = source.Normal.y;
+                vertex.nz = source.Normal.z;
+                vertex.u = source.TexCoord.x;
+                vertex.v = source.TexCoord.y;
+                vertex.splatGrass = source.SplatWeights.x;
+                vertex.splatDirt = source.SplatWeights.y;
+                vertex.splatRock = source.SplatWeights.z;
+                vertex.splatSnow = source.SplatWeights.w;
+                vertices.push_back(vertex);
+            }
+            m_TerrainMesh = CreateMeshBuffer(vertices.data(), vertices.size() * sizeof(Vertex3D), sizeof(Vertex3D),
+                indices.data(), static_cast<uint32_t>(indices.size()));
+        } else {
+            retireCurrentTerrainMesh();
+            m_TerrainMesh = {};
+        }
+        m_TerrainMeshRevision = m_Terrain->GetMeshRevision();
+    }
 
     static float s_TimeAccumulator = 0.0f;
     s_TimeAccumulator += deltaTime;
@@ -1685,8 +2856,13 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
         camPos = camera->GetPosition();
     }
 
-    float fov = ToRadians(65.0f);
-    float aspect = (m_Height > 0) ? (static_cast<float>(m_Width) / static_cast<float>(m_Height)) : (16.0f / 9.0f);
+    float vpX = (m_ViewportWidth > 0.0f) ? m_ViewportX : 0.0f;
+    float vpY = (m_ViewportHeight > 0.0f) ? m_ViewportY : 0.0f;
+    float vpW = (m_ViewportWidth > 0.0f) ? m_ViewportWidth : static_cast<float>(m_Width);
+    float vpH = (m_ViewportHeight > 0.0f) ? m_ViewportHeight : static_cast<float>(m_Height);
+
+    float fov = ToRadians(55.0f);
+    float aspect = (vpH > 0.0f) ? (vpW / vpH) : (16.0f / 9.0f);
 
     Mat4 proj;
     float tanHalfFov = std::tan(fov / 2.0f);
@@ -1700,6 +2876,35 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     proj.m[15] = 0.0f;
 
     Mat4 viewProj = proj * view;
+
+    // Fast Frustum Culler for Zero-Overhead Entity Visibility Pruning
+    struct FrustumCuller {
+        Vec4 planes[6];
+
+        void Extract(const Mat4& m) {
+            planes[0] = Vec4(m.m[3] + m.m[0], m.m[7] + m.m[4], m.m[11] + m.m[8], m.m[15] + m.m[12]);
+            planes[1] = Vec4(m.m[3] - m.m[0], m.m[7] - m.m[4], m.m[11] - m.m[8], m.m[15] - m.m[12]);
+            planes[2] = Vec4(m.m[3] + m.m[1], m.m[7] + m.m[5], m.m[11] + m.m[9], m.m[15] + m.m[13]);
+            planes[3] = Vec4(m.m[3] - m.m[1], m.m[7] - m.m[5], m.m[11] - m.m[9], m.m[15] - m.m[13]);
+            planes[4] = Vec4(m.m[2], m.m[6], m.m[10], m.m[14]);
+            planes[5] = Vec4(m.m[3] - m.m[2], m.m[7] - m.m[6], m.m[11] - m.m[10], m.m[15] - m.m[14]);
+
+            for (int i = 0; i < 6; ++i) {
+                float len = std::sqrt(planes[i].x * planes[i].x + planes[i].y * planes[i].y + planes[i].z * planes[i].z);
+                if (len > 1e-6f) planes[i] = planes[i] / len;
+            }
+        }
+
+        bool IsSphereVisible(const Vec3& center, float radius) const {
+            for (int i = 0; i < 6; ++i) {
+                float dist = planes[i].x * center.x + planes[i].y * center.y + planes[i].z * center.z + planes[i].w;
+                if (dist < -radius) return false;
+            }
+            return true;
+        }
+    };
+    FrustumCuller cameraFrustum;
+    cameraFrustum.Extract(viewProj);
 
     // 2. Compute Directional Sun & Atmosphere from Real-Time TimeOfDay
     float sunAngle = ((m_TimeOfDay - 6.0f) / 24.0f) * 2.0f * PI;
@@ -1768,6 +2973,41 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     sceneConsts.FogColor = fogColor;
     sceneConsts.TimeOfDay = m_TimeOfDay;
 
+    // Collect up to 8 Point Lights from active Scene entities
+    int lightCount = 0;
+    if (scenePtr) {
+        const auto* scene = static_cast<const Scene*>(scenePtr);
+        struct CandidateLight {
+            D3D12PointLight Light;
+            float DistSq = 0.0f;
+        };
+        std::vector<CandidateLight> candidates;
+        candidates.reserve(scene->GetEntities().size());
+        for (const auto& ent : scene->GetEntities()) {
+            if (!ent.Tag.Active || !ent.HasPointLight || ent.PointLight.Intensity <= 0.0f) continue;
+            float flicker = ent.PointLight.Flickers ?
+                (std::sin(s_TimeAccumulator * (ent.PointLight.FlickerSpeed * 0.25f)) * 0.15f + 1.0f) : 1.0f;
+            Vec3 worldPos = scene->GetWorldPosition(ent.ID);
+            float distSq = (worldPos - camPos).LengthSquared();
+            candidates.push_back({ { worldPos, ent.PointLight.Intensity * flicker, ent.PointLight.Color, ent.PointLight.Radius }, distSq });
+        }
+        std::sort(candidates.begin(), candidates.end(), [](const CandidateLight& a, const CandidateLight& b) {
+            return a.DistSq < b.DistSq;
+        });
+        for (size_t i = 0; i < candidates.size() && lightCount < 8; ++i) {
+            sceneConsts.Lights[lightCount++] = candidates[i].Light;
+        }
+    }
+    // Atmospheric fallback lights if scene has no active point lights
+    if (lightCount == 0) {
+        float flameFlicker = std::sin(s_TimeAccumulator * 8.0f) * 0.15f + std::cos(s_TimeAccumulator * 18.4f) * 0.1f + 1.4f;
+        sceneConsts.Lights[0] = { {0.0f, 1.8f, 0.0f}, 2.5f, {0.1f, 0.85f, 1.0f}, 12.0f }; // Central Cyber Relic
+        sceneConsts.Lights[1] = { {-3.6f, 1.2f, -3.6f}, flameFlicker * 1.8f, {1.0f, 0.55f, 0.15f}, 9.0f };
+        sceneConsts.Lights[2] = { { 3.6f, 1.2f, -3.6f}, flameFlicker * 1.7f, {1.0f, 0.55f, 0.15f}, 9.0f };
+        sceneConsts.Lights[3] = { {-3.6f, 1.2f,  3.6f}, flameFlicker * 1.9f, {1.0f, 0.55f, 0.15f}, 9.0f };
+        sceneConsts.Lights[4] = { { 3.6f, 1.2f,  3.6f}, flameFlicker * 1.8f, {1.0f, 0.55f, 0.15f}, 9.0f };
+    }
+
     if (m_SceneConstantBufferMapped[m_FrameIndex]) {
         memcpy(m_SceneConstantBufferMapped[m_FrameIndex], &sceneConsts, sizeof(D3D12SceneConstants));
     }
@@ -1783,17 +3023,49 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     floorObj.Metallic = 0.05f;
     floorObj.Roughness = 0.85f;
     floorObj.Emissive = 0.0f;
+    floorObj.Pad0 = 0.0f; // Material: Cobblestone
     memcpy(objMappedBase + (floorObjIdx * sizeof(D3D12ObjectConstants)), &floorObj, sizeof(D3D12ObjectConstants));
 
-    // 5. Setup Scene Entities Object Constants (Slots 1..N)
-    std::vector<std::pair<uint32_t, const EntityRecord*>> entitiesToRender;
+    // 5. Setup terrain then scene object constants.
+    struct EntityRenderItem {
+        uint32_t ObjIndex = 0;
+        const EntityRecord* Entity = nullptr;
+        D3D12_GPU_DESCRIPTOR_HANDLE AlbedoHandle = {};
+        D3D12_GPU_DESCRIPTOR_HANDLE NormalHandle = {};
+        D3D12_GPU_DESCRIPTOR_HANDLE ArmHandle = {};
+    };
+    std::vector<EntityRenderItem> entitiesToRender;
     uint32_t nextObjIdx = 1;
+    uint32_t terrainObjIdx = 0xFFFFFFFF;
+    if (m_TerrainMesh.IndexCount > 0 && nextObjIdx < MAX_D3D12_OBJECTS) {
+        D3D12ObjectConstants terrainObj = {};
+        terrainObj.World = Mat4::Identity();
+        terrainObj.Albedo = Vec4(1.0f, 1.0f, 1.0f, 1.0f);
+        terrainObj.Metallic = 0.0f;
+        terrainObj.Roughness = 0.88f;
+        terrainObj.Emissive = 0.0f;
+        terrainObj.Pad0 = 100.0f; // Material: Procedural Terrain Splatting
+        terrainObjIdx = nextObjIdx++;
+        memcpy(objMappedBase + (terrainObjIdx * sizeof(D3D12ObjectConstants)), &terrainObj, sizeof(D3D12ObjectConstants));
+    }
 
     if (scenePtr) {
         const auto* scene = static_cast<const Scene*>(scenePtr);
         for (const auto& entity : scene->GetEntities()) {
-            if (!entity.Tag.Active || !entity.HasMesh) continue;
+            if (!entity.Tag.Active || !entity.HasMesh || entity.Mesh.Shape == MeshShape::None) continue;
+            // The player character is rendered by the dedicated CharacterModel (OpenGL skinned path).
+            // Skip it here so the D3D12 ECS pass never overlays a static cube/unskinned mesh on top.
+            if (IsPlayerEntity(entity)) continue;
             if (nextObjIdx >= MAX_D3D12_OBJECTS) break;
+
+            // Frustum Culling Optimization: Skip off-screen entities
+            Vec3 pos = entity.Transform.Position;
+            Vec3 scale = entity.Transform.Scale;
+            float maxDim = std::max({ std::abs(scale.x), std::abs(scale.y), std::abs(scale.z) });
+            float boundRadius = maxDim * 2.2f + 0.8f;
+            if (!cameraFrustum.IsSphereVisible(pos, boundRadius)) {
+                continue; // Offscreen entity culled!
+            }
 
             D3D12ObjectConstants obj = {};
             obj.World = entity.Transform.GetTransform();
@@ -1801,314 +3073,101 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
             obj.Roughness = entity.Mesh.Roughness;
             obj.Emissive = entity.Mesh.Emissive;
 
-            switch (entity.Mesh.MaterialType) {
-                case PBRMaterialType::FloorCobblestone:
-                    obj.Albedo = Vec4(0.38f, 0.34f, 0.29f, 1.0f);
-                    if (obj.Roughness == 0.5f) obj.Roughness = 0.85f;
-                    obj.Metallic = 0.04f;
-                    break;
-                case PBRMaterialType::RelicCyberGold:
-                    obj.Albedo = Vec4(1.0f, 0.84f, 0.32f, 1.0f);
-                    obj.Metallic = 0.92f;
-                    obj.Roughness = 0.20f;
-                    obj.Emissive = 0.55f;
-                    break;
-                case PBRMaterialType::PillarMarble:
-                    obj.Albedo = Vec4(0.50f, 0.44f, 0.36f, 1.0f);
-                    if (obj.Roughness == 0.5f) obj.Roughness = 0.72f;
-                    obj.Metallic = 0.02f;
-                    break;
-                case PBRMaterialType::TeakWood:
-                    obj.Albedo = Vec4(0.48f, 0.30f, 0.18f, 1.0f);
-                    if (obj.Roughness == 0.5f) obj.Roughness = 0.65f;
-                    obj.Metallic = 0.0f;
-                    break;
-                default:
-                    obj.Albedo = Vec4(0.72f, 0.74f, 0.78f, 1.0f);
-                    if (obj.Roughness == 0.5f) obj.Roughness = 0.45f;
-                    obj.Metallic = 0.1f;
-                    break;
+            D3D12_GPU_DESCRIPTOR_HANDLE albHandle = m_DefaultWhiteSrvGpu;
+            D3D12_GPU_DESCRIPTOR_HANDLE normHandle = m_DefaultNormalSrvGpu;
+            D3D12_GPU_DESCRIPTOR_HANDLE armHandle = m_DefaultArmSrvGpu;
+
+            if (entity.Mesh.Shape == MeshShape::CustomModel && !entity.Mesh.ModelPath.empty()) {
+                albHandle = GetOrCreateCustomTexture(entity.Mesh.ModelPath, entity.Mesh.AlbedoTexturePath, D3D12TextureRole::Albedo);
+                normHandle = GetOrCreateCustomTexture(entity.Mesh.ModelPath, entity.Mesh.NormalTexturePath, D3D12TextureRole::Normal);
+                armHandle = GetOrCreateCustomTexture(entity.Mesh.ModelPath, entity.Mesh.RoughnessTexturePath, D3D12TextureRole::ARM);
+
+                if (albHandle.ptr != m_DefaultWhiteSrvGpu.ptr && albHandle.ptr != 0) {
+                    obj.HasAlbedoTex = 1.0f;
+                    obj.Albedo = Vec4(1.0f, 1.0f, 1.0f, 1.0f);
+                    obj.Pad0 = 4.0f;
+                }
+                if (normHandle.ptr != m_DefaultNormalSrvGpu.ptr && normHandle.ptr != 0) {
+                    obj.HasNormalTex = 1.0f;
+                }
+                if (armHandle.ptr != m_DefaultArmSrvGpu.ptr && armHandle.ptr != 0) {
+                    obj.HasArmTex = 1.0f;
+                }
+            } else {
+                if (!entity.Mesh.AlbedoTexturePath.empty()) {
+                    albHandle = GetOrCreateCustomTexture("", entity.Mesh.AlbedoTexturePath, D3D12TextureRole::Albedo);
+                    if (albHandle.ptr != m_DefaultWhiteSrvGpu.ptr && albHandle.ptr != 0) {
+                        obj.HasAlbedoTex = 1.0f;
+                        obj.Albedo = Vec4(1.0f, 1.0f, 1.0f, 1.0f);
+                        obj.Pad0 = 4.0f;
+                    }
+                }
+                if (!entity.Mesh.NormalTexturePath.empty()) {
+                    normHandle = GetOrCreateCustomTexture("", entity.Mesh.NormalTexturePath, D3D12TextureRole::Normal);
+                    if (normHandle.ptr != m_DefaultNormalSrvGpu.ptr && normHandle.ptr != 0) {
+                        obj.HasNormalTex = 1.0f;
+                    }
+                }
+                if (!entity.Mesh.RoughnessTexturePath.empty()) {
+                    armHandle = GetOrCreateCustomTexture("", entity.Mesh.RoughnessTexturePath, D3D12TextureRole::ARM);
+                    if (armHandle.ptr != m_DefaultArmSrvGpu.ptr && armHandle.ptr != 0) {
+                        obj.HasArmTex = 1.0f;
+                    }
+                }
             }
 
-            // Custom Crystalline glow for crystal obelisks
-            if (entity.Mesh.ModelPath.find("crystal") != std::string::npos) {
-                obj.Albedo = Vec4(0.25f, 0.80f, 1.0f, 1.0f);
-                obj.Emissive = 1.25f + 0.35f * std::sin(s_TimeAccumulator * 2.5f);
-                obj.Roughness = 0.12f;
-                obj.Metallic = 0.08f;
+            if (obj.HasAlbedoTex < 0.5f) {
+                switch (entity.Mesh.MaterialType) {
+                    case PBRMaterialType::FloorCobblestone:
+                        obj.Albedo = Vec4(0.38f, 0.34f, 0.29f, 1.0f);
+                        if (obj.Roughness == 0.5f) obj.Roughness = 0.85f;
+                        obj.Metallic = 0.04f;
+                        obj.Pad0 = 0.0f;
+                        break;
+                    case PBRMaterialType::RelicCyberGold:
+                        obj.Albedo = Vec4(1.0f, 0.84f, 0.32f, 1.0f);
+                        obj.Metallic = 0.92f;
+                        obj.Roughness = 0.20f;
+                        obj.Emissive = 0.55f;
+                        obj.Pad0 = 1.0f;
+                        break;
+                    case PBRMaterialType::PillarMarble:
+                        obj.Albedo = Vec4(0.50f, 0.44f, 0.36f, 1.0f);
+                        if (obj.Roughness == 0.5f) obj.Roughness = 0.72f;
+                        obj.Metallic = 0.02f;
+                        obj.Pad0 = 2.0f;
+                        break;
+                    case PBRMaterialType::TeakWood:
+                        obj.Albedo = Vec4(0.48f, 0.30f, 0.18f, 1.0f);
+                        if (obj.Roughness == 0.5f) obj.Roughness = 0.65f;
+                        obj.Metallic = 0.0f;
+                        obj.Pad0 = 3.0f;
+                        break;
+                    default:
+                        obj.Albedo = Vec4(0.72f, 0.74f, 0.78f, 1.0f);
+                        if (obj.Roughness == 0.5f) obj.Roughness = 0.45f;
+                        obj.Metallic = 0.1f;
+                        obj.Pad0 = 4.0f;
+                        break;
+                }
+
+                // Custom Crystalline glow for crystal obelisks
+                if (entity.Mesh.ModelPath.find("crystal") != std::string::npos) {
+                    obj.Albedo = Vec4(0.25f, 0.80f, 1.0f, 1.0f);
+                    obj.Emissive = 1.25f + 0.35f * std::sin(s_TimeAccumulator * 2.5f);
+                    obj.Roughness = 0.12f;
+                    obj.Metallic = 0.08f;
+                }
             }
 
             memcpy(objMappedBase + (nextObjIdx * sizeof(D3D12ObjectConstants)), &obj, sizeof(D3D12ObjectConstants));
-            entitiesToRender.emplace_back(nextObjIdx, &entity);
+            entitiesToRender.push_back({ nextObjIdx, &entity, albHandle, normHandle, armHandle });
             nextObjIdx++;
         }
     }
 
-    // =========================================================================
-    // HERO CHARACTER & ARCANE GREATSWORD (3rd-Person Dynamic Locomotion & Combat)
-    // =========================================================================
-    uint32_t heroObjIdx = 0xFFFFFFFF;
-    uint32_t swordObjIdx = 0xFFFFFFFF;
-
-    if (camera && camera->IsThirdPerson() && !camera->IsFlyMode()) {
-        Vec3 playerPos = camera->GetPlayerPosition();
-        Vec3 playerFront = camera->GetFront();
-        Vec3 flatFront = Vec3(playerFront.x, 0.0f, playerFront.z).Normalized();
-        if (flatFront.Length() < 0.001f) flatFront = Vec3(0.0f, 0.0f, -1.0f);
-        Vec3 flatRight = Vec3::Cross(flatFront, Vec3(0.0f, 1.0f, 0.0f)).Normalized();
-
-        float lookYawDeg = std::atan2(-flatFront.x, -flatFront.z) * (180.0f / 3.14159265f);
-
-        // Update Hero Animation Timers
-        if (m_HeroAttackTimer > 0.0f) {
-            m_HeroAttackTimer = std::max(0.0f, m_HeroAttackTimer - deltaTime);
-        }
-        if (m_ComboResetTimer > 0.0f) {
-            m_ComboResetTimer = std::max(0.0f, m_ComboResetTimer - deltaTime);
-            if (m_ComboResetTimer <= 0.0f && m_HeroAttackTimer <= 0.0f) {
-                m_HeroComboStep = 0;
-            }
-        }
-
-        bool isMoving = camera->IsMoving();
-        bool isSprinting = camera->IsSprinting();
-        if (isMoving) {
-            m_HeroStrideTimer += deltaTime * (isSprinting ? 13.5f : 8.5f);
-        } else {
-            m_HeroStrideTimer = 0.0f;
-        }
-
-        // --- 1. Hero Mannequin Body Matrix ---
-        float bobY = 0.0f;
-        float pitchLean = 0.0f;
-        float bodyTwistYaw = 0.0f;
-
-        if (m_HeroAttackTimer > 0.0f) {
-            float attackProgress = 1.0f - (m_HeroAttackTimer / m_HeroAttackDuration);
-            if (m_HeroComboStep == 1) {
-                bodyTwistYaw = -25.0f + 50.0f * attackProgress;
-                pitchLean = 6.0f;
-            } else if (m_HeroComboStep == 2) {
-                bodyTwistYaw = 25.0f - 50.0f * attackProgress;
-                pitchLean = 6.0f;
-            } else {
-                bodyTwistYaw = 0.0f;
-                pitchLean = 18.0f * std::sin(attackProgress * 3.14159f);
-                bobY = 0.15f * std::sin(attackProgress * 3.14159f);
-            }
-        } else if (isMoving) {
-            bobY = std::abs(std::sin(m_HeroStrideTimer)) * (isSprinting ? 0.055f : 0.030f);
-            pitchLean = isSprinting ? 12.0f : 5.0f;
-        } else {
-            bobY = std::sin(s_TimeAccumulator * 2.2f) * 0.015f;
-        }
-
-        Vec3 heroPos = playerPos + Vec3(0.0f, bobY, 0.0f);
-        TransformComponent heroTransform(heroPos, Vec3(pitchLean, lookYawDeg + bodyTwistYaw, 0.0f), Vec3(1.0f, 1.0f, 1.0f));
-
-        D3D12ObjectConstants heroObj;
-        heroObj.World = heroTransform.GetTransform();
-        heroObj.Albedo = Vec4(0.34f, 0.47f, 0.55f, 1.0f);
-        heroObj.Roughness = 0.58f;
-        heroObj.Metallic = 0.38f;
-        heroObj.Emissive = (m_HeroAttackTimer > 0.0f) ? 0.45f : 0.015f;
-
-        heroObjIdx = nextObjIdx++;
-        memcpy(objMappedBase + (heroObjIdx * sizeof(D3D12ObjectConstants)), &heroObj, sizeof(D3D12ObjectConstants));
-
-        // --- 2. Arcane Greatsword Matrix ---
-        Vec3 swordPos;
-        float swordYaw = 0.0f;
-        float swordPitch = 0.0f;
-        float swordRoll = 0.0f;
-        Vec3 swordScale = {0.85f, 0.85f, 0.85f};
-        float swordEmissive = 1.5f;
-
-        if (m_HeroAttackTimer > 0.0f) {
-            float t = 1.0f - (m_HeroAttackTimer / m_HeroAttackDuration);
-            swordEmissive = 3.6f;
-
-            if (m_HeroComboStep == 1) {
-                // Combo 1: Wide Right-to-Left Horizontal Cleave
-                float swingAngle = 65.0f - 130.0f * t;
-                swordPos = heroPos + flatFront * (0.85f + 0.3f * std::sin(t * 3.14159f)) +
-                           flatRight * (std::cos((swingAngle + 90.0f) * 0.01745f) * 0.9f) +
-                           Vec3(0.0f, 0.95f, 0.0f);
-                swordYaw = lookYawDeg + swingAngle;
-                swordPitch = -15.0f;
-                swordRoll = 85.0f;
-            } else if (m_HeroComboStep == 2) {
-                // Combo 2: Left-to-Right Rising Diagonal Slash
-                float swingAngle = -70.0f + 140.0f * t;
-                swordPos = heroPos + flatFront * (0.80f + 0.25f * std::sin(t * 3.14159f)) +
-                           flatRight * (std::cos((swingAngle + 90.0f) * 0.01745f) * 0.85f) +
-                           Vec3(0.0f, 0.65f + 0.85f * t, 0.0f);
-                swordYaw = lookYawDeg + swingAngle;
-                swordPitch = 35.0f;
-                swordRoll = -45.0f;
-            } else {
-                // Combo 3: 2-Handed Jumping Overhead Heavy Cleave
-                float chopProgress = std::sin(t * 1.57079f);
-                swordPos = heroPos + flatFront * (0.65f + 0.55f * t) +
-                           Vec3(0.0f, 1.85f - 1.25f * chopProgress, 0.0f);
-                swordYaw = lookYawDeg;
-                swordPitch = 75.0f - 110.0f * chopProgress;
-                swordRoll = 0.0f;
-                swordScale = {1.05f, 1.05f, 1.05f};
-                swordEmissive = 4.8f;
-            }
-        } else {
-            // Holstered on the Hero's Back
-            Vec3 backOffset = flatRight * 0.22f - flatFront * 0.16f + Vec3(0.0f, 1.20f + bobY, 0.0f);
-            swordPos = playerPos + backOffset;
-            swordYaw = lookYawDeg + 25.0f;
-            swordPitch = -38.0f;
-            swordRoll = 15.0f;
-            swordEmissive = 1.2f + 0.35f * std::sin(s_TimeAccumulator * 3.0f);
-        }
-
-        TransformComponent swordTransform(swordPos, Vec3(swordPitch, swordYaw, swordRoll), swordScale);
-        D3D12ObjectConstants swordObj;
-        swordObj.World = swordTransform.GetTransform();
-        swordObj.Albedo = Vec4(0.92f, 0.95f, 1.0f, 1.0f);
-        swordObj.Roughness = 0.12f;
-        swordObj.Metallic = 0.95f;
-        swordObj.Emissive = swordEmissive;
-        swordObj.Albedo = Vec4(0.92f, 0.95f, 1.0f, 1.0f);
-        swordObj.Roughness = 0.12f;
-        swordObj.Metallic = 0.95f;
-        swordObj.Emissive = swordEmissive;
-
-        swordObjIdx = nextObjIdx++;
-        memcpy(objMappedBase + (swordObjIdx * sizeof(D3D12ObjectConstants)), &swordObj, sizeof(D3D12ObjectConstants));
-    }
-
     // -------------------------------------------------------------------------
-    // 5. Weapon Slash Ribbon Trail Dynamic Geometry (DirectX 12)
-    // -------------------------------------------------------------------------
-    for (auto it = m_RibbonTrail.begin(); it != m_RibbonTrail.end(); ) {
-        it->Alpha -= deltaTime * 4.2f;
-        if (it->Alpha <= 0.0f) {
-            it = m_RibbonTrail.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    if (m_HeroAttackTimer > 0.0f && camera) {
-        Vec3 playerBase = camera->GetPlayerPosition();
-        Vec3 heroPos = playerBase + Vec3(0.0f, -0.05f, 0.0f);
-        Vec3 camFront = camera->GetFront();
-        Vec3 flatFront = Vec3(camFront.x, 0.0f, camFront.z).Normalized();
-        if (flatFront.Length() < 0.001f) flatFront = Vec3(0.0f, 0.0f, -1.0f);
-        Vec3 flatRight = Vec3::Cross(flatFront, Vec3(0.0f, 1.0f, 0.0f)).Normalized();
-        float lookYawDeg = ToDegrees(std::atan2(flatFront.x, flatFront.z));
-
-        float t = 1.0f - (m_HeroAttackTimer / m_HeroAttackDuration);
-        Vec3 curSwordPos = heroPos;
-        float curSwordYaw = lookYawDeg;
-        float curSwordPitch = 0.0f;
-
-        if (m_HeroComboStep == 1) {
-            float swingAngle = 65.0f - 130.0f * t;
-            curSwordPos = heroPos + flatFront * (0.85f + 0.3f * std::sin(t * 3.14159f)) +
-                          flatRight * (std::cos((swingAngle + 90.0f) * 0.01745f) * 0.9f) +
-                          Vec3(0.0f, 0.95f, 0.0f);
-            curSwordYaw = lookYawDeg + swingAngle;
-            curSwordPitch = -15.0f;
-        } else if (m_HeroComboStep == 2) {
-            float swingAngle = -70.0f + 140.0f * t;
-            curSwordPos = heroPos + flatFront * (0.80f + 0.25f * std::sin(t * 3.14159f)) +
-                          flatRight * (std::cos((swingAngle + 90.0f) * 0.01745f) * 0.85f) +
-                          Vec3(0.0f, 0.65f + 0.85f * t, 0.0f);
-            curSwordYaw = lookYawDeg + swingAngle;
-            curSwordPitch = 35.0f;
-        } else {
-            float chopProgress = std::sin(t * 1.57079f);
-            curSwordPos = heroPos + flatFront * (0.65f + 0.55f * t) +
-                          Vec3(0.0f, 1.85f - 1.25f * chopProgress, 0.0f);
-            curSwordYaw = lookYawDeg;
-            curSwordPitch = 75.0f - 110.0f * chopProgress;
-        }
-
-        float sYawRad = ToRadians(curSwordYaw);
-        float sPitchRad = ToRadians(curSwordPitch);
-        Vec3 swordDir = Vec3(
-            -std::sin(sYawRad) * std::cos(sPitchRad),
-            std::sin(sPitchRad),
-            -std::cos(sYawRad) * std::cos(sPitchRad)
-        ).Normalized();
-
-        Vec3 tipPos = curSwordPos + swordDir * 1.45f;
-        Vec3 hiltPos = curSwordPos;
-
-        D3D12RibbonPoint pt;
-        pt.Tip = tipPos;
-        pt.Hilt = hiltPos;
-        pt.Alpha = 1.0f;
-        pt.Color = (m_HeroComboStep == 3) ? Vec4(1.0f, 0.85f, 0.25f, 1.0f) : Vec4(0.2f, 0.90f, 1.0f, 1.0f);
-        m_RibbonTrail.push_back(pt);
-        if (m_RibbonTrail.size() > MAX_RIBBON_POINTS) {
-            m_RibbonTrail.erase(m_RibbonTrail.begin());
-        }
-    }
-
-    uint32_t ribbonVertCount = 0;
-    uint32_t ribbonObjIdx = 0xFFFFFFFF;
-    if (m_RibbonTrail.size() >= 2 && m_RibbonVertexBufferMapped[m_FrameIndex]) {
-        std::vector<Vertex3D> ribbonVerts;
-        ribbonVerts.reserve(m_RibbonTrail.size() * 12);
-
-        for (size_t i = 0; i + 1 < m_RibbonTrail.size(); ++i) {
-            const auto& p0 = m_RibbonTrail[i];
-            const auto& p1 = m_RibbonTrail[i + 1];
-
-            float u0 = static_cast<float>(i) / static_cast<float>(m_RibbonTrail.size());
-            float u1 = static_cast<float>(i + 1) / static_cast<float>(m_RibbonTrail.size());
-
-            Vec3 n = Vec3(0, 1, 0);
-
-            // Front-facing quad
-            ribbonVerts.push_back({ p0.Tip.x, p0.Tip.y, p0.Tip.z, n.x, n.y, n.z, u0, 1.0f });
-            ribbonVerts.push_back({ p0.Hilt.x, p0.Hilt.y, p0.Hilt.z, n.x, n.y, n.z, u0, 0.0f });
-            ribbonVerts.push_back({ p1.Hilt.x, p1.Hilt.y, p1.Hilt.z, n.x, n.y, n.z, u1, 0.0f });
-
-            ribbonVerts.push_back({ p0.Tip.x, p0.Tip.y, p0.Tip.z, n.x, n.y, n.z, u0, 1.0f });
-            ribbonVerts.push_back({ p1.Hilt.x, p1.Hilt.y, p1.Hilt.z, n.x, n.y, n.z, u1, 0.0f });
-            ribbonVerts.push_back({ p1.Tip.x, p1.Tip.y, p1.Tip.z, n.x, n.y, n.z, u1, 1.0f });
-
-            // Back-facing quad (double-sided visibility)
-            ribbonVerts.push_back({ p0.Tip.x, p0.Tip.y, p0.Tip.z, -n.x, -n.y, -n.z, u0, 1.0f });
-            ribbonVerts.push_back({ p1.Hilt.x, p1.Hilt.y, p1.Hilt.z, -n.x, -n.y, -n.z, u1, 0.0f });
-            ribbonVerts.push_back({ p0.Hilt.x, p0.Hilt.y, p0.Hilt.z, -n.x, -n.y, -n.z, u0, 0.0f });
-
-            ribbonVerts.push_back({ p0.Tip.x, p0.Tip.y, p0.Tip.z, -n.x, -n.y, -n.z, u0, 1.0f });
-            ribbonVerts.push_back({ p1.Tip.x, p1.Tip.y, p1.Tip.z, -n.x, -n.y, -n.z, u1, 1.0f });
-            ribbonVerts.push_back({ p1.Hilt.x, p1.Hilt.y, p1.Hilt.z, -n.x, -n.y, -n.z, u1, 0.0f });
-
-            if (ribbonVerts.size() + 12 >= MAX_RIBBON_VERTS) break;
-        }
-
-        ribbonVertCount = static_cast<uint32_t>(ribbonVerts.size());
-        if (ribbonVertCount > 0) {
-            memcpy(m_RibbonVertexBufferMapped[m_FrameIndex], ribbonVerts.data(), ribbonVertCount * sizeof(Vertex3D));
-
-            if (nextObjIdx < MAX_D3D12_OBJECTS) {
-                D3D12ObjectConstants ribbonObj = {};
-                ribbonObj.World = Mat4::Identity();
-                ribbonObj.Albedo = (m_HeroComboStep == 3) ? Vec4(1.0f, 0.88f, 0.35f, 1.0f) : Vec4(0.25f, 0.92f, 1.0f, 1.0f);
-                ribbonObj.Emissive = 8.5f; // Radiant glowing arcane ribbon
-                ribbonObj.Roughness = 0.05f;
-                ribbonObj.Metallic = 0.0f;
-
-                ribbonObjIdx = nextObjIdx++;
-                memcpy(objMappedBase + (ribbonObjIdx * sizeof(D3D12ObjectConstants)), &ribbonObj, sizeof(D3D12ObjectConstants));
-            }
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // 6. GPU Hit Sparks Physics Update & Constants
+    // 5. GPU Hit Sparks Physics Update & Constants
     // -------------------------------------------------------------------------
     std::vector<uint32_t> sparkObjIndices;
     for (auto& s : m_Sparks) {
@@ -2141,6 +3200,34 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
         }
     }
 
+    auto resolveEntityMesh = [this](const EntityRecord& entity) -> D3D12MeshBuffer {
+        if (entity.Mesh.Shape == MeshShape::CustomModel && !entity.Mesh.ModelPath.empty()) {
+            return GetOrCreateCustomMesh(entity.Mesh.ModelPath);
+        }
+        switch (entity.Mesh.Shape) {
+            case MeshShape::Cylinder: return m_CylinderMesh;
+            case MeshShape::Sphere: return m_SphereMesh;
+            case MeshShape::Cube: return m_CubeMesh;
+            case MeshShape::None:
+            case MeshShape::CustomModel:
+            default: return {};
+        }
+    };
+    auto drawEntityMesh = [this, &resolveEntityMesh](uint32_t objectIndex, const EntityRecord& entity) {
+        D3D12MeshBuffer mesh = resolveEntityMesh(entity);
+        if (mesh.VertexCount == 0) return;
+        m_CommandList->SetGraphicsRootConstantBufferView(
+            1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() +
+                (objectIndex * sizeof(D3D12ObjectConstants)));
+        m_CommandList->IASetVertexBuffers(0, 1, &mesh.VertexBufferView);
+        if (mesh.IndexCount > 0) {
+            m_CommandList->IASetIndexBuffer(&mesh.IndexBufferView);
+            m_CommandList->DrawIndexedInstanced(mesh.IndexCount, 1, 0, 0, 0);
+        } else {
+            m_CommandList->DrawInstanced(mesh.VertexCount, 1, 0, 0);
+        }
+    };
+
     // =========================================================================
     // PASS 1: Directional Cascaded Shadow Map Pass (2048x2048 Depth-Only)
     // =========================================================================
@@ -2168,44 +3255,18 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
         m_CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         m_CommandList->SetGraphicsRootConstantBufferView(0, m_SceneConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress());
 
+        if (terrainObjIdx != 0xFFFFFFFF && m_TerrainMesh.IndexBuffer) {
+            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (terrainObjIdx * sizeof(D3D12ObjectConstants)));
+            m_CommandList->IASetVertexBuffers(0, 1, &m_TerrainMesh.VertexBufferView);
+            m_CommandList->IASetIndexBuffer(&m_TerrainMesh.IndexBufferView);
+            m_CommandList->DrawIndexedInstanced(m_TerrainMesh.IndexCount, 1, 0, 0, 0);
+        }
+
         for (const auto& item : entitiesToRender) {
-            uint32_t objIdx = item.first;
-            const auto* entity = item.second;
+            uint32_t objIdx = item.ObjIndex;
+            const auto* entity = item.Entity;
             if (!entity->Mesh.CastsShadow) continue;
-
-            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (objIdx * sizeof(D3D12ObjectConstants)));
-
-            if (entity->Mesh.Shape == MeshShape::CustomModel && !entity->Mesh.ModelPath.empty()) {
-                D3D12MeshBuffer mesh = GetOrCreateCustomMesh(entity->Mesh.ModelPath);
-                if (mesh.VertexCount > 0) {
-                    m_CommandList->IASetVertexBuffers(0, 1, &mesh.VertexBufferView);
-                    m_CommandList->DrawInstanced(mesh.VertexCount, 1, 0, 0);
-                }
-            } else if (entity->Mesh.Shape == MeshShape::Cylinder && m_CylinderMesh.VertexCount > 0) {
-                m_CommandList->IASetVertexBuffers(0, 1, &m_CylinderMesh.VertexBufferView);
-                m_CommandList->DrawInstanced(m_CylinderMesh.VertexCount, 1, 0, 0);
-            } else {
-                m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
-                m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
-            }
-        }
-
-        // Draw Hero Character & Arcane Greatsword in Shadow Depth Pass
-        if (heroObjIdx != 0xFFFFFFFF) {
-            D3D12MeshBuffer heroMesh = GetOrCreateCustomMesh("assets/models/mannequin.obj");
-            if (heroMesh.VertexCount > 0) {
-                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (heroObjIdx * sizeof(D3D12ObjectConstants)));
-                m_CommandList->IASetVertexBuffers(0, 1, &heroMesh.VertexBufferView);
-                m_CommandList->DrawInstanced(heroMesh.VertexCount, 1, 0, 0);
-            }
-        }
-        if (swordObjIdx != 0xFFFFFFFF) {
-            D3D12MeshBuffer swordMesh = GetOrCreateCustomMesh("assets/models/arcane_blade.obj");
-            if (swordMesh.VertexCount > 0) {
-                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (swordObjIdx * sizeof(D3D12ObjectConstants)));
-                m_CommandList->IASetVertexBuffers(0, 1, &swordMesh.VertexBufferView);
-                m_CommandList->DrawInstanced(swordMesh.VertexCount, 1, 0, 0);
-            }
+            drawEntityMesh(objIdx, *entity);
         }
 
         // Transition Shadow Map back to PIXEL_SHADER_RESOURCE
@@ -2217,8 +3278,8 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
     // =========================================================================
     // PASS 2: Main SwapChain BackBuffer Pass (Skybox + PBR Geometry + Shadows)
     // =========================================================================
-    D3D12_VIEWPORT vp = { 0.0f, 0.0f, static_cast<float>(m_Width), static_cast<float>(m_Height), 0.0f, 1.0f };
-    D3D12_RECT scissor = { 0, 0, static_cast<LONG>(m_Width), static_cast<LONG>(m_Height) };
+    D3D12_VIEWPORT vp = { vpX, vpY, vpW, vpH, 0.0f, 1.0f };
+    D3D12_RECT scissor = { static_cast<LONG>(vpX), static_cast<LONG>(vpY), static_cast<LONG>(vpX + vpW), static_cast<LONG>(vpY + vpH) };
     m_CommandList->RSSetViewports(1, &vp);
     m_CommandList->RSSetScissorRects(1, &scissor);
 
@@ -2249,8 +3310,18 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
         m_CommandList->SetDescriptorHeaps(1, heaps);
         m_CommandList->SetGraphicsRootDescriptorTable(2, m_ShadowSrvGpu);
 
-        // Draw Courtyard Ground Floor
-        if (m_FloorMesh.VertexCount > 0) {
+        // Bind default textures for terrain / floor at Root Parameters 3, 4, 5
+        m_CommandList->SetGraphicsRootDescriptorTable(3, m_DefaultWhiteSrvGpu);
+        m_CommandList->SetGraphicsRootDescriptorTable(4, m_DefaultNormalSrvGpu);
+        m_CommandList->SetGraphicsRootDescriptorTable(5, m_DefaultArmSrvGpu);
+
+        // Draw terrain when a project has one; otherwise use the starter floor.
+        if (terrainObjIdx != 0xFFFFFFFF && m_TerrainMesh.IndexBuffer) {
+            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (terrainObjIdx * sizeof(D3D12ObjectConstants)));
+            m_CommandList->IASetVertexBuffers(0, 1, &m_TerrainMesh.VertexBufferView);
+            m_CommandList->IASetIndexBuffer(&m_TerrainMesh.IndexBufferView);
+            m_CommandList->DrawIndexedInstanced(m_TerrainMesh.IndexCount, 1, 0, 0, 0);
+        } else if (m_FloorMesh.VertexCount > 0) {
             m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (floorObjIdx * sizeof(D3D12ObjectConstants)));
             m_CommandList->IASetVertexBuffers(0, 1, &m_FloorMesh.VertexBufferView);
             m_CommandList->DrawInstanced(m_FloorMesh.VertexCount, 1, 0, 0);
@@ -2258,54 +3329,23 @@ void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float
 
         // Draw Scene Entities
         for (const auto& item : entitiesToRender) {
-            uint32_t objIdx = item.first;
-            const auto* entity = item.second;
+            uint32_t objIdx = item.ObjIndex;
+            const auto* entity = item.Entity;
+            D3D12_GPU_DESCRIPTOR_HANDLE alb = (item.AlbedoHandle.ptr != 0) ? item.AlbedoHandle : m_DefaultWhiteSrvGpu;
+            D3D12_GPU_DESCRIPTOR_HANDLE norm = (item.NormalHandle.ptr != 0) ? item.NormalHandle : m_DefaultNormalSrvGpu;
+            D3D12_GPU_DESCRIPTOR_HANDLE arm = (item.ArmHandle.ptr != 0) ? item.ArmHandle : m_DefaultArmSrvGpu;
 
-            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (objIdx * sizeof(D3D12ObjectConstants)));
+            m_CommandList->SetGraphicsRootDescriptorTable(3, alb);
+            m_CommandList->SetGraphicsRootDescriptorTable(4, norm);
+            m_CommandList->SetGraphicsRootDescriptorTable(5, arm);
 
-            if (entity->Mesh.Shape == MeshShape::CustomModel && !entity->Mesh.ModelPath.empty()) {
-                D3D12MeshBuffer mesh = GetOrCreateCustomMesh(entity->Mesh.ModelPath);
-                if (mesh.VertexCount > 0) {
-                    m_CommandList->IASetVertexBuffers(0, 1, &mesh.VertexBufferView);
-                    m_CommandList->DrawInstanced(mesh.VertexCount, 1, 0, 0);
-                }
-            } else if (entity->Mesh.Shape == MeshShape::Cylinder && m_CylinderMesh.VertexCount > 0) {
-                m_CommandList->IASetVertexBuffers(0, 1, &m_CylinderMesh.VertexBufferView);
-                m_CommandList->DrawInstanced(m_CylinderMesh.VertexCount, 1, 0, 0);
-            } else {
-                m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
-                m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
-            }
+            drawEntityMesh(objIdx, *entity);
         }
 
-        // Draw Hero Character & Arcane Greatsword in Main PBR Graphics Pass
-        if (heroObjIdx != 0xFFFFFFFF) {
-            D3D12MeshBuffer heroMesh = GetOrCreateCustomMesh("assets/models/mannequin.obj");
-            if (heroMesh.VertexCount > 0) {
-                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (heroObjIdx * sizeof(D3D12ObjectConstants)));
-                m_CommandList->IASetVertexBuffers(0, 1, &heroMesh.VertexBufferView);
-                m_CommandList->DrawInstanced(heroMesh.VertexCount, 1, 0, 0);
-            }
-        }
-        if (swordObjIdx != 0xFFFFFFFF) {
-            D3D12MeshBuffer swordMesh = GetOrCreateCustomMesh("assets/models/arcane_blade.obj");
-            if (swordMesh.VertexCount > 0) {
-                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (swordObjIdx * sizeof(D3D12ObjectConstants)));
-                m_CommandList->IASetVertexBuffers(0, 1, &swordMesh.VertexBufferView);
-                m_CommandList->DrawInstanced(swordMesh.VertexCount, 1, 0, 0);
-            }
-        }
-
-        // Draw Dynamic Weapon Slash Ribbon Trail
-        if (ribbonObjIdx != 0xFFFFFFFF && ribbonVertCount > 0) {
-            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (ribbonObjIdx * sizeof(D3D12ObjectConstants)));
-            D3D12_VERTEX_BUFFER_VIEW rView = {};
-            rView.BufferLocation = m_RibbonVertexBuffer[m_FrameIndex]->GetGPUVirtualAddress();
-            rView.SizeInBytes = ribbonVertCount * sizeof(Vertex3D);
-            rView.StrideInBytes = sizeof(Vertex3D);
-            m_CommandList->IASetVertexBuffers(0, 1, &rView);
-            m_CommandList->DrawInstanced(ribbonVertCount, 1, 0, 0);
-        }
+        // Restore default textures for hero, sword, ribbons, sparks
+        m_CommandList->SetGraphicsRootDescriptorTable(3, m_DefaultWhiteSrvGpu);
+        m_CommandList->SetGraphicsRootDescriptorTable(4, m_DefaultNormalSrvGpu);
+        m_CommandList->SetGraphicsRootDescriptorTable(5, m_DefaultArmSrvGpu);
 
         // Draw Real-Time GPU Hit Sparks (Glowing radiant particle bursts)
         if (!sparkObjIndices.empty() && m_CubeMesh.VertexCount > 0) {
@@ -2344,18 +3384,11 @@ void D3D12Device::SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4
     }
 }
 
-void D3D12Device::TriggerHeroAttack() {
-    if (m_HeroAttackTimer > 0.08f) return;
-
-    if (m_ComboResetTimer > 0.0f && m_HeroComboStep < 3) {
-        m_HeroComboStep++;
-    } else {
-        m_HeroComboStep = 1;
-    }
-
-    m_HeroAttackDuration = (m_HeroComboStep == 3) ? 0.48f : 0.35f;
-    m_HeroAttackTimer = m_HeroAttackDuration;
-    m_ComboResetTimer = 0.90f;
+bool D3D12Device::InitImGuiBackend() {
+    if (!m_Device || !m_SrvHeap) return false;
+    D3D12_CPU_DESCRIPTOR_HANDLE fontCpu = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE fontGpu = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
+    return ImGui_ImplDX12_Init(m_Device.Get(), FRAME_COUNT, DXGI_FORMAT_R8G8B8A8_UNORM, m_SrvHeap.Get(), fontCpu, fontGpu);
 }
 
 void D3D12Device::RenderUI() {

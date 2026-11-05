@@ -1,6 +1,7 @@
 #include "Renderer.h"
 #include <unordered_set>
 #include "../Scene/Scene.h"
+#include "../Asset/MaterialAsset.h"
 #include <iostream>
 #include <vector>
 #include <iomanip>
@@ -11,12 +12,32 @@ namespace Hela {
 static const char* s_ShadowVertexShaderSource = R"(
 #version 330 core
 layout (location = 0) in vec3 aPos;
+layout (location = 5) in uvec4 aSkinIndices;
+layout (location = 6) in vec4 aSkinWeights;
 
 uniform mat4 uLightSpaceMatrix;
 uniform mat4 uModel;
+uniform sampler2D uSkinMatrixTexture;
+uniform int uSkinningEnabled;
+
+mat4 GetSkinMatrix(uint boneIndex) {
+    int row = int(boneIndex);
+    return mat4(texelFetch(uSkinMatrixTexture, ivec2(0, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(1, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(2, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(3, row), 0));
+}
 
 void main() {
-    gl_Position = uLightSpaceMatrix * uModel * vec4(aPos, 1.0);
+    vec4 localPosition = vec4(aPos, 1.0);
+    if (uSkinningEnabled != 0 && dot(aSkinWeights, vec4(1.0)) > 0.0) {
+        localPosition = vec4(0.0);
+        localPosition += GetSkinMatrix(aSkinIndices.x) * vec4(aPos, 1.0) * aSkinWeights.x;
+        localPosition += GetSkinMatrix(aSkinIndices.y) * vec4(aPos, 1.0) * aSkinWeights.y;
+        localPosition += GetSkinMatrix(aSkinIndices.z) * vec4(aPos, 1.0) * aSkinWeights.z;
+        localPosition += GetSkinMatrix(aSkinIndices.w) * vec4(aPos, 1.0) * aSkinWeights.w;
+    }
+    gl_Position = uLightSpaceMatrix * uModel * localPosition;
 }
 )";
 
@@ -33,6 +54,8 @@ layout (location = 1) in vec3 aNormal;
 layout (location = 2) in vec3 aColor;
 layout (location = 3) in vec2 aTexCoord;
 layout (location = 4) in vec3 aTangent;
+layout (location = 5) in uvec4 aSkinIndices;
+layout (location = 6) in vec4 aSkinWeights;
 
 uniform mat4 uModel;
 uniform mat4 uView;
@@ -42,6 +65,8 @@ uniform mat4 uLightSpaceMatrixMid;
 uniform mat4 uLightSpaceMatrixFar;
 uniform mat4 uLightSpaceMatrix;
 uniform vec2 uUVScale;
+uniform sampler2D uSkinMatrixTexture;
+uniform int uSkinningEnabled;
 
 out vec3 FragPos;
 out vec3 Normal;
@@ -53,12 +78,33 @@ out vec4 FragPosLightSpaceFar;
 out vec4 FragPosLightSpace;
 out mat3 TBN;
 
+mat4 GetSkinMatrix(uint boneIndex) {
+    int row = int(boneIndex);
+    return mat4(texelFetch(uSkinMatrixTexture, ivec2(0, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(1, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(2, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(3, row), 0));
+}
+
 void main() {
-    FragPos = vec3(uModel * vec4(aPos, 1.0));
+    vec4 localPosition = vec4(aPos, 1.0);
+    vec3 localNormal = aNormal;
+    vec3 localTangent = aTangent;
+    if (uSkinningEnabled != 0 && dot(aSkinWeights, vec4(1.0)) > 0.0) {
+        mat4 skin = mat4(0.0);
+        skin += GetSkinMatrix(aSkinIndices.x) * aSkinWeights.x;
+        skin += GetSkinMatrix(aSkinIndices.y) * aSkinWeights.y;
+        skin += GetSkinMatrix(aSkinIndices.z) * aSkinWeights.z;
+        skin += GetSkinMatrix(aSkinIndices.w) * aSkinWeights.w;
+        localPosition = skin * localPosition;
+        localNormal = mat3(skin) * localNormal;
+        localTangent = mat3(skin) * localTangent;
+    }
+    FragPos = vec3(uModel * localPosition);
     mat3 normalMatrix = mat3(transpose(inverse(uModel)));
 
-    vec3 N = normalize(normalMatrix * aNormal);
-    vec3 tanWorld = normalMatrix * aTangent;
+    vec3 N = normalize(normalMatrix * localNormal);
+    vec3 tanWorld = normalMatrix * localTangent;
     vec3 T;
     if (length(tanWorld) > 0.001) {
         T = normalize(tanWorld);
@@ -117,7 +163,7 @@ uniform vec2 uResolution;
 uniform float uUseTriplanar;
 uniform float uTriplanarScale;
 
-uniform PointLight uPointLights[8];
+uniform PointLight uPointLights[16];
 
 uniform sampler2D uAlbedoMap;
 uniform sampler2D uNormalMap;
@@ -401,7 +447,7 @@ void main() {
 
     // 3. 8 Local Dynamic Cook-Torrance Point Lights with Unreal Engine 5 Physical Inverse-Square Falloff
     vec3 localLights = vec3(0.0);
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 16; ++i) {
         if (uPointLights[i].intensity <= 0.001) continue;
         vec3 pLightDir = uPointLights[i].position - FragPos;
         float dist = length(pLightDir);
@@ -462,7 +508,7 @@ void main() {
 
     // 4. Local Dynamic Light Indirect Spherical Radiance (Soft fire bounce into shadowed alcoves)
     vec3 pointLightBounce = vec3(0.0);
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 16; ++i) {
         if (uPointLights[i].intensity <= 0.001) continue;
         vec3 toLight = uPointLights[i].position - FragPos;
         float pDist = length(toLight);
@@ -855,6 +901,12 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     }
     m_RogueGuardian->SetEnabled(false);
 
+    m_BattleRoyale = std::make_unique<BattleRoyaleSystem>();
+    m_BattleRoyale->Initialize();
+
+    m_SurvivalSystem = std::make_unique<TheLastOfUsSystem>();
+    m_SurvivalSystem->Initialize();
+
     // Initialize Next-Gen 3D Heightmap Terrain System
     m_Terrain = std::make_unique<Terrain>();
     if (!m_Terrain->Initialize(128, 160.0f, 18.0f)) {
@@ -866,10 +918,14 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     m_PhysicsEngine = std::make_unique<PhysicsEngine>();
     m_PhysicsEngine->Initialize();
     m_PhysicsEngine->SetActiveTerrain(m_Terrain.get());
+    if (m_Scene) m_Scene->BindTerrain(m_Terrain.get());
 
     // Initialize 17-Bone Humanoid Skeletal Animation & MoCap Controller
     m_AnimationController = std::make_unique<AnimationController>();
     m_AnimationController->InitializeDefaultHumanoidRig();
+
+    // Initialize Next-Gen Motion Matching Locomotion Engine
+    m_MotionMatching = std::make_unique<MotionMatchingController>();
 
     m_PostProcessing = std::make_unique<PostProcessing>();
     if (!m_PostProcessing->Initialize(1280, 720)) {
@@ -879,6 +935,65 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
 
     std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 2500 GPU Particles, Spells, Combat System, Post-Processing (ACES + Bloom) & 3rd-Person Hero Initialized!" << std::endl;
     return true;
+}
+
+void Renderer3D::SyncSceneTerrains(Scene& scene) {
+    bool primaryAssigned = false;
+    std::vector<uint32_t> alive;
+    for (auto& record : scene.GetEntities()) {
+        if (!record.HasTerrainComponent || !record.TerrainData.Enabled) continue;
+        TerrainComponent& component = record.TerrainData;
+        alive.push_back(record.ID);
+
+        Terrain* terrain = nullptr;
+        if (!primaryAssigned && m_Terrain) {
+            terrain = m_Terrain.get();
+            primaryAssigned = true;
+        } else {
+            auto found = m_SceneTerrains.find(record.ID);
+            if (found == m_SceneTerrains.end()) {
+                auto created = std::make_unique<Terrain>();
+                created->Initialize(std::max(2, component.Resolution), component.WorldSize, component.HeightScale);
+                terrain = created.get();
+                m_SceneTerrains.emplace(record.ID, std::move(created));
+            } else {
+                terrain = found->second.get();
+            }
+        }
+        if (!terrain) continue;
+
+        if (component.PendingRestore && !component.Heights.empty()) {
+            terrain->SetHeightSamples(component.Heights, component.Resolution, component.WorldSize,
+                                      component.HeightScale);
+            component.PendingRestore = false;
+            m_TerrainSyncedRevisions[record.ID] = terrain->GetMeshRevision();
+        }
+        terrain->SetWorldPosition(record.Transform.Position);
+
+        auto synced = m_TerrainSyncedRevisions.find(record.ID);
+        if (synced == m_TerrainSyncedRevisions.end() || synced->second != terrain->GetMeshRevision()) {
+            component.Heights = terrain->GetHeightSamples();
+            component.Resolution = terrain->GetResolution();
+            component.WorldSize = terrain->GetWorldWidth();
+            component.HeightScale = terrain->GetHeightScale();
+            m_TerrainSyncedRevisions[record.ID] = terrain->GetMeshRevision();
+        }
+    }
+
+    for (auto it = m_SceneTerrains.begin(); it != m_SceneTerrains.end();) {
+        if (std::find(alive.begin(), alive.end(), it->first) == alive.end()) {
+            m_TerrainSyncedRevisions.erase(it->first);
+            it = m_SceneTerrains.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    m_SceneHasTerrain = primaryAssigned || !m_SceneTerrains.empty() || scene.GetTerrainSnapshot().HasData;
+}
+
+void Renderer3D::SetScene(std::shared_ptr<Scene> scene) noexcept {
+    m_Scene = scene;
+    if (m_Scene) m_Scene->BindTerrain(m_Terrain.get());
 }
 
 void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass) {
@@ -900,81 +1015,188 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     // If an ECS Scene is attached, render all entities dynamically from the Scene Graph!
     if (m_Scene) {
         for (const auto& entity : m_Scene->GetEntities()) {
-            if (!entity.Tag.Active || !entity.HasMesh) continue;
+            if (!entity.Tag.Active || (!entity.HasMesh && !entity.HasSkeletalMesh)) continue;
+            if (m_Character && IsPlayerEntity(entity)) continue;
 
-            std::shared_ptr<Model> customModel = nullptr;
-            if (entity.Mesh.Shape == MeshShape::CustomModel) {
-                customModel = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath);
-                if (!customModel) continue;
-            } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
-                glBindVertexArray(m_CylinderVAO);
-            } else {
-                glBindVertexArray(m_CubeVAO);
-            }
+            if (entity.HasMesh) {
+                std::shared_ptr<Model> customModel = nullptr;
+                if (entity.Mesh.Shape == MeshShape::CustomModel) {
+                    customModel = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath);
+                    if (!customModel) continue;
+                } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
+                    glBindVertexArray(m_CylinderVAO);
+                } else {
+                    glBindVertexArray(m_CubeVAO);
+                }
 
-            const bool hasImportedAlbedo = customModel && customModel->HasCustomTextures();
-            if (hasImportedAlbedo) {
-                if (!isShadowPass) {
-                    customModel->BindCustomTextures();
-                    glUniform2f(m_LocUVScale, 1.0f, 1.0f);
-                    glUniform1f(m_LocMetallic, 0.15f);
-                    glUniform1f(m_LocRoughness, 0.50f);
-                    glUniform1f(m_LocAO, 1.0f);
-                    glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
-                    glUniform1f(m_LocUseTriplanar, 0.0f); // Real UV mapping for model textures
-                    glUniform1f(m_LocTriplanarScale, 1.0f);
+                std::shared_ptr<MaterialAsset> matAsset = (!isShadowPass && !entity.Mesh.MaterialAssetPath.empty())
+                    ? MaterialManager::GetOrLoad(entity.Mesh.MaterialAssetPath) : nullptr;
 
-                    if (customModel->GetRoughnessMap() && customModel->GetRoughnessMap()->GetRendererID() != 0) {
-                        customModel->GetRoughnessMap()->Bind(5);
-                        glUniform1f(m_LocUseMetallicRoughnessMap, 1.0f);
-                    } else {
+                const bool hasImportedAlbedo = customModel && customModel->HasCustomTextures();
+                std::shared_ptr<Texture2D> customEntityTex = nullptr;
+                if (!isShadowPass && !entity.Mesh.AlbedoTexturePath.empty()) {
+                    customEntityTex = Texture2D::GetOrLoad(entity.Mesh.AlbedoTexturePath, true);
+                }
+                if (matAsset && !isShadowPass) {
+                    matAsset->BindTextures(0, 1, 5, 3);
+                    glUniform1f(m_LocUseMetallicRoughnessMap, matAsset->HasORMMap() ? 1.0f : 0.0f);
+                    glUniform2f(m_LocUVScale, matAsset->UVScale.x, matAsset->UVScale.y);
+                    glUniform1f(m_LocMetallic, matAsset->Metallic);
+                    glUniform1f(m_LocRoughness, matAsset->Roughness);
+                    glUniform1f(m_LocAO, matAsset->AO);
+                    glUniform1f(m_LocEmissive, matAsset->Emissive);
+                    glUniform1f(m_LocUseTriplanar, matAsset->UseTriplanar ? 1.0f : 0.0f);
+                    glUniform1f(m_LocTriplanarScale, matAsset->TriplanarScale);
+                } else if (customEntityTex && customEntityTex->GetRendererID() != 0) {
+                    if (!isShadowPass) {
+                        customEntityTex->Bind(0);
+                        if (!entity.Mesh.NormalTexturePath.empty()) {
+                            auto customNorm = Texture2D::GetOrLoad(entity.Mesh.NormalTexturePath);
+                            if (customNorm && customNorm->GetRendererID() != 0) customNorm->Bind(1);
+                            else if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) flatNorm->Bind(1);
+                        } else if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) {
+                            flatNorm->Bind(1);
+                        }
+
+                        if (!entity.Mesh.RoughnessTexturePath.empty()) {
+                            auto customOrm = Texture2D::GetOrLoad(entity.Mesh.RoughnessTexturePath);
+                            if (customOrm && customOrm->GetRendererID() != 0) {
+                                customOrm->Bind(5);
+                                glUniform1f(m_LocUseMetallicRoughnessMap, 1.0f);
+                            } else {
+                                glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                            }
+                        } else {
+                            glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                        }
+
+                        glUniform2f(m_LocUVScale, entity.Mesh.UVScale.x, entity.Mesh.UVScale.y);
+                        glUniform1f(m_LocMetallic, entity.Mesh.Metallic);
+                        glUniform1f(m_LocRoughness, entity.Mesh.Roughness);
+                        glUniform1f(m_LocAO, entity.Mesh.AO);
+                        glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
+                        glUniform1f(m_LocUseTriplanar, entity.Mesh.UseTriplanar ? 1.0f : 0.0f);
+                        glUniform1f(m_LocTriplanarScale, entity.Mesh.TriplanarScale);
+                    }
+                } else if (hasImportedAlbedo) {
+                    if (!isShadowPass) {
+                        customModel->BindCustomTextures();
+                        glUniform2f(m_LocUVScale, 1.0f, 1.0f);
+                        glUniform1f(m_LocMetallic, 0.15f);
+                        glUniform1f(m_LocRoughness, 0.50f);
+                        glUniform1f(m_LocAO, 1.0f);
+                        glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
+                        glUniform1f(m_LocUseTriplanar, 0.0f); // Real UV mapping for model textures
+                        glUniform1f(m_LocTriplanarScale, 1.0f);
+
+                        if (customModel->GetRoughnessMap() && customModel->GetRoughnessMap()->GetRendererID() != 0) {
+                            customModel->GetRoughnessMap()->Bind(5);
+                            glUniform1f(m_LocUseMetallicRoughnessMap, 1.0f);
+                        } else {
+                            glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                        }
+                    }
+                } else {
+                    if (!isShadowPass) {
                         glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
                     }
-                }
-            } else {
-                if (!isShadowPass) {
-                    glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
-                }
-                PBRMaterial* mat = nullptr;
-                switch (entity.Mesh.MaterialType) {
-                    case PBRMaterialType::FloorCobblestone: mat = m_FloorMaterial.get(); break;
-                    case PBRMaterialType::RelicCyberGold:   mat = m_RelicMaterial.get(); break;
-                    case PBRMaterialType::PillarMarble:     mat = m_PillarMaterial.get(); break;
-                    case PBRMaterialType::TeakWood:         mat = m_WoodMaterial.get(); break;
+                    PBRMaterial* mat = nullptr;
+                    switch (entity.Mesh.MaterialType) {
+                        case PBRMaterialType::FloorCobblestone: mat = m_FloorMaterial.get(); break;
+                        case PBRMaterialType::RelicCyberGold:   mat = m_RelicMaterial.get(); break;
+                        case PBRMaterialType::PillarMarble:     mat = m_PillarMaterial.get(); break;
+                        case PBRMaterialType::TeakWood:         mat = m_WoodMaterial.get(); break;
+                    }
+
+                    if (mat && !isShadowPass) {
+                        // Textureless OBJ/FBX meshes must use their scene material;
+                        // binding the white fallback erased the assigned palette.
+                        const bool useTriplanar = customModel || entity.Mesh.UseTriplanar;
+                        const float triScale = customModel ? 0.75f : entity.Mesh.TriplanarScale;
+                        applyMat(*mat, 1.0f, 1.0f, entity.Mesh.Emissive,
+                                 useTriplanar ? 1.0f : 0.0f, triScale);
+                    }
                 }
 
-                if (mat && !isShadowPass) {
-                    // Textureless OBJ/FBX meshes must use their scene material;
-                    // binding the white fallback erased the assigned palette.
-                    const bool useTriplanar = customModel || entity.Mesh.UseTriplanar;
-                    const float triScale = customModel ? 0.75f : entity.Mesh.TriplanarScale;
-                    applyMat(*mat, 1.0f, 1.0f, entity.Mesh.Emissive,
-                             useTriplanar ? 1.0f : 0.0f, triScale);
+                // Only draw lit flames
+                if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::Brazier) {
+                    if (!m_BrazierLit[entity.Interactive.Index]) {
+                        continue;
+                    }
+                }
+
+                Mat4 model = (entity.ParentID != 0) ? m_Scene->GetWorldTransform(entity.ID) : entity.Transform.GetTransform();
+                if (m_PhysicsEngine && entity.HasRigidBody) {
+                    RigidBody* rb = m_PhysicsEngine->GetBodyByEntityID(entity.ID);
+                    if (rb) {
+                        model = rb->GetTransformMatrix() * Mat4::Scale(entity.Transform.Scale);
+                    }
+                }
+                glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
+
+                if (entity.Mesh.Shape == MeshShape::CustomModel) {
+                    customModel->Draw(shaderProgram);
+                } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
+                    glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
+                } else {
+                    glDrawArrays(GL_TRIANGLES, 0, 36);
                 }
             }
 
-            // Only draw lit flames
-            if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::Brazier) {
-                if (!m_BrazierLit[entity.Interactive.Index]) {
-                    continue;
-                }
-            }
+            // Render Skeletal Animated Mesh if HasSkeletalMesh
+            if (entity.HasSkeletalMesh && entity.SkeletalMesh.Enabled && !entity.SkeletalMesh.ModelPath.empty()) {
+                auto skelModel = ModelManager::GetOrLoadModel(entity.SkeletalMesh.ModelPath);
+                if (skelModel && skelModel->IsLoaded()) {
+                    if (skelModel->HasSkeletalAnimation() && entity.SkeletalMesh.ActiveClipIndex >= 0) {
+                        AnimPose pose;
+                        skelModel->SampleAnimationPose(entity.SkeletalMesh.ActiveClipIndex, entity.SkeletalMesh.CurrentTime, entity.SkeletalMesh.Loop, pose);
+                        skelModel->ApplyAnimationPose(pose);
+                    }
 
-            Mat4 model = entity.Transform.GetTransform();
-            if (m_PhysicsEngine && entity.HasRigidBody) {
-                RigidBody* rb = m_PhysicsEngine->GetBodyByEntityID(entity.ID);
-                if (rb) {
-                    model = rb->GetTransformMatrix() * Mat4::Scale(entity.Transform.Scale);
-                }
-            }
-            glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
+                    if (!isShadowPass) {
+                        std::shared_ptr<Texture2D> customEntityTex = nullptr;
+                        if (!entity.SkeletalMesh.AlbedoTexturePath.empty()) {
+                            customEntityTex = Texture2D::GetOrLoad(entity.SkeletalMesh.AlbedoTexturePath, true);
+                        }
+                        if (customEntityTex && customEntityTex->GetRendererID() != 0) {
+                            customEntityTex->Bind(0);
+                            if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) flatNorm->Bind(1);
+                            glUniform2f(m_LocUVScale, 1.0f, 1.0f);
+                            glUniform1f(m_LocMetallic, 0.15f);
+                            glUniform1f(m_LocRoughness, 0.50f);
+                            glUniform1f(m_LocAO, 1.0f);
+                            glUniform1f(m_LocEmissive, 0.0f);
+                            glUniform1f(m_LocUseTriplanar, 0.0f);
+                            glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                        } else if (skelModel->HasCustomTextures()) {
+                            skelModel->BindCustomTextures();
+                            glUniform2f(m_LocUVScale, 1.0f, 1.0f);
+                            glUniform1f(m_LocMetallic, 0.15f);
+                            glUniform1f(m_LocRoughness, 0.50f);
+                            glUniform1f(m_LocAO, 1.0f);
+                            glUniform1f(m_LocEmissive, 0.0f);
+                            glUniform1f(m_LocUseTriplanar, 0.0f);
+                            if (skelModel->GetRoughnessMap() && skelModel->GetRoughnessMap()->GetRendererID() != 0) {
+                                skelModel->GetRoughnessMap()->Bind(5);
+                                glUniform1f(m_LocUseMetallicRoughnessMap, 1.0f);
+                            } else {
+                                glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                            }
+                        } else if (m_PillarMaterial) {
+                            applyMat(*m_PillarMaterial, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+                        }
+                    }
 
-            if (entity.Mesh.Shape == MeshShape::CustomModel) {
-                customModel->Draw();
-            } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
-                glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
-            } else {
-                glDrawArrays(GL_TRIANGLES, 0, 36);
+                    Mat4 model = (entity.ParentID != 0) ? m_Scene->GetWorldTransform(entity.ID) : entity.Transform.GetTransform();
+                    if (m_PhysicsEngine && entity.HasRigidBody) {
+                        RigidBody* rb = m_PhysicsEngine->GetBodyByEntityID(entity.ID);
+                        if (rb) {
+                            model = rb->GetTransformMatrix() * Mat4::Scale(entity.Transform.Scale);
+                        }
+                    }
+                    glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
+                    skelModel->Draw(shaderProgram);
+                }
             }
         }
         return;
@@ -1288,20 +1510,27 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
+    UpdateHitmarker(deltaTime);
 
     // 0. Update Combat System, Rogue Guardian AI Boss & Spell System
     if (m_CombatSystem) {
         m_CombatSystem->Update(deltaTime, m_Scene.get(), &camera);
     }
     if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
-        m_RogueGuardian->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio);
+        m_RogueGuardian->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio, &m_NavGrid);
     }
     if (m_SpellSystem) {
         m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get(), m_CombatSystem.get(), &camera);
     }
 
-    // Connect Camera Elevation to Terrain
-    bool sceneHasTerrain = (m_Scene && m_Scene->GetCurrentScenePath().find("alpine") != std::string::npos);
+    // Connect Camera Elevation to Terrain & Battle Royale Mode
+    if (m_Scene) SyncSceneTerrains(*m_Scene);
+
+    bool isBattleRoyaleScene = (m_Scene && m_Scene->GetCurrentScenePath().find("battle_royale") != std::string::npos);
+    bool isTLOUScene = (m_Scene && (m_Scene->GetCurrentScenePath().find("the_last_of_us") != std::string::npos || m_Scene->GetCurrentScenePath().find("tlou") != std::string::npos));
+    bool sceneHasTerrain = m_SceneHasTerrain ||
+        (m_Scene && (m_Scene->HasAnyTerrain() || m_Scene->GetTerrainSnapshot().HasData ||
+                     m_Scene->GetCurrentScenePath().find("alpine") != std::string::npos || isBattleRoyaleScene));
     if (sceneHasTerrain && m_Terrain) {
         camera.SetTerrainCallback([](float x, float z, void* userData) -> float {
             return static_cast<Terrain*>(userData)->GetHeightAt(x, z);
@@ -1310,8 +1539,72 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         camera.SetTerrainCallback(nullptr, nullptr);
     }
 
+    // ---- TLOU photoreal post-processing preset (applied only while TLOU scene is active) ----
+    // These settings are ephemeral; they are not written back to m_PostProcessing->GetSettings()
+    // so the user's own preferences remain untouched when switching scenes.
+    if (isTLOUScene && m_PostProcessing) {
+        const PostProcessSettings& tlouSettings = m_PostProcessing->GetSettings();
+        PostProcessSettings working = tlouSettings;
+        working.Exposure = 0.65f;
+        working.EnableSSAO = true;
+        working.SSAORadius = 0.65f;
+        working.SSAOIntensity = 1.65f;
+        working.EnableSSR = true;
+        working.SSRIntensity = 0.95f;
+        working.SSRMaxSteps = 64;
+        working.SSRThickness = 0.45f;
+        working.EnableFilmGrain = true;
+        working.FilmGrainIntensity = 0.045f;
+        working.EnableColorGrade = true;
+        working.ShadowTealTint = 0.14f;
+        working.HighlightWarmTint = 0.10f;
+        working.Saturation = 0.92f;
+        working.Contrast = 1.08f;
+        // Use 'working' as the effective settings below (pass to EndSceneAndComposite etc.)
+        // We'll reassign the reference later in the composite pass.
+        m_PostProcessing->SetCustomPreset(working);  // <-- new helper
+    }
+
+    // Clear TLOU custom preset when leaving the TLOU scene
+    if (m_LastTLOUScene && !isTLOUScene && m_PostProcessing) {
+        m_PostProcessing->ClearCustomPreset();
+    }
+    m_LastTLOUScene = isTLOUScene;
+
+    // ---- Next-Gen Technologies: Nanite & Hardware Ray Tracing feature switches ----
+    if (m_EnableRayTracing) {
+        // Hardware Ray Tracing mode: engage RT-quality reflections (SSR + full GI blend)
+        if (m_PostProcessing) {
+            auto& rtSettings = m_PostProcessing->GetSettings();
+            rtSettings.EnableSSR = true;
+            rtSettings.SSRIntensity = (rtSettings.SSRIntensity < 0.95f) ? 0.95f : rtSettings.SSRIntensity;
+        }
+    }
+    if (m_EnableNanite) {
+        // Nanite-style virtualized static geometry: elevate full-scene indirect GI quality
+        m_LumenBounceIntensity = (m_LumenBounceIntensity < 0.80f) ? 0.80f : m_LumenBounceIntensity;
+        m_LumenGroundBounce = (m_LumenGroundBounce < 0.70f) ? 0.70f : m_LumenGroundBounce;
+    }
+
+    if (m_BattleRoyale) {
+        m_BattleRoyale->SetEnabled(isBattleRoyaleScene);
+        if (isBattleRoyaleScene && (!m_Scene || m_Scene->IsPlaying())) {
+            m_BattleRoyale->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio, m_Terrain.get());
+        }
+    }
+
+    if (m_SurvivalSystem) {
+        m_SurvivalSystem->SetEnabled(isTLOUScene);
+        if (isTLOUScene && (!m_Scene || m_Scene->IsPlaying())) {
+            m_SurvivalSystem->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio, m_Terrain.get());
+        }
+    }
+
     // Sync Scene Entities with Physics Engine
     if (m_PhysicsEngine && m_Scene) {
+        static uint64_t lastColliderSyncFrame = 0;
+        m_PhysicsEngine->SyncSceneColliders(m_Scene->GetActiveColliders());
+
         std::unordered_set<uint32_t> sceneBodyIDs;
         for (const auto& e : m_Scene->GetEntities()) {
             if (e.HasRigidBody) {
@@ -1373,6 +1666,31 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         m_AnimationController->Update(deltaTime);
     }
 
+    // Update Next-Gen Motion Matching Engine (Predicts Trajectory, Inertializes & Locks Feet)
+    Vec3 scenePlayerPos = camera.GetPlayerPosition();
+    if (camera.IsFlyMode() && m_Scene) {
+        scenePlayerPos = {0.0f, 0.0f, 0.0f};
+        for (const auto& ent : m_Scene->GetEntities()) {
+            if (IsPlayerEntity(ent)) {
+                scenePlayerPos = ent.Transform.Position;
+                break;
+            }
+        }
+    }
+    if (m_Character) {
+        m_Character->SetEditPreviewPosition(scenePlayerPos);
+    }
+    if (m_MotionMatching && m_MotionMatching->IsEnabled()) {
+        const bool isEditPreview = camera.IsFlyMode();
+        Vec3 inputDir = isEditPreview ? Vec3(0.0f, 0.0f, 0.0f) : camera.GetMoveDirection();
+        const ThirdPersonConfig& tpCfg = camera.GetConfig();
+        float desiredSpeed = isEditPreview ? 0.0f : (camera.IsSprinting() ? tpCfg.MMSprintSpeed : (camera.IsMoving() ? tpCfg.MMWalkSpeed : 0.0f));
+        float facingYaw = isEditPreview ? -90.0f : camera.GetYaw();
+        m_MotionMatching->SetVerticalState(isEditPreview ? true : camera.IsGrounded(), isEditPreview ? 0.0f : camera.GetVelocityY());
+        m_MotionMatching->Update(deltaTime, scenePlayerPos, isEditPreview ? Vec3(0.0f, 0.0f, 0.0f) : camera.GetMovementVelocity(),
+                                 inputDir, desiredSpeed, facingYaw);
+    }
+
     // Smoothly animate & interpolate Relic Position
     if (m_RelicCarried) {
         m_RelicOrbitAngle += deltaTime * 1.8f;
@@ -1425,25 +1743,56 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     float relicPulse = std::sin(ToRadians(m_GlobalRotation * 2.5f)) * 0.6f + (m_RelicCarried ? 3.4f : 2.4f);
     float flameFlicker = std::sin(m_FlameFlickerTimer) * 0.15f + std::cos(m_FlameFlickerTimer * 2.3f) * 0.1f + 1.4f;
 
-    PointLight pointLights[MAX_POINT_LIGHTS] = {
-        { m_RelicCurrentPos, {0.05f, 0.92f, 0.96f}, relicPulse, m_RelicCarried ? 14.0f : 10.0f },
-        { {-3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[0] ? flameFlicker : 0.0f, 9.0f },
-        { { 3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[1] ? (flameFlicker * 0.95f) : 0.0f, 9.0f },
-        { {-3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[2] ? (flameFlicker * 1.05f) : 0.0f, 9.0f },
-        { { 3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[3] ? (flameFlicker * 0.98f) : 0.0f, 9.0f },
-        { {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f },
-        { {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f },
-        { {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f }
-    };
+    PointLight pointLights[MAX_POINT_LIGHTS] = {};
+    if (!m_Scene) {
+        pointLights[0] = { m_RelicCurrentPos, {0.05f, 0.92f, 0.96f}, relicPulse, m_RelicCarried ? 14.0f : 10.0f };
+        pointLights[1] = { {-3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[0] ? flameFlicker : 0.0f, 9.0f };
+        pointLights[2] = { { 3.6f, 0.85f, -3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[1] ? (flameFlicker * 0.95f) : 0.0f, 9.0f };
+        pointLights[3] = { {-3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[2] ? (flameFlicker * 1.05f) : 0.0f, 9.0f };
+        pointLights[4] = { { 3.6f, 0.85f,  3.6f}, {1.0f, 0.52f, 0.12f}, m_BrazierLit[3] ? (flameFlicker * 0.98f) : 0.0f, 9.0f };
+    }
 
+    int spellLightCount = 0;
+    Vec3 spellPos[3]{}, spellCol[3]{};
+    float spellInt[3]{}, spellRad[3]{};
     if (m_SpellSystem) {
-        Vec3 spellPos[3];
-        Vec3 spellCol[3];
-        float spellInt[3];
-        float spellRad[3];
-        int spellLightCount = 0;
         m_SpellSystem->GetActiveDynamicLights(spellPos, spellCol, spellInt, spellRad, spellLightCount);
-        for (int i = 0; i < spellLightCount && i < 3; ++i) {
+        spellLightCount = std::clamp(spellLightCount, 0, 3);
+    }
+
+    // Distance-sort active scene PointLight components so the closest lights to the camera are always rendered!
+    if (m_Scene) {
+        struct CandidateLight {
+            PointLight Light;
+            float DistSq = 0.0f;
+        };
+        std::vector<CandidateLight> candidates;
+        candidates.reserve(m_Scene->GetEntities().size());
+        const Vec3 camEye = camera.GetPosition();
+
+        for (const auto& ent : m_Scene->GetEntities()) {
+            if (!ent.Tag.Active || !ent.HasPointLight || ent.PointLight.Intensity <= 0.0f) continue;
+            float flicker = ent.PointLight.Flickers ?
+                (std::sin(m_FlameFlickerTimer * (ent.PointLight.FlickerSpeed * 0.25f)) * 0.15f + 1.0f) : 1.0f;
+            Vec3 worldPos = m_Scene->GetWorldPosition(ent.ID);
+            float distSq = (worldPos - camEye).LengthSquared();
+            candidates.push_back({ { worldPos, ent.PointLight.Color, ent.PointLight.Intensity * flicker, ent.PointLight.Radius }, distSq });
+        }
+
+        std::sort(candidates.begin(), candidates.end(), [](const CandidateLight& a, const CandidateLight& b) {
+            return a.DistSq < b.DistSq;
+        });
+
+        const int maxSceneLights = MAX_POINT_LIGHTS - spellLightCount;
+        const int count = std::min(static_cast<int>(candidates.size()), maxSceneLights);
+        for (int i = 0; i < count; ++i) {
+            pointLights[i] = candidates[i].Light;
+        }
+        for (int i = 0; i < spellLightCount; ++i) {
+            pointLights[maxSceneLights + i] = { spellPos[i], spellCol[i], spellInt[i], spellRad[i] };
+        }
+    } else {
+        for (int i = 0; i < spellLightCount; ++i) {
             pointLights[5 + i] = { spellPos[i], spellCol[i], spellInt[i], spellRad[i] };
         }
     }
@@ -1485,6 +1834,17 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     Mat4 lightProjFar = Mat4::Ortho(-42.0f, 42.0f, -42.0f, 42.0f, 1.0f, 75.0f);
     Mat4 lightSpaceMatrixFar = lightProjFar * lightViewFar;
 
+    // Update the character once before all four render passes so the color pass and
+    // each shadow cascade use the same animation pose.
+    if (m_Character) {
+        if (m_Scene) {
+            m_Character->SetWeaponVisible(m_Scene->AreWeaponsEnabled());
+        }
+        float recoil = m_SpellSystem ? m_SpellSystem->GetRecoilIntensity() : 0.0f;
+        SpellElement elem = m_SpellSystem ? m_SpellSystem->GetElement() : SpellElement::CyberArcane;
+        m_Character->Update(deltaTime, camera, recoil, elem, audio, m_ParticleSystem.get(), m_MotionMatching.get());
+    }
+
     // -------------------------------------------------------------------------
     // PASS 1A: Render Near Contact Shadow Map (Cascade 0, 2048x2048)
     // -------------------------------------------------------------------------
@@ -1499,14 +1859,28 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixNear.Data());
 
     RenderSceneGeometry(m_ShadowShader, true);
-    if (sceneHasTerrain && m_Terrain) {
-        m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+    if (sceneHasTerrain) {
+        if (m_Terrain && m_Terrain->IsInitialized()) {
+            m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+        }
+        for (auto& terrainEntry : m_SceneTerrains) {
+            Terrain* terrainLayer = terrainEntry.second.get();
+            if (terrainLayer && terrainLayer->IsInitialized()) {
+                terrainLayer->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+            }
+        }
     }
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
     if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
         m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
+    }
+    if (m_BattleRoyale && m_BattleRoyale->IsEnabled()) {
+        m_BattleRoyale->Render3D(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
+    }
+    if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
+        m_SurvivalSystem->Render3D(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
 
     // -------------------------------------------------------------------------
@@ -1518,14 +1892,28 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixMid.Data());
 
     RenderSceneGeometry(m_ShadowShader, true);
-    if (sceneHasTerrain && m_Terrain) {
-        m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+    if (sceneHasTerrain) {
+        if (m_Terrain && m_Terrain->IsInitialized()) {
+            m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+        }
+        for (auto& terrainEntry : m_SceneTerrains) {
+            Terrain* terrainLayer = terrainEntry.second.get();
+            if (terrainLayer && terrainLayer->IsInitialized()) {
+                terrainLayer->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+            }
+        }
     }
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
     if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
         m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
+    }
+    if (m_BattleRoyale && m_BattleRoyale->IsEnabled()) {
+        m_BattleRoyale->Render3D(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
+    }
+    if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
+        m_SurvivalSystem->Render3D(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
 
     // -------------------------------------------------------------------------
@@ -1537,14 +1925,28 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixFar.Data());
 
     RenderSceneGeometry(m_ShadowShader, true);
-    if (sceneHasTerrain && m_Terrain) {
-        m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+    if (sceneHasTerrain) {
+        if (m_Terrain && m_Terrain->IsInitialized()) {
+            m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+        }
+        for (auto& terrainEntry : m_SceneTerrains) {
+            Terrain* terrainLayer = terrainEntry.second.get();
+            if (terrainLayer && terrainLayer->IsInitialized()) {
+                terrainLayer->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
+            }
+        }
     }
     if (m_Character) {
         m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
     }
     if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
         m_RogueGuardian->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
+    }
+    if (m_BattleRoyale && m_BattleRoyale->IsEnabled()) {
+        m_BattleRoyale->Render3D(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
+    }
+    if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
+        m_SurvivalSystem->Render3D(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
 
     glCullFace(GL_BACK);
@@ -1567,7 +1969,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
     Mat4 view = camera.GetViewMatrix();
     float aspect = (renderH > 0) ? (static_cast<float>(renderW) / static_cast<float>(renderH)) : 1.777f;
-    Mat4 projection = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
+    Mat4 projection = Mat4::Perspective(ToRadians(camera.GetRenderFovDeg()), aspect, 0.1f, 150.0f);
     Vec3 camPos = camera.GetPosition();
 
     if (m_Skybox) {
@@ -1625,27 +2027,47 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniform1f(m_LocAtmosphericFogDensity, m_AtmosphericFogDensity);
     glUniform1i(m_LocShadowMap, 3); // legacy compat
 
-    if (sceneHasTerrain && m_Terrain) {
-        m_Terrain->Render(camera, projection, lightSpaceMatrixNear, lightSpaceMatrixMid, lightSpaceMatrixFar,
-                          m_ShadowMapNear, m_ShadowMapMid, m_ShadowMapFar,
-                          lightDir, lightColor, ambientColor);
+    if (sceneHasTerrain) {
+        auto renderTerrainLayer = [&](Terrain* terrainLayer) {
+            if (!terrainLayer || !terrainLayer->IsInitialized()) return;
+            terrainLayer->Render(camera, projection, lightSpaceMatrixNear, lightSpaceMatrixMid,
+                                 lightSpaceMatrixFar, m_ShadowMapNear, m_ShadowMapMid, m_ShadowMapFar,
+                                 lightDir, lightColor, ambientColor);
+        };
+        renderTerrainLayer(m_Terrain.get());
+        for (auto& terrainEntry : m_SceneTerrains) renderTerrainLayer(terrainEntry.second.get());
+        // Restore main PBR shader program after Terrain shader finishes!
+        glUseProgram(m_ShaderProgram);
     }
 
     RenderSceneGeometry(m_ShaderProgram, false);
+
+    // Reset ORM map and UV/Triplanar state so characters and operators render with clean PBR colors
+    glUseProgram(m_ShaderProgram);
+    glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+    glUniform2f(m_LocUVScale, 1.0f, 1.0f);
+    glUniform1f(m_LocUseTriplanar, 0.0f);
+
     if (m_Character) {
-        float recoil = m_SpellSystem ? m_SpellSystem->GetRecoilIntensity() : 0.0f;
-        SpellElement elem = m_SpellSystem ? m_SpellSystem->GetElement() : SpellElement::CyberArcane;
-        m_Character->Update(deltaTime, camera, recoil, elem, audio, m_ParticleSystem.get());
         m_Character->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera);
     }
     if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
+        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
         m_RogueGuardian->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
+    }
+    if (m_BattleRoyale && m_BattleRoyale->IsEnabled()) {
+        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+        m_BattleRoyale->Render3D(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
+    }
+    if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
+        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+        m_SurvivalSystem->Render3D(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
     }
 
     // -------------------------------------------------------------------------
-    // PASS 3: Render Wind-Animated Courtyard Foliage (Grass Tufts & Climbing Ivy)
+    // The built-in courtyard foliage and reflecting pool are only for the legacy courtyard scene.
     // -------------------------------------------------------------------------
-    if (m_Foliage) {
+    if (m_Foliage && m_Foliage->GetVertexCount() > 0) {
         m_Foliage->Update(deltaTime);
         m_Foliage->Render(camera, view, projection, lightSpaceMatrixFar, m_ShadowMapFar, lightDir, lightColor, ambientColor);
     }
@@ -1653,7 +2075,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     // -------------------------------------------------------------------------
     // PASS 3b: Render Sacred Animated Courtyard Reflecting Pool (Water Shader)
     // -------------------------------------------------------------------------
-    if (m_Water) {
+    if (m_Water && m_Water->IsEnabled() && !sceneHasTerrain) {
         m_Water->Update(deltaTime);
         m_Water->Render(camera, view, projection, lightSpaceMatrixMid, m_ShadowMapMid, lightDir, lightColor, ambientColor);
     }
@@ -1662,7 +2084,20 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     // PASS 4: Render Luminous GPU Particles (Embers, Dust Motes, Spell Trails & Sparks)
     // -------------------------------------------------------------------------
     if (m_ParticleSystem) {
-        m_ParticleSystem->Update(deltaTime, m_BrazierLit);
+        bool activeBraziers[4] = {false, false, false, false};
+        if (!m_Scene) {
+            for (int i = 0; i < 4; ++i) activeBraziers[i] = m_BrazierLit[i];
+        } else {
+            for (const auto& ent : m_Scene->GetEntities()) {
+                if (ent.Tag.Active && ent.HasInteractive && ent.Interactive.Type == InteractiveType::Brazier) {
+                    int idx = ent.Interactive.Index;
+                    if (idx >= 0 && idx < 4 && ent.Interactive.IsLit) {
+                        activeBraziers[idx] = true;
+                    }
+                }
+            }
+        }
+        m_ParticleSystem->Update(deltaTime, activeBraziers);
         m_ParticleSystem->Render(camera, view, projection);
     }
 
@@ -1681,10 +2116,16 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     }
 
     // -------------------------------------------------------------------------
-    // PASS 7: Render 3D Floating Combat Damage Numbers in Viewport (Directly on Target Screen FBO 0)
+    // PASS 7: Render 3D Floating Combat Damage Numbers & Battle Royale HUD in Viewport
     // -------------------------------------------------------------------------
     if (m_CombatSystem) {
         m_CombatSystem->RenderDamageNumbers(camera, view, projection, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
+    }
+    if (m_BattleRoyale && m_BattleRoyale->IsEnabled() && (!m_Scene || m_Scene->IsPlaying())) {
+        m_BattleRoyale->RenderHUD(camera, view, projection, m_CombatSystem.get(), static_cast<float>(windowWidth), static_cast<float>(windowHeight));
+    }
+    if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled() && (!m_Scene || m_Scene->IsPlaying())) {
+        m_SurvivalSystem->RenderHUD(camera, view, projection, m_CombatSystem.get(), static_cast<float>(windowWidth), static_cast<float>(windowHeight));
     }
 }
 
@@ -1694,7 +2135,7 @@ void Renderer3D::CastSpell(Camera3D& camera, AudioEngine* audio) {
     Vec3 origin;
     Vec3 direction = camera.GetFront();
 
-    if (m_RelicCarried) {
+    if (!m_Scene && m_RelicCarried) {
         origin = m_RelicCurrentPos;
         Vec3 aimTarget = camera.GetPosition() + camera.GetFront() * 50.0f;
         direction = (aimTarget - origin).Normalized();
@@ -1712,7 +2153,66 @@ void Renderer3D::CastSpell(Camera3D& camera, AudioEngine* audio) {
 InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const Vec3& playerFront) const {
     InteractionInfo info;
 
-    // 1. Check 4 Fire Braziers (interaction distance: 2.6m)
+    // 0. Check generic Scene Entities (any entity with OnInteract in Lua or InteractiveComponent)
+    if (m_Scene) {
+        float bestEntityDist = 3.2f;
+        const EntityRecord* bestEnt = nullptr;
+        Vec3 frontXZ = Vec3(playerFront.x, 0.0f, playerFront.z);
+        if (frontXZ.LengthSquared() > 1e-6f) frontXZ = frontXZ.Normalized();
+
+        for (const auto& ent : m_Scene->GetEntities()) {
+            if (!ent.Tag.Active) continue;
+            bool scriptInteract = (ent.HasScript && ent.Script.Enabled && ent.Script.HasOnInteract);
+            bool compInteract = (ent.HasInteractive &&
+                                 ent.Interactive.Type != InteractiveType::DestructibleUrn &&
+                                 ent.Interactive.Type != InteractiveType::TargetDummy);
+            if (!scriptInteract && !compInteract) continue;
+
+            Vec3 toEnt = ent.Transform.Position - playerPos;
+            float dist = std::sqrt(toEnt.x * toEnt.x + toEnt.z * toEnt.z);
+            if (dist < bestEntityDist) {
+                Vec3 dirXZ = Vec3(toEnt.x, 0.0f, toEnt.z);
+                float dot = (dirXZ.LengthSquared() > 1e-6f) ? Vec3::Dot(frontXZ, dirXZ.Normalized()) : 1.0f;
+                if (dot > 0.15f || dist < 1.1f) {
+                    bestEntityDist = dist;
+                    bestEnt = &ent;
+                }
+            }
+        }
+
+        if (bestEnt) {
+            info.CanInteract = true;
+            info.EntityID = bestEnt->ID;
+            info.TargetName = bestEnt->Tag.Tag;
+
+            info.Target = InteractionTarget::SceneEntity;
+            info.TargetIndex = -1;
+
+            if (bestEnt->HasInteractive && !bestEnt->Interactive.PromptText.empty()) {
+                info.ActionPrompt = bestEnt->Interactive.PromptText;
+            } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::Brazier) {
+                int idx = (bestEnt->Interactive.Index >= 0 && bestEnt->Interactive.Index < 4) ? bestEnt->Interactive.Index : 0;
+                static const InteractionTarget bTargets[4] = {
+                    InteractionTarget::BrazierNW, InteractionTarget::BrazierNE,
+                    InteractionTarget::BrazierSW, InteractionTarget::BrazierSE
+                };
+                info.Target = bTargets[idx];
+                info.TargetIndex = idx;
+                info.ActionPrompt = bestEnt->Interactive.IsLit ? "EXTINGUISH FLAME" : "IGNITE FLAME";
+            } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::CyberRelic) {
+                info.Target = InteractionTarget::CyberRelic;
+                info.ActionPrompt = m_RelicCarried ? "RETURN RELIC TO ALTAR" : "COMMUNE WITH RELIC";
+            } else {
+                info.ActionPrompt = "INTERACT";
+            }
+            return info;
+        }
+
+        // If a scene is loaded and we didn't match any entity, do NOT phantom-match hardcoded Sponza coordinates!
+        return info;
+    }
+
+    // 1. Legacy fallback when no Scene is attached: Check 4 Fire Braziers (interaction distance: 2.6m)
     static const char* brazierNames[4] = {
         "North-West Sacred Brazier",
         "North-East Sacred Brazier",
@@ -1795,6 +2295,14 @@ InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const 
 void Renderer3D::TriggerPlayerInteraction(const InteractionInfo& info) {
     if (!info.CanInteract) return;
 
+    if (m_Scene && info.EntityID != 0) {
+        if (EntityRecord* rec = m_Scene->FindRecord(info.EntityID)) {
+            if (rec->HasInteractive) {
+                rec->Interactive.IsLit = !rec->Interactive.IsLit;
+            }
+        }
+    }
+
     if (info.Target >= InteractionTarget::BrazierNW && info.Target <= InteractionTarget::BrazierSE) {
         if (info.TargetIndex >= 0 && info.TargetIndex < 4) {
             m_BrazierLit[info.TargetIndex] = !m_BrazierLit[info.TargetIndex];
@@ -1804,6 +2312,13 @@ void Renderer3D::TriggerPlayerInteraction(const InteractionInfo& info) {
         if (!m_RelicCarried) {
             m_RelicCurrentPos = {0.0f, 1.4f, 0.0f};
         }
+    }
+}
+
+void Renderer3D::SetEquippedWeapon(int index) noexcept {
+    m_EquippedWeapon = std::clamp(index, 0, 3);
+    if (m_Character) {
+        m_Character->SetEquippedWeaponIndex(m_EquippedWeapon);
     }
 }
 

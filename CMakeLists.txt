@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
 project(HelaEngine VERSION 0.4.0 LANGUAGES CXX C)
 
+# Single-configuration generators otherwise produce an unoptimized editor when
+# no build type is selected. Use Release by default; Debug remains selectable.
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type (Release or Debug)" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -44,9 +50,24 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JoltPhysics)
 
-add_executable(HelaEngine
-    src/main.cpp
+# 4. Lua 5.4 (gameplay scripting). The upstream repo has no CMake build, so compile the core ourselves.
+FetchContent_Declare(
+    lua
+    GIT_REPOSITORY https://github.com/lua/lua.git
+    GIT_TAG v5.4.7
+)
+FetchContent_MakeAvailable(lua)
+file(GLOB LUA_CORE_SOURCES ${lua_SOURCE_DIR}/*.c)
+list(FILTER LUA_CORE_SOURCES EXCLUDE REGEX "/(lua|luac|onelua|ltests)\.c$")
+add_library(lua_core STATIC ${LUA_CORE_SOURCES})
+target_include_directories(lua_core PUBLIC ${lua_SOURCE_DIR})
+set_target_properties(lua_core PROPERTIES LINKER_LANGUAGE C)
+
+add_library(HelaCore STATIC
     src/Core/MemoryArena.cpp
+    src/Core/Engine.cpp
+    src/Core/Input.cpp
+    src/Core/KeyBindings.cpp
     src/Renderer/Renderer.cpp
     src/Renderer/Texture.cpp
     src/Renderer/Skybox.cpp
@@ -61,13 +82,19 @@ add_executable(HelaEngine
     src/Renderer/Terrain.cpp
     src/Physics/PhysicsEngine.cpp
     src/Animation/AnimationSystem.cpp
+    src/Animation/MotionMatching.cpp
     src/Audio/AudioEngine.cpp
     src/Combat/CombatSystem.cpp
     src/Combat/RogueGuardian.cpp
     src/Scene/Scene.cpp
     src/Scene/SceneSerializer.cpp
+    src/Scripting/ScriptEngine.cpp
     src/Asset/PolyHavenBridge.cpp
+    src/Asset/MaterialAsset.cpp
+    src/UI/Canvas.cpp
     src/AI/GeminiBlueprintSystem.cpp
+    src/AI/BehaviorTree.cpp
+    src/AI/Navigation.cpp
     src/RHI/RHIManager.cpp
     src/RHI/D3D12/D3D12Device.cpp
     src/Editor/EditorLayer.cpp
@@ -82,11 +109,40 @@ add_executable(HelaEngine
     src/Vendor/ufbx.c
 )
 
-target_link_libraries(HelaEngine PRIVATE glfw glad Jolt wininet d3d12 dxgi dxguid)
-target_include_directories(HelaEngine PRIVATE
+# ufbx evaluates FBX animation and bone transforms every frame. Keep this
+# self-contained vendored C library optimized even in Debug editor builds.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(src/Vendor/ufbx.c PROPERTIES COMPILE_OPTIONS "-O3")
+endif()
+
+target_link_libraries(HelaCore PUBLIC glfw glad Jolt lua_core wininet ws2_32 comdlg32 d3d12 dxgi dxguid)
+target_include_directories(HelaCore PUBLIC
     src
     src/Vendor/imgui
     src/Vendor/imgui/backends
     src/Vendor/miniaudio
     ${glad_SOURCE_DIR}/include
+    ${glad_BINARY_DIR}/include
 )
+
+add_executable(HelaEngine WIN32 src/main.cpp)
+target_link_libraries(HelaEngine PRIVATE HelaCore)
+if(WIN32)
+    target_link_options(HelaEngine PRIVATE "-mwindows" "-Wl,--subsystem,windows")
+endif()
+
+# ---- Automated tests (run with: ctest --test-dir build) ----
+enable_testing()
+add_executable(HelaTests tests/HelaTests.cpp)
+target_link_libraries(HelaTests PRIVATE HelaCore)
+add_test(NAME HelaArena      COMMAND HelaTests arena)
+add_test(NAME HelaEntity     COMMAND HelaTests entity)
+add_test(NAME HelaSerializer COMMAND HelaTests serializer)
+add_test(NAME HelaScripting  COMMAND HelaTests scripting)
+add_test(NAME HelaPhysics    COMMAND HelaTests physics)
+add_test(NAME HelaMath       COMMAND HelaTests math)
+add_test(NAME HelaTemplate   COMMAND HelaTests template)
+add_test(NAME HelaSaveData   COMMAND HelaTests savedata)
+add_test(NAME HelaMultiTerrain   COMMAND HelaTests multiterrain)
+add_test(NAME HelaLuaBudget  COMMAND HelaTests budget)
+set_tests_properties(HelaLuaBudget PROPERTIES TIMEOUT 60)

@@ -3,6 +3,7 @@
 #include <vector>
 #include <string>
 #include <memory>
+#include <cstdint>
 #include <glad/glad.h>
 #include "../Math/HelaMath.h"
 #include "Camera.h"
@@ -18,7 +19,22 @@ struct TerrainVertex {
     Vec3 Normal;
     Vec2 TexCoord;
     Vec3 Tangent;
-    Vec4 SplatWeights; // x = Grass, y = Dirt, z = Cliff Rock, w = Alpine Snow
+    Vec4 SplatWeights; // x = Layer 0, y = Layer 1, z = Layer 2, w = Layer 3
+};
+
+// =============================================================================
+// Unreal-Style Landscape PBR Material Layer
+// =============================================================================
+struct TerrainLayer {
+    std::string Name = "Layer";
+    std::string AlbedoPath = "";
+    std::string NormalPath = "";
+    std::shared_ptr<Texture2D> AlbedoTex = nullptr;
+    std::shared_ptr<Texture2D> NormalTex = nullptr;
+    Vec3 TintColor = {1.0f, 1.0f, 1.0f};
+    float Tiling = 14.0f;
+    float Roughness = 0.85f;
+    bool HasCustomTexture = false;
 };
 
 // =============================================================================
@@ -33,11 +49,13 @@ private:
     float m_SeaLevel = -0.5f;
 
     std::vector<float> m_Heights;
+    Vec3 m_WorldPosition{0.0f, 0.0f, 0.0f};
     std::vector<Vec4> m_PaintedLayerWeights;
     std::vector<Vec4> m_AutomaticLayerWeights;
     std::vector<float> m_PaintCoverage;
     std::vector<TerrainVertex> m_Vertices;
     std::vector<unsigned int> m_Indices;
+    uint64_t m_MeshRevision = 0;
 
     // OpenGL GPU Buffers
     unsigned int m_VAO = 0;
@@ -61,14 +79,17 @@ private:
     int m_LocLightMatrixMid = -1;
     int m_LocLightMatrixFar = -1;
 
-    // Multi-Texture PBR Material Layer Textures
-    std::unique_ptr<Texture2D> m_TexGrassAlbedo;
-    std::unique_ptr<Texture2D> m_TexGrassNormal;
-    std::unique_ptr<Texture2D> m_TexRockAlbedo;
-    std::unique_ptr<Texture2D> m_TexRockNormal;
-    std::unique_ptr<Texture2D> m_TexDirtAlbedo;
-    std::unique_ptr<Texture2D> m_TexDirtNormal;
-    std::unique_ptr<Texture2D> m_TexSnowAlbedo;
+    // Multi-Texture PBR Material Layers & Unreal Dev Grid
+    TerrainLayer m_Layers[4];
+    bool m_UseDevGrid = true; // Default: Unreal Engine 5 Dev Grid (Checkerboard)
+
+    int m_LocUseDevGrid = -1;
+    int m_LocLayerAlbedo[4] = {-1, -1, -1, -1};
+    int m_LocLayerNormal[4] = {-1, -1, -1, -1};
+    int m_LocHasLayerTex[4] = {-1, -1, -1, -1};
+    int m_LocLayerTiling[4] = {-1, -1, -1, -1};
+    int m_LocLayerRoughness[4] = {-1, -1, -1, -1};
+    int m_LocLayerTint[4] = {-1, -1, -1, -1};
 
     bool m_Initialized = false;
 
@@ -92,9 +113,12 @@ public:
     bool LoadFromHeightmapImage(const std::string& imagePath, float heightScale = 22.0f);
 
     // Continuous Analytical Elevation & Normal Queries
+    [[nodiscard]] static float SampleAlpineElevationAt(float worldX, float worldZ, float heightScale = 18.0f) noexcept;
     [[nodiscard]] float GetHeightAt(float worldX, float worldZ) const noexcept;
     [[nodiscard]] Vec3 GetNormalAt(float worldX, float worldZ) const noexcept;
     [[nodiscard]] bool Raycast(const Ray& ray, float maxDist, Vec3& outHitPoint, Vec3& outNormal) const noexcept;
+    bool SculptHeightAt(float worldX, float worldZ, int tool, float radius, float strength,
+                        float deltaTime, float targetHeight = 0.0f, bool invert = false);
     bool PaintMaterialAt(float worldX, float worldZ, int layer, float radius, float strength,
                          float deltaTime, bool erase = false);
     void ClearMaterialPaint();
@@ -109,14 +133,33 @@ public:
 
     void RenderShadowPass(unsigned int shadowShader, int locModel, const Camera3D& camera);
 
+    // Unreal Engine 5 Dev Grid & Custom PBR Material Layers
+    [[nodiscard]] bool GetUseDevGrid() const noexcept { return m_UseDevGrid; }
+    void SetUseDevGrid(bool devGrid) noexcept { m_UseDevGrid = devGrid; }
+    TerrainLayer& GetLayer(int index) { return m_Layers[std::clamp(index, 0, 3)]; }
+    const TerrainLayer& GetLayer(int index) const { return m_Layers[std::clamp(index, 0, 3)]; }
+    void SetLayerTexture(int layer, const std::string& albedoPath, const std::string& normalPath = "");
+    void ApplyDefaultGridPreset();
+    void ApplyOvergrownQuarantinePreset();
+    void ApplyWildernessPreset();
+
     // Parameters & State
     [[nodiscard]] bool IsInitialized() const noexcept { return m_Initialized; }
     [[nodiscard]] float GetWorldWidth() const noexcept { return m_WorldWidth; }
     [[nodiscard]] float GetWorldDepth() const noexcept { return m_WorldDepth; }
     [[nodiscard]] float GetHeightScale() const noexcept { return m_HeightScale; }
-    void SetHeightScale(float scale) noexcept { m_HeightScale = scale; BuildMesh(); }
+    void SetHeightScale(float scale) noexcept;
+    void Flatten(float height = -0.45f);
     [[nodiscard]] int GetResolution() const noexcept { return m_GridResolution; }
     [[nodiscard]] const std::vector<float>& GetHeightSamples() const noexcept { return m_Heights; }
+    // Restores a heightmap loaded from a scene file and rebuilds the mesh.
+    void SetWorldPosition(const Vec3& position) noexcept;
+    [[nodiscard]] Vec3 GetWorldPosition() const noexcept { return m_WorldPosition; }
+
+    void SetHeightSamples(std::vector<float> heights, int resolution, float worldSize, float heightScale);
+    [[nodiscard]] const std::vector<TerrainVertex>& GetMeshVertices() const noexcept { return m_Vertices; }
+    [[nodiscard]] const std::vector<unsigned int>& GetMeshIndices() const noexcept { return m_Indices; }
+    [[nodiscard]] uint64_t GetMeshRevision() const noexcept { return m_MeshRevision; }
 };
 
 } // namespace Hela

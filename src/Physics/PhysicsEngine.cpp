@@ -16,6 +16,8 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include "../Renderer/Terrain.h"
 #include "PhysicsEngine.h"
 #include <algorithm>
@@ -39,6 +41,9 @@ public:
     JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
     JPH::BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer layer) const override {
         return layer == NonMoving ? BroadNonMoving : BroadMoving;
+    }
+    const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override {
+        return layer == BroadNonMoving ? "NonMoving" : "Moving";
     }
 };
 class ObjectVsBroad final : public JPH::ObjectVsBroadPhaseLayerFilter {
@@ -108,8 +113,12 @@ struct PhysicsEngine::Impl {
     JPH::PhysicsSystem system;
     JPH::BodyID terrainID;
     const Terrain* terrainSource = nullptr;
+    uint64_t terrainRevision = 0; // Terrain::GetMeshRevision() at the time the heightfield was built
     std::unordered_map<uint32_t, JPH::BodyID> bodyIDs;
     std::unordered_map<uint32_t, size_t> shapeKeys;
+    JPH::Ref<JPH::CharacterVirtual> characterVirtual;
+    Vec3 characterImpulseVelocity{0.0f, 0.0f, 0.0f};
+    std::vector<JPH::BodyID> sceneStaticColliderBodyIDs;
 
     Impl() { system.Init(65536, 0, 65536, 10240, layers, objectVsBroad, objectPairs); }
 
@@ -195,7 +204,9 @@ struct PhysicsEngine::Impl {
     }
 
     void SetTerrain(const Terrain* terrain) {
-        if (terrainSource == terrain) return;
+        // Same pointer is not enough: the terrain object is regenerated/edited in place,
+        // so rebuild the heightfield whenever its revision counter changes.
+        if (terrainSource == terrain && (!terrain || terrainRevision == terrain->GetMeshRevision())) return;
         auto& bi = system.GetBodyInterface();
         if (!terrainID.IsInvalid()) {
             bi.RemoveBody(terrainID);
@@ -203,11 +214,14 @@ struct PhysicsEngine::Impl {
             terrainID = JPH::BodyID();
         }
         terrainSource = terrain;
+        terrainRevision = terrain ? terrain->GetMeshRevision() : 0;
         if (!terrain || !terrain->IsInitialized() || terrain->GetResolution() < 2) return;
         const auto& heights = terrain->GetHeightSamples();
         const auto count = static_cast<uint32_t>(terrain->GetResolution());
         if (heights.size() != static_cast<size_t>(count) * count) return;
-        const JPH::Vec3 offset(-terrain->GetWorldWidth() * 0.5f, 0.0f, -terrain->GetWorldDepth() * 0.5f);
+        const Vec3 terrainOrigin = terrain->GetWorldPosition();
+        const JPH::Vec3 offset(-terrain->GetWorldWidth() * 0.5f + terrainOrigin.x, terrainOrigin.y,
+                               -terrain->GetWorldDepth() * 0.5f + terrainOrigin.z);
         const JPH::Vec3 scale(terrain->GetWorldWidth() / static_cast<float>(count - 1), 1.0f,
                               terrain->GetWorldDepth() / static_cast<float>(count - 1));
         JPH::HeightFieldShapeSettings settings(heights.data(), offset, scale, count);
@@ -236,8 +250,17 @@ void PhysicsEngine::Initialize() {
 
 void PhysicsEngine::Reset() {
     if (m_Impl) {
+        m_Impl->characterVirtual = nullptr;
+        auto& bi = m_Impl->system.GetBodyInterface();
+        for (auto bodyID : m_Impl->sceneStaticColliderBodyIDs) {
+            if (!bodyID.IsInvalid()) {
+                bi.RemoveBody(bodyID);
+                bi.DestroyBody(bodyID);
+            }
+        }
+        m_Impl->sceneStaticColliderBodyIDs.clear();
+
         for (auto& [id, body] : m_Impl->bodyIDs) {
-            auto& bi = m_Impl->system.GetBodyInterface();
             bi.RemoveBody(body);
             bi.DestroyBody(body);
         }
@@ -279,13 +302,16 @@ void PhysicsEngine::SetActiveTerrain(Terrain* terrain) noexcept {
 void PhysicsEngine::StepSimulation(float deltaTime) {
     if (!m_Impl) Initialize();
     m_Impl->system.SetGravity(ToJolt(m_Gravity));
+    if (m_ActiveTerrain) m_Impl->SetTerrain(m_ActiveTerrain); // no-op unless the terrain revision changed
     const bool authoredState = !std::isfinite(deltaTime) || deltaTime <= 0.0f;
     for (auto& body : m_Bodies) m_Impl->Sync(*body, authoredState);
     if (!authoredState) {
         m_Accumulator += std::min(deltaTime, m_MaxFrameTime);
         int steps = 0;
         while (m_Accumulator >= m_FixedTimeStep && steps < m_MaxSubSteps) {
-            m_Impl->system.Update(m_FixedTimeStep, 1, &m_Impl->tempAllocator, &m_Impl->jobs);
+            const JPH::EPhysicsUpdateError updateErr = m_Impl->system.Update(m_FixedTimeStep, 1, &m_Impl->tempAllocator, &m_Impl->jobs);
+            if (updateErr != JPH::EPhysicsUpdateError::None)
+                std::cerr << "[HELA PHYSICS] Jolt update reported error flags: " << static_cast<uint32_t>(updateErr) << std::endl;
             m_Accumulator -= m_FixedTimeStep;
             ++steps;
         }
@@ -356,6 +382,201 @@ void PhysicsEngine::ResolveCharacterKinematics(const Vec3& charPos, float charRa
         bi.SetPosition(id->second, JPH::RVec3(body->Position.x, body->Position.y, body->Position.z), JPH::EActivation::Activate);
         const float closingSpeed = Vec3::Dot(body->LinearVelocity - charVelocity, normal);
         if (closingSpeed < 0.0f) bi.AddImpulse(id->second, ToJolt(normal * (-closingSpeed * std::max(body->Mass, 0.001f))));
+    }
+}
+
+void PhysicsEngine::InitCharacterVirtual(const Vec3& startFeetPos) {
+    if (!m_Impl) Initialize();
+
+    const float radius = 0.35f;
+    const float halfHeight = 0.50f;
+    JPH::RefConst<JPH::Shape> innerCapsule = new JPH::CapsuleShape(halfHeight, radius);
+    JPH::RefConst<JPH::Shape> standingShape = new JPH::RotatedTranslatedShape(
+        JPH::Vec3(0.0f, halfHeight + radius, 0.0f),
+        JPH::Quat::sIdentity(),
+        innerCapsule
+    );
+
+    JPH::CharacterVirtualSettings settings;
+    settings.mShape = standingShape;
+    settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -radius);
+    settings.mMaxSlopeAngle = JPH::DegreesToRadians(45.0f);
+    settings.mMaxStrength = 160.0f;
+    settings.mMass = 75.0f;
+    settings.mPredictiveContactDistance = 0.04f;
+    settings.mCharacterPadding = 0.015f;
+    settings.mPenetrationRecoverySpeed = 1.0f;
+
+    m_Impl->characterVirtual = new JPH::CharacterVirtual(
+        &settings,
+        JPH::RVec3(startFeetPos.x, startFeetPos.y, startFeetPos.z),
+        JPH::Quat::sIdentity(),
+        0,
+        &m_Impl->system
+    );
+}
+
+void PhysicsEngine::StopCharacterVirtualHorizontalVelocity() {
+    if (!m_Impl || !m_Impl->characterVirtual) return;
+    JPH::Vec3 velocity = m_Impl->characterVirtual->GetLinearVelocity();
+    velocity.SetX(0.0f);
+    velocity.SetZ(0.0f);
+    m_Impl->characterVirtual->SetLinearVelocity(velocity);
+    m_Impl->characterImpulseVelocity.x = 0.0f;
+    m_Impl->characterImpulseVelocity.z = 0.0f;
+}
+
+void PhysicsEngine::UpdateCharacterVirtual(const Vec3& horizontalVelocity, bool jump, float dt) {
+    if (!m_Impl || !m_Impl->characterVirtual || !std::isfinite(dt) || dt <= 0.0f) return;
+
+    JPH::DefaultBroadPhaseLayerFilter bpFilter(m_Impl->objectVsBroad, Moving);
+    JPH::DefaultObjectLayerFilter objFilter(m_Impl->objectPairs, Moving);
+
+    m_Impl->characterVirtual->UpdateGroundVelocity();
+    const auto groundState = m_Impl->characterVirtual->GetGroundState();
+    const bool onGround = (groundState == JPH::CharacterVirtual::EGroundState::OnGround);
+    const JPH::Vec3 groundVel = m_Impl->characterVirtual->IsSupported()
+        ? m_Impl->characterVirtual->GetGroundVelocity()
+        : JPH::Vec3::sZero();
+
+    JPH::Vec3 currentVel = m_Impl->characterVirtual->GetLinearVelocity();
+
+    // Vertical Gravity + Moving Platform Vertical Carry
+    if (onGround) {
+        currentVel.SetY(groundVel.GetY());
+    } else {
+        currentVel += m_Impl->system.GetGravity() * dt;
+    }
+
+    // Vertical Jump Impulse
+    if (jump && onGround) {
+        currentVel.SetY(groundVel.GetY() + 6.2f);
+    }
+
+    // Decay external impulse (dodge-roll, knockback, Lua push)
+    Vec3& imp = m_Impl->characterImpulseVelocity;
+    currentVel.SetY(currentVel.GetY() + imp.y);
+    imp.y = 0.0f;
+    const float damp = std::exp(-8.0f * dt);
+    imp.x *= damp;
+    imp.z *= damp;
+    if (imp.x * imp.x + imp.z * imp.z < 1e-4f) { imp.x = 0.0f; imp.z = 0.0f; }
+
+    // Horizontal Input Velocity + Ground Velocity + External Impulse
+    currentVel.SetX(horizontalVelocity.x + groundVel.GetX() + imp.x);
+    currentVel.SetZ(horizontalVelocity.z + groundVel.GetZ() + imp.z);
+
+    m_Impl->characterVirtual->SetLinearVelocity(currentVel);
+
+    // Extended update with stair-walking (0.40m covers 0.32m grand stairs) and slope-sticking
+    JPH::CharacterVirtual::ExtendedUpdateSettings extSettings;
+    extSettings.mWalkStairsStepUp = JPH::Vec3(0.0f, 0.40f, 0.0f);
+    extSettings.mWalkStairsMinStepForward = 0.02f;
+    extSettings.mWalkStairsStepForwardTest = 0.14f;
+    extSettings.mWalkStairsStepDownExtra = JPH::Vec3(0.0f, -0.05f, 0.0f);
+    extSettings.mStickToFloorStepDown = JPH::Vec3(0.0f, -0.25f, 0.0f);
+
+    m_Impl->characterVirtual->ExtendedUpdate(
+        dt,
+        m_Impl->system.GetGravity(),
+        extSettings,
+        bpFilter,
+        objFilter,
+        {},
+        {},
+        m_Impl->tempAllocator
+    );
+
+    // Void-fall safety respawn
+    if (m_Impl->characterVirtual->GetPosition().GetY() < -18.0f) {
+        m_Impl->characterVirtual->SetPosition(JPH::RVec3(0.0f, 2.0f, 5.5f));
+        m_Impl->characterVirtual->SetLinearVelocity(JPH::Vec3::sZero());
+        m_Impl->characterImpulseVelocity = {0.0f, 0.0f, 0.0f};
+    }
+}
+
+Vec3 PhysicsEngine::GetCharacterVirtualFeetPosition() const {
+    if (!m_Impl || !m_Impl->characterVirtual) return {0.0f, 0.0f, 0.0f};
+    return FromJolt(m_Impl->characterVirtual->GetPosition());
+}
+
+Vec3 PhysicsEngine::GetCharacterVirtualLinearVelocity() const {
+    if (!m_Impl || !m_Impl->characterVirtual) return {0.0f, 0.0f, 0.0f};
+    return FromJolt(m_Impl->characterVirtual->GetLinearVelocity());
+}
+
+bool PhysicsEngine::IsCharacterVirtualOnGround() const {
+    if (!m_Impl || !m_Impl->characterVirtual) return false;
+    return m_Impl->characterVirtual->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+}
+
+void PhysicsEngine::SetCharacterVirtualFeetPosition(const Vec3& feetPos) {
+    if (!m_Impl || !m_Impl->characterVirtual) return;
+    m_Impl->characterVirtual->SetPosition(JPH::RVec3(feetPos.x, feetPos.y, feetPos.z));
+    m_Impl->characterVirtual->SetLinearVelocity(JPH::Vec3::sZero());
+    m_Impl->characterImpulseVelocity = {0.0f, 0.0f, 0.0f};
+}
+
+void PhysicsEngine::ApplyCharacterVirtualImpulse(const Vec3& velocityImpulse) {
+    if (!m_Impl) return;
+    m_Impl->characterImpulseVelocity = m_Impl->characterImpulseVelocity + velocityImpulse;
+}
+
+bool PhysicsEngine::HasCharacterVirtual() const {
+    return (m_Impl && m_Impl->characterVirtual != nullptr);
+}
+
+void PhysicsEngine::SyncSceneColliders(const std::vector<AABB>& colliders) {
+    if (!m_Impl) Initialize();
+
+    // Fast change detection hash
+    size_t hash = colliders.size();
+    for (const auto& aabb : colliders) {
+        hash ^= std::hash<float>{}(aabb.min.x) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+        hash ^= std::hash<float>{}(aabb.max.y) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+        hash ^= std::hash<float>{}(aabb.max.z) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+    }
+
+    if (hash == m_LastColliderHash && !m_Impl->sceneStaticColliderBodyIDs.empty()) {
+        return; // Colliders are unchanged! Preserve all Jolt contact manifolds and stability!
+    }
+    m_LastColliderHash = hash;
+
+    auto& bi = m_Impl->system.GetBodyInterface();
+
+    for (auto bodyID : m_Impl->sceneStaticColliderBodyIDs) {
+        if (!bodyID.IsInvalid()) {
+            bi.RemoveBody(bodyID);
+            bi.DestroyBody(bodyID);
+        }
+    }
+    m_Impl->sceneStaticColliderBodyIDs.clear();
+
+    for (const auto& aabb : colliders) {
+        Vec3 extents = (aabb.max - aabb.min) * 0.5f;
+        Vec3 center = (aabb.min + aabb.max) * 0.5f;
+        if (extents.x <= 0.001f || extents.y <= 0.001f || extents.z <= 0.001f) continue;
+
+        JPH::BoxShapeSettings shapeSettings(ToJolt(extents));
+        auto shapeResult = shapeSettings.Create();
+        if (!shapeResult.IsValid()) continue;
+
+        JPH::BodyCreationSettings bodySettings(
+            shapeResult.Get(),
+            JPH::RVec3(center.x, center.y, center.z),
+            JPH::Quat::sIdentity(),
+            JPH::EMotionType::Static,
+            NonMoving
+        );
+        bodySettings.mFriction = 0.90f;
+        bodySettings.mRestitution = 0.0f;
+
+        JPH::Body* body = bi.CreateBody(bodySettings);
+        if (body) {
+            JPH::BodyID id = body->GetID();
+            bi.AddBody(id, JPH::EActivation::DontActivate);
+            m_Impl->sceneStaticColliderBodyIDs.push_back(id);
+        }
     }
 }
 } // namespace Hela

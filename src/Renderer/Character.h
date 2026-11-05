@@ -1,7 +1,9 @@
 #pragma once
 
 #include <glad/glad.h>
+#include <limits>
 #include <memory>
+#include <string>
 #include "../Math/HelaMath.h"
 #include "Camera.h"
 #include "SpellSystem.h"
@@ -12,18 +14,28 @@ namespace Hela {
 
 class AudioEngine;
 class ParticleSystem;
+class MotionMatchingController;
 
 enum class HeroAnimState {
     Idle,
     Walk,
     Sprint,
-    Jump,
+    JumpStart,
+    JumpLoop,
+    JumpLand,
+    Roll,
+    AttackA,
+    AttackB,
+    AttackC,
+    Block,
+    Dance,
     Cast
 };
 
 enum class CharacterMeshMode {
     ArticulatedMoCapRig,
-    PhotorealImportedMannequin
+    PhotorealImportedMannequin,
+    CustomPlayerModel
 };
 
 enum class MannequinMaterialType {
@@ -131,8 +143,54 @@ private:
     HeroAnimState m_CurrentState = HeroAnimState::Idle;
     CharacterMeshMode m_MeshMode = CharacterMeshMode::ArticulatedMoCapRig;
     std::shared_ptr<Model> m_ImportedMannequin;
+    std::shared_ptr<Model> m_CustomPlayerModel;
+    std::string m_CustomPlayerModelPath;
+    size_t m_CustomAnimationIndex = 0;
+    size_t m_CustomIdleAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomWalkAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomSprintAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomJumpAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomJumpStartAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomJumpLoopAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomJumpLandAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomRollAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomAttackAAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomAttackBAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomAttackCAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomBlockAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomDanceAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomTurnLeftAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomTurnRightAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomStrafeLeftAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomStrafeRightAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomCastAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomActiveAnimationIndex = std::numeric_limits<size_t>::max();
+    bool m_CustomAutoLocomotion = true;
+    double m_CustomAnimationTime = 0.0;
+    double m_CustomLastAnimationSample = -1.0;
+    float m_AnimTransitionTimer = 1.0f;
+    float m_AnimTransitionDuration = 0.22f; // 220ms smooth ease-in/ease-out crossfade
+    float m_JumpTakeoffTimer = 0.0f;
+    float m_LandAnimTimer = 0.0f;
+    float m_RollTimer = 0.0f;
+    float m_AttackTimer = 0.0f;
+    int m_ComboStep = 0;
+    float m_ComboResetTimer = 0.0f;
+    bool m_IsBlocking = false;
+    bool m_IsDancing = false;
+    AnimPose m_CurrentBlendedPose;
+    AnimPose m_PrevClipPose;
+    AnimPose m_TargetClipPose;
+    float m_CustomModelScale = 1.0f;
     float m_CharacterYaw = 180.0f; // Smooth movement heading yaw (180 = North / -Z)
     float m_TargetYaw = 180.0f;
+    float m_MotoricaYawRad = 0.0f;
+    bool m_HasActiveMotoricaYaw = false;
+    bool m_UseMotionMatching = true;
+    // True when an .emm model is active but Motorica/Motion Matching data is unavailable.
+    // Rendering then falls back to the procedural MoCap rig instead of leaving a bind-pose mannequin.
+    bool m_EMMFallbackActive = false;
+    Vec3 m_EditPreviewPosition = {0.0f, 0.0f, 0.0f};
 
     // Authentic High-Poly Unreal Engine 4 SK_Mannequin Anatomical Meshes
     std::shared_ptr<Model> m_MeshHead;
@@ -152,6 +210,28 @@ private:
     std::shared_ptr<Model> m_MeshCalfR;
     std::shared_ptr<Model> m_MeshFootR;
     bool m_UseHighPolyMeshes = true;
+
+    // Authentic Ballistic Weapon 3D Models & Sockets
+    std::shared_ptr<Model> m_WeaponAR7;
+    std::shared_ptr<Model> m_WeaponSG12;
+    std::shared_ptr<Model> m_WeaponPistol;
+    std::shared_ptr<Model> m_WeaponSniper;
+
+    int m_EquippedWeaponIndex = 0; // 0 = AR-7, 1 = SG-12, 2 = M9 Pistol, 3 = 7.62 Sniper
+    bool m_WeaponVisible = true;
+    float m_GunFireRecoilTimer = 0.0f;
+    Mat4 m_LastRightHandTransform = Mat4::Identity();
+    Vec3 m_LastMuzzlePosition = {0.0f, 0.0f, 0.0f};
+
+    // Cached FBX Upper-Body Arm Nodes for Layered Tactical Aiming
+    int m_NodeUpperArmR = -1;
+    int m_NodeLowerArmR = -1;
+    int m_NodeHandR     = -1;
+    int m_NodeUpperArmL = -1;
+    int m_NodeLowerArmL = -1;
+    int m_NodeHandL     = -1;
+    int m_NodeClavicleR = -1;
+    int m_NodeClavicleL = -1;
 
     MoCapPose m_CurrentPose;
 
@@ -182,6 +262,10 @@ private:
     void DrawMeshPart(const std::shared_ptr<Model>& model, const Mat4& transform,
                       int locModel, int locMetallic, int locRoughness, int locAO, int locEmissive,
                       MannequinMaterialType matType);
+    void RenderEquippedWeapon(unsigned int shaderProgram, int locModel,
+                              int locMetallic, int locRoughness, int locAO, int locEmissive,
+                              int locUseTriplanar, const Camera3D& camera);
+    void ConfigurePlayerAnimationSet();
 
 public:
     CharacterModel() = default;
@@ -193,15 +277,42 @@ public:
     bool Initialize();
     void Update(float deltaTime, const Camera3D& camera, float spellRecoil = 0.0f,
                 SpellElement activeElement = SpellElement::CyberArcane,
-                AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
+                AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr,
+                const MotionMatchingController* motionMatching = nullptr);
     void Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                 int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera);
+
+    // Motion Matching Integration
+    [[nodiscard]] bool IsMotionMatchingActive() const noexcept { return m_UseMotionMatching; }
+    void SetUseMotionMatching(bool useMM) noexcept { m_UseMotionMatching = useMM; }
+    void SetEditPreviewPosition(const Vec3& pos) noexcept { m_EditPreviewPosition = pos; }
+    [[nodiscard]] const Vec3& GetEditPreviewPosition() const noexcept { return m_EditPreviewPosition; }
+
+    // Combat & Agility Action Controls
+    void TriggerJump() noexcept;
+    void TriggerRoll() noexcept;
+    void TriggerAttack() noexcept;
+    void SetBlocking(bool blocking) noexcept { m_IsBlocking = blocking; }
+    [[nodiscard]] bool IsBlocking() const noexcept { return m_IsBlocking; }
+    void ToggleDance() noexcept { m_IsDancing = !m_IsDancing; }
+    [[nodiscard]] bool IsRolling() const noexcept { return m_RollTimer > 0.0f; }
+    [[nodiscard]] bool IsAttacking() const noexcept { return m_AttackTimer > 0.0f; }
+    [[nodiscard]] int GetComboStep() const noexcept { return m_ComboStep; }
 
     // Inspector Accessors
     [[nodiscard]] HeroAnimState GetCurrentState() const noexcept { return m_CurrentState; }
     [[nodiscard]] const char* GetStateName() const noexcept;
     [[nodiscard]] CharacterMeshMode GetMeshMode() const noexcept { return m_MeshMode; }
     void SetMeshMode(CharacterMeshMode mode) noexcept { m_MeshMode = mode; }
+    bool SetPlayerModel(const std::string& filepath);
+    [[nodiscard]] const std::string& GetPlayerModelPath() const noexcept { return m_CustomPlayerModelPath; }
+    [[nodiscard]] Model* GetPlayerModel() const noexcept { return m_CustomPlayerModel.get(); }
+    [[nodiscard]] size_t GetPlayerAnimationIndex() const noexcept { return m_CustomAnimationIndex; }
+    void SetPlayerAnimationIndex(size_t index) noexcept;
+    [[nodiscard]] bool IsAutoPlayerAnimationEnabled() const noexcept { return m_CustomAutoLocomotion; }
+    void SetAutoPlayerAnimationEnabled(bool enabled) noexcept { m_CustomAutoLocomotion = enabled; }
+    [[nodiscard]] float GetPlayerModelScale() const noexcept { return m_CustomModelScale; }
+    void SetPlayerModelScale(float scale) noexcept;
     [[nodiscard]] bool IsHighPolyMeshesEnabled() const noexcept { return m_UseHighPolyMeshes; }
     void SetHighPolyMeshesEnabled(bool enabled) noexcept { m_UseHighPolyMeshes = enabled; }
     [[nodiscard]] bool IsFootIKEnabled() const noexcept { return m_EnableFootIK; }
@@ -213,6 +324,17 @@ public:
     [[nodiscard]] float GetCastWeight() const noexcept { return m_CastWeight; }
     [[nodiscard]] float GetLeftFootIKOffset() const noexcept { return m_LeftFootIKOffset; }
     [[nodiscard]] float GetRightFootIKOffset() const noexcept { return m_RightFootIKOffset; }
+
+    // Weapon Inventory & Ballistic Sockets
+    void SetEquippedWeaponIndex(int index) noexcept { m_EquippedWeaponIndex = std::clamp(index, 0, 3); }
+    [[nodiscard]] int GetEquippedWeaponIndex() const noexcept { return m_EquippedWeaponIndex; }
+    void CycleWeapon(int dir = 1) noexcept { m_EquippedWeaponIndex = (m_EquippedWeaponIndex + dir + 4) % 4; }
+    [[nodiscard]] bool IsWeaponVisible() const noexcept { return m_WeaponVisible; }
+    void SetWeaponVisible(bool visible) noexcept { m_WeaponVisible = visible; }
+    [[nodiscard]] Mat4 GetRightHandTransform() const noexcept { return m_LastRightHandTransform; }
+    [[nodiscard]] Vec3 GetMuzzlePosition() const noexcept { return m_LastMuzzlePosition; }
+    void TriggerGunFire(float recoil = 0.40f) noexcept { m_GunFireRecoilTimer = recoil; }
+    [[nodiscard]] float GetGunFireRecoil() const noexcept { return m_GunFireRecoilTimer; }
 };
 
 } // namespace Hela

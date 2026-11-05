@@ -12,16 +12,18 @@ class Entity {
 private:
     uint32_t m_ID = 0;
     Scene* m_Scene = nullptr;
+    uint32_t m_Generation = 0; // Scene generation at creation; stale after Scene::Clear()
 
 public:
     Entity() = default;
-    Entity(uint32_t id, Scene* scene) : m_ID(id), m_Scene(scene) {}
+    Entity(uint32_t id, Scene* scene); // defined in Scene.cpp (captures scene generation)
 
     [[nodiscard]] uint32_t GetID() const noexcept { return m_ID; }
-    [[nodiscard]] bool IsValid() const noexcept { return m_ID != 0 && m_Scene != nullptr; }
+    // True only if the entity still exists in the same scene generation (stale handles are rejected).
+    [[nodiscard]] bool IsValid() const noexcept;
 
     [[nodiscard]] bool operator==(const Entity& other) const noexcept {
-        return m_ID == other.m_ID && m_Scene == other.m_Scene;
+        return m_ID == other.m_ID && m_Scene == other.m_Scene && m_Generation == other.m_Generation;
     }
 
     [[nodiscard]] bool operator!=(const Entity& other) const noexcept {
@@ -44,6 +46,12 @@ public:
     const MeshComponent& GetMesh() const;
     void AddMesh(const MeshComponent& mesh);
 
+    bool HasSkeletalMesh() const;
+    SkeletalMeshComponent& GetSkeletalMesh();
+    const SkeletalMeshComponent& GetSkeletalMesh() const;
+    void AddSkeletalMesh(const SkeletalMeshComponent& skel);
+    void RemoveSkeletalMesh();
+
     bool HasPointLight() const;
     PointLightComponent& GetPointLight();
     const PointLightComponent& GetPointLight() const;
@@ -63,6 +71,37 @@ public:
     RigidBodyComponent& GetRigidBody();
     const RigidBodyComponent& GetRigidBody() const;
     void AddRigidBody(const RigidBodyComponent& rb);
+
+    bool HasCollider() const;
+    ColliderComponent& GetCollider();
+    const ColliderComponent& GetCollider() const;
+    void AddCollider(const ColliderComponent& col);
+    void RemoveCollider();
+    void FitColliderToMesh();
+
+    bool HasScript() const;
+    ScriptComponent& GetScript();
+    const ScriptComponent& GetScript() const;
+    void AddScript(const ScriptComponent& script);
+    void RemoveScript();
+
+    bool HasAudioSource() const;
+    AudioSourceComponent& GetAudioSource();
+    const AudioSourceComponent& GetAudioSource() const;
+    void AddAudioSource(const AudioSourceComponent& audio);
+    void RemoveAudioSource();
+
+    bool HasCamera() const;
+    CameraComponent& GetCamera();
+    const CameraComponent& GetCamera() const;
+    void AddCamera(const CameraComponent& cam);
+    void RemoveCamera();
+
+    bool HasUICanvas() const;
+    UICanvasComponent& GetUICanvas();
+    const UICanvasComponent& GetUICanvas() const;
+    void AddUICanvas(const UICanvasComponent& canvas);
+    void RemoveUICanvas();
 };
 
 } // namespace Hela

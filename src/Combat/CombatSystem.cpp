@@ -428,3 +428,6 @@ void CombatSystem::RenderDamageNumbers(const Camera3D& camera, const Mat4& view,
 }
 
 } // namespace Hela
+
+#include "BattleRoyaleSystem.cpp"
+#include "SurvivalSystem.cpp"

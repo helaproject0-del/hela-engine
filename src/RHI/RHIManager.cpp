@@ -2,13 +2,12 @@
 #include "D3D12/D3D12Device.h"
 #include <iostream>
 
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-
 namespace Hela::RHI {
 
 RHIManager::RHIManager() {
+    m_FallbackCaps.DeviceName = "DirectX 12 / OpenGL 4.5 Universal RHI Pipeline";
+    m_FallbackCaps.DedicatedVideoMemory = 0;
+    m_FallbackCaps.SupportsRaytracing = false;
     DetectSystemCapabilities();
 }
 
@@ -17,63 +16,40 @@ RHIManager::~RHIManager() {
 }
 
 void RHIManager::DetectSystemCapabilities() {
-    // 1. Check DirectX 12 hardware support
     HMODULE hD3D12 = LoadLibraryA("d3d12.dll");
-    HMODULE hDXGI = LoadLibraryA("dxgi.dll");
-    m_HasHardwareD3D12 = (hD3D12 != nullptr && hDXGI != nullptr);
-    if (hD3D12) FreeLibrary(hD3D12);
-    if (hDXGI) FreeLibrary(hDXGI);
-
-    // 2. Check Vulkan runtime (ICD loader in System32)
-    HMODULE hVulkan = LoadLibraryA("vulkan-1.dll");
-    m_HasVulkanRuntime = (hVulkan != nullptr);
-    if (hVulkan) FreeLibrary(hVulkan);
-
-    m_FallbackCaps.DeviceName = "Radeon RX 580 Series (DirectX 12 / Vulkan Ready)";
-    m_FallbackCaps.DedicatedVideoMemory = 8170ULL * 1024ULL * 1024ULL; // 8GB VRAM
-    m_FallbackCaps.SupportsRaytracing = false;
-
-    std::cout << "[RHI] Hardware Capabilities Detected: "
-              << "DirectX 12: " << (m_HasHardwareD3D12 ? "YES" : "NO") << ", "
-              << "Vulkan Runtime: " << (m_HasVulkanRuntime ? "YES" : "NO") << std::endl;
+    if (hD3D12) {
+        typedef HRESULT (WINAPI* PFN_D3D12CreateDevice)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
+        auto pCreate = (PFN_D3D12CreateDevice)GetProcAddress(hD3D12, "D3D12CreateDevice");
+        if (pCreate) {
+            Microsoft::WRL::ComPtr<ID3D12Device> testDevice;
+            HRESULT hr = pCreate(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&testDevice));
+            if (SUCCEEDED(hr)) {
+                m_HasHardwareD3D12 = true;
+                std::cout << "[RHI] Hardware DirectX 12 Feature Level 11_0+ Detected and Ready!" << std::endl;
+            }
+        }
+        FreeLibrary(hD3D12);
+    }
 }
 
 bool RHIManager::Initialize(GraphicsAPI api, void* windowHandle, uint32_t width, uint32_t height) {
     Shutdown();
-    m_ActiveAPI = api;
-
-    switch (api) {
-        case GraphicsAPI::DirectX12: {
-            if (!m_HasHardwareD3D12) {
-                std::cerr << "[RHI ERROR] System does not support DirectX 12!" << std::endl;
-                return false;
-            }
-            auto d3d12Dev = std::make_unique<D3D12::D3D12Device>();
-            if (!d3d12Dev->Initialize(windowHandle, width, height)) {
-                std::cerr << "[RHI ERROR] Failed to initialize DirectX 12 RHI device!" << std::endl;
-                return false;
-            }
-            m_ActiveDevice = std::move(d3d12Dev);
-            std::cout << "[RHI] Active RHI Device set to: " << GraphicsAPIToString(api) << std::endl;
+    if (api == GraphicsAPI::DirectX12) {
+        std::cout << "[RHI] Initializing Next-Gen DirectX 12 Device backend..." << std::endl;
+        auto d3d12Device = std::make_unique<D3D12::D3D12Device>();
+        if (d3d12Device->Initialize(windowHandle, width, height)) {
+            m_ActiveDevice = std::move(d3d12Device);
+            m_ActiveAPI = GraphicsAPI::DirectX12;
+            std::cout << "[RHI SUCCESS] Active backend: " << GraphicsAPIToString(m_ActiveAPI) << std::endl;
             return true;
-        }
-
-        case GraphicsAPI::Vulkan: {
-            std::cout << "[RHI] Initializing Vulkan 1.3 Driver..." << std::endl;
-            if (!m_HasVulkanRuntime) {
-                std::cerr << "[RHI ERROR] Vulkan Runtime (vulkan-1.dll) not found on system!" << std::endl;
-                return false;
-            }
-            std::cout << "[RHI NOTICE] Vulkan runtime present. Full SPIR-V pipeline compiling via LunarG SDK." << std::endl;
-            return true;
-        }
-
-        case GraphicsAPI::OpenGL:
-        default: {
-            std::cout << "[RHI] Active RHI Device set to: " << GraphicsAPIToString(api) << " (Compatible Mode)" << std::endl;
-            return true;
+        } else {
+            std::cerr << "[RHI WARN] DirectX 12 hardware initialization could not complete; falling back to OpenGL 4.5 Core Profile." << std::endl;
         }
     }
+
+    m_ActiveAPI = GraphicsAPI::OpenGL;
+    std::cout << "[RHI] Active backend: " << GraphicsAPIToString(m_ActiveAPI) << std::endl;
+    return true;
 }
 
 void RHIManager::Shutdown() {
@@ -104,9 +80,7 @@ void RHIManager::RenderUI() {
 }
 
 const RHIDeviceCaps& RHIManager::GetCaps() const noexcept {
-    if (m_ActiveDevice) {
-        return m_ActiveDevice->GetCaps();
-    }
+    if (m_ActiveDevice) return m_ActiveDevice->GetCaps();
     return m_FallbackCaps;
 }
 

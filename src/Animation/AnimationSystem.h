@@ -16,6 +16,9 @@ struct Bone {
     std::string Name;
     int ParentID = -1;
     Mat4 OffsetMatrix = Mat4::Identity(); // Inverse Bind Pose
+    Vec3 LocalTranslation = {0.0f, 0.0f, 0.0f};
+    Quat LocalRotation = Quat::Identity();
+    Vec3 LocalScale = {1.0f, 1.0f, 1.0f};
     Mat4 LocalTransform = Mat4::Identity();
     Mat4 ModelTransform = Mat4::Identity();
     Mat4 FinalTransform = Mat4::Identity(); // ModelTransform * OffsetMatrix (Skinning Matrix)

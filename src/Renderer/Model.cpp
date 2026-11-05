@@ -4,12 +4,14 @@
 #include <sstream>
 #include <cmath>
 #include <algorithm>
+#include <cstring>
 #include <unordered_map>
 #include <filesystem>
 
 #define CGLTF_IMPLEMENTATION
 #include "../Vendor/cgltf.h"
 #include "../Vendor/ufbx.h"
+#include "../Animation/MotoricaSystem.h"
 
 namespace Hela {
 
@@ -325,11 +327,11 @@ void Model::AutoDetectTextures() {
             std::string stemLower = entry.path().stem().string();
             std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
 
-            if (!m_AlbedoMap && (stemLower.find("diff") != std::string::npos || stemLower.find("albedo") != std::string::npos ||
+            if (!m_AlbedoMap && (stemLower == "t_m_sk_mannequin" || stemLower.find("diff") != std::string::npos || stemLower.find("albedo") != std::string::npos ||
                                  stemLower.find("basecolor") != std::string::npos || stemLower.find("col") != std::string::npos ||
                                  stemLower.find("color") != std::string::npos || stemLower.find("d_1k") != std::string::npos)) {
                 m_AlbedoMap = Texture2D::GetOrLoad(entry.path().string(), true);
-            } else if (!m_NormalMap && (stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos || stemLower.find("nrm") != std::string::npos)) {
+            } else if (!m_NormalMap && (stemLower == "t_ue4_mannequin" || stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos || stemLower.find("nrm") != std::string::npos)) {
                 m_NormalMap = Texture2D::GetOrLoad(entry.path().string());
             } else if (!m_RoughnessMap && (stemLower.find("rough") != std::string::npos || stemLower.find("arm") != std::string::npos || stemLower.find("metal") != std::string::npos || stemLower.find("rgh") != std::string::npos)) {
                 m_RoughnessMap = Texture2D::GetOrLoad(entry.path().string());
@@ -371,16 +373,59 @@ void Model::BindCustomTextures() const {
     }
 }
 
-void Model::Draw() const {
+void Model::Draw(unsigned int shaderProgram) const {
     if (!m_Loaded) return;
 
+    const bool modelHasSkin = shaderProgram != 0 && std::any_of(m_Submeshes.begin(), m_Submeshes.end(), [](const Submesh& sub) {
+        return sub.SkinMatrixTexture != 0 && sub.SkinClusterCount > 0;
+    });
+    const GLint skinEnabledLocation = modelHasSkin ? glGetUniformLocation(shaderProgram, "uSkinningEnabled") : -1;
+    const GLint skinTextureLocation = modelHasSkin ? glGetUniformLocation(shaderProgram, "uSkinMatrixTexture") : -1;
+    const GLint albedoLocation = shaderProgram != 0 ? glGetUniformLocation(shaderProgram, "uAlbedoMap") : -1;
+    const GLint useORMLocation = shaderProgram != 0 ? glGetUniformLocation(shaderProgram, "uUseMetallicRoughnessMap") : -1;
+    if (skinTextureLocation >= 0) glUniform1i(skinTextureLocation, 10);
+
+    bool boundSubmeshORM = false;
     for (const auto& sub : m_Submeshes) {
+        if (albedoLocation >= 0 && sub.AlbedoMap && sub.AlbedoMap->GetRendererID() != 0) {
+            sub.AlbedoMap->Bind(0);
+            if (sub.NormalMap && sub.NormalMap->GetRendererID() != 0) {
+                sub.NormalMap->Bind(1);
+            } else if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) {
+                flatNorm->Bind(1);
+            }
+            if (useORMLocation >= 0) {
+                if (sub.ORMMap && sub.ORMMap->GetRendererID() != 0) {
+                    sub.ORMMap->Bind(5);
+                    glUniform1f(useORMLocation, 1.0f);
+                    boundSubmeshORM = true;
+                } else {
+                    glUniform1f(useORMLocation, 0.0f);
+                }
+            }
+        }
+
+        const bool hasSkin = sub.SkinMatrixTexture != 0 && sub.SkinClusterCount > 0 && modelHasSkin;
+        if (skinEnabledLocation >= 0) glUniform1i(skinEnabledLocation, hasSkin ? 1 : 0);
+        if (hasSkin) {
+            glActiveTexture(GL_TEXTURE10);
+            glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
+        }
         glBindVertexArray(sub.VAO);
         if (sub.HasIndices) {
             glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(sub.IndexCount), GL_UNSIGNED_INT, nullptr);
         } else {
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(sub.VertexCount));
         }
+    }
+    if (boundSubmeshORM && useORMLocation >= 0) {
+        glUniform1f(useORMLocation, 0.0f);
+    }
+    if (skinEnabledLocation >= 0) glUniform1i(skinEnabledLocation, 0);
+    if (modelHasSkin) {
+        glActiveTexture(GL_TEXTURE10);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
     }
     glBindVertexArray(0);
 }
@@ -610,6 +655,17 @@ bool Model::LoadFromFBX(const std::string& filepath) {
     m_FilePath = filepath;
     m_Name = std::filesystem::path(filepath).stem().string();
 
+    // If loading UE5 Manny FBX and prebaked manny.emm is available, load via EMM for exact 89-bone skinning + dual PBR materials.
+    if (m_Name == "Manny_Unreal_Engine_5" || m_Name == "manny") {
+        // Only use the prebaked .emm that sits next to the requested FBX. The old
+        // global fallbacks silently replaced any imported Manny FBX with the stock
+        // manny.emm, which discarded the animation clips of the model the user picked.
+        std::filesystem::path siblingEmm = std::filesystem::path(filepath).parent_path() / "manny.emm";
+        if (std::filesystem::exists(siblingEmm)) {
+            return LoadFromEMM(siblingEmm.string());
+        }
+    }
+
     ufbx_load_opts opts = { 0 };
     opts.target_axes = ufbx_axes_right_handed_y_up;
     opts.target_unit_meters = 1.0f;
@@ -629,8 +685,17 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         ufbx_mesh* mesh = scene->meshes.data[m];
         if (!mesh || mesh->num_triangles == 0) continue;
 
+        // The supplied mannequin FBX includes a separate 48-triangle UE4 logo card.
+        // It is a display prop, not part of the player body.
+        if (m_Name == "UE4_Mannequin" && mesh->num_triangles <= 64) continue;
+
+        ufbx_node* meshNode = mesh->instances.count > 0 ? mesh->instances.data[0] : nullptr;
+        const bool hasSkin = mesh->skin_deformers.count > 0;
+        if (hasSkin) m_HasFBXSkinning = true;
+
         std::vector<ModelVertex> vertices;
         std::vector<uint32_t> indices;
+        std::vector<uint32_t> sourceVertexIndices;
 
         std::vector<uint32_t> tri_indices;
         tri_indices.resize(mesh->max_face_triangles * 3 + 1);
@@ -645,11 +710,16 @@ bool Model::LoadFromFBX(const std::string& filepath) {
 
                 ModelVertex vert;
                 ufbx_vec3 p = ufbx_get_vertex_vec3(&mesh->vertex_position, idx);
+                ufbx_vec3 boundPosition = p;
+                if (meshNode) boundPosition = ufbx_transform_position(&meshNode->geometry_to_world, boundPosition);
+                if (meshNode && !hasSkin) p = boundPosition;
                 vert.Position = Vec3(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z));
 
                 if (mesh->vertex_normal.exists) {
                     ufbx_vec3 n = ufbx_get_vertex_vec3(&mesh->vertex_normal, idx);
+                    if (meshNode && !hasSkin) n = ufbx_transform_direction(&meshNode->geometry_to_world, n);
                     vert.Normal = Vec3(static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z));
+                    vert.Normal = vert.Normal.Normalized();
                 } else {
                     vert.Normal = Vec3(0.0f, 1.0f, 0.0f);
                 }
@@ -663,6 +733,7 @@ bool Model::LoadFromFBX(const std::string& filepath) {
 
                 if (mesh->vertex_tangent.exists) {
                     ufbx_vec3 tan = ufbx_get_vertex_vec3(&mesh->vertex_tangent, idx);
+                    if (meshNode && !hasSkin) tan = ufbx_transform_direction(&meshNode->geometry_to_world, tan);
                     vert.Tangent = Vec3(static_cast<float>(tan.x), static_cast<float>(tan.y), static_cast<float>(tan.z));
                 } else {
                     vert.Tangent = Vec3(0.0f, 0.0f, 0.0f);
@@ -670,16 +741,17 @@ bool Model::LoadFromFBX(const std::string& filepath) {
 
                 vert.Color = Vec3(1.0f, 1.0f, 1.0f);
 
-                minPos.x = std::min(minPos.x, vert.Position.x);
-                minPos.y = std::min(minPos.y, vert.Position.y);
-                minPos.z = std::min(minPos.z, vert.Position.z);
+                minPos.x = std::min(minPos.x, static_cast<float>(boundPosition.x));
+                minPos.y = std::min(minPos.y, static_cast<float>(boundPosition.y));
+                minPos.z = std::min(minPos.z, static_cast<float>(boundPosition.z));
 
-                maxPos.x = std::max(maxPos.x, vert.Position.x);
-                maxPos.y = std::max(maxPos.y, vert.Position.y);
-                maxPos.z = std::max(maxPos.z, vert.Position.z);
+                maxPos.x = std::max(maxPos.x, static_cast<float>(boundPosition.x));
+                maxPos.y = std::max(maxPos.y, static_cast<float>(boundPosition.y));
+                maxPos.z = std::max(maxPos.z, static_cast<float>(boundPosition.z));
 
                 indices.push_back(static_cast<uint32_t>(vertices.size()));
                 vertices.push_back(vert);
+                sourceVertexIndices.push_back(idx);
             }
         }
 
@@ -744,6 +816,84 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         sub.VertexCount = vertices.size();
         sub.IndexCount = indices.size();
         sub.HasIndices = true;
+        sub.FBXMeshIndex = m;
+
+        if (hasSkin) {
+            ufbx_skin_deformer* skin = mesh->skin_deformers.data[0];
+            sub.SkinClusterCount = skin->clusters.count;
+            sub.SkinMatrixData.resize(sub.SkinClusterCount * 16, 0.0f);
+            sub.PrevSkinMatrixData.resize(sub.SkinClusterCount * 16, 0.0f);
+            std::vector<SkinInfluence> influences(vertices.size());
+            for (size_t vertex = 0; vertex < influences.size(); ++vertex) {
+                const uint32_t corner = sourceVertexIndices[vertex];
+                if (corner >= mesh->vertex_position.indices.count) continue;
+                const uint32_t positionIndex = mesh->vertex_position.indices.data[corner];
+                if (positionIndex >= skin->vertices.count) continue;
+                const ufbx_skin_vertex& sourceInfluence = skin->vertices.data[positionIndex];
+                SkinInfluence& influence = influences[vertex];
+                float totalWeight = 0.0f;
+                const size_t count = std::min<size_t>(4, sourceInfluence.num_weights);
+                for (size_t i = 0; i < count; ++i) {
+                    const size_t weightIndex = static_cast<size_t>(sourceInfluence.weight_begin) + i;
+                    if (weightIndex >= skin->weights.count) break;
+                    const ufbx_skin_weight& weight = skin->weights.data[weightIndex];
+                    if (weight.cluster_index >= sub.SkinClusterCount || weight.weight <= 0.0) continue;
+                    influence.JointIndices[i] = weight.cluster_index;
+                    influence.Weights[i] = static_cast<float>(weight.weight);
+                    totalWeight += influence.Weights[i];
+                }
+                if (totalWeight > 1e-8f) {
+                    for (float& weight : influence.Weights) weight /= totalWeight;
+                } else if (sub.SkinClusterCount > 0) {
+                    influence.JointIndices[0] = 0;
+                    influence.Weights[0] = 1.0f;
+                }
+            }
+
+            auto storeClusterMatrix = [](std::vector<float>& data, size_t clusterIndex, const ufbx_matrix& matrix) {
+                const size_t offset = clusterIndex * 16;
+                data[offset + 0] = static_cast<float>(matrix.m00);
+                data[offset + 1] = static_cast<float>(matrix.m10);
+                data[offset + 2] = static_cast<float>(matrix.m20);
+                data[offset + 3] = 0.0f;
+                data[offset + 4] = static_cast<float>(matrix.m01);
+                data[offset + 5] = static_cast<float>(matrix.m11);
+                data[offset + 6] = static_cast<float>(matrix.m21);
+                data[offset + 7] = 0.0f;
+                data[offset + 8] = static_cast<float>(matrix.m02);
+                data[offset + 9] = static_cast<float>(matrix.m12);
+                data[offset + 10] = static_cast<float>(matrix.m22);
+                data[offset + 11] = 0.0f;
+                data[offset + 12] = static_cast<float>(matrix.m03);
+                data[offset + 13] = static_cast<float>(matrix.m13);
+                data[offset + 14] = static_cast<float>(matrix.m23);
+                data[offset + 15] = 1.0f;
+            };
+            for (size_t cluster = 0; cluster < sub.SkinClusterCount; ++cluster) {
+                storeClusterMatrix(sub.SkinMatrixData, cluster, skin->clusters.data[cluster]->geometry_to_world);
+            }
+            sub.PrevSkinMatrixData = sub.SkinMatrixData;
+
+            glGenBuffers(1, &sub.SkinInfluenceVBO);
+            glBindVertexArray(sub.VAO);
+            glBindBuffer(GL_ARRAY_BUFFER, sub.SkinInfluenceVBO);
+            glBufferData(GL_ARRAY_BUFFER, influences.size() * sizeof(SkinInfluence), influences.data(), GL_STATIC_DRAW);
+            glEnableVertexAttribArray(5);
+            glVertexAttribIPointer(5, 4, GL_UNSIGNED_INT, sizeof(SkinInfluence), (void*)offsetof(SkinInfluence, JointIndices));
+            glEnableVertexAttribArray(6);
+            glVertexAttribPointer(6, 4, GL_FLOAT, GL_FALSE, sizeof(SkinInfluence), (void*)offsetof(SkinInfluence, Weights));
+
+            glGenTextures(1, &sub.SkinMatrixTexture);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 4, static_cast<GLsizei>(sub.SkinClusterCount), 0,
+                         GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
         m_Submeshes.push_back(sub);
 
         m_TotalVertices += vertices.size();
@@ -767,11 +917,38 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         }
     }
 
-    ufbx_free_scene(scene);
-
     m_BoundingBox.min = minPos;
     m_BoundingBox.max = maxPos;
     m_Loaded = !m_Submeshes.empty();
+    if (m_Loaded) {
+        m_FBXScene = scene;
+        m_EvaluatedNodeTransforms.clear();
+        for (size_t n = 0; n < scene->nodes.count; ++n) {
+            ufbx_node* node = scene->nodes.data[n];
+            if (!node || node->name.length == 0) continue;
+            const ufbx_matrix& matrix = node->node_to_world;
+            Mat4 mat;
+            mat.m[0]  = static_cast<float>(matrix.m00);
+            mat.m[1]  = static_cast<float>(matrix.m10);
+            mat.m[2]  = static_cast<float>(matrix.m20);
+            mat.m[3]  = 0.0f;
+            mat.m[4]  = static_cast<float>(matrix.m01);
+            mat.m[5]  = static_cast<float>(matrix.m11);
+            mat.m[6]  = static_cast<float>(matrix.m21);
+            mat.m[7]  = 0.0f;
+            mat.m[8]  = static_cast<float>(matrix.m02);
+            mat.m[9]  = static_cast<float>(matrix.m12);
+            mat.m[10] = static_cast<float>(matrix.m22);
+            mat.m[11] = 0.0f;
+            mat.m[12] = static_cast<float>(matrix.m03);
+            mat.m[13] = static_cast<float>(matrix.m13);
+            mat.m[14] = static_cast<float>(matrix.m23);
+            mat.m[15] = 1.0f;
+            m_EvaluatedNodeTransforms[node->name.data] = mat;
+        }
+    } else {
+        ufbx_free_scene(scene);
+    }
     if (m_Loaded) {
         AutoDetectTextures();
     }
@@ -779,13 +956,754 @@ bool Model::LoadFromFBX(const std::string& filepath) {
     return m_Loaded;
 }
 
+namespace {
+size_t SceneAnimationCount(const ufbx_scene* scene) noexcept {
+    if (!scene) return 0;
+    if (scene->anim_stacks.count > 0) return scene->anim_stacks.count;
+    return scene->anim && scene->anim->layers.count > 0 ? 1 : 0;
+}
+
+ufbx_anim* SceneAnimation(ufbx_scene* scene, size_t index) noexcept {
+    if (!scene || index >= SceneAnimationCount(scene)) return nullptr;
+    return scene->anim_stacks.count > 0 ? scene->anim_stacks.data[index]->anim : scene->anim;
+}
+
+std::string SceneAnimationName(const ufbx_scene* scene, size_t index) {
+    if (!scene || index >= SceneAnimationCount(scene)) return {};
+    if (scene->anim_stacks.count == 0) return "Animation 1";
+    const ufbx_string& name = scene->anim_stacks.data[index]->name;
+    if (name.length == 0) return "Animation " + std::to_string(index + 1);
+    std::string result(name.data, name.length);
+    const size_t separator = result.find_last_of('|');
+    if (separator != std::string::npos) result.erase(0, separator + 1);
+    return result;
+}
+
+ufbx_quat Conjugate(const ufbx_quat& q) noexcept {
+    return {-q.x, -q.y, -q.z, q.w};
+}
+
+struct RetargetBonePair {
+    const char* Source;
+    const char* Target;
+};
+
+constexpr RetargetBonePair RETARGET_BONES[] = {
+    {"root", "Root"}, {"pelvis", "Root Group"},
+    {"spine_01", "Spine 00"}, {"spine_02", "Spine 01"}, {"spine_03", "Spine 02"},
+    {"neck_01", "Head neck"}, {"head", "Head"},
+    {"clavicle_l", "Shoulder L 0"}, {"upperarm_l", "Shoulder L 1"},
+    {"lowerarm_l", "Hand L 0"}, {"hand_l", "Hand L 1"},
+    {"clavicle_r", "Shoulder R 0"}, {"upperarm_r", "Shoulder R 1"},
+    {"lowerarm_r", "Hand R 0"}, {"hand_r", "Hand R 1"},
+    {"thigh_l", "Leg L 0"}, {"calf_l", "Leg L 1"}, {"foot_l", "Leg L 2"}, {"ball_l", "Leg L 3"},
+    {"thigh_r", "Leg R 0"}, {"calf_r", "Leg R 1"}, {"foot_r", "Leg R 2"}, {"ball_r", "Leg R 3"},
+    {"index_01_l", "Hand brush L 00"}, {"index_02_l", "Hand brush L 01"}, {"index_03_l", "Hand brush L 02"},
+    {"middle_01_l", "Hand brush L 03"}, {"middle_02_l", "Hand brush L 04"}, {"middle_03_l", "Hand brush L 05"},
+    {"ring_01_l", "Hand brush L 06"}, {"ring_02_l", "Hand brush L 07"}, {"ring_03_l", "Hand brush L 08"},
+    {"pinky_01_l", "Hand brush L 09"}, {"pinky_02_l", "Hand brush L 10"}, {"pinky_03_l", "Hand brush L 11"},
+    {"thumb_01_l", "Hand brush L 12"}, {"thumb_02_l", "Hand brush L 13"}, {"thumb_03_l", "Hand brush L 14"},
+    {"index_01_r", "Hand brush R 00"}, {"index_02_r", "Hand brush R 01"}, {"index_03_r", "Hand brush R 02"},
+    {"middle_01_r", "Hand brush R 03"}, {"middle_02_r", "Hand brush R 04"}, {"middle_03_r", "Hand brush R 05"},
+    {"ring_01_r", "Hand brush R 06"}, {"ring_02_r", "Hand brush R 07"}, {"ring_03_r", "Hand brush R 08"},
+    {"pinky_01_r", "Hand brush R 09"}, {"pinky_02_r", "Hand brush R 10"}, {"pinky_03_r", "Hand brush R 11"},
+    {"thumb_01_r", "Hand brush R 12"}, {"thumb_02_r", "Hand brush R 13"}, {"thumb_03_r", "Hand brush R 14"}
+};
+}
+
+bool Model::AddFBXAnimationSource(const std::string& filepath) {
+    ufbx_load_opts opts = {};
+    opts.target_axes = ufbx_axes_right_handed_y_up;
+    opts.target_unit_meters = 1.0f;
+    opts.generate_missing_normals = false;
+
+    ufbx_error error = {};
+    ufbx_scene* scene = ufbx_load_file(filepath.c_str(), &opts, &error);
+    if (!scene) {
+        std::cerr << "[HELA ERROR] Failed to load animation source '" << filepath << "': " << error.description.data << std::endl;
+        return false;
+    }
+
+    if (SceneAnimationCount(scene) == 0) {
+        std::cerr << "[HELA ERROR] Animation FBX has no animation clips: " << filepath << std::endl;
+        ufbx_free_scene(scene);
+        return false;
+    }
+
+    float minY = std::numeric_limits<float>::max();
+    float maxY = std::numeric_limits<float>::lowest();
+    const ufbx_vec3 origin = {0.0, 0.0, 0.0};
+    for (size_t i = 0; i < scene->nodes.count; ++i) {
+        const ufbx_node* node = scene->nodes.data[i];
+        if (!node->bone) continue;
+        const ufbx_vec3 p = ufbx_transform_position(&node->node_to_world, origin);
+        minY = std::min(minY, static_cast<float>(p.y));
+        maxY = std::max(maxY, static_cast<float>(p.y));
+    }
+
+    FBXAnimationSource source;
+    source.Scene = scene;
+    source.Name = std::filesystem::path(filepath).stem().string();
+    source.Height = maxY > minY ? maxY - minY : 1.0f;
+
+    if (m_FBXScene) {
+        source.TargetToSourceNode.resize(m_FBXScene->nodes.count, UINT32_MAX);
+        for (size_t n = 0; n < m_FBXScene->nodes.count; ++n) {
+            const ufbx_node* targetNode = m_FBXScene->nodes.data[n];
+            const ufbx_node* srcNode = ufbx_find_node(scene, targetNode->name.data);
+            if (srcNode) {
+                source.TargetToSourceNode[n] = static_cast<uint32_t>(srcNode->typed_id);
+                source.HasDirectMapping = true;
+            }
+        }
+    }
+
+    m_FBXAnimationSources.push_back(std::move(source));
+    return true;
+}
+
+bool Model::ResolveAnimation(size_t index, ufbx_anim*& outAnim, const FBXAnimationSource*& outSource) const {
+    outAnim = nullptr;
+    outSource = nullptr;
+    if (!m_FBXScene || !m_HasFBXSkinning) return false;
+
+    const size_t modelCount = SceneAnimationCount(m_FBXScene);
+    if (index < modelCount) {
+        outAnim = SceneAnimation(m_FBXScene, index);
+        outSource = nullptr;
+        return (outAnim != nullptr);
+    }
+    index -= modelCount;
+    for (const FBXAnimationSource& src : m_FBXAnimationSources) {
+        const size_t count = SceneAnimationCount(src.Scene);
+        if (index < count) {
+            outAnim = SceneAnimation(src.Scene, index);
+            outSource = &src;
+            return (outAnim != nullptr);
+        }
+        index -= count;
+    }
+    return false;
+}
+
+double Model::GetAnimationDuration(size_t index) const {
+    ufbx_anim* anim = nullptr;
+    const FBXAnimationSource* src = nullptr;
+    if (!ResolveAnimation(index, anim, src) || !anim) return 0.0;
+    return std::max(0.0, anim->time_end - anim->time_begin);
+}
+
+bool Model::SampleAnimationPose(size_t index, double timeSeconds, bool loop, AnimPose& out) const {
+    ufbx_anim* anim = nullptr;
+    const FBXAnimationSource* source = nullptr;
+    if (!ResolveAnimation(index, anim, source) || !anim || !m_FBXScene) return false;
+
+    const size_t nodeCount = m_FBXScene->nodes.count;
+    if (out.Data.size() != nodeCount * 10) {
+        out.Data.resize(nodeCount * 10);
+    }
+
+    const double duration = std::max(0.0, anim->time_end - anim->time_begin);
+    double sampleTime = anim->time_begin;
+    if (duration > 1e-8) {
+        if (loop) {
+            sampleTime += std::fmod(std::max(0.0, timeSeconds), duration);
+        } else {
+            sampleTime += std::clamp(std::max(0.0, timeSeconds), 0.0, duration);
+        }
+    }
+
+    if (!source) {
+        for (size_t n = 0; n < nodeCount; ++n) {
+            const ufbx_node* node = m_FBXScene->nodes.data[n];
+            ufbx_transform t = ufbx_evaluate_transform(anim, node, sampleTime);
+            const size_t o = n * 10;
+            out.Data[o + 0] = static_cast<float>(t.translation.x);
+            out.Data[o + 1] = static_cast<float>(t.translation.y);
+            out.Data[o + 2] = static_cast<float>(t.translation.z);
+            out.Data[o + 3] = static_cast<float>(t.rotation.x);
+            out.Data[o + 4] = static_cast<float>(t.rotation.y);
+            out.Data[o + 5] = static_cast<float>(t.rotation.z);
+            out.Data[o + 6] = static_cast<float>(t.rotation.w);
+            out.Data[o + 7] = static_cast<float>(t.scale.x);
+            out.Data[o + 8] = static_cast<float>(t.scale.y);
+            out.Data[o + 9] = static_cast<float>(t.scale.z);
+        }
+    } else {
+        for (size_t n = 0; n < nodeCount; ++n) {
+            const ufbx_node* targetNode = m_FBXScene->nodes.data[n];
+            ufbx_transform t = targetNode->local_transform;
+
+            uint32_t srcId = (n < source->TargetToSourceNode.size()) ? source->TargetToSourceNode[n] : UINT32_MAX;
+            if (srcId != UINT32_MAX && srcId < source->Scene->nodes.count) {
+                const ufbx_node* srcNode = source->Scene->nodes.data[srcId];
+                ufbx_transform srcT = ufbx_evaluate_transform(anim, srcNode, sampleTime);
+                t.rotation = srcT.rotation;
+                if (targetNode->parent != nullptr && 
+                    strcmp(targetNode->name.data, "root") != 0 && 
+                    strcmp(targetNode->name.data, "Root") != 0) {
+                    t.translation = srcT.translation;
+                }
+            }
+
+            const size_t o = n * 10;
+            out.Data[o + 0] = static_cast<float>(t.translation.x);
+            out.Data[o + 1] = static_cast<float>(t.translation.y);
+            out.Data[o + 2] = static_cast<float>(t.translation.z);
+            out.Data[o + 3] = static_cast<float>(t.rotation.x);
+            out.Data[o + 4] = static_cast<float>(t.rotation.y);
+            out.Data[o + 5] = static_cast<float>(t.rotation.z);
+            out.Data[o + 6] = static_cast<float>(t.rotation.w);
+            out.Data[o + 7] = static_cast<float>(t.scale.x);
+            out.Data[o + 8] = static_cast<float>(t.scale.y);
+            out.Data[o + 9] = static_cast<float>(t.scale.z);
+        }
+    }
+    return true;
+}
+
+void Model::BlendPoses(const AnimPose& a, const AnimPose& b, float weight, AnimPose& out) {
+    if (!a.Valid() && !b.Valid()) return;
+    if (!a.Valid()) { out = b; return; }
+    if (!b.Valid() || weight <= 0.0001f) { out = a; return; }
+    if (weight >= 0.9999f) { out = b; return; }
+
+    const size_t count = std::min(a.NodeCount(), b.NodeCount());
+    if (out.Data.size() != count * 10) {
+        out.Data.resize(count * 10);
+    }
+
+    const float w = std::clamp(weight, 0.0f, 1.0f);
+    for (size_t n = 0; n < count; ++n) {
+        const size_t o = n * 10;
+
+        out.Data[o + 0] = std::lerp(a.Data[o + 0], b.Data[o + 0], w);
+        out.Data[o + 1] = std::lerp(a.Data[o + 1], b.Data[o + 1], w);
+        out.Data[o + 2] = std::lerp(a.Data[o + 2], b.Data[o + 2], w);
+
+        ufbx_quat qA = { a.Data[o + 3], a.Data[o + 4], a.Data[o + 5], a.Data[o + 6] };
+        ufbx_quat qB = { b.Data[o + 3], b.Data[o + 4], b.Data[o + 5], b.Data[o + 6] };
+        ufbx_quat qR = ufbx_quat_normalize(ufbx_quat_slerp(qA, qB, static_cast<double>(w)));
+
+        out.Data[o + 3] = static_cast<float>(qR.x);
+        out.Data[o + 4] = static_cast<float>(qR.y);
+        out.Data[o + 5] = static_cast<float>(qR.z);
+        out.Data[o + 6] = static_cast<float>(qR.w);
+
+        out.Data[o + 7] = std::lerp(a.Data[o + 7], b.Data[o + 7], w);
+        out.Data[o + 8] = std::lerp(a.Data[o + 8], b.Data[o + 8], w);
+        out.Data[o + 9] = std::lerp(a.Data[o + 9], b.Data[o + 9], w);
+    }
+}
+
+bool Model::ApplyAnimationPose(const AnimPose& pose) {
+    if (!m_FBXScene || !m_HasFBXSkinning || !pose.Valid()) return false;
+    const size_t nodeCount = std::min(m_FBXScene->nodes.count, pose.NodeCount());
+
+    std::vector<ufbx_transform_override> overrides;
+    overrides.reserve(nodeCount);
+
+    for (size_t n = 0; n < nodeCount; ++n) {
+        const size_t o = n * 10;
+        ufbx_transform t;
+        t.translation = { static_cast<double>(pose.Data[o + 0]), static_cast<double>(pose.Data[o + 1]), static_cast<double>(pose.Data[o + 2]) };
+        t.rotation = { static_cast<double>(pose.Data[o + 3]), static_cast<double>(pose.Data[o + 4]), static_cast<double>(pose.Data[o + 5]), static_cast<double>(pose.Data[o + 6]) };
+        t.scale = { static_cast<double>(pose.Data[o + 7]), static_cast<double>(pose.Data[o + 8]), static_cast<double>(pose.Data[o + 9]) };
+        overrides.push_back({ static_cast<uint32_t>(n), t });
+    }
+
+    ufbx_anim_opts animOpts = {};
+    animOpts.transform_overrides.data = overrides.data();
+    animOpts.transform_overrides.count = overrides.size();
+
+    ufbx_error error = {};
+    ufbx_anim* anim = ufbx_create_anim(m_FBXScene, &animOpts, &error);
+    if (!anim) {
+        std::cerr << "[HELA ERROR] Failed to create anim from pose: " << error.description.data << std::endl;
+        return false;
+    }
+
+    ufbx_scene* evaluated = ufbx_evaluate_scene(m_FBXScene, anim, 0.0, nullptr, &error);
+    ufbx_free_anim(anim);
+
+    if (!evaluated) {
+        std::cerr << "[HELA ERROR] Failed to evaluate pose scene: " << error.description.data << std::endl;
+        return false;
+    }
+
+    m_EvaluatedNodeTransforms.clear();
+    for (size_t n = 0; n < evaluated->nodes.count; ++n) {
+        ufbx_node* node = evaluated->nodes.data[n];
+        if (!node || node->name.length == 0) continue;
+        const ufbx_matrix& matrix = node->node_to_world;
+        Mat4 mat;
+        mat.m[0]  = static_cast<float>(matrix.m00);
+        mat.m[1]  = static_cast<float>(matrix.m10);
+        mat.m[2]  = static_cast<float>(matrix.m20);
+        mat.m[3]  = 0.0f;
+        mat.m[4]  = static_cast<float>(matrix.m01);
+        mat.m[5]  = static_cast<float>(matrix.m11);
+        mat.m[6]  = static_cast<float>(matrix.m21);
+        mat.m[7]  = 0.0f;
+        mat.m[8]  = static_cast<float>(matrix.m02);
+        mat.m[9]  = static_cast<float>(matrix.m12);
+        mat.m[10] = static_cast<float>(matrix.m22);
+        mat.m[11] = 0.0f;
+        mat.m[12] = static_cast<float>(matrix.m03);
+        mat.m[13] = static_cast<float>(matrix.m13);
+        mat.m[14] = static_cast<float>(matrix.m23);
+        mat.m[15] = 1.0f;
+        m_EvaluatedNodeTransforms[node->name.data] = mat;
+    }
+
+    bool changed = false;
+    for (Submesh& sub : m_Submeshes) {
+        if (sub.FBXMeshIndex >= evaluated->meshes.count || sub.SkinMatrixTexture == 0) continue;
+        ufbx_mesh* mesh = evaluated->meshes.data[sub.FBXMeshIndex];
+        if (!mesh || mesh->skin_deformers.count == 0) continue;
+        ufbx_skin_deformer* skin = mesh->skin_deformers.data[0];
+        if (skin->clusters.count != sub.SkinClusterCount) continue;
+
+        for (size_t cluster = 0; cluster < sub.SkinClusterCount; ++cluster) {
+            const ufbx_matrix& matrix = skin->clusters.data[cluster]->geometry_to_world;
+            const size_t offset = cluster * 16;
+
+            sub.SkinMatrixData[offset + 0]  = static_cast<float>(matrix.m00);
+            sub.SkinMatrixData[offset + 1]  = static_cast<float>(matrix.m10);
+            sub.SkinMatrixData[offset + 2]  = static_cast<float>(matrix.m20);
+            sub.SkinMatrixData[offset + 3]  = 0.0f;
+            sub.SkinMatrixData[offset + 4]  = static_cast<float>(matrix.m01);
+            sub.SkinMatrixData[offset + 5]  = static_cast<float>(matrix.m11);
+            sub.SkinMatrixData[offset + 6]  = static_cast<float>(matrix.m21);
+            sub.SkinMatrixData[offset + 7]  = 0.0f;
+            sub.SkinMatrixData[offset + 8]  = static_cast<float>(matrix.m02);
+            sub.SkinMatrixData[offset + 9]  = static_cast<float>(matrix.m12);
+            sub.SkinMatrixData[offset + 10] = static_cast<float>(matrix.m22);
+            sub.SkinMatrixData[offset + 11] = 0.0f;
+            sub.SkinMatrixData[offset + 12] = static_cast<float>(matrix.m03);
+            sub.SkinMatrixData[offset + 13] = static_cast<float>(matrix.m13);
+            sub.SkinMatrixData[offset + 14] = static_cast<float>(matrix.m23);
+            sub.SkinMatrixData[offset + 15] = 1.0f;
+        }
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, static_cast<GLsizei>(sub.SkinClusterCount),
+                        GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
+        changed = true;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    ufbx_free_scene(evaluated);
+    return changed;
+}
+
+bool Model::ComputeGlobalNodeTransforms(const AnimPose& pose, std::vector<Mat4>& outGlobals) const {
+    if (!m_FBXScene || !pose.Valid()) return false;
+    const size_t nodeCount = std::min(m_FBXScene->nodes.count, pose.NodeCount());
+    outGlobals.assign(nodeCount, Mat4::Identity());
+    std::vector<uint8_t> done(nodeCount, 0);
+
+    auto compute = [&](auto&& self, size_t n) -> void {
+        if (done[n]) return;
+        done[n] = 1;
+        const size_t o = n * 10;
+        // Hela Quat is (w,x,y,z); AnimPose stores (x,y,z,w)
+        Quat q(pose.Data[o + 6], pose.Data[o + 3], pose.Data[o + 4], pose.Data[o + 5]);
+        Mat4 local = Mat4::Translation({pose.Data[o + 0], pose.Data[o + 1], pose.Data[o + 2]}) *
+                     q.Normalized().ToMat4() *
+                     Mat4::Scale({pose.Data[o + 7], pose.Data[o + 8], pose.Data[o + 9]});
+        const ufbx_node* node = m_FBXScene->nodes.data[n];
+        if (node && node->parent) {
+            const size_t p = node->parent->typed_id;
+            if (p < nodeCount) {
+                self(self, p);
+                outGlobals[n] = outGlobals[p] * local;
+                return;
+            }
+        }
+        outGlobals[n] = local;
+    };
+    for (size_t n = 0; n < nodeCount; ++n) compute(compute, n);
+    return true;
+}
+
+size_t Model::GetAnimationCount() const noexcept {
+    size_t count = SceneAnimationCount(m_FBXScene);
+    for (const FBXAnimationSource& source : m_FBXAnimationSources) count += SceneAnimationCount(source.Scene);
+    return count;
+}
+
+std::string Model::GetAnimationName(size_t index) const {
+    const size_t modelCount = SceneAnimationCount(m_FBXScene);
+    if (index < modelCount) return SceneAnimationName(m_FBXScene, index);
+    index -= modelCount;
+    for (const FBXAnimationSource& source : m_FBXAnimationSources) {
+        const size_t count = SceneAnimationCount(source.Scene);
+        if (index < count) return source.Name + " / " + SceneAnimationName(source.Scene, index);
+        index -= count;
+    }
+    return {};
+}
+
+bool Model::HasSkeletalAnimation() const noexcept {
+    return m_HasFBXSkinning && GetAnimationCount() > 0;
+}
+
+void Model::SnapshotPose() {
+    for (Submesh& sub : m_Submeshes) {
+        if (!sub.SkinMatrixData.empty()) {
+            sub.PrevSkinMatrixData = sub.SkinMatrixData;
+        }
+    }
+}
+
+bool Model::UpdateAnimation(double timeSeconds, size_t animationIndex, float blendWeight) {
+    AnimPose targetPose;
+    if (!SampleAnimationPose(animationIndex, timeSeconds, true, targetPose)) return false;
+    return ApplyAnimationPose(targetPose);
+}
+
 Model::~Model() {
+    if (m_FBXScene) {
+        ufbx_free_scene(m_FBXScene);
+        m_FBXScene = nullptr;
+    }
+    for (FBXAnimationSource& source : m_FBXAnimationSources) {
+        if (source.Scene) ufbx_free_scene(source.Scene);
+    }
+    m_FBXAnimationSources.clear();
     for (auto& sub : m_Submeshes) {
         if (sub.VAO) glDeleteVertexArrays(1, &sub.VAO);
         if (sub.VBO) glDeleteBuffers(1, &sub.VBO);
         if (sub.EBO) glDeleteBuffers(1, &sub.EBO);
+        if (sub.SkinInfluenceVBO) glDeleteBuffers(1, &sub.SkinInfluenceVBO);
+        if (sub.SkinMatrixTexture) glDeleteTextures(1, &sub.SkinMatrixTexture);
     }
     m_Submeshes.clear();
+}
+
+bool Model::GetBoneTransform(const std::string& name, Mat4& outTransform) const {
+    auto it = m_EvaluatedNodeTransforms.find(name);
+    if (it != m_EvaluatedNodeTransforms.end()) {
+        outTransform = it->second;
+        return true;
+    }
+    std::string lowerTarget = name;
+    std::transform(lowerTarget.begin(), lowerTarget.end(), lowerTarget.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    for (const auto& [nodeName, mat] : m_EvaluatedNodeTransforms) {
+        std::string lowerNode = nodeName;
+        std::transform(lowerNode.begin(), lowerNode.end(), lowerNode.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        if (lowerNode.find(lowerTarget) != std::string::npos) {
+            outTransform = mat;
+            return true;
+        }
+    }
+    return false;
+}
+
+int Model::FindNodeIndex(const std::string& name) const {
+    if (!m_FBXScene) return -1;
+    // Exact match
+    for (size_t i = 0; i < m_FBXScene->nodes.count; ++i) {
+        if (m_FBXScene->nodes.data[i] && m_FBXScene->nodes.data[i]->name.data) {
+            if (name == m_FBXScene->nodes.data[i]->name.data) {
+                return static_cast<int>(i);
+            }
+        }
+    }
+    // Substring case-insensitive match
+    std::string lowerTarget = name;
+    std::transform(lowerTarget.begin(), lowerTarget.end(), lowerTarget.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    for (size_t i = 0; i < m_FBXScene->nodes.count; ++i) {
+        if (m_FBXScene->nodes.data[i] && m_FBXScene->nodes.data[i]->name.data) {
+            std::string lowerNode = m_FBXScene->nodes.data[i]->name.data;
+            std::transform(lowerNode.begin(), lowerNode.end(), lowerNode.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            if (lowerNode.find(lowerTarget) != std::string::npos) {
+                return static_cast<int>(i);
+            }
+        }
+    }
+    return -1;
+}
+
+std::vector<std::string> Model::GetBoneNames() const {
+    if (m_IsEMMModel && !m_EMMBoneNames.empty()) {
+        return m_EMMBoneNames;
+    }
+    std::vector<std::string> names;
+    if (!m_FBXScene) return names;
+    for (size_t i = 0; i < m_FBXScene->nodes.count; ++i) {
+        if (m_FBXScene->nodes.data[i] && m_FBXScene->nodes.data[i]->name.data) {
+            names.emplace_back(m_FBXScene->nodes.data[i]->name.data);
+        }
+    }
+    return names;
+}
+
+bool Model::LoadFromEMM(const std::string& filepath) {
+    m_FilePath = filepath;
+    m_Name = std::filesystem::path(filepath).stem().string();
+
+    Motorica::SkinnedModel emm;
+    if (!emm.load(filepath.c_str())) {
+        std::cerr << "[HELA ERROR] Failed to load EMM skinned model: " << filepath << std::endl;
+        m_Loaded = false;
+        return false;
+    }
+
+    m_EMMBoneNames.clear();
+    m_EvaluatedNodeTransforms.clear();
+    for (const auto& b : emm.bones) {
+        m_EMMBoneNames.push_back(b.name);
+        m_EvaluatedNodeTransforms[b.name] = (Motorica::Mat4::translate(b.pos) * Motorica::Mat4::rotate(b.rot)).toHela();
+    }
+
+    // Resolve UE5 Manny dual-material PBR texture sets (M_Manny_01 and M_Manny_02)
+    auto findTexDir = [&]() -> std::filesystem::path {
+        std::filesystem::path modelDir = std::filesystem::path(filepath).parent_path();
+        std::vector<std::filesystem::path> dirs = {
+            "assets/textures/manny",
+            modelDir / "textures",
+            modelDir,
+            "assets/models/player/ue5_manny/textures"
+        };
+        for (const auto& d : dirs) {
+            if (std::filesystem::exists(d / "T_Manny_01_D.png")) return d;
+        }
+        return "assets/textures/manny";
+    };
+    const std::filesystem::path texDir = findTexDir();
+
+    std::shared_ptr<Texture2D> albedoMat[2];
+    std::shared_ptr<Texture2D> normalMat[2];
+    std::shared_ptr<Texture2D> ormMat[2];
+    for (int matIdx = 0; matIdx < 2; ++matIdx) {
+        const std::string prefix = (matIdx == 0) ? "T_Manny_01_" : "T_Manny_02_";
+        const std::filesystem::path dPath = texDir / (prefix + "D.png");
+        const std::filesystem::path aoPath = texDir / (prefix + "AO.png");
+        const std::filesystem::path roughPath = texDir / (prefix + "ROUG.png");
+        const std::filesystem::path metalPath = texDir / (prefix + "METAL.png");
+
+        if (std::filesystem::exists(dPath)) {
+            albedoMat[matIdx] = Texture2D::GetOrLoad(dPath.string(), true);
+        }
+        normalMat[matIdx] = Texture2D::GetDefaultFlatNormal();
+        if (std::filesystem::exists(roughPath) || std::filesystem::exists(aoPath) || std::filesystem::exists(metalPath)) {
+            ormMat[matIdx] = Texture2D::GetOrLoadPackedORM(
+                std::filesystem::exists(aoPath) ? aoPath.string() : "",
+                std::filesystem::exists(roughPath) ? roughPath.string() : "",
+                std::filesystem::exists(metalPath) ? metalPath.string() : ""
+            );
+        }
+    }
+
+    m_AlbedoMap = albedoMat[0] ? albedoMat[0] : albedoMat[1];
+    m_NormalMap = Texture2D::GetDefaultFlatNormal();
+    m_HasCustomTextures = (m_AlbedoMap != nullptr);
+    m_TexturesSearched = true;
+
+    std::cout << "[HELA EMM TEXTURES] dir='" << texDir.string() << "'"
+              << " albedo01=" << (albedoMat[0] ? 1 : 0)
+              << " albedo02=" << (albedoMat[1] ? 1 : 0)
+              << " orm01=" << (ormMat[0] ? 1 : 0)
+              << " orm02=" << (ormMat[1] ? 1 : 0)
+              << " custom=" << (m_HasCustomTextures ? 1 : 0) << std::endl;
+
+    Vec3 minPos(1e9f, 1e9f, 1e9f);
+    Vec3 maxPos(-1e9f, -1e9f, -1e9f);
+    const size_t numBones = emm.bones.size();
+
+    for (size_t pIdx = 0; pIdx < emm.parts.size(); ++pIdx) {
+        const auto& part = emm.parts[pIdx];
+        const auto& meshVertices = part.mesh.vertices;
+        const auto& meshIndices = part.mesh.indices;
+        if (meshVertices.empty() || meshIndices.empty()) continue;
+
+        std::vector<ModelVertex> vertices(meshVertices.size());
+        std::vector<SkinInfluence> influences(meshVertices.size());
+
+        for (size_t v = 0; v < meshVertices.size(); ++v) {
+            const auto& sv = meshVertices[v];
+            ModelVertex mv;
+            mv.Position = Vec3(sv.p[0], sv.p[1], sv.p[2]);
+            mv.Normal = Vec3(sv.n[0], sv.n[1], sv.n[2]).Normalized();
+            mv.Color = Vec3(1.0f, 1.0f, 1.0f);
+            mv.TexCoord = Vec2(sv.uv[0], sv.uv[1]);
+            mv.Tangent = Vec3(0.0f, 0.0f, 0.0f);
+            vertices[v] = mv;
+
+            minPos.x = std::min(minPos.x, mv.Position.x);
+            minPos.y = std::min(minPos.y, mv.Position.y);
+            minPos.z = std::min(minPos.z, mv.Position.z);
+            maxPos.x = std::max(maxPos.x, mv.Position.x);
+            maxPos.y = std::max(maxPos.y, mv.Position.y);
+            maxPos.z = std::max(maxPos.z, mv.Position.z);
+
+            SkinInfluence inf;
+            float wSum = 0.0f;
+            for (int k = 0; k < 4; ++k) {
+                inf.JointIndices[k] = static_cast<uint32_t>(sv.bi[k]);
+                inf.Weights[k] = sv.bw[k];
+                wSum += inf.Weights[k];
+            }
+            if (wSum > 1e-6f) {
+                for (int k = 0; k < 4; ++k) inf.Weights[k] /= wSum;
+            } else {
+                inf.JointIndices[0] = 0;
+                inf.Weights[0] = 1.0f;
+            }
+            influences[v] = inf;
+        }
+
+        // Compute smooth vertex tangents
+        for (size_t i = 0; i + 2 < meshIndices.size(); i += 3) {
+            ModelVertex& v0 = vertices[meshIndices[i]];
+            ModelVertex& v1 = vertices[meshIndices[i + 1]];
+            ModelVertex& v2 = vertices[meshIndices[i + 2]];
+
+            Vec3 edge1 = v1.Position - v0.Position;
+            Vec3 edge2 = v2.Position - v0.Position;
+            float deltaU1 = v1.TexCoord.x - v0.TexCoord.x;
+            float deltaV1 = v1.TexCoord.y - v0.TexCoord.y;
+            float deltaU2 = v2.TexCoord.x - v0.TexCoord.x;
+            float deltaV2 = v2.TexCoord.y - v0.TexCoord.y;
+
+            float det = deltaU1 * deltaV2 - deltaU2 * deltaV1;
+            Vec3 tangent = (std::abs(det) > 1e-6f)
+                ? ((edge1 * deltaV2 - edge2 * deltaV1) * (1.0f / det)).Normalized()
+                : Vec3(1.0f, 0.0f, 0.0f);
+            v0.Tangent += tangent;
+            v1.Tangent += tangent;
+            v2.Tangent += tangent;
+        }
+        for (auto& mv : vertices) {
+            Vec3 t = mv.Tangent - mv.Normal * Vec3::Dot(mv.Normal, mv.Tangent);
+            mv.Tangent = (t.LengthSquared() > 1e-5f) ? t.Normalized() : Vec3(1.0f, 0.0f, 0.0f);
+        }
+
+        Submesh sub;
+        sub.Bounds = {minPos, maxPos};
+        sub.VertexCount = vertices.size();
+        sub.IndexCount = meshIndices.size();
+        sub.HasIndices = true;
+        sub.FBXMeshIndex = pIdx;
+        sub.MaterialIndex = std::clamp(part.material, 0, 1);
+        sub.AlbedoMap = albedoMat[sub.MaterialIndex] ? albedoMat[sub.MaterialIndex] : m_AlbedoMap;
+        sub.NormalMap = normalMat[sub.MaterialIndex];
+        sub.ORMMap = ormMat[sub.MaterialIndex];
+
+        glGenVertexArrays(1, &sub.VAO);
+        glGenBuffers(1, &sub.VBO);
+        glGenBuffers(1, &sub.EBO);
+
+        glBindVertexArray(sub.VAO);
+        glBindBuffer(GL_ARRAY_BUFFER, sub.VBO);
+        glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(ModelVertex), vertices.data(), GL_STATIC_DRAW);
+
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sub.EBO);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, meshIndices.size() * sizeof(uint32_t), meshIndices.data(), GL_STATIC_DRAW);
+
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Position));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Normal));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Color));
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, TexCoord));
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Tangent));
+
+        sub.SkinClusterCount = numBones;
+        sub.SkinMatrixData.resize(numBones * 16, 0.0f);
+        for (size_t b = 0; b < numBones; ++b) {
+            Mat4 id = Mat4::Identity();
+            std::memcpy(&sub.SkinMatrixData[b * 16], id.m, 16 * sizeof(float));
+        }
+        sub.PrevSkinMatrixData = sub.SkinMatrixData;
+
+        glGenBuffers(1, &sub.SkinInfluenceVBO);
+        glBindBuffer(GL_ARRAY_BUFFER, sub.SkinInfluenceVBO);
+        glBufferData(GL_ARRAY_BUFFER, influences.size() * sizeof(SkinInfluence), influences.data(), GL_STATIC_DRAW);
+        glEnableVertexAttribArray(5);
+        glVertexAttribIPointer(5, 4, GL_UNSIGNED_INT, sizeof(SkinInfluence), (void*)offsetof(SkinInfluence, JointIndices));
+        glEnableVertexAttribArray(6);
+        glVertexAttribPointer(6, 4, GL_FLOAT, GL_FALSE, sizeof(SkinInfluence), (void*)offsetof(SkinInfluence, Weights));
+
+        glBindVertexArray(0);
+
+        glGenTextures(1, &sub.SkinMatrixTexture);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 4, static_cast<GLsizei>(sub.SkinClusterCount), 0,
+                     GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+
+        m_Submeshes.push_back(std::move(sub));
+        m_TotalVertices += vertices.size();
+        m_TotalTriangles += meshIndices.size() / 3;
+    }
+
+    m_BoundingBox.min = minPos;
+    m_BoundingBox.max = maxPos;
+    m_IsEMMModel = true;
+    m_HasFBXSkinning = true;
+    m_Loaded = !m_Submeshes.empty();
+
+    std::cout << "[HELA OK] UE5 Manny EMM Model Loaded: '" << m_Name << "' ("
+              << m_TotalTriangles << " Tris, " << m_TotalVertices << " Verts, "
+              << numBones << " Bones, " << m_Submeshes.size() << " PBR Parts) from " << filepath << std::endl;
+    std::cout << "[HELA EMM BOUNDS] min=(" << minPos.x << "," << minPos.y << "," << minPos.z
+              << ") max=(" << maxPos.x << "," << maxPos.y << "," << maxPos.z << ") height="
+              << (maxPos.y - minPos.y) << " width=" << (maxPos.x - minPos.x)
+              << " depth=" << (maxPos.z - minPos.z) << std::endl;
+    return m_Loaded;
+}
+
+bool Model::UploadSkinningPalette(const std::vector<Mat4>& palette, const std::unordered_map<std::string, Mat4>* boneGlobals) {
+    if (!m_Loaded || palette.empty()) return false;
+    if (boneGlobals && !boneGlobals->empty()) {
+        m_EvaluatedNodeTransforms = *boneGlobals;
+    }
+
+    bool updated = false;
+    for (Submesh& sub : m_Submeshes) {
+        if (sub.SkinMatrixTexture == 0 || sub.SkinClusterCount == 0) continue;
+        const size_t count = std::min(sub.SkinClusterCount, palette.size());
+        for (size_t b = 0; b < count; ++b) {
+            std::memcpy(&sub.SkinMatrixData[b * 16], palette[b].m, 16 * sizeof(float));
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, static_cast<GLsizei>(sub.SkinClusterCount),
+                        GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
+        updated = true;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return updated;
+}
+
+bool Model::SetPoseNodeRotation(AnimPose& pose, int nodeIndex, const Quat& rot) {
+    if (nodeIndex < 0 || !pose.Valid()) return false;
+    const size_t o = static_cast<size_t>(nodeIndex) * 10;
+    if (o + 6 >= pose.Data.size()) return false;
+    pose.Data[o + 3] = rot.x;
+    pose.Data[o + 4] = rot.y;
+    pose.Data[o + 5] = rot.z;
+    pose.Data[o + 6] = rot.w;
+    return true;
 }
 
 std::shared_ptr<Model> ModelManager::GetOrLoadModel(const std::string& filepath) {
@@ -796,12 +1714,25 @@ std::shared_ptr<Model> ModelManager::GetOrLoadModel(const std::string& filepath)
         return it->second;
     }
 
+    auto model = LoadStandaloneModel(filepath);
+    if (model && model->IsLoaded()) {
+        s_ModelCache[filepath] = model;
+        return model;
+    }
+    return nullptr;
+}
+
+std::shared_ptr<Model> ModelManager::LoadStandaloneModel(const std::string& filepath) {
+    if (filepath.empty()) return nullptr;
+
     auto model = std::make_shared<Model>();
     std::string ext = std::filesystem::path(filepath).extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
     bool loaded = false;
-    if (ext == ".gltf" || ext == ".glb") {
+    if (ext == ".emm") {
+        loaded = model->LoadFromEMM(filepath);
+    } else if (ext == ".gltf" || ext == ".glb") {
         loaded = model->LoadFromGLTF(filepath);
     } else if (ext == ".fbx") {
         loaded = model->LoadFromFBX(filepath);
@@ -809,11 +1740,7 @@ std::shared_ptr<Model> ModelManager::GetOrLoadModel(const std::string& filepath)
         loaded = model->LoadFromOBJ(filepath);
     }
 
-    if (loaded) {
-        s_ModelCache[filepath] = model;
-        return model;
-    }
-    return nullptr;
+    return loaded ? model : nullptr;
 }
 
 void ModelManager::PreloadBuiltinModels() {

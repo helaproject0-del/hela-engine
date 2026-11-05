@@ -16,12 +16,12 @@ public:
     virtual void BeginFrame() = 0;
     virtual void EndFrame() = 0;
     virtual void Resize(uint32_t width, uint32_t height) = 0;
+    virtual void SetViewport(float x, float y, float w, float h) {}
     virtual void RenderScene(const void* scene, const void* camera, float deltaTime) = 0;
     virtual void RenderUI() {}
-
-    virtual void TriggerHeroAttack() {}
-    [[nodiscard]] virtual bool IsHeroAttacking() const noexcept { return false; }
-    [[nodiscard]] virtual int GetHeroComboStep() const noexcept { return 0; }
+    virtual bool InitImGuiBackend() { return false; }
+    virtual void SetTerrain(void* terrain) {}
+    virtual uintptr_t CreateUITexture(int width, int height, const uint8_t* rgbaPixels, bool sRGB = false) { return 0; }
     virtual void SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count) {}
 
     // Atmosphere & Volumetric Fog

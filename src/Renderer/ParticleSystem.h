@@ -74,6 +74,11 @@ public:
     void SpawnShockwaveRing(const Vec3& pos, const Vec3& normal, const Vec4& color);
     void TriggerBrazierEmberBlast(const Vec3& pos, int count = 40);
     void SpawnFootstepPuff(const Vec3& pos, const Vec3& moveDir, bool isSprinting, SurfaceMaterial material = SurfaceMaterial::Cobblestone);
+
+    // Realistic Ballistics & Gun VFX Spawners
+    void SpawnMuzzleFlash(const Vec3& pos, const Vec3& dir, float scale = 1.0f);
+    void SpawnBulletTracer(const Vec3& start, const Vec3& end, const Vec4& color = Vec4(1.0f, 0.88f, 0.45f, 1.0f));
+    void SpawnBulletImpact(const Vec3& hitPoint, const Vec3& hitNormal, bool isMetal = false);
 };
 
 } // namespace Hela

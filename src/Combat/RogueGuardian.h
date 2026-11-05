@@ -7,6 +7,8 @@
 #include "../Math/HelaMath.h"
 #include "../Renderer/Camera.h"
 #include "../Renderer/SpellSystem.h"
+#include "../AI/BehaviorTree.h"
+#include "../AI/Navigation.h"
 
 namespace Hela {
 
@@ -70,6 +72,13 @@ private:
     float m_BladeYOffset = 0.0f;
     bool m_Enabled = false; // Disabled by default - Peaceful exploration with zero enemies!
 
+    // AI Perception & Navigation
+    AIPerception m_Perception;
+    PathFollower m_PathFollower;
+    Blackboard m_Blackboard;
+    bool m_UseNavMesh = true;
+    float m_PathRecalculateTimer = 0.0f;
+
 public:
     RogueGuardian();
     ~RogueGuardian() = default;
@@ -89,7 +98,7 @@ public:
     [[nodiscard]] bool IsEnabled() const noexcept { return m_Enabled && m_State != GuardianAIState::Dead; }
 
     void Update(float deltaTime, Camera3D& camera, CombatSystem* combat,
-                ParticleSystem* particles, AudioEngine* audio);
+                ParticleSystem* particles, AudioEngine* audio, const NavGrid* navGrid = nullptr);
 
     void TakeDamage(float damage, bool isCrit, SpellElement element,
                     const Vec3& hitPoint, const Vec3& hitDir,
@@ -110,7 +119,15 @@ public:
     [[nodiscard]] float GetMaxHealth() const noexcept { return m_MaxHealth; }
     [[nodiscard]] float GetGhostHealth() const noexcept { return m_GhostHealth; }
     [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_Position; }
+    [[nodiscard]] float GetYaw() const noexcept { return m_Yaw; }
     [[nodiscard]] float GetVictoryTimer() const noexcept { return m_VictoryBannerTimer; }
+
+    // AI Perception & Navigation Accessors
+    [[nodiscard]] const AIPerception& GetPerception() const noexcept { return m_Perception; }
+    [[nodiscard]] AIPerception& GetPerception() noexcept { return m_Perception; }
+    [[nodiscard]] const PathFollower& GetPathFollower() const noexcept { return m_PathFollower; }
+    [[nodiscard]] bool IsUsingNavMesh() const noexcept { return m_UseNavMesh; }
+    void SetUseNavMesh(bool enable) noexcept { m_UseNavMesh = enable; }
 };
 
 } // namespace Hela

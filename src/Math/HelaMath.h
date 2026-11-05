@@ -26,6 +26,9 @@ struct Vec2 {
 
     constexpr Vec2() : u(0.0f), v(0.0f) {}
     constexpr Vec2(float u_, float v_) : u(u_), v(v_) {}
+
+    constexpr Vec2 operator+(const Vec2& o) const noexcept { return {x + o.x, y + o.y}; }
+    constexpr Vec2 operator-(const Vec2& o) const noexcept { return {x - o.x, y - o.y}; }
 };
 
 // =============================================================================
@@ -438,7 +441,55 @@ struct Quat {
 
         return r;
     }
+
+    [[nodiscard]] Quat Conjugate() const noexcept {
+        return {w, -x, -y, -z};
+    }
+
+    [[nodiscard]] Vec3 Rotate(const Vec3& v) const noexcept {
+        Vec3 qv(x, y, z);
+        Vec3 uv = Vec3::Cross(qv, v);
+        Vec3 uuv = Vec3::Cross(qv, uv);
+        return v + ((uv * w) + uuv) * 2.0f;
+    }
 };
+
+// =============================================================================
+// Spatial & Kinematic Angle Helpers (Used in Motion Matching & Trajectory)
+// =============================================================================
+inline float WrapAngle(float a) noexcept {
+    while (a > PI) a -= 2.0f * PI;
+    while (a < -PI) a += 2.0f * PI;
+    return a;
+}
+
+inline Vec3 YawForward(float yaw) noexcept {
+    return {-std::sin(yaw), 0.0f, -std::cos(yaw)};
+}
+
+inline Vec3 RotateY(const Vec3& v, float a) noexcept {
+    float c = std::cos(a), s = std::sin(a);
+    return {c * v.x + s * v.z, v.y, -s * v.x + c * v.z};
+}
+
+inline float QuatYaw(const Quat& q) noexcept {
+    Vec3 f = q.Rotate({0.0f, 0.0f, -1.0f});
+    return std::atan2(-f.x, -f.z);
+}
+
+inline Vec3 QuatToRotVec(Quat q) noexcept {
+    if (q.w < 0.0f) q = {-q.w, -q.x, -q.y, -q.z};
+    float s = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
+    if (s < 1e-6f) return {q.x * 2.0f, q.y * 2.0f, q.z * 2.0f};
+    float ang = 2.0f * std::atan2(s, q.w);
+    return Vec3{q.x, q.y, q.z} * (ang / s);
+}
+
+inline Quat QuatFromRotVec(const Vec3& v) noexcept {
+    float ang = v.Length();
+    if (ang < 1e-6f) return Quat{1.0f, v.x * 0.5f, v.y * 0.5f, v.z * 0.5f}.Normalized();
+    return Quat::FromAxisAngle(v / ang, ang);
+}
 
 // =============================================================================
 // Ray & Intersection Utilities
@@ -449,6 +500,18 @@ struct Ray {
 
     constexpr Ray() = default;
     constexpr Ray(const Vec3& origin, const Vec3& dir) : Origin(origin), Direction(dir) {}
+};
+
+// 3D Axis-Aligned Bounding Box for Real-time Collision Detection
+struct AABB {
+    Vec3 min;
+    Vec3 max;
+
+    [[nodiscard]] constexpr bool Intersects(const AABB& o) const noexcept {
+        return (min.x <= o.max.x && max.x >= o.min.x) &&
+               (min.y <= o.max.y && max.y >= o.min.y) &&
+               (min.z <= o.max.z && max.z >= o.min.z);
+    }
 };
 
 inline bool RayIntersectsAABB(const Ray& ray, const Vec3& boxMin, const Vec3& boxMax, float& outDist) noexcept {

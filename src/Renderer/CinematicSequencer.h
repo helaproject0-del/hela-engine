@@ -12,6 +12,7 @@
 namespace Hela {
 
 struct CinematicShot {
+    std::string Chapter;   // e.g. "CHAPTER I" (story mode only)
     std::string Title;
     std::string Subtitle;
     std::string TechBadge;
@@ -28,9 +29,18 @@ struct CinematicShot {
 };
 
 class CinematicSequencer {
+public:
+    enum class StoryKind {
+        Aetherfall,
+        TheLastOfUs
+    };
+
 private:
     bool m_IsActive = false;
     bool m_IsPaused = false;
+    bool m_IsStoryMode = false;
+    bool m_GameplayHandoffPending = false;
+    StoryKind m_StoryKind = StoryKind::Aetherfall;
     float m_SequenceTime = 0.0f;
     int m_CurrentShotIndex = 0;
     std::vector<CinematicShot> m_Shots;
@@ -54,14 +64,21 @@ private:
     std::vector<unsigned char> m_FlippedBuffer;
 
     void InitShots();
+    void InitStoryShots();
+    void InitTLOUShots();
+    void EnterGameplay(Camera3D& camera, Renderer3D& renderer, Scene& scene);
 
 public:
     CinematicSequencer();
     ~CinematicSequencer();
 
     void StartDemo(Camera3D& camera, Renderer3D& renderer, Scene& scene);
+    void StartStory(Camera3D& camera, Renderer3D& renderer, Scene& scene);
+    void StartTLOUStory(Camera3D& camera, Renderer3D& renderer, Scene& scene);
+    [[nodiscard]] StoryKind GetStoryKind() const noexcept { return m_StoryKind; }
     void StopDemo(Camera3D& camera);
     void ToggleDemo(Camera3D& camera, Renderer3D& renderer, Scene& scene);
+    void ToggleStory(Camera3D& camera, Renderer3D& renderer, Scene& scene);
     void NextShot();
     void RestartDemo();
     void TogglePause() { m_IsPaused = !m_IsPaused; }
@@ -76,12 +93,20 @@ public:
 
     [[nodiscard]] bool IsActive() const noexcept { return m_IsActive; }
     [[nodiscard]] bool IsPaused() const noexcept { return m_IsPaused; }
+    [[nodiscard]] bool IsStoryMode() const noexcept { return m_IsStoryMode; }
     [[nodiscard]] bool IsRecording() const noexcept { return m_IsRecording; }
     [[nodiscard]] int GetRecordedFrames() const noexcept { return m_RecordedFrames; }
     [[nodiscard]] int GetCurrentShotIndex() const noexcept { return m_CurrentShotIndex; }
     [[nodiscard]] float GetSequenceTime() const noexcept { return m_SequenceTime; }
     [[nodiscard]] float GetTotalDuration() const;
     [[nodiscard]] const std::string& GetRecordOutputPath() const noexcept { return m_RecordOutputPath; }
+
+    // True exactly once after the story cinematic hands off to playable gameplay.
+    bool ConsumeGameplayHandoff() noexcept {
+        const bool pending = m_GameplayHandoffPending;
+        m_GameplayHandoffPending = false;
+        return pending;
+    }
 };
 
 } // namespace Hela

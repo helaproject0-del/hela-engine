@@ -68,27 +68,47 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
     for (const auto& entity : scene->GetEntities()) {
         if (!entity.Tag.Active) continue;
 
-        Vec3 pos = entity.Transform.Position;
-        Vec3 scale = entity.Transform.Scale;
-        Vec3 half = {std::max(scale.x * 0.5f, 0.25f), std::max(scale.y * 0.5f, 0.25f), std::max(scale.z * 0.5f, 0.25f)};
+        // High-precision Oriented Bounding Box (OBB) testing via Entity Local Coordinates
+        Mat4 world = entity.Transform.GetTransform();
+        Mat4 invWorld = world.Inverse();
+
+        Vec3 localOrigin = invWorld.TransformPoint(ray.Origin);
+        Vec3 localDir = invWorld.TransformVector(ray.Direction);
+        float localDirLen = localDir.Length();
+        if (localDirLen < 1e-6f) continue;
+        localDir = localDir / localDirLen;
+        Ray localRay(localOrigin, localDir);
+
+        // Compute local bounding box extents
+        Vec3 bMin = -Vec3(0.55f, 0.55f, 0.55f);
+        Vec3 bMax =  Vec3(0.55f, 0.55f, 0.55f);
 
         if (entity.HasMesh) {
             if (entity.Mesh.Shape == MeshShape::CustomModel) {
-                half = Vec3(std::max(scale.x * 0.75f, 0.4f), std::max(scale.y * 0.95f, 0.6f), std::max(scale.z * 0.75f, 0.4f));
+                // Generous vertical bounding to reliably capture character mannequins, props, and statues
+                bMin = Vec3(-0.95f, -0.15f, -0.95f);
+                bMax = Vec3( 0.95f,  2.20f,  0.95f);
             } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
-                half = Vec3(scale.x * 0.55f, scale.y * 1.0f, scale.z * 0.55f);
+                bMin = Vec3(-0.65f, -1.05f, -0.65f);
+                bMax = Vec3( 0.65f,  1.05f,  0.65f);
+            } else if (entity.Mesh.Shape == MeshShape::Sphere) {
+                bMin = Vec3(-0.60f, -0.60f, -0.60f);
+                bMax = Vec3( 0.60f,  0.60f,  0.60f);
             }
         } else if (entity.HasPointLight) {
-            half = Vec3(0.4f, 0.4f, 0.4f);
+            bMin = Vec3(-0.6f, -0.6f, -0.6f);
+            bMax = Vec3( 0.6f,  0.6f,  0.6f);
         }
 
-        Vec3 bMin = pos - half;
-        Vec3 bMax = pos + half;
+        float localHitDist = 0.0f;
+        if (RayIntersectsAABB(localRay, bMin, bMax, localHitDist)) {
+            // Transform hit point back to world space to compute true eye-to-hit distance
+            Vec3 localHitPos = localOrigin + localDir * localHitDist;
+            Vec3 worldHitPos = world.TransformPoint(localHitPos);
+            float worldHitDist = (worldHitPos - ray.Origin).Length();
 
-        float hitDist = 0.0f;
-        if (RayIntersectsAABB(ray, bMin, bMax, hitDist)) {
-            if (hitDist < closestDist) {
-                closestDist = hitDist;
+            if (worldHitDist < closestDist) {
+                closestDist = worldHitDist;
                 closestID = entity.ID;
             }
         }
@@ -98,7 +118,9 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
 }
 
 void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewProj, float vpX, float vpY, float vpW, float vpH) {
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    if (vpW <= 0.0f || vpH <= 0.0f) return;
+    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), true);
 
     Vec3 scale = entity.Transform.Scale;
     Vec3 half = {scale.x * 0.5f, scale.y * 0.5f, scale.z * 0.5f};
@@ -142,6 +164,7 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
             drawList->AddLine(screenCorners[i0], screenCorners[i1], boxCol, 1.2f);
         }
     }
+    drawList->PopClipRect();
 }
 
 void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Camera3D& camera, float vpX, float vpY, float vpW, float vpH) {
@@ -216,6 +239,13 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
     ImGuiIO& io = ImGui::GetIO();
     ImVec2 mouse = io.MousePos;
 
+    // Ignore gizmo hover when mouse is outside the 3D viewport or hovering over UI windows
+    bool mouseInViewport = (mouse.x >= vpX && mouse.x <= vpX + vpW && mouse.y >= vpY && mouse.y <= vpY + vpH);
+    if (!m_IsDragging && (!mouseInViewport || io.WantCaptureMouse)) {
+        m_HoveredAxis = GizmoAxis::None;
+        return;
+    }
+
     // Detect Hover when not currently dragging
     if (!m_IsDragging) {
         m_HoveredAxis = GizmoAxis::None;
@@ -233,9 +263,31 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
             float threshold = 9.0f;
             float minDist = threshold;
 
-            if (dX < minDist) { minDist = dX; m_HoveredAxis = GizmoAxis::X; }
-            if (dY < minDist) { minDist = dY; m_HoveredAxis = GizmoAxis::Y; }
-            if (dZ < minDist) { minDist = dZ; m_HoveredAxis = GizmoAxis::Z; }
+            // Check Planar handles (XZ, XY, YZ)
+            float planeFrac = 0.35f;
+            Vec3 pPlaneXZ_3D = pivot3D + (axisX + axisZ) * (axisLenWorld * planeFrac);
+            Vec3 pPlaneXY_3D = pivot3D + (axisX + axisY) * (axisLenWorld * planeFrac);
+            Vec3 pPlaneYZ_3D = pivot3D + (axisY + axisZ) * (axisLenWorld * planeFrac);
+            ImVec2 sPlaneXZ, sPlaneXY, sPlaneYZ;
+            bool vPlaneXZ = WorldToScreen(pPlaneXZ_3D, viewProj, vpW, vpH, sPlaneXZ, vpX, vpY);
+            bool vPlaneXY = WorldToScreen(pPlaneXY_3D, viewProj, vpW, vpH, sPlaneXY, vpX, vpY);
+            bool vPlaneYZ = WorldToScreen(pPlaneYZ_3D, viewProj, vpW, vpH, sPlaneYZ, vpX, vpY);
+
+            if (m_Operation == GizmoOperation::Translate) {
+                if (vPlaneXZ && std::sqrt((mouse.x - sPlaneXZ.x)*(mouse.x - sPlaneXZ.x) + (mouse.y - sPlaneXZ.y)*(mouse.y - sPlaneXZ.y)) < 16.0f) {
+                    m_HoveredAxis = GizmoAxis::XZ;
+                } else if (vPlaneXY && std::sqrt((mouse.x - sPlaneXY.x)*(mouse.x - sPlaneXY.x) + (mouse.y - sPlaneXY.y)*(mouse.y - sPlaneXY.y)) < 16.0f) {
+                    m_HoveredAxis = GizmoAxis::XY;
+                } else if (vPlaneYZ && std::sqrt((mouse.x - sPlaneYZ.x)*(mouse.x - sPlaneYZ.x) + (mouse.y - sPlaneYZ.y)*(mouse.y - sPlaneYZ.y)) < 16.0f) {
+                    m_HoveredAxis = GizmoAxis::YZ;
+                }
+            }
+
+            if (m_HoveredAxis == GizmoAxis::None) {
+                if (dX < minDist) { minDist = dX; m_HoveredAxis = GizmoAxis::X; }
+                if (dY < minDist) { minDist = dY; m_HoveredAxis = GizmoAxis::Y; }
+                if (dZ < minDist) { minDist = dZ; m_HoveredAxis = GizmoAxis::Z; }
+            }
         }
     }
 
@@ -243,6 +295,7 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
     if (io.MouseDown[0]) {
         if (!m_IsDragging) {
             if (m_HoveredAxis != GizmoAxis::None) {
+                if (scene) scene->PushUndoState();
                 // UNREAL ENGINE 5 SIGNATURE FEATURE: ALT + DRAG TO DUPLICATE ACTOR
                 if (io.KeyAlt && scene && selected) {
                     m_IsAltDuplicating = true;
@@ -297,19 +350,42 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
                 if (m_ActiveAxis == GizmoAxis::X) applyTranslateAxis(screenX, axisX, m_InitialPosition.x, selected->Transform.Position.x);
                 else if (m_ActiveAxis == GizmoAxis::Y) applyTranslateAxis(screenY, axisY, m_InitialPosition.y, selected->Transform.Position.y);
                 else if (m_ActiveAxis == GizmoAxis::Z) applyTranslateAxis(screenZ, axisZ, m_InitialPosition.z, selected->Transform.Position.z);
+                else if (m_ActiveAxis == GizmoAxis::XZ) {
+                    // Ground Plane Slider: Translate simultaneously on X and Z
+                    applyTranslateAxis(screenX, axisX, m_InitialPosition.x, selected->Transform.Position.x);
+                    applyTranslateAxis(screenZ, axisZ, m_InitialPosition.z, selected->Transform.Position.z);
+                } else if (m_ActiveAxis == GizmoAxis::XY) {
+                    applyTranslateAxis(screenX, axisX, m_InitialPosition.x, selected->Transform.Position.x);
+                    applyTranslateAxis(screenY, axisY, m_InitialPosition.y, selected->Transform.Position.y);
+                } else if (m_ActiveAxis == GizmoAxis::YZ) {
+                    applyTranslateAxis(screenY, axisY, m_InitialPosition.y, selected->Transform.Position.y);
+                    applyTranslateAxis(screenZ, axisZ, m_InitialPosition.z, selected->Transform.Position.z);
+                }
             }
             else if (m_Operation == GizmoOperation::Rotate) {
-                float deltaAngle = (dx - dy) * 0.75f;
+                // High-precision circular tangent rotation around screenPivot
+                float startAngle = std::atan2(m_DragStartMouse.y - screenPivot.y, m_DragStartMouse.x - screenPivot.x);
+                float curAngle = std::atan2(mouse.y - screenPivot.y, mouse.x - screenPivot.x);
+                float angleDiffRad = curAngle - startAngle;
+                while (angleDiffRad > 3.14159265f) angleDiffRad -= 6.2831853f;
+                while (angleDiffRad < -3.14159265f) angleDiffRad += 6.2831853f;
+                float deltaAngleDeg = angleDiffRad * 57.2957795f;
+
+                Vec3 rotAxis = (m_ActiveAxis == GizmoAxis::X ? axisX : (m_ActiveAxis == GizmoAxis::Y ? axisY : axisZ));
+                Vec3 camToPivot = (pivot3D - camera.GetPosition()).Normalized();
+                float dotFacing = Vec3::Dot(rotAxis, camToPivot);
+                if (dotFacing > 0.0f) deltaAngleDeg = -deltaAngleDeg;
+
                 if (m_ActiveAxis == GizmoAxis::X) {
-                    float newRot = m_InitialRotation.x + deltaAngle;
+                    float newRot = m_InitialRotation.x + deltaAngleDeg;
                     if (m_SnapEnabled) newRot = SnapValue(newRot, m_RotateSnap);
                     selected->Transform.Rotation.x = newRot;
                 } else if (m_ActiveAxis == GizmoAxis::Y) {
-                    float newRot = m_InitialRotation.y + deltaAngle;
+                    float newRot = m_InitialRotation.y + deltaAngleDeg;
                     if (m_SnapEnabled) newRot = SnapValue(newRot, m_RotateSnap);
                     selected->Transform.Rotation.y = newRot;
                 } else if (m_ActiveAxis == GizmoAxis::Z) {
-                    float newRot = m_InitialRotation.z + deltaAngle;
+                    float newRot = m_InitialRotation.z + deltaAngleDeg;
                     if (m_SnapEnabled) newRot = SnapValue(newRot, m_RotateSnap);
                     selected->Transform.Rotation.z = newRot;
                 }
@@ -351,9 +427,10 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
     }
 
     // -------------------------------------------------------------------------
-    // Render Gizmo Visuals
+    // Render Gizmo Visuals (Clipped to Viewport & Rendered behind UI windows)
     // -------------------------------------------------------------------------
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+    drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), true);
 
     // Standard & Highlight Colors
     ImU32 colX = (m_HoveredAxis == GizmoAxis::X || m_ActiveAxis == GizmoAxis::X) ? IM_COL32(255, 235, 40, 255) : IM_COL32(235, 55, 60, 240);
@@ -391,6 +468,42 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
     };
 
     if (m_Operation == GizmoOperation::Translate) {
+        // Planar slider quads (Unreal Engine 5 style)
+        float planeFrac = 0.32f;
+        Vec3 cX = pivot3D + axisX * (axisLenWorld * planeFrac);
+        Vec3 cY = pivot3D + axisY * (axisLenWorld * planeFrac);
+        Vec3 cZ = pivot3D + axisZ * (axisLenWorld * planeFrac);
+        Vec3 cXZ = pivot3D + (axisX + axisZ) * (axisLenWorld * planeFrac);
+        Vec3 cXY = pivot3D + (axisX + axisY) * (axisLenWorld * planeFrac);
+        Vec3 cYZ = pivot3D + (axisY + axisZ) * (axisLenWorld * planeFrac);
+
+        ImVec2 sX, sY, sZ, sXZ, sXY, sYZ;
+        bool v1 = WorldToScreen(cX, viewProj, vpW, vpH, sX, vpX, vpY);
+        bool v2 = WorldToScreen(cY, viewProj, vpW, vpH, sY, vpX, vpY);
+        bool v3 = WorldToScreen(cZ, viewProj, vpW, vpH, sZ, vpX, vpY);
+        bool v4 = WorldToScreen(cXZ, viewProj, vpW, vpH, sXZ, vpX, vpY);
+        bool v5 = WorldToScreen(cXY, viewProj, vpW, vpH, sXY, vpX, vpY);
+        bool v6 = WorldToScreen(cYZ, viewProj, vpW, vpH, sYZ, vpX, vpY);
+
+        if (v1 && v3 && v4) {
+            ImU32 colXZ = (m_HoveredAxis == GizmoAxis::XZ || m_ActiveAxis == GizmoAxis::XZ) ? IM_COL32(255, 235, 40, 190) : IM_COL32(40, 180, 240, 85);
+            ImU32 bordXZ = (m_HoveredAxis == GizmoAxis::XZ || m_ActiveAxis == GizmoAxis::XZ) ? IM_COL32(255, 235, 40, 255) : IM_COL32(40, 180, 240, 200);
+            drawList->AddQuadFilled(screenPivot, sX, sXZ, sZ, colXZ);
+            drawList->AddQuad(screenPivot, sX, sXZ, sZ, bordXZ, 1.2f);
+        }
+        if (v1 && v2 && v5) {
+            ImU32 colXY = (m_HoveredAxis == GizmoAxis::XY || m_ActiveAxis == GizmoAxis::XY) ? IM_COL32(255, 235, 40, 190) : IM_COL32(230, 210, 45, 85);
+            ImU32 bordXY = (m_HoveredAxis == GizmoAxis::XY || m_ActiveAxis == GizmoAxis::XY) ? IM_COL32(255, 235, 40, 255) : IM_COL32(230, 210, 45, 200);
+            drawList->AddQuadFilled(screenPivot, sX, sXY, sY, colXY);
+            drawList->AddQuad(screenPivot, sX, sXY, sY, bordXY, 1.2f);
+        }
+        if (v2 && v3 && v6) {
+            ImU32 colYZ = (m_HoveredAxis == GizmoAxis::YZ || m_ActiveAxis == GizmoAxis::YZ) ? IM_COL32(255, 235, 40, 190) : IM_COL32(220, 50, 60, 85);
+            ImU32 bordYZ = (m_HoveredAxis == GizmoAxis::YZ || m_ActiveAxis == GizmoAxis::YZ) ? IM_COL32(255, 235, 40, 255) : IM_COL32(220, 50, 60, 200);
+            drawList->AddQuadFilled(screenPivot, sY, sYZ, sZ, colYZ);
+            drawList->AddQuad(screenPivot, sY, sYZ, sZ, bordYZ, 1.2f);
+        }
+
         // Axis Lines
         drawList->AddLine(screenPivot, screenX, colX, thickX);
         drawList->AddLine(screenPivot, screenY, colY, thickY);
@@ -504,6 +617,7 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
                           tipBorderCol, 4.0f, 0, 1.2f);
         drawList->AddText(tipPos, IM_COL32(255, 255, 255, 255), tipStr.c_str());
     }
+    drawList->PopClipRect();
 }
 
 void Gizmo::DrawToolbar(float viewportX, float viewportY, float viewportWidth) {

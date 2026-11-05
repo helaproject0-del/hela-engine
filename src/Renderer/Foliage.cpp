@@ -1,5 +1,8 @@
 #include "Foliage.h"
+#include "Terrain.h"
 #include <iostream>
+#include <fstream>
+#include <algorithm>
 #include <cmath>
 #include <random>
 
@@ -174,7 +177,7 @@ void main() {
         } else {
             baseColor = Color * mix(vec3(0.85), vec3(1.2), TexCoord.y);
         }
-    } else {
+    } else if (type < 3.5) {
         // -------------------------------------------------------------
         // 3: VELVET MOSS PATCH
         // -------------------------------------------------------------
@@ -184,6 +187,43 @@ void main() {
         if (r + noise > 0.90) discard;
 
         baseColor = Color * vec3(0.75, 1.15, 0.65);
+    } else if (type < 4.5) {
+        // -------------------------------------------------------------
+        // 4: TREE BARK (3D Solid Cylindrical Trunk & Heavy Limbs)
+        // -------------------------------------------------------------
+        // Vertical fibrous wood grain with contact ambient occlusion at tree root
+        float grain = sin(TexCoord.x * 32.0) * cos(TexCoord.y * 64.0) * 0.12;
+        vec3 darkBark = vec3(0.20, 0.14, 0.09);
+        vec3 lightBark = vec3(0.38, 0.28, 0.19);
+        float ao = clamp(TexCoord.y * 2.5 + 0.35, 0.35, 1.0);
+        baseColor = mix(darkBark, lightBark, 0.5 + grain) * ao;
+    } else if (type < 5.5) {
+        // -------------------------------------------------------------
+        // 5: CONIFER & PINE NEEDLE BOUGHS (Dense Pine Foliage Sprays)
+        // -------------------------------------------------------------
+        // Feathery conifer branchlet silhouette (dense central branch with radiating needle fringes)
+        float uDist = abs(TexCoord.x - 0.5);
+        float branchWidth = 0.46 * (1.0 - TexCoord.y * 0.55);
+        float needleFringe = sin(TexCoord.y * 24.0 + uDist * 14.0) * 0.06;
+        if (uDist > (branchWidth + needleFringe)) discard;
+
+        vec3 deepPine   = Color * vec3(0.48, 0.78, 0.42);
+        vec3 brightPine = Color * vec3(1.15, 1.35, 0.88);
+        baseColor = mix(deepPine, brightPine, TexCoord.y * 0.8 + uDist * 0.4);
+    } else {
+        // -------------------------------------------------------------
+        // 6: LUSH BROADLEAF CANOPY CLUSTERS (Oak / Beech / Deciduous Foliage)
+        // -------------------------------------------------------------
+        vec2 p = (TexCoord.xy - vec2(0.5, 0.5)) * 2.0;
+        float r = length(p);
+        float theta = atan(p.y, p.x);
+        // Multi-lobed scalloped canopy cluster outline
+        float leafCluster = 0.82 + 0.14 * sin(theta * 6.0) - 0.08 * cos(theta * 12.0);
+        if (r > leafCluster) discard;
+
+        vec3 innerLeaf = Color * vec3(0.60, 0.82, 0.45);
+        vec3 outerLeaf = Color * vec3(1.22, 1.38, 0.80);
+        baseColor = mix(innerLeaf, outerLeaf, smoothstep(0.25, 0.85, r));
     }
 
     vec3 N = normalize(Normal);
@@ -645,10 +685,9 @@ bool FoliageSystem::Initialize() {
     m_LocWindStrength = glGetUniformLocation(m_ShaderProgram, "uWindStrength");
     m_LocShadowMap = glGetUniformLocation(m_ShaderProgram, "uShadowMap");
 
-    BuildCourtyardFoliage();
+    RebuildMesh();
 
-    std::cout << "[HELA OK] Ultra-Dense Procedural Ivy & Foliage Initialized ("
-              << m_VertexCount / 3 << " Triangles: Climbing Ivy, Meadow Turf, Reeds, Wildflowers & Velvet Moss)!" << std::endl;
+    std::cout << "[HELA OK] Interactive Next-Gen Procedural Foliage System Initialized!" << std::endl;
     return true;
 }
 
@@ -686,6 +725,371 @@ void FoliageSystem::Render(const Camera3D& camera, const Mat4& view, const Mat4&
     glBindVertexArray(0);
 
     glEnable(GL_CULL_FACE);
+}
+
+void FoliageSystem::AppendInstanceMesh(std::vector<FoliageVertex>& outVerts, const FoliageInstance& inst) {
+    auto addQuad = [&](Vec3 p1, Vec3 p2, Vec3 p3, Vec3 p4, Vec3 normal, Vec3 color, float type) {
+        outVerts.push_back({p1, normal, color, {0.0f, 0.0f, type}});
+        outVerts.push_back({p2, normal, color, {1.0f, 0.0f, type}});
+        outVerts.push_back({p3, normal, color, {1.0f, 1.0f, type}});
+
+        outVerts.push_back({p1, normal, color, {0.0f, 0.0f, type}});
+        outVerts.push_back({p3, normal, color, {1.0f, 1.0f, type}});
+        outVerts.push_back({p4, normal, color, {0.0f, 1.0f, type}});
+    };
+
+    auto addCylinder = [&](Vec3 baseCenter, float bottomRadius, float topRadius, float height, int sides, Vec3 barkColor) {
+        for (int s = 0; s < sides; ++s) {
+            float a1 = (float)s / (float)sides * 6.2831853f;
+            float a2 = (float)(s + 1) / (float)sides * 6.2831853f;
+
+            float cos1 = std::cos(a1), sin1 = std::sin(a1);
+            float cos2 = std::cos(a2), sin2 = std::sin(a2);
+
+            Vec3 p1 = baseCenter + Vec3(cos1 * bottomRadius, 0.0f, sin1 * bottomRadius);
+            Vec3 p2 = baseCenter + Vec3(cos2 * bottomRadius, 0.0f, sin2 * bottomRadius);
+            Vec3 p3 = baseCenter + Vec3(cos2 * topRadius, height, sin2 * topRadius);
+            Vec3 p4 = baseCenter + Vec3(cos1 * topRadius, height, sin1 * topRadius);
+
+            Vec3 n = Vec3((cos1 + cos2) * 0.5f, 0.0f, (sin1 + sin2) * 0.5f).Normalized();
+            addQuad(p1, p2, p3, p4, n, barkColor, 4.0f); // 4.0 = Solid Bark
+        }
+    };
+
+    if (inst.Type == 0) {
+        // 0: Grass Clump (3 intersecting quads)
+        float h = 0.85f * inst.Scale;
+        float w = h * 0.44f;
+        for (int q = 0; q < 3; ++q) {
+            float angle = inst.Rotation + q * (3.14159f / 3.0f);
+            float dx = std::cos(angle) * (w * 0.5f);
+            float dz = std::sin(angle) * (w * 0.5f);
+            Vec3 normal = {-std::sin(angle), 0.0f, std::cos(angle)};
+
+            Vec3 p1 = {inst.Position.x - dx, inst.Position.y, inst.Position.z - dz};
+            Vec3 p2 = {inst.Position.x + dx, inst.Position.y, inst.Position.z + dz};
+            Vec3 p3 = {inst.Position.x + dx * 1.25f, inst.Position.y + h, inst.Position.z + dz * 1.25f};
+            Vec3 p4 = {inst.Position.x - dx * 1.25f, inst.Position.y + h, inst.Position.z - dz * 1.25f};
+            addQuad(p1, p2, p3, p4, normal, inst.Color, 0.0f);
+        }
+    } else if (inst.Type == 1) {
+        // 1: Fern / Bush (4 outward-fanning broad leaves)
+        float h = 0.65f * inst.Scale;
+        float w = 0.55f * inst.Scale;
+        for (int q = 0; q < 4; ++q) {
+            float angle = inst.Rotation + q * 1.5707963f;
+            float cosA = std::cos(angle);
+            float sinA = std::sin(angle);
+            Vec3 p1 = inst.Position;
+            Vec3 p2 = inst.Position + Vec3(cosA * w, 0.05f, sinA * w);
+            Vec3 p3 = inst.Position + Vec3(cosA * (w * 1.35f), h, sinA * (w * 1.35f));
+            Vec3 p4 = inst.Position + Vec3(-sinA * (w * 0.35f), h * 0.95f, cosA * (w * 0.35f));
+            Vec3 normal = {0.0f, 1.0f, 0.0f};
+            addQuad(p1, p2, p3, p4, normal, inst.Color, 1.0f);
+        }
+    } else if (inst.Type == 2) {
+        // 2: Wildflowers (Stalk and vibrant petals)
+        float h = 0.65f * inst.Scale;
+        float w = 0.36f * inst.Scale;
+        for (int q = 0; q < 2; ++q) {
+            float angle = inst.Rotation + q * 1.5707963f;
+            float dx = std::cos(angle) * (w * 0.5f);
+            float dz = std::sin(angle) * (w * 0.5f);
+            Vec3 normal = {-std::sin(angle), 0.0f, std::cos(angle)};
+
+            Vec3 p1 = {inst.Position.x - dx, inst.Position.y, inst.Position.z - dz};
+            Vec3 p2 = {inst.Position.x + dx, inst.Position.y, inst.Position.z + dz};
+            Vec3 p3 = {inst.Position.x + dx, inst.Position.y + h, inst.Position.z + dz};
+            Vec3 p4 = {inst.Position.x - dx, inst.Position.y + h, inst.Position.z - dz};
+            addQuad(p1, p2, p3, p4, normal, inst.Color, 2.0f);
+        }
+    } else if (inst.Type == 3) {
+        // 3: Velvet Moss Patch (Horizontal ground decaling)
+        float r = 0.55f * inst.Scale;
+        Vec3 p1 = {inst.Position.x - r, inst.Position.y + 0.02f, inst.Position.z - r};
+        Vec3 p2 = {inst.Position.x + r, inst.Position.y + 0.02f, inst.Position.z - r};
+        Vec3 p3 = {inst.Position.x + r, inst.Position.y + 0.02f, inst.Position.z + r};
+        Vec3 p4 = {inst.Position.x - r, inst.Position.y + 0.02f, inst.Position.z + r};
+        addQuad(p1, p2, p3, p4, {0.0f, 1.0f, 0.0f}, inst.Color, 3.0f);
+    } else if (inst.Type == 4) {
+        // 4: Pine Sapling / Young Conifer (Solid 4-sided round trunk + 3 radiating needle tiers)
+        float totalH = 2.4f * inst.Scale;
+        float trunkH = 0.50f * inst.Scale;
+        Vec3 barkColor = {0.28f, 0.18f, 0.12f};
+        addCylinder(inst.Position, 0.10f * inst.Scale, 0.04f * inst.Scale, totalH * 0.90f, 4, barkColor);
+
+        // 3 Tiers of Radiating Pine Needle Boughs
+        float tiers[3][2] = {
+            {0.50f * inst.Scale, 0.95f * inst.Scale},
+            {1.10f * inst.Scale, 0.72f * inst.Scale},
+            {1.65f * inst.Scale, 0.48f * inst.Scale}
+        };
+        for (int t = 0; t < 3; ++t) {
+            float yBase = inst.Position.y + trunkH + tiers[t][0];
+            float boughLen = tiers[t][1];
+            float boughW = boughLen * 0.55f;
+            for (int b = 0; b < 4; ++b) {
+                float angle = inst.Rotation + b * 1.5707963f + t * 0.42f;
+                float cosA = std::cos(angle), sinA = std::sin(angle);
+                float px = -sinA * (boughW * 0.5f);
+                float pz = cosA * (boughW * 0.5f);
+
+                Vec3 p1 = {inst.Position.x - px, yBase, inst.Position.z - pz};
+                Vec3 p2 = {inst.Position.x + px, yBase, inst.Position.z + pz};
+                Vec3 tipCenter = inst.Position + Vec3(cosA * boughLen, yBase - inst.Position.y - 0.18f * inst.Scale, sinA * boughLen);
+                Vec3 p3 = tipCenter + Vec3(px * 0.4f, 0.0f, pz * 0.4f);
+                Vec3 p4 = tipCenter + Vec3(-px * 0.4f, 0.0f, -pz * 0.4f);
+                addQuad(p1, p2, p3, p4, {0.0f, 1.0f, 0.0f}, inst.Color, 5.0f); // 5.0 = Pine Needle Spray
+            }
+        }
+    } else if (inst.Type == 5) {
+        // 5: Tall Forest Pine Tree (6-sided round solid trunk + 5 lush evergreen conifer bough tiers)
+        float totalH = 6.2f * inst.Scale;
+        float trunkH = 1.6f * inst.Scale;
+        Vec3 barkColor = {0.24f, 0.16f, 0.10f};
+        addCylinder(inst.Position, 0.24f * inst.Scale, 0.08f * inst.Scale, totalH * 0.95f, 6, barkColor);
+
+        // 5 Dense Bough Tiers from lower crown to spire top
+        float tiers[5][2] = {
+            {trunkH,                         1.95f * inst.Scale},
+            {trunkH + 0.95f * inst.Scale,    1.65f * inst.Scale},
+            {trunkH + 1.85f * inst.Scale,    1.35f * inst.Scale},
+            {trunkH + 2.70f * inst.Scale,    1.05f * inst.Scale},
+            {trunkH + 3.50f * inst.Scale,    0.65f * inst.Scale}
+        };
+        for (int t = 0; t < 5; ++t) {
+            float yBase = inst.Position.y + tiers[t][0];
+            float boughLen = tiers[t][1];
+            float boughW = boughLen * 0.58f;
+            for (int b = 0; b < 6; ++b) {
+                float angle = inst.Rotation + b * 1.0471975f + t * 0.35f;
+                float cosA = std::cos(angle), sinA = std::sin(angle);
+                float px = -sinA * (boughW * 0.5f);
+                float pz = cosA * (boughW * 0.5f);
+
+                Vec3 p1 = {inst.Position.x - px, yBase, inst.Position.z - pz};
+                Vec3 p2 = {inst.Position.x + px, yBase, inst.Position.z + pz};
+                Vec3 tipCenter = inst.Position + Vec3(cosA * boughLen, yBase - inst.Position.y - 0.25f * inst.Scale, sinA * boughLen);
+                Vec3 p3 = tipCenter + Vec3(px * 0.45f, 0.0f, pz * 0.45f);
+                Vec3 p4 = tipCenter + Vec3(-px * 0.45f, 0.0f, -pz * 0.45f);
+                addQuad(p1, p2, p3, p4, {0.0f, 1.0f, 0.0f}, inst.Color, 5.0f); // 5.0 = Pine Needle Spray
+            }
+        }
+        // Spire terminal crown
+        float spireY = inst.Position.y + totalH * 0.88f;
+        float spireW = 0.55f * inst.Scale;
+        for (int q = 0; q < 3; ++q) {
+            float angle = inst.Rotation + q * 1.0471975f;
+            float dx = std::cos(angle) * (spireW * 0.5f);
+            float dz = std::sin(angle) * (spireW * 0.5f);
+            Vec3 p1 = {inst.Position.x - dx, spireY, inst.Position.z - dz};
+            Vec3 p2 = {inst.Position.x + dx, spireY, inst.Position.z + dz};
+            Vec3 p3 = {inst.Position.x + dx * 0.5f, inst.Position.y + totalH, inst.Position.z + dz * 0.5f};
+            Vec3 p4 = {inst.Position.x - dx * 0.5f, inst.Position.y + totalH, inst.Position.z - dz * 0.5f};
+            addQuad(p1, p2, p3, p4, {-std::sin(angle), 0.0f, std::cos(angle)}, inst.Color, 5.0f);
+        }
+    } else {
+        // 6: Broadleaf Oak / Shade Tree (6-sided round trunk + fork branches + 6 voluminous leaf canopy crowns)
+        float totalH = 5.6f * inst.Scale;
+        float trunkH = 2.1f * inst.Scale;
+        Vec3 barkColor = {0.26f, 0.18f, 0.12f};
+        addCylinder(inst.Position, 0.28f * inst.Scale, 0.16f * inst.Scale, trunkH, 6, barkColor);
+
+        // 3 Upward Angled Fork Limbs extending into the canopy
+        for (int f = 0; f < 3; ++f) {
+            float angle = inst.Rotation + f * 2.0943951f;
+            float cosA = std::cos(angle), sinA = std::sin(angle);
+            Vec3 forkBase = inst.Position + Vec3(0.0f, trunkH, 0.0f);
+            Vec3 forkTop = forkBase + Vec3(cosA * 0.75f * inst.Scale, 1.1f * inst.Scale, sinA * 0.75f * inst.Scale);
+            for (int s = 0; s < 3; ++s) {
+                float sa1 = (float)s / 3.0f * 6.2831853f;
+                float sa2 = (float)(s + 1) / 3.0f * 6.2831853f;
+                Vec3 b1 = forkBase + Vec3(std::cos(sa1) * 0.10f * inst.Scale, 0.0f, std::sin(sa1) * 0.10f * inst.Scale);
+                Vec3 b2 = forkBase + Vec3(std::cos(sa2) * 0.10f * inst.Scale, 0.0f, std::sin(sa2) * 0.10f * inst.Scale);
+                Vec3 t1 = forkTop + Vec3(std::cos(sa2) * 0.05f * inst.Scale, 0.0f, std::sin(sa2) * 0.05f * inst.Scale);
+                Vec3 t2 = forkTop + Vec3(std::cos(sa1) * 0.05f * inst.Scale, 0.0f, std::sin(sa1) * 0.05f * inst.Scale);
+                addQuad(b1, b2, t1, t2, {0.0f, 1.0f, 0.0f}, barkColor, 4.0f);
+            }
+        }
+
+        // 6 Voluminous Intersecting Leaf Canopy Crowns
+        Vec3 crownCenter = inst.Position + Vec3(0.0f, trunkH + 1.6f * inst.Scale, 0.0f);
+        float crownR = 2.3f * inst.Scale;
+        for (int c = 0; c < 4; ++c) {
+            float angle = inst.Rotation + c * (3.14159f / 4.0f);
+            float dx = std::cos(angle) * crownR;
+            float dz = std::sin(angle) * crownR;
+            Vec3 p1 = {crownCenter.x - dx, crownCenter.y - crownR * 0.65f, crownCenter.z - dz};
+            Vec3 p2 = {crownCenter.x + dx, crownCenter.y - crownR * 0.65f, crownCenter.z + dz};
+            Vec3 p3 = {crownCenter.x + dx, crownCenter.y + crownR * 0.85f, crownCenter.z + dz};
+            Vec3 p4 = {crownCenter.x - dx, crownCenter.y + crownR * 0.85f, crownCenter.z - dz};
+            addQuad(p1, p2, p3, p4, {0.0f, 1.0f, 0.0f}, inst.Color, 6.0f); // 6.0 = Broadleaf Canopy
+        }
+        for (int h = 0; h < 2; ++h) {
+            float shelfY = crownCenter.y + (h == 0 ? -0.3f : 0.6f) * crownR;
+            float shelfR = crownR * (h == 0 ? 0.92f : 0.75f);
+            Vec3 p1 = {crownCenter.x - shelfR, shelfY, crownCenter.z - shelfR};
+            Vec3 p2 = {crownCenter.x + shelfR, shelfY, crownCenter.z - shelfR};
+            Vec3 p3 = {crownCenter.x + shelfR, shelfY, crownCenter.z + shelfR};
+            Vec3 p4 = {crownCenter.x - shelfR, shelfY, crownCenter.z + shelfR};
+            addQuad(p1, p2, p3, p4, {0.0f, 1.0f, 0.0f}, inst.Color, 6.0f);
+        }
+    }
+}
+
+void FoliageSystem::RebuildMesh() {
+    m_Vertices.clear();
+    for (const auto& inst : m_Instances) {
+        AppendInstanceMesh(m_Vertices, inst);
+    }
+    m_VertexCount = static_cast<int>(m_Vertices.size());
+
+    if (m_VAO == 0) {
+        glGenVertexArrays(1, &m_VAO);
+        glGenBuffers(1, &m_VBO);
+    }
+    glBindVertexArray(m_VAO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_VBO);
+    if (!m_Vertices.empty()) {
+        glBufferData(GL_ARRAY_BUFFER, m_Vertices.size() * sizeof(FoliageVertex), m_Vertices.data(), GL_DYNAMIC_DRAW);
+    }
+
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(FoliageVertex), (void*)offsetof(FoliageVertex, Position));
+
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(FoliageVertex), (void*)offsetof(FoliageVertex, Normal));
+
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(FoliageVertex), (void*)offsetof(FoliageVertex, Color));
+
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(FoliageVertex), (void*)offsetof(FoliageVertex, TexCoord));
+
+    glBindVertexArray(0);
+}
+
+void FoliageSystem::PaintFoliageClump(const Vec3& center, float radius, int count, int type, float minScale, float maxScale, const Terrain* terrain) {
+    static std::mt19937 rng(1337);
+    std::uniform_real_distribution<float> rand01(0.0f, 1.0f);
+
+    static const Vec3 flowerPalette[] = {
+        {1.0f,  0.82f, 0.12f}, // Temple Marigold
+        {0.95f, 0.22f, 0.18f}, // Scarlet Poppy
+        {0.98f, 0.98f, 0.95f}, // White Star Lily
+        {0.68f, 0.38f, 0.98f}, // Violet Bellflower
+        {0.25f, 0.75f, 0.98f}  // Azure Forget-Me-Not
+    };
+
+    for (int i = 0; i < count; ++i) {
+        float r = radius * std::sqrt(rand01(rng));
+        float theta = rand01(rng) * 6.2831853f;
+        float x = center.x + r * std::cos(theta);
+        float z = center.z + r * std::sin(theta);
+        float y = terrain ? terrain->GetHeightAt(x, z) : center.y;
+
+        FoliageInstance inst;
+        inst.Position = {x, y, z};
+        inst.Scale = minScale + (maxScale - minScale) * rand01(rng);
+        inst.Rotation = rand01(rng) * 6.2831853f;
+        inst.Type = type;
+
+        float gVar = 0.85f + rand01(rng) * 0.35f;
+        if (type == 0) { // Grass
+            inst.Color = {0.28f * gVar, 0.64f * gVar, 0.16f * gVar};
+        } else if (type == 1) { // Fern
+            inst.Color = {0.18f * gVar, 0.52f * gVar, 0.14f * gVar};
+        } else if (type == 2) { // Flower
+            int pIdx = static_cast<int>(rand01(rng) * 4.99f);
+            inst.Color = flowerPalette[pIdx];
+        } else if (type == 3) { // Moss
+            inst.Color = {0.32f * gVar, 0.56f * gVar, 0.18f * gVar};
+        } else if (type == 4) { // Sapling
+            inst.Color = {0.15f * gVar, 0.42f * gVar, 0.12f * gVar};
+        } else if (type == 5) { // Tall Forest Pine
+            inst.Color = {0.11f * gVar, 0.38f * gVar, 0.13f * gVar};
+        } else { // Broadleaf Oak
+            inst.Color = {0.22f * gVar, 0.58f * gVar, 0.18f * gVar};
+        }
+
+        m_Instances.push_back(inst);
+    }
+
+    RebuildMesh();
+}
+
+void FoliageSystem::RemoveFoliageInRadius(const Vec3& center, float radius) {
+    float r2 = radius * radius;
+    size_t before = m_Instances.size();
+    m_Instances.erase(
+        std::remove_if(m_Instances.begin(), m_Instances.end(), [&](const FoliageInstance& inst) {
+            float dx = inst.Position.x - center.x;
+            float dz = inst.Position.z - center.z;
+            return (dx * dx + dz * dz) <= r2;
+        }),
+        m_Instances.end()
+    );
+    if (m_Instances.size() != before) {
+        RebuildMesh();
+    }
+}
+
+void FoliageSystem::ClearAllFoliage() {
+    m_Instances.clear();
+    RebuildMesh();
+}
+
+void FoliageSystem::QuickScatterMeadow(float areaSize, int count, const Terrain* terrain) {
+    static std::mt19937 rng(42);
+    std::uniform_real_distribution<float> randCoord(-areaSize * 0.5f, areaSize * 0.5f);
+    std::uniform_real_distribution<float> rand01(0.0f, 1.0f);
+
+    for (int i = 0; i < count; ++i) {
+        float x = randCoord(rng);
+        float z = randCoord(rng);
+        float y = terrain ? terrain->GetHeightAt(x, z) : 0.0f;
+
+        float roll = rand01(rng);
+        int type = 0;
+        if (roll < 0.70f) type = 0;      // 70% grass
+        else if (roll < 0.85f) type = 2; // 15% flowers
+        else if (roll < 0.93f) type = 1; // 8% ferns
+        else if (roll < 0.97f) type = 3; // 4% moss
+        else type = 4;                   // 3% pine saplings
+
+        PaintFoliageClump({x, y, z}, 0.5f, 1, type, 0.75f, 1.4f, terrain);
+    }
+}
+
+bool FoliageSystem::SaveFoliage(const std::string& path) const {
+    std::ofstream f(path);
+    if (!f.is_open()) return false;
+    f << "HELA_FOLIAGE_V1 " << m_Instances.size() << "\n";
+    for (const auto& inst : m_Instances) {
+        f << inst.Position.x << " " << inst.Position.y << " " << inst.Position.z << " "
+          << inst.Scale << " " << inst.Rotation << " " << inst.Type << " "
+          << inst.Color.x << " " << inst.Color.y << " " << inst.Color.z << "\n";
+    }
+    return true;
+}
+
+bool FoliageSystem::LoadFoliage(const std::string& path) {
+    std::ifstream f(path);
+    if (!f.is_open()) return false;
+    std::string header;
+    size_t count = 0;
+    if (!(f >> header >> count) || header != "HELA_FOLIAGE_V1") return false;
+    m_Instances.clear();
+    m_Instances.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        FoliageInstance inst;
+        if (!(f >> inst.Position.x >> inst.Position.y >> inst.Position.z
+                >> inst.Scale >> inst.Rotation >> inst.Type
+                >> inst.Color.x >> inst.Color.y >> inst.Color.z)) break;
+        m_Instances.push_back(inst);
+    }
+    RebuildMesh();
+    return true;
 }
 
 FoliageSystem::~FoliageSystem() {

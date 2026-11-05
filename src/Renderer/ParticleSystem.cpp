@@ -536,6 +536,91 @@ void ParticleSystem::Render(const Camera3D& camera, const Mat4& view, const Mat4
     glDisable(GL_BLEND);
 }
 
+void ParticleSystem::SpawnMuzzleFlash(const Vec3& pos, const Vec3& dir, float scale) {
+    Vec3 forward = dir.LengthSquared() > 0.001f ? dir.Normalized() : Vec3(0, 0, -1);
+    
+    // 1. Incandescent Core Flash
+    {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+        p.Type = ParticleType::Shockwave;
+        p.Position = pos + forward * 0.06f;
+        p.Velocity = forward * 0.5f;
+        p.Color = {1.0f, 0.95f, 0.75f, 1.0f};
+        p.BaseColor = {1.0f, 0.65f, 0.15f, 1.0f};
+        p.Size = 0.22f * scale;
+        p.MaxLife = 0.045f;
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
+    }
+
+    // 2. High-speed Gunpowder Spark Spray
+    int sparkCount = static_cast<int>(8 * scale);
+    for (int i = 0; i < sparkCount; ++i) {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+        p.Type = ParticleType::SpellSpark;
+        p.Position = pos;
+        Vec3 coneSpread = forward + Vec3(RandomFloat(-0.25f, 0.25f), RandomFloat(-0.25f, 0.25f), RandomFloat(-0.25f, 0.25f));
+        p.Velocity = coneSpread.Normalized() * RandomFloat(8.0f, 22.0f);
+        p.Color = {1.0f, 0.9f, 0.5f, 1.0f};
+        p.BaseColor = {1.0f, 0.45f, 0.1f, 1.0f};
+        p.Size = RandomFloat(0.03f, 0.06f) * scale;
+        p.MaxLife = RandomFloat(0.08f, 0.16f);
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
+    }
+}
+
+void ParticleSystem::SpawnBulletTracer(const Vec3& start, const Vec3& end, const Vec4& color) {
+    Vec3 diff = end - start;
+    float dist = diff.Length();
+    if (dist < 0.1f) return;
+    Vec3 dir = diff / dist;
+
+    int segments = std::min(static_cast<int>(dist * 4.0f), 24);
+    if (segments < 3) segments = 3;
+    float step = dist / static_cast<float>(segments);
+
+    for (int i = 0; i < segments; ++i) {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+        p.Type = ParticleType::SpellSpark;
+        p.Position = start + dir * (step * static_cast<float>(i));
+        p.Velocity = dir * 18.0f;
+        p.Color = color;
+        p.BaseColor = color;
+        p.Size = 0.055f;
+        p.MaxLife = 0.065f;
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
+    }
+}
+
+void ParticleSystem::SpawnBulletImpact(const Vec3& hitPoint, const Vec3& hitNormal, bool isMetal) {
+    Vec3 norm = hitNormal.LengthSquared() > 0.001f ? hitNormal.Normalized() : Vec3(0, 1, 0);
+    Vec4 sparkColor = isMetal ? Vec4(1.0f, 0.95f, 0.6f, 1.0f) : Vec4(1.0f, 0.75f, 0.3f, 1.0f);
+    int sparkCount = isMetal ? 22 : 12;
+
+    SpawnImpactSparks(hitPoint, norm, sparkColor, sparkCount);
+
+    int puffCount = 5;
+    for (int i = 0; i < puffCount; ++i) {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+        p.Type = ParticleType::DustMote;
+        p.Position = hitPoint + norm * 0.08f;
+        Vec3 randomSpread = {RandomFloat(-0.4f, 0.4f), RandomFloat(0.1f, 0.6f), RandomFloat(-0.4f, 0.4f)};
+        p.Velocity = norm * 0.8f + randomSpread;
+        p.Color = {0.7f, 0.68f, 0.65f, 0.45f};
+        p.BaseColor = {0.7f, 0.68f, 0.65f, 0.45f};
+        p.Size = RandomFloat(0.08f, 0.16f);
+        p.MaxLife = RandomFloat(0.35f, 0.55f);
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
+    }
+}
+
 ParticleSystem::~ParticleSystem() {
     if (m_VAO) glDeleteVertexArrays(1, &m_VAO);
     if (m_VBO) glDeleteBuffers(1, &m_VBO);

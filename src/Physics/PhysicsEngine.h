@@ -250,6 +250,23 @@ public:
     void ResolveCharacterKinematics(const Vec3& charPos, float charRadius, const Vec3& charVelocity, float dt);
     void SetFixedTimeStep(float seconds) noexcept { if (std::isfinite(seconds) && seconds > 0.0f) m_FixedTimeStep = seconds; }
     [[nodiscard]] float GetInterpolationAlpha() const noexcept { return std::clamp(m_Accumulator / m_FixedTimeStep, 0.0f, 1.0f); }
+
+    // Jolt Physics Character Virtual Controller (AAA Kinematic Character Physics)
+    void InitCharacterVirtual(const Vec3& startFeetPos);
+    void UpdateCharacterVirtual(const Vec3& horizontalVelocity, bool jump, float dt);
+    [[nodiscard]] Vec3 GetCharacterVirtualFeetPosition() const;
+    [[nodiscard]] Vec3 GetCharacterVirtualLinearVelocity() const;
+    [[nodiscard]] bool IsCharacterVirtualOnGround() const;
+    void SetCharacterVirtualFeetPosition(const Vec3& feetPos);
+    void StopCharacterVirtualHorizontalVelocity();
+    void ApplyCharacterVirtualImpulse(const Vec3& velocityImpulse);
+    [[nodiscard]] bool HasCharacterVirtual() const;
+
+    // Static Scene Colliders Synchronization with Jolt Physics System
+    void SyncSceneColliders(const std::vector<AABB>& colliders);
+
+private:
+    size_t m_LastColliderHash = 0;
 };
 
 } // namespace Hela

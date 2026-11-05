@@ -4,6 +4,13 @@
 #include "../../Math/HelaMath.h"
 #include <unordered_map>
 #include <string>
+#include <vector>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <deque>
+#include <future>
+#include <unordered_set>
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -11,6 +18,8 @@
 #include <wrl/client.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
+
+namespace Hela { class Terrain; }
 
 namespace Hela::RHI::D3D12 {
 
@@ -22,6 +31,13 @@ struct D3D12MeshBuffer {
     uint32_t VertexCount = 0;
     uint32_t IndexCount = 0;
     uint32_t Stride = 0;
+};
+
+struct D3D12PointLight {
+    Vec3 Position = {0.0f, 0.0f, 0.0f};
+    float Intensity = 0.0f;
+    Vec3 Color = {1.0f, 1.0f, 1.0f};
+    float Radius = 10.0f;
 };
 
 struct alignas(256) D3D12SceneConstants {
@@ -37,7 +53,14 @@ struct alignas(256) D3D12SceneConstants {
     float FogDensity = 0.45f;
     Vec3 FogColor = {0.68f, 0.74f, 0.85f};
     float TimeOfDay = 12.0f;
-    uint8_t Padding[48]; // Pad to 256 bytes exactly
+    D3D12PointLight Lights[8];
+    uint8_t Padding[48]; // 208 + 256 + 48 = 512 bytes (multiple of 256)
+};
+
+enum class D3D12TextureRole {
+    Albedo,
+    Normal,
+    ARM
 };
 
 struct alignas(256) D3D12ObjectConstants {
@@ -47,14 +70,18 @@ struct alignas(256) D3D12ObjectConstants {
     float Roughness = 0.5f;
     float Emissive = 0.0f;
     float Pad0 = 0.0f;
-    uint8_t Padding[160]; // Pad to 256 bytes exactly
+    float HasAlbedoTex = 0.0f;
+    float HasNormalTex = 0.0f;
+    float HasArmTex = 0.0f;
+    float Pad3 = 0.0f;
+    uint8_t Padding[144]; // Pad to 256 bytes exactly
 };
 
 class D3D12Device final : public RHIDevice {
 public:
     static constexpr uint32_t FRAME_COUNT = 2; // Modern Double-Buffering Swapchain
     static constexpr uint32_t MAX_D3D12_OBJECTS = 512;
-    static constexpr uint32_t SHADOW_MAP_SIZE = 2048;
+    static constexpr uint32_t SHADOW_MAP_SIZE = 4096;
 
     D3D12Device();
     ~D3D12Device() override;
@@ -65,12 +92,16 @@ public:
     void BeginFrame() override;
     void EndFrame() override;
     void Resize(uint32_t width, uint32_t height) override;
+    void SetViewport(float x, float y, float w, float h) override {
+        m_ViewportX = x;
+        m_ViewportY = y;
+        m_ViewportWidth = w;
+        m_ViewportHeight = h;
+    }
     void RenderScene(const void* scene, const void* camera, float deltaTime) override;
     void RenderUI() override;
+    bool InitImGuiBackend() override;
 
-    void TriggerHeroAttack() override;
-    [[nodiscard]] bool IsHeroAttacking() const noexcept override { return m_HeroAttackTimer > 0.0f; }
-    [[nodiscard]] int GetHeroComboStep() const noexcept override { return m_HeroComboStep; }
     void SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count) override;
 
     [[nodiscard]] GraphicsAPI GetAPI() const noexcept override { return GraphicsAPI::DirectX12; }
@@ -85,6 +116,12 @@ public:
 
     D3D12MeshBuffer CreateMeshBuffer(const void* vertices, size_t vertSize, size_t stride, const uint32_t* indices = nullptr, uint32_t indexCount = 0);
     D3D12MeshBuffer GetOrCreateCustomMesh(const std::string& modelPath);
+    D3D12_GPU_DESCRIPTOR_HANDLE GetOrCreateCustomTexture(const std::string& modelPath, const std::string& explicitTexPath = "", D3D12TextureRole role = D3D12TextureRole::Albedo);
+    uintptr_t CreateUITexture(int width, int height, const uint8_t* rgbaPixels, bool sRGB = false) override;
+    void SetTerrain(::Hela::Terrain* terrain) noexcept;
+    void SetTerrain(void* terrain) override {
+        SetTerrain(static_cast<::Hela::Terrain*>(terrain));
+    }
 
 private:
     bool CreateDeviceAndQueue();
@@ -99,6 +136,7 @@ private:
     bool CreatePrimitiveMeshes();
     bool CreateCommandListAndSync();
     void WaitForPreviousFrame();
+    D3D12MeshBuffer LoadCustomMeshFromFile(const std::string& modelPath);
 
     bool m_Initialized = false;
     uint32_t m_Width = 0;
@@ -124,6 +162,9 @@ private:
     // Shader Resources (SRV) for ImGui & Textures
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_SrvHeap;
     uint32_t m_SrvDescriptorSize = 0;
+    static constexpr uint32_t MAX_UI_TEXTURES = 2048;
+    uint32_t m_NextUITextureDescriptor = 2; // 0 = ImGui font, 1 = shadow map
+    std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> m_UITextures;
 
     // Root Signature & Pipeline State Object
     Microsoft::WRL::ComPtr<ID3D12RootSignature> m_RootSignature;
@@ -151,8 +192,20 @@ private:
     D3D12MeshBuffer m_CubeMesh;
     D3D12MeshBuffer m_FloorMesh;
     D3D12MeshBuffer m_CylinderMesh;
+    D3D12MeshBuffer m_SphereMesh;
     D3D12MeshBuffer m_SkyDomeMesh;
     std::unordered_map<std::string, D3D12MeshBuffer> m_CustomMeshCache;
+    std::unordered_map<std::string, D3D12_GPU_DESCRIPTOR_HANDLE> m_CustomTextureCache;
+    D3D12_GPU_DESCRIPTOR_HANDLE m_DefaultWhiteSrvGpu = {};
+    D3D12_GPU_DESCRIPTOR_HANDLE m_DefaultNormalSrvGpu = {};
+    D3D12_GPU_DESCRIPTOR_HANDLE m_DefaultArmSrvGpu = {};
+    std::deque<std::string> m_CustomMeshLoadQueue;
+    std::unordered_set<std::string> m_CustomMeshLoadQueued;
+    std::future<D3D12MeshBuffer> m_CustomMeshLoadFuture;
+    std::string m_CustomMeshLoadingPath;
+    ::Hela::Terrain* m_Terrain = nullptr;
+    D3D12MeshBuffer m_TerrainMesh;
+    uint64_t m_TerrainMeshRevision = 0;
 
     // Command Allocation & Recording
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_CommandAllocators[FRAME_COUNT];
@@ -163,26 +216,13 @@ private:
     HANDLE m_FenceEvent = nullptr;
     Microsoft::WRL::ComPtr<ID3D12Fence> m_Fence;
     uint64_t m_FenceValues[FRAME_COUNT] = { 0, 0 };
-
-    // Hero 3rd-Person Dynamic Locomotion & Greatsword Combat
-    float m_HeroStrideTimer = 0.0f;
-    float m_HeroAttackTimer = 0.0f;
-    float m_HeroAttackDuration = 0.35f;
-    int m_HeroComboStep = 0;
-    float m_ComboResetTimer = 0.0f;
-
-    // Weapon Slash Ribbon Trails
-    struct D3D12RibbonPoint {
-        Vec3 Tip{0.0f, 0.0f, 0.0f};
-        Vec3 Hilt{0.0f, 0.0f, 0.0f};
-        float Alpha = 1.0f;
-        Vec4 Color{0.2f, 0.85f, 1.0f, 1.0f};
+    uint64_t m_NextFenceValue = 1;
+    uint64_t m_LastSubmittedFenceValue = 0;
+    struct RetiredTerrainMesh {
+        D3D12MeshBuffer Mesh;
+        uint64_t FenceValue = 0;
     };
-    static constexpr size_t MAX_RIBBON_POINTS = 32;
-    static constexpr uint32_t MAX_RIBBON_VERTS = 512;
-    std::vector<D3D12RibbonPoint> m_RibbonTrail;
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_RibbonVertexBuffer[FRAME_COUNT];
-    void* m_RibbonVertexBufferMapped[FRAME_COUNT] = { nullptr, nullptr };
+    std::vector<RetiredTerrainMesh> m_RetiredTerrainMeshes;
 
     // GPU Hit Sparks System
     struct D3D12SparkParticle {
@@ -198,10 +238,16 @@ private:
     std::array<D3D12SparkParticle, MAX_D3D12_SPARKS> m_Sparks;
 
     // Atmosphere & Volumetric Fog
-    float m_TimeOfDay = 12.0f;
-    float m_FogDensity = 0.45f;
-    float m_SunIntensityMultiplier = 0.50f;
-    Vec3 m_FogColor = {0.68f, 0.74f, 0.85f};
+    float m_TimeOfDay = 17.2f;
+    float m_FogDensity = 0.85f;
+    float m_SunIntensityMultiplier = 1.0f;
+    Vec3 m_FogColor = {0.85f, 0.55f, 0.40f};
+
+    // Editor Viewport Offsets & Dimensions
+    float m_ViewportX = 0.0f;
+    float m_ViewportY = 0.0f;
+    float m_ViewportWidth = 0.0f;
+    float m_ViewportHeight = 0.0f;
 
 public:
     void SetTimeOfDay(float tod) override { m_TimeOfDay = tod; }

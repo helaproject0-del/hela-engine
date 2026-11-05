@@ -203,6 +203,9 @@ private:
 
     PostProcessSettings m_Settings;
 
+    PostProcessSettings m_CustomPreset{};
+    bool m_UsingCustomPreset = false;
+
     void CreateHDRFramebuffer(int width, int height);
     void CreateBloomChain(int width, int height);
     void CreateSSAOBuffers(int width, int height);
@@ -233,7 +236,12 @@ public:
     [[nodiscard]] PostProcessSettings& GetSettings() noexcept { return m_Settings; }
     [[nodiscard]] const PostProcessSettings& GetSettings() const noexcept { return m_Settings; }
 
-    [[nodiscard]] unsigned int GetHDRTexture() const noexcept { return m_HDRColorTexture; }
+    // Custom preset override (set by renderer when a TLOU scene is active).
+    // When active, these values override the corresponding m_Settings fields
+    // in the post-processing composite pass, without permanently modifying m_Settings.
+    void SetCustomPreset(const PostProcessSettings& settings) noexcept { m_CustomPreset = settings; m_UsingCustomPreset = true; }
+    void ClearCustomPreset() noexcept { m_UsingCustomPreset = false; }
+
     [[nodiscard]] unsigned int GetHDRFBO() const noexcept { return m_HDRFBO; }
     [[nodiscard]] int GetWidth() const noexcept { return m_Width; }
     [[nodiscard]] int GetHeight() const noexcept { return m_Height; }

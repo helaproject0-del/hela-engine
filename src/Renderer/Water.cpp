@@ -335,7 +335,7 @@ void WaterSystem::Update(float deltaTime) {
 void WaterSystem::Render(const Camera3D& camera, const Mat4& view, const Mat4& projection,
                          const Mat4& lightSpaceMatrix, unsigned int shadowMap,
                          const Vec3& lightDir, const Vec3& lightColor, const Vec3& ambientColor) {
-    if (!m_ShaderProgram || m_VAO == 0 || m_IndexCount == 0) return;
+    if (!m_Enabled || !m_ShaderProgram || m_VAO == 0 || m_IndexCount == 0) return;
 
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);

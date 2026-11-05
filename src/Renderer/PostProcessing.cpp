@@ -1406,48 +1406,69 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     glBindTexture(GL_TEXTURE_2D, (!m_BloomMips.empty() && m_Settings.EnableBloom) ? m_BloomMips[0].Texture : 0);
     glUniform1i(m_LocCompBloomTexture, 1);
 
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, m_Settings.EnableSSAO ? m_SSAOBlurTexture : 0);
-    glUniform1i(m_LocCompSSAOTexture, 2);
+    // ---- Apply TLOU custom preset overrides (if active) ----
+    bool tloUPresetActive = m_UsingCustomPreset;
+    float expos = tloUPresetActive ? m_CustomPreset.Exposure : m_Settings.Exposure;
+    float ssaoRad = tloUPresetActive ? m_CustomPreset.SSAORadius : m_Settings.SSAORadius;
+    float ssaoBias = tloUPresetActive ? m_CustomPreset.SSAOBias : m_Settings.SSAOBias;
+    float ssaoInt = tloUPresetActive ? m_CustomPreset.SSAOIntensity : m_Settings.SSAOIntensity;
+    float ssaoPow = tloUPresetActive ? m_CustomPreset.SSAOPower : m_Settings.SSAOPower;
+    bool ssaoEn = tloUPresetActive ? m_CustomPreset.EnableSSAO : m_Settings.EnableSSAO;
+    float ssrInt = tloUPresetActive ? m_CustomPreset.SSRIntensity : m_Settings.SSRIntensity;
+    int ssrMax = tloUPresetActive ? m_CustomPreset.SSRMaxSteps : m_Settings.SSRMaxSteps;
+    int ssrBins = tloUPresetActive ? m_CustomPreset.SSRBinarySteps : m_Settings.SSRBinarySteps;
+    float ssrStep = tloUPresetActive ? m_CustomPreset.SSRRayStep : m_Settings.SSRRayStep;
+    float ssrThk = tloUPresetActive ? m_CustomPreset.SSRThickness : m_Settings.SSRThickness;
+    bool ssrEn = tloUPresetActive ? m_CustomPreset.EnableSSR : m_Settings.EnableSSR;
+    float filmGrain = tloUPresetActive ? m_CustomPreset.FilmGrainIntensity : m_Settings.FilmGrainIntensity;
+    float shadowTeal = tloUPresetActive ? m_CustomPreset.ShadowTealTint : m_Settings.ShadowTealTint;
+    float highlightWarm = tloUPresetActive ? m_CustomPreset.HighlightWarmTint : m_Settings.HighlightWarmTint;
+    float sat = tloUPresetActive ? m_CustomPreset.Saturation : m_Settings.Saturation;
+    float cont = tloUPresetActive ? m_CustomPreset.Contrast : m_Settings.Contrast;
+    bool bloomEn = tloUPresetActive ? m_CustomPreset.EnableBloom : m_Settings.EnableBloom;
+    float bloomInt = tloUPresetActive ? m_CustomPreset.BloomIntensity : m_Settings.BloomIntensity;
+    float bloomThresh = tloUPresetActive ? m_CustomPreset.BloomThreshold : m_Settings.BloomThreshold;
+    float bloomSoft = tloUPresetActive ? m_CustomPreset.BloomSoftKnee : m_Settings.BloomSoftKnee;
+    bool vignetteEn = tloUPresetActive ? m_CustomPreset.EnableVignette : m_Settings.EnableVignette;
+    float vignetteStr = tloUPresetActive ? m_CustomPreset.VignetteStrength : m_Settings.VignetteStrength;
+    bool chromAb = tloUPresetActive ? m_CustomPreset.EnableChromaticAberration : m_Settings.EnableChromaticAberration;
+    float chromAbVal = tloUPresetActive ? m_CustomPreset.ChromaticAberration : m_Settings.ChromaticAberration;
+    bool lensFlareEn = tloUPresetActive ? m_CustomPreset.EnableLensFlare : m_Settings.EnableLensFlare;
+    float lensFlareInt = tloUPresetActive ? m_CustomPreset.LensFlareIntensity : m_Settings.LensFlareIntensity;
+    float anamStreak = tloUPresetActive ? m_CustomPreset.AnamorphicStreakStrength : m_Settings.AnamorphicStreakStrength;
+    float lensGhost = tloUPresetActive ? m_CustomPreset.LensGhostIntensity : m_Settings.LensGhostIntensity;
+    float lensStar = tloUPresetActive ? m_CustomPreset.LensStarburstIntensity : m_Settings.LensStarburstIntensity;
+    bool colorGrdEn = tloUPresetActive ? m_CustomPreset.EnableColorGrade : m_Settings.EnableColorGrade;
+    // ---- End TLOU custom preset overrides ----
 
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_2D, m_Settings.EnableSSR ? m_SSRBlurTexture : 0);
-    glUniform1i(m_LocCompSSRTexture, 3);
+    glUniform1f(m_LocCompExposure, expos);
 
-    // Texture Unit 4: Hardware Scene Depth Texture for Lens Flare Occlusion
-    glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, m_HDRDepthTexture);
-    glUniform1i(m_LocCompDepthTexture, 4);
+    glUniform1i(m_LocCompSSAOEnabled, ssaoEn ? 1 : 0);
+    glUniform1f(m_LocCompSSAOPower, ssaoPow);
 
-    glUniform1i(m_LocCompSSAOEnabled, m_Settings.EnableSSAO ? 1 : 0);
-    glUniform1f(m_LocCompSSAOPower, m_Settings.SSAOPower);
-
-    glUniform1i(m_LocCompSSREnabled, m_Settings.EnableSSR ? 1 : 0);
-    glUniform1f(m_LocCompSSRIntensity, m_Settings.SSRIntensity);
+    glUniform1i(m_LocCompSSREnabled, ssrEn ? 1 : 0);
+    glUniform1f(m_LocCompSSRIntensity, ssrInt);
 
     // Upload Anamorphic Lens Flare Uniforms
-    glUniform1i(m_LocCompLensFlareEnabled, m_Settings.EnableLensFlare ? 1 : 0);
+    glUniform1i(m_LocCompLensFlareEnabled, lensFlareEn ? 1 : 0);
     glUniform1i(m_LocCompSunOnScreen, isSunOnScreen ? 1 : 0);
     glUniform2f(m_LocCompSunScreenPos, sunScreenUV.x, sunScreenUV.y);
     glUniform3f(m_LocCompSunColor, sunColor.x, sunColor.y, sunColor.z);
-    glUniform1f(m_LocCompLensFlareIntensity, m_Settings.LensFlareIntensity);
-    glUniform1f(m_LocCompAnamorphicStreak, m_Settings.AnamorphicStreakStrength);
-    glUniform1f(m_LocCompLensGhostIntensity, m_Settings.LensGhostIntensity);
-    glUniform1f(m_LocCompLensStarburst, m_Settings.LensStarburstIntensity);
+    glUniform1f(m_LocCompLensFlareIntensity, lensFlareInt);
+    glUniform1f(m_LocCompAnamorphicStreak, anamStreak);
+    glUniform1f(m_LocCompLensGhostIntensity, lensGhost);
+    glUniform1f(m_LocCompLensStarburst, lensStar);
 
-    glUniform1f(m_LocCompBloomIntensity, m_Settings.BloomIntensity);
-    glUniform1i(m_LocCompBloomEnabled, m_Settings.EnableBloom ? 1 : 0);
-    glUniform1f(m_LocCompExposure, m_Settings.Exposure);
-    glUniform1i(m_LocCompTonemapper, static_cast<int>(m_Settings.Tonemapper));
-    glUniform1f(m_LocCompVignette, m_Settings.EnableVignette ? m_Settings.VignetteStrength : 0.0f);
+    glUniform1f(m_LocCompBloomIntensity, bloomInt);
+    glUniform1i(m_LocCompBloomEnabled, bloomEn ? 1 : 0);
+    glUniform1f(m_LocCompVignette, vignetteEn ? vignetteStr : 0.0f);
 
-    float aberration = m_Settings.EnableChromaticAberration ?
-                       (m_Settings.ChromaticAberration * (1.0f + cameraTrauma * 3.5f)) : 0.0f;
+    float aberration = chromAb ? (chromAbVal * (1.0f + cameraTrauma * 3.5f)) : 0.0f;
     glUniform1f(m_LocCompChromaticAberration, aberration);
     glUniform1f(m_LocCompGamma, m_Settings.Gamma);
 
     // Upload Film Grain & Color Grading Uniforms
-    glUniform1i(m_LocCompFilmGrainEnabled, m_Settings.EnableFilmGrain ? 1 : 0);
+    glUniform1i(m_LocCompFilmGrainEnabled, filmGrain > 0.0f ? 1 : 0);
     glUniform1f(m_LocCompFilmGrainIntensity, m_Settings.FilmGrainIntensity);
     glUniform1i(m_LocCompColorGradeEnabled, m_Settings.EnableColorGrade ? 1 : 0);
     glUniform1f(m_LocCompShadowTeal, m_Settings.ShadowTealTint);

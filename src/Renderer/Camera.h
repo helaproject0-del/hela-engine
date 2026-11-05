@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include "../Math/HelaMath.h"
+#include "../Gameplay/ThirdPersonConfig.h"
 
 namespace Hela {
 
@@ -26,18 +27,6 @@ enum class SurfaceMaterial {
     Water
 };
 
-// 3D Axis-Aligned Bounding Box for Real-time Collision Detection
-struct AABB {
-    Vec3 min;
-    Vec3 max;
-
-    [[nodiscard]] constexpr bool Intersects(const AABB& o) const noexcept {
-        return (min.x <= o.max.x && max.x >= o.min.x) &&
-               (min.y <= o.max.y && max.y >= o.min.y) &&
-               (min.z <= o.max.z && max.z >= o.min.z);
-    }
-};
-
 class Camera3D {
 private:
     Vec3 m_Position;
@@ -49,7 +38,10 @@ private:
     float m_Yaw = -90.0f;
     float m_Pitch = 0.0f;
 
-    float m_MouseSensitivity = 0.12f;
+    // All tunable gameplay/camera values come from ThirdPersonConfig (data-driven, hot-reloadable)
+    ThirdPersonConfig m_Cfg;
+    ThirdPersonConfigFile m_CfgFile;
+    bool m_CfgLoaded = false;
 
     // Player Physics & Kinematics
     bool m_FlyMode = false;       // Default is Walk Mode with Gravity & Physics!
@@ -57,12 +49,14 @@ private:
     float m_VelocityY = 0.0f;
     Vec3 m_MovementVelocity = {0.0f, 0.0f, 0.0f};
 
-    const float GRAVITY = -24.0f;
-    const float JUMP_FORCE = 8.6f;
-    const float WALK_SPEED = 1.85f;
-    const float SPRINT_SPEED = 5.8f;
-    const float EYE_HEIGHT = 1.6f;        // Human eye level
-    const float PLAYER_RADIUS = 0.35f;
+    // AAA camera feel state
+    Vec3 m_SmoothedPivot = {0.0f, 0.0f, 0.0f};
+    bool m_PivotValid = false;
+    bool m_Aiming = false;
+    float m_AimBlend = 0.0f;
+    float m_ShoulderSide = 1.0f;   // +1 right shoulder, -1 left shoulder
+    float m_ShoulderBlend = 1.0f;  // smoothed shoulder side
+    float m_CurrentFov = 65.0f;
 
     // Subtle realistic head bobbing while walking
     float m_HeadBobTimer = 0.0f;
@@ -70,11 +64,11 @@ private:
 
     // 3rd Person Over-the-Shoulder Spring-Arm System
     bool m_ThirdPerson = true; // Default is AAA 3rd-Person Over-the-Shoulder!
-    float m_TargetArmLength = 2.85f;
     float m_CurrentArmLength = 2.85f;
-    Vec3 m_ShoulderOffset = {0.45f, 0.20f, 0.0f}; // Over the right shoulder
     Vec3 m_CameraEyePos = {0.0f, 1.1f, 7.0f};
     bool m_IsMoving = false;
+    bool m_TeleportPending = true;
+    Vec3 m_PendingImpulse = {0.0f, 0.0f, 0.0f};
     bool m_IsSprinting = false;
     float m_CurrentSpeed = 0.0f;
     Vec3 m_MoveDirection = {0.0f, 0.0f, 0.0f};
@@ -117,68 +111,13 @@ private:
 
     void BuildSceneColliders() {
         m_SceneColliders.clear();
-
-        // 1. Temple Imperial Columns (10 pillars, open central processional axis)
-        Vec3 pillarPositions[] = {
-            {-7.0f, 1.6f, -7.0f},
-            { 7.0f, 1.6f, -7.0f},
-            {-7.0f, 1.6f,  7.0f},
-            { 7.0f, 1.6f,  7.0f},
-            {-7.0f, 1.6f,  0.0f},
-            { 7.0f, 1.6f,  0.0f},
-            {-3.5f, 1.6f, -7.0f},
-            { 3.5f, 1.6f, -7.0f},
-            {-3.5f, 1.6f,  7.0f},
-            { 3.5f, 1.6f,  7.0f},
-        };
-        Vec3 pillarHalf = {0.65f, 2.2f, 0.65f};
-        for (const auto& pos : pillarPositions) {
-            m_SceneColliders.push_back({pos - pillarHalf, pos + pillarHalf});
-        }
-
-        // 2. 4 Fire Braziers at Altar Corners
-        Vec3 brazierPositions[] = {
-            {-3.6f, 0.45f, -3.6f},
-            { 3.6f, 0.45f, -3.6f},
-            {-3.6f, 0.45f,  3.6f},
-            { 3.6f, 0.45f,  3.6f},
-        };
-        Vec3 bHalf = {0.55f, 0.6f, 0.55f};
-        for (const auto& pos : brazierPositions) {
-            m_SceneColliders.push_back({pos - bHalf, pos + bHalf});
-        }
-
-        // 3. Wooden Benches (Resting areas flanking colonnade)
-        Vec3 benchPositions[] = {
-            { 0.0f, -0.3f, -4.5f},
-            { 4.5f, -0.3f,  0.0f},
-            {-4.5f, -0.3f,  0.0f},
-        };
-        Vec3 benchHalf = {0.95f, 0.25f, 0.55f};
-        for (const auto& pos : benchPositions) {
-            m_SceneColliders.push_back({pos - benchHalf, pos + benchHalf});
-        }
-
-        // 4. Perimeter Courtyard Walls
-        m_SceneColliders.push_back({{-14.0f, -0.5f, -14.1f}, { 14.0f, 0.8f, -13.5f}}); // North
-        m_SceneColliders.push_back({{ 13.5f, -0.5f, -14.0f}, { 14.1f, 0.8f,  14.0f}}); // East
-        m_SceneColliders.push_back({{-14.1f, -0.5f, -14.0f}, {-13.5f, 0.8f,  14.0f}}); // West
-        m_SceneColliders.push_back({{-14.0f, -0.5f,  13.5f}, { -3.0f, 0.8f,  14.1f}}); // South West
-        m_SceneColliders.push_back({{  3.0f, -0.5f,  13.5f}, { 14.0f, 0.8f,  14.1f}}); // South East
-
-        // 5. Upper Balcony Inner/Outer Safety Balustrades & Parapets
-        m_SceneColliders.push_back({{-8.8f, 3.8f, -8.9f}, { 8.8f, 5.0f, -8.5f}}); // North Outer
-        m_SceneColliders.push_back({{-8.8f, 3.8f,  8.5f}, { 8.8f, 5.0f,  8.9f}}); // South Outer
-        m_SceneColliders.push_back({{-5.5f, 3.8f, -5.5f}, { 5.5f, 4.8f, -5.2f}}); // North Inner
-        m_SceneColliders.push_back({{-5.5f, 3.8f,  5.2f}, { 5.5f, 4.8f,  5.5f}}); // South Inner
-        m_SceneColliders.push_back({{-5.5f, 3.8f, -5.5f}, {-5.2f, 4.8f,  5.5f}}); // West Inner
-        m_SceneColliders.push_back({{ 5.2f, 3.8f, -5.5f}, { 5.5f, 4.8f,  5.5f}}); // East Inner
     }
 
     [[nodiscard]] AABB GetPlayerAABB(const Vec3& pos) const noexcept {
+        // Body collision box begins 0.12m above feet to avoid false floor collisions while walking
         return {
-            {pos.x - PLAYER_RADIUS, pos.y - EYE_HEIGHT, pos.z - PLAYER_RADIUS},
-            {pos.x + PLAYER_RADIUS, pos.y + 0.15f,      pos.z + PLAYER_RADIUS}
+            {pos.x - m_Cfg.PlayerRadius, (pos.y - m_Cfg.EyeHeight) + 0.12f, pos.z - m_Cfg.PlayerRadius},
+            {pos.x + m_Cfg.PlayerRadius, pos.y + 0.15f,                pos.z + m_Cfg.PlayerRadius}
         };
     }
 
@@ -207,104 +146,53 @@ private:
     }
 
 public:
+    void ClearSceneColliders() noexcept { m_SceneColliders.clear(); }
+    void SetSceneColliders(const std::vector<AABB>& colliders) { m_SceneColliders = colliders; }
+    void AddSceneCollider(const AABB& box) { m_SceneColliders.push_back(box); }
+    [[nodiscard]] const std::vector<AABB>& GetSceneColliders() const noexcept { return m_SceneColliders; }
     using TerrainElevationCallback = float (*)(float x, float z, void* userData);
+    using SurfaceMaterialCallback = SurfaceMaterial (*)(float x, float feetY, float z, void* userData);
     TerrainElevationCallback m_TerrainElevationFunc = nullptr;
     void* m_TerrainUserData = nullptr;
+    SurfaceMaterialCallback m_SurfaceMaterialFunc = nullptr;
+    void* m_SurfaceMaterialUserData = nullptr;
 
     void SetTerrainCallback(TerrainElevationCallback func, void* userData) noexcept {
         m_TerrainElevationFunc = func;
         m_TerrainUserData = userData;
     }
 
-    [[nodiscard]] float GetGroundElevation(float x, float z, float currentFeetY) const noexcept {
+    void SetSurfaceMaterialCallback(SurfaceMaterialCallback func, void* userData) noexcept {
+        m_SurfaceMaterialFunc = func;
+        m_SurfaceMaterialUserData = userData;
+    }
+
+    [[nodiscard]] float GetGroundElevation(float x, float z, float currentFeetY = -0.5f) const noexcept {
         if (m_TerrainElevationFunc) {
             return m_TerrainElevationFunc(x, z, m_TerrainUserData);
         }
 
-        float absX = std::abs(x);
-        float absZ = std::abs(z);
+        float highestGround = -0.5f;
 
-        // 1. Walkable Upper Balcony Gallery (Mezzanine at Y = 3.975m)
-        // Accessible when player is on or near the balcony level (feet Y >= 2.0m)
-        if (currentFeetY >= 2.0f) {
-            bool inOuterBounds = (absX <= 8.8f && absZ <= 8.8f);
-            bool inInnerOpening= (absX < 5.3f && absZ < 5.3f);
-            if (inOuterBounds && !inInnerOpening) {
-                return 3.975f; // Balcony Walkway Surface
+        // Sample walkable ground surfaces from dynamic scene colliders
+        for (const auto& col : m_SceneColliders) {
+            if (x >= col.min.x && x <= col.max.x && z >= col.min.z && z <= col.max.z) {
+                // If top of this collider is step-on-able (at or below feet + step-up threshold)
+                if (col.max.y <= currentFeetY + 0.38f) {
+                    if (col.max.y > highestGround) {
+                        highestGround = col.max.y;
+                    }
+                }
             }
         }
 
-        // 2. Twin Grand Ascending Staircases (East & West Wings)
-        if (absX >= 8.5f && absX <= 11.2f && z >= -4.5f && z <= 4.5f) {
-            float progress = std::clamp((4.0f - z) / 8.0f, 0.0f, 1.0f);
-            float stepIndex = std::floor(progress * 14.0f);
-            stepIndex = std::clamp(stepIndex, 0.0f, 13.0f);
-            float stepHeight = -0.32f + (stepIndex / 13.0f) * (3.975f - (-0.32f));
-            return stepHeight;
-        }
-
-        // 3. Central Sacred Altar (3-Tier Stepped Dais)
-        if (absX <= 2.4f && absZ <= 2.4f) {
-            return 0.27f;  // Top Altar Platform
-        } else if (absX <= 3.6f && absZ <= 3.6f) {
-            return -0.025f; // Middle Step
-        } else if (absX <= 4.75f && absZ <= 4.75f) {
-            return -0.25f;  // Base Step
-        }
-
-        // 4. Sacred Imperial Peristyle Reflecting Pool (Front & Center Plaza at Z = 4.2f)
-        if (absX <= 3.85f && (z >= 1.55f && z <= 6.85f)) {
-            bool onRim = (absX >= 3.15f || z <= 2.15f || z >= 6.25f);
-            if (onRim) {
-                return 0.09f; // Walking on Pentelic Marble Coping Rim
-            }
-            return -0.37f; // Wading in pool water (32cm depth)
-        }
-
-        // 5. Ground Floor Cobblestones
-        return -0.5f;
+        return highestGround;
     }
 
     [[nodiscard]] SurfaceMaterial GetSurfaceMaterial(float x, float z, float feetY) const noexcept {
-        float absX = std::abs(x);
-        float absZ = std::abs(z);
-
-        // 0. Sacred Imperial Reflecting Pool -> Water
-        if (absX <= 3.25f && (z >= 2.15f && z <= 6.25f)) {
-            return SurfaceMaterial::Water;
+        if (m_SurfaceMaterialFunc) {
+            return m_SurfaceMaterialFunc(x, feetY, z, m_SurfaceMaterialUserData);
         }
-
-        // 1. Walkable Upper Balcony Gallery -> Polished Marble
-        if (feetY >= 2.0f) {
-            bool inOuterBounds = (absX <= 8.8f && absZ <= 8.8f);
-            bool inInnerOpening= (absX < 5.3f && absZ < 5.3f);
-            if (inOuterBounds && !inInnerOpening) {
-                return SurfaceMaterial::Marble;
-            }
-        }
-
-        // 2. Twin Grand Ascending Staircases -> Polished Marble
-        if (absX >= 8.5f && absX <= 11.2f && z >= -4.5f && z <= 4.5f) {
-            return SurfaceMaterial::Marble;
-        }
-
-        // 3. Central Sacred Altar (3-Tier Stepped Dais) -> Carved Marble
-        if (absX <= 4.75f && absZ <= 4.75f && (z < 1.55f || z > 6.85f || absX > 3.85f)) {
-            return SurfaceMaterial::Marble;
-        }
-
-        // 4. Wooden Sanctuary Benches
-        if ((absX <= 1.2f && std::abs(z + 4.5f) <= 0.6f) ||
-            (absZ <= 1.2f && (std::abs(x - 4.5f) <= 0.6f || std::abs(x + 4.5f) <= 0.6f))) {
-            return SurfaceMaterial::Wood;
-        }
-
-        // 5. Perimeter Courtyard Garden Foliage Beds
-        if (absX >= 11.5f && absZ >= 11.5f) {
-            return SurfaceMaterial::Grass;
-        }
-
-        // 6. Default Courtyard Cobblestones
         return SurfaceMaterial::Cobblestone;
     }
     Camera3D(Vec3 position = {0.0f, 2.7f, 9.0f}, float yaw = -90.0f, float pitch = -14.0f, Vec3 up = {0.0f, 1.0f, 0.0f})
@@ -319,7 +207,8 @@ public:
         return Mat4::LookAt(eye, eye + m_Front, m_Up);
     }
 
-    [[nodiscard]] Mat4 GetProjectionMatrix(float aspect, float fovDeg = 65.0f, float zNear = 0.1f, float zFar = 1000.0f) const noexcept {
+    [[nodiscard]] Mat4 GetProjectionMatrix(float aspect, float fovDeg = -1.0f, float zNear = 0.1f, float zFar = 1000.0f) const noexcept {
+        if (fovDeg <= 0.0f) fovDeg = m_CurrentFov; // default: dynamic, data-driven FOV
         float fov = ToRadians(fovDeg);
         Mat4 proj;
         float tanHalfFov = std::tan(fov / 2.0f);
@@ -343,7 +232,7 @@ public:
 
     [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_CameraEyePos; }
     [[nodiscard]] Vec3 GetPlayerPosition() const noexcept {
-        return {m_Position.x, m_Position.y - EYE_HEIGHT, m_Position.z};
+        return {m_Position.x, m_Position.y - m_Cfg.EyeHeight, m_Position.z};
     }
     [[nodiscard]] Vec3 GetMovementVelocity() const noexcept { return m_MovementVelocity; }
     [[nodiscard]] const Vec3& GetPlayerHeadPosition() const noexcept { return m_Position; }
@@ -353,12 +242,91 @@ public:
     [[nodiscard]] float GetYaw() const noexcept { return m_Yaw; }
     [[nodiscard]] float GetPitch() const noexcept { return m_Pitch; }
     [[nodiscard]] bool IsGrounded() const noexcept { return m_IsGrounded; }
+    [[nodiscard]] float GetVelocityY() const noexcept { return m_VelocityY; }
     [[nodiscard]] bool IsFlyMode() const noexcept { return m_FlyMode; }
     [[nodiscard]] bool IsThirdPerson() const noexcept { return m_ThirdPerson; }
     [[nodiscard]] bool IsMoving() const noexcept { return m_IsMoving; }
     [[nodiscard]] bool IsSprinting() const noexcept { return m_IsSprinting; }
     [[nodiscard]] float GetMovementSpeed() const noexcept { return m_CurrentSpeed; }
     [[nodiscard]] const Vec3& GetMoveDirection() const noexcept { return m_MoveDirection; }
+
+    // ---------------------------------------------------------------------
+    // Data-driven configuration (assets/config/third_person.cfg)
+    // ---------------------------------------------------------------------
+    void LoadConfig(const std::string& path = "assets/config/third_person.cfg") {
+        m_CfgFile = ThirdPersonConfigFile(path);
+        m_Cfg = m_CfgFile.Load();
+        m_CfgLoaded = true;
+        m_CurrentFov = m_Cfg.FovBase;
+        m_CurrentArmLength = m_Cfg.ArmLength;
+    }
+
+    // Call once per frame: applies edits made to the .cfg file while the game runs.
+    void PollConfigReload(float deltaTime) {
+        if (!m_CfgLoaded) return;
+        ThirdPersonConfig fresh;
+        if (m_CfgFile.PollChanged(deltaTime, fresh)) m_Cfg = fresh;
+    }
+
+    [[nodiscard]] const ThirdPersonConfig& GetConfig() const noexcept { return m_Cfg; }
+    [[nodiscard]] ThirdPersonConfig& GetConfig() noexcept { return m_Cfg; }
+
+    // Aim-down-sights style camera: shorter arm, tighter shoulder, narrower FOV
+    void SetAiming(bool aiming) noexcept { m_Aiming = aiming; }
+    [[nodiscard]] bool IsAiming() const noexcept { return m_Aiming; }
+    [[nodiscard]] float GetAimBlend() const noexcept { return m_AimBlend; }
+    void SwapShoulder() noexcept { m_ShoulderSide = -m_ShoulderSide; }
+    [[nodiscard]] float GetCurrentFov() const noexcept { return m_CurrentFov; }
+    // FOV the scene renderer should use: dynamic in third-person gameplay, editor default otherwise
+    [[nodiscard]] float GetRenderFovDeg() const noexcept {
+        return (m_ThirdPerson && !m_FlyMode) ? m_CurrentFov : 55.0f;
+    }
+
+    // Smooth pivot follow, shoulder blend, aim blend, dynamic FOV and collision-safe spring arm
+    void UpdateCameraFeel(float dt, float headBob) {
+        const float aimTarget = m_Aiming ? 1.0f : 0.0f;
+        const float blendK = std::min(dt * m_Cfg.AimBlendSpeed, 1.0f);
+        m_AimBlend += (aimTarget - m_AimBlend) * blendK;
+        m_ShoulderBlend += (m_ShoulderSide - m_ShoulderBlend) * blendK;
+
+        const float targetFov = m_Cfg.FovBase + (m_IsSprinting ? m_Cfg.FovSprintKick : 0.0f)
+                              + m_Cfg.FovAimDelta * m_AimBlend;
+        m_CurrentFov += (targetFov - m_CurrentFov) * std::min(dt * m_Cfg.FovBlendSpeed, 1.0f);
+
+        if (!(m_ThirdPerson && !m_FlyMode)) {
+            m_PivotValid = false;
+            m_CameraEyePos = m_Position + Vec3(0.0f, headBob, 0.0f);
+            return;
+        }
+
+        // Camera lag: horizontal follows tightly, vertical is softer so stairs and landings feel smooth
+        if (!m_PivotValid || (m_Position - m_SmoothedPivot).Length() > 4.0f) {
+            m_SmoothedPivot = m_Position;
+            m_PivotValid = true;
+        }
+        const float kh = 1.0f - std::exp(-m_Cfg.PivotLagHorizontal * dt);
+        const float kv = 1.0f - std::exp(-m_Cfg.PivotLagVertical * dt);
+        m_SmoothedPivot.x += (m_Position.x - m_SmoothedPivot.x) * kh;
+        m_SmoothedPivot.z += (m_Position.z - m_SmoothedPivot.z) * kh;
+        m_SmoothedPivot.y += (m_Position.y - m_SmoothedPivot.y) * kv;
+
+        const float shoulderX = (m_Cfg.ShoulderOffset.x + (m_Cfg.AimShoulderX - m_Cfg.ShoulderOffset.x) * m_AimBlend) * m_ShoulderBlend;
+        Vec3 socketPos = m_SmoothedPivot + m_Right * shoulderX + m_WorldUp * m_Cfg.ShoulderOffset.y;
+
+        const float desiredArm = m_Cfg.ArmLength + (m_Cfg.AimArmLength - m_Cfg.ArmLength) * m_AimBlend;
+        Vec3 rayDir = (m_Front * -1.0f).Normalized();
+        float minHitDist = desiredArm;
+        for (const auto& col : m_SceneColliders) {
+            float hit = RaycastAABB(socketPos, rayDir, minHitDist, col);
+            if (hit < minHitDist) minHitDist = hit;
+        }
+
+        const float safeLength = std::max(minHitDist - m_Cfg.CollisionPadding, m_Cfg.MinArmLength);
+        // Pull in fast when an obstacle is behind the camera, ease back out gently
+        const float speed = (safeLength < m_CurrentArmLength) ? 30.0f : m_Cfg.ArmRecoverSpeed;
+        m_CurrentArmLength += (safeLength - m_CurrentArmLength) * std::min(dt * speed, 1.0f);
+        m_CameraEyePos = socketPos + rayDir * m_CurrentArmLength;
+    }
 
     void ToggleViewMode() {
         m_ThirdPerson = !m_ThirdPerson;
@@ -368,19 +336,25 @@ public:
     void SetThirdPerson(bool tp) noexcept {
         m_ThirdPerson = tp;
         m_HeadBobOffset = 0.0f;
+        if (m_ThirdPerson) {
+            m_FlyMode = false;
+        }
     }
 
     void ToggleFlyMode() {
         SetFlyMode(!m_FlyMode);
     }
 
-    void SetFlyMode(bool fly) {
-        if (m_FlyMode == fly) return;
+    void SetFlyMode(bool fly) noexcept {
+        if (m_FlyMode != fly && !fly) {
+            m_TeleportPending = true;
+        }
         m_FlyMode = fly;
         m_VelocityY = 0.0f;
         m_HeadBobOffset = 0.0f;
-        if (m_FlyMode && m_ThirdPerson) {
+        if (m_FlyMode) {
             m_Position = m_CameraEyePos;
+            m_ThirdPerson = false;
         }
     }
 
@@ -388,6 +362,26 @@ public:
         m_Position = pos;
         m_CameraEyePos = pos;
         m_VelocityY = 0.0f;
+        m_TeleportPending = true;
+    }
+
+    void SetPlayerFeetPosition(const Vec3& feetPos) noexcept {
+        m_Position = {feetPos.x, feetPos.y + m_Cfg.EyeHeight, feetPos.z};
+        m_CameraEyePos = m_Position;
+        m_VelocityY = 0.0f;
+        m_TeleportPending = true;
+    }
+
+    [[nodiscard]] bool ConsumeTeleportPending() noexcept {
+        bool p = m_TeleportPending;
+        m_TeleportPending = false;
+        return p;
+    }
+
+    [[nodiscard]] Vec3 ConsumePendingImpulse() noexcept {
+        Vec3 imp = m_PendingImpulse;
+        m_PendingImpulse = {0.0f, 0.0f, 0.0f};
+        return imp;
     }
 
     void SetRotation(float yaw, float pitch) noexcept {
@@ -398,13 +392,41 @@ public:
 
     void ApplyKnockback(const Vec3& impulse) noexcept {
         m_Position = m_Position + impulse;
+        m_PendingImpulse = m_PendingImpulse + impulse * 3.0f;
+    }
+
+    void AddPlayerImpulse(const Vec3& velocityImpulse) noexcept {
+        m_PendingImpulse = m_PendingImpulse + velocityImpulse;
     }
 
     void Jump() {
         if (!m_FlyMode && m_IsGrounded) {
-            m_VelocityY = JUMP_FORCE;
+            m_VelocityY = m_Cfg.JumpForce;
             m_IsGrounded = false;
         }
+    }
+
+    void SetGrounded(bool grounded) noexcept { m_IsGrounded = grounded; }
+
+    // Jolt Physics Driven Character Controller Update (AAA Spring-Arm & Kinematics)
+    void UpdateThirdPersonFromPhysics(const Vec3& newFeetPos, const Vec3& physicsVelocity, bool isGrounded, bool isSprinting, float deltaTime) {
+        m_Position = {newFeetPos.x, newFeetPos.y + m_Cfg.EyeHeight, newFeetPos.z};
+        m_IsGrounded = isGrounded;
+        m_MovementVelocity = physicsVelocity;
+        m_VelocityY = physicsVelocity.y;
+
+        const float horizSpeed = std::sqrt(physicsVelocity.x * physicsVelocity.x + physicsVelocity.z * physicsVelocity.z);
+        const bool actuallyMoving = horizSpeed > 0.05f;
+        m_IsMoving = actuallyMoving;
+        m_IsSprinting = isSprinting && actuallyMoving;
+        m_CurrentSpeed = horizSpeed;
+        if (actuallyMoving) {
+            m_MoveDirection = Vec3(physicsVelocity.x / horizSpeed, 0.0f, physicsVelocity.z / horizSpeed);
+        } else {
+            m_MoveDirection = {0.0f, 0.0f, 0.0f};
+        }
+
+        UpdateCameraFeel(deltaTime, 0.0f);
     }
 
     // Kinematic Player Update with Gravity, Jumping, and Wall-Sliding Collision (Unreal Engine Navigation Standard)
@@ -430,9 +452,9 @@ public:
         }
 
         // ---------------------------------------------------------------------
-        // WALK MODE (PHYSICS, GRAVITY & AABB COLLISION)
+        // WALK MODE (PHYSICS, m_Cfg.Gravity & AABB COLLISION)
         // ---------------------------------------------------------------------
-        float speed = isSprinting ? SPRINT_SPEED : (isSlowDown ? (WALK_SPEED * 0.45f) : WALK_SPEED);
+        float speed = isSprinting ? m_Cfg.SprintSpeed : (isSlowDown ? (m_Cfg.WalkSpeed * m_Cfg.CrouchFactor) : m_Cfg.WalkSpeed);
 
         // Flat horizontal movement vectors (no flying when looking up/down)
         Vec3 flatFront = {m_Front.x, 0.0f, m_Front.z};
@@ -450,7 +472,9 @@ public:
         m_MovementVelocity = moveDir * speed;
 
         // 1. Horizontal Movement & Step-Up Wall-Sliding Collision Resolution
-        float currentFeetY = m_Position.y - EYE_HEIGHT;
+        const float startX = m_Position.x;
+        const float startZ = m_Position.z;
+        float currentFeetY = m_Position.y - m_Cfg.EyeHeight;
 
         // Move along X with Step-Up Kinematic Smoothing
         Vec3 newPosX = m_Position;
@@ -459,7 +483,7 @@ public:
         float stepDiffX = targetFloorX - currentFeetY;
 
         if (stepDiffX > 0.001f && stepDiffX <= 0.38f && m_IsGrounded) {
-            newPosX.y = targetFloorX + EYE_HEIGHT;
+            newPosX.y = targetFloorX + m_Cfg.EyeHeight;
             if (!CheckCollision(newPosX)) {
                 m_Position = newPosX;
             }
@@ -470,12 +494,12 @@ public:
         // Move along Z with Step-Up Kinematic Smoothing
         Vec3 newPosZ = m_Position;
         newPosZ.z += horizontalVelocity.z;
-        float currentFeetZ = m_Position.y - EYE_HEIGHT;
+        float currentFeetZ = m_Position.y - m_Cfg.EyeHeight;
         float targetFloorZ = GetGroundElevation(newPosZ.x, newPosZ.z, currentFeetZ);
         float stepDiffZ = targetFloorZ - currentFeetZ;
 
         if (stepDiffZ > 0.001f && stepDiffZ <= 0.38f && m_IsGrounded) {
-            newPosZ.y = targetFloorZ + EYE_HEIGHT;
+            newPosZ.y = targetFloorZ + m_Cfg.EyeHeight;
             if (!CheckCollision(newPosZ)) {
                 m_Position = newPosZ;
             }
@@ -483,13 +507,25 @@ public:
             m_Position.z = newPosZ.z;
         }
 
+        // Base gait state on movement that survived collision resolution.
+        // This prevents the character from walking in place while pressed into a wall.
+        const float actualDeltaX = m_Position.x - startX;
+        const float actualDeltaZ = m_Position.z - startZ;
+        const float actualDistance = std::sqrt(actualDeltaX * actualDeltaX + actualDeltaZ * actualDeltaZ);
+        const float actualSpeed = (deltaTime > 1e-6f) ? (actualDistance / deltaTime) : 0.0f;
+        const bool actuallyMoving = actualSpeed > 0.05f;
+        Vec3 actualMoveDirection = actuallyMoving
+            ? Vec3(actualDeltaX / actualDistance, 0.0f, actualDeltaZ / actualDistance)
+            : Vec3(0.0f, 0.0f, 0.0f);
+        m_MovementVelocity = actualMoveDirection * actualSpeed;
+
         // 2. Vertical Physics & Gravity
-        m_VelocityY += GRAVITY * deltaTime;
+        m_VelocityY += m_Cfg.Gravity * deltaTime;
         m_Position.y += m_VelocityY * deltaTime;
 
         // 3. Multi-Level Dynamic Ground Clamping (Ground, Steps, Stairs & Balcony)
-        float floorY = GetGroundElevation(m_Position.x, m_Position.z, m_Position.y - EYE_HEIGHT);
-        float standingEyeY = floorY + EYE_HEIGHT;
+        float floorY = GetGroundElevation(m_Position.x, m_Position.z, m_Position.y - m_Cfg.EyeHeight);
+        float standingEyeY = floorY + m_Cfg.EyeHeight;
 
         float absX = std::abs(m_Position.x);
         float absZ = std::abs(m_Position.z);
@@ -511,7 +547,7 @@ public:
         }
 
         // 5. Subtle Head Bobbing when walking on the ground
-        if (m_IsGrounded && isMoving) {
+        if (m_IsGrounded && actuallyMoving) {
             m_HeadBobTimer += deltaTime * (isSprinting ? 14.0f : 10.0f);
             m_HeadBobOffset = std::sin(m_HeadBobTimer) * (isSprinting ? 0.045f : 0.025f);
         } else {
@@ -519,39 +555,21 @@ public:
             m_HeadBobOffset *= 0.85f; // Smooth return
         }
 
-        m_IsMoving = isMoving;
-        m_IsSprinting = isSprinting;
-        m_CurrentSpeed = isMoving ? speed : 0.0f;
-        m_MoveDirection = isMoving ? moveDir : Vec3(0.0f, 0.0f, 0.0f);
+        m_IsMoving = actuallyMoving;
+        m_IsSprinting = isSprinting && actuallyMoving;
+        m_CurrentSpeed = actualSpeed;
+        m_MoveDirection = actualMoveDirection;
 
-        // 6. Spring-Arm Position Calculation & Obstacle Collision Clamping
-        if (m_ThirdPerson && !m_FlyMode) {
-            Vec3 socketPos = m_Position + m_Right * m_ShoulderOffset.x + m_WorldUp * m_ShoulderOffset.y;
-            Vec3 rayDir = (m_Front * -1.0f).Normalized();
-            float minHitDist = m_TargetArmLength;
-
-            for (const auto& col : m_SceneColliders) {
-                float hit = RaycastAABB(socketPos, rayDir, minHitDist, col);
-                if (hit < minHitDist) {
-                    minHitDist = hit;
-                }
-            }
-
-            float safeTargetLength = std::max(minHitDist - 0.25f, 0.40f);
-            m_CurrentArmLength += (safeTargetLength - m_CurrentArmLength) * std::min(deltaTime * 14.0f, 1.0f);
-            m_CameraEyePos = socketPos + rayDir * m_CurrentArmLength;
-        } else {
-            m_CameraEyePos = m_Position + Vec3(0.0f, m_HeadBobOffset, 0.0f);
-        }
+        UpdateCameraFeel(deltaTime, m_HeadBobOffset);
 
         // Update Cinematic Trauma-based Screen Shake
         if (m_Trauma > 0.001f) {
-            m_ShakeTimer += deltaTime * 48.0f;
+            m_ShakeTimer += deltaTime * m_Cfg.ShakeFrequency;
             float shake = m_Trauma * m_Trauma; // Quadratic trauma curve
-            float yawOff = std::sin(m_ShakeTimer * 1.15f) * shake * 0.055f;
-            float pitchOff = std::cos(m_ShakeTimer * 1.55f) * shake * 0.045f;
+            float yawOff = std::sin(m_ShakeTimer * 1.15f) * shake * m_Cfg.ShakeMaxYaw;
+            float pitchOff = std::cos(m_ShakeTimer * 1.55f) * shake * m_Cfg.ShakeMaxPitch;
             m_ShakeOffset = m_Right * yawOff + m_Up * pitchOff;
-            m_Trauma = std::max(0.0f, m_Trauma - deltaTime * 2.4f);
+            m_Trauma = std::max(0.0f, m_Trauma - deltaTime * m_Cfg.ShakeDecay);
         } else {
             m_ShakeOffset = {0.0f, 0.0f, 0.0f};
             m_Trauma = 0.0f;
@@ -559,17 +577,23 @@ public:
     }
 
     void ProcessMouseMovement(float xoffset, float yoffset, bool constrainPitch = true) {
-        xoffset *= m_MouseSensitivity;
-        yoffset *= m_MouseSensitivity;
+        xoffset *= m_Cfg.MouseSensitivity;
+        yoffset *= m_Cfg.MouseSensitivity;
 
         m_Yaw += xoffset;
         m_Pitch += yoffset;
 
         if (constrainPitch) {
-            if (m_Pitch > 89.0f) m_Pitch = 89.0f;
-            if (m_Pitch < -89.0f) m_Pitch = -89.0f;
+            if (m_Pitch > m_Cfg.PitchMax) m_Pitch = m_Cfg.PitchMax;
+            if (m_Pitch < m_Cfg.PitchMin) m_Pitch = m_Cfg.PitchMin;
         }
 
+        UpdateCameraVectors();
+    }
+
+    void ApplyRecoilKick(float pitchKick, float yawKick) noexcept {
+        m_Pitch = std::clamp(m_Pitch + pitchKick, -89.0f, 89.0f);
+        m_Yaw += yawKick;
         UpdateCameraVectors();
     }
 };

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <unordered_map>
+
 #include <glad/glad.h>
 #include <memory>
 #include <string>
@@ -17,10 +19,14 @@
 #include "PostProcessing.h"
 #include "../Combat/CombatSystem.h"
 #include "../Combat/RogueGuardian.h"
+#include "../Combat/BattleRoyaleSystem.h"
+#include "../Combat/SurvivalSystem.h"
 #include "Water.h"
 #include "Terrain.h"
 #include "../Physics/PhysicsEngine.h"
 #include "../Animation/AnimationSystem.h"
+#include "../Animation/MotionMatching.h"
+#include "../AI/Navigation.h"
 
 namespace Hela {
 
@@ -47,13 +53,15 @@ enum class InteractionTarget {
     BrazierNE,
     BrazierSW,
     BrazierSE,
-    CyberRelic
+    CyberRelic,
+    SceneEntity
 };
 
 struct InteractionInfo {
     bool CanInteract = false;
     InteractionTarget Target = InteractionTarget::None;
     int TargetIndex = -1; // 0..3 for braziers
+    uint32_t EntityID = 0; // Active SceneEntity ID
     std::string ActionPrompt;
     std::string TargetName;
 };
@@ -96,7 +104,7 @@ private:
     int m_LocShadowMap = -1;
 
     // Point Light Uniforms (Up to 8 Local Dynamic Lights: Relic, 4 Braziers, 3 Spell/Impact Lights)
-    static constexpr int MAX_POINT_LIGHTS = 8;
+    static constexpr int MAX_POINT_LIGHTS = 16;
     int m_LocPointLightPos[MAX_POINT_LIGHTS];
     int m_LocPointLightCol[MAX_POINT_LIGHTS];
     int m_LocPointLightInt[MAX_POINT_LIGHTS];
@@ -137,9 +145,13 @@ private:
     float m_LumenGroundBounce = 0.50f;
     float m_LumenWallBleed = 0.40f;
     float m_ShadowSoftness = 1.0f;
-    float m_SunIntensityMultiplier = 0.75f;
+    float m_SunIntensityMultiplier = 1.0f;
     float m_VolumetricRayIntensity = 0.065f;
     float m_AtmosphericFogDensity = 1.0f;
+
+    // Next-Gen Technologies: Nanite (virtualized meshes) & Hardware Ray Tracing toggles
+    bool m_EnableNanite = false;
+    bool m_EnableRayTracing = false;
 
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
@@ -157,10 +169,20 @@ private:
     std::unique_ptr<SpellSystem> m_SpellSystem;
     std::unique_ptr<CombatSystem> m_CombatSystem;
     std::unique_ptr<RogueGuardian> m_RogueGuardian;
+    std::unique_ptr<BattleRoyaleSystem> m_BattleRoyale;
+    std::unique_ptr<TheLastOfUsSystem> m_SurvivalSystem;
     std::unique_ptr<PostProcessing> m_PostProcessing;
     std::unique_ptr<Terrain> m_Terrain;
+    // One runtime Terrain per scene entity that owns a TerrainComponent (the first one aliases
+    // m_Terrain so the editor, physics and camera keep their primary ground).
+    std::unordered_map<uint32_t, std::unique_ptr<Terrain>> m_SceneTerrains;
+    std::unordered_map<uint32_t, uint64_t> m_TerrainSyncedRevisions;
+    bool m_SceneHasTerrain = false;
+    bool m_LastTLOUScene = false;  // tracks whether TLOU preset was active last frame
     std::unique_ptr<PhysicsEngine> m_PhysicsEngine;
     std::unique_ptr<AnimationController> m_AnimationController;
+    std::unique_ptr<MotionMatchingController> m_MotionMatching;
+    NavGrid m_NavGrid{120, 120, 1.0f, Vec3(-60.0f, 0.0f, -60.0f)};
 
     // AAA Physically Based Materials with Tangent-Space Normal Maps
     std::unique_ptr<PBRMaterial> m_FloorMaterial;
@@ -176,6 +198,10 @@ private:
     bool m_RelicCarried = false;
     Vec3 m_RelicCurrentPos = {0.0f, 1.4f, 0.0f};
     float m_RelicOrbitAngle = 0.0f;
+
+    // Realistic Weapon & Ballistic State
+    float m_HitmarkerTimer = 0.0f;
+    int m_EquippedWeapon = 0; // 0: AR-7, 1: SG-12, 2: M9 Pistol, 3: 7.62 Sniper
 
     void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass);
 
@@ -199,14 +225,20 @@ public:
     [[nodiscard]] SpellSystem* GetSpellSystem() const noexcept { return m_SpellSystem.get(); }
     [[nodiscard]] CombatSystem* GetCombatSystem() const noexcept { return m_CombatSystem.get(); }
     [[nodiscard]] RogueGuardian* GetRogueGuardian() const noexcept { return m_RogueGuardian.get(); }
+    [[nodiscard]] BattleRoyaleSystem* GetBattleRoyale() const noexcept { return m_BattleRoyale.get(); }
+    [[nodiscard]] TheLastOfUsSystem* GetSurvivalSystem() const noexcept { return m_SurvivalSystem.get(); }
     [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
     [[nodiscard]] FoliageSystem* GetFoliageSystem() const noexcept { return m_Foliage.get(); }
     [[nodiscard]] WaterSystem* GetWaterSystem() const noexcept { return m_Water.get(); }
+    void SyncSceneTerrains(Scene& scene);
+
     [[nodiscard]] Terrain* GetTerrain() const noexcept { return m_Terrain.get(); }
     [[nodiscard]] PhysicsEngine* GetPhysicsEngine() const noexcept { return m_PhysicsEngine.get(); }
     [[nodiscard]] AnimationController* GetAnimationController() const noexcept { return m_AnimationController.get(); }
+    [[nodiscard]] MotionMatchingController* GetMotionMatching() const noexcept { return m_MotionMatching.get(); }
+    [[nodiscard]] NavGrid* GetNavGrid() noexcept { return &m_NavGrid; }
     [[nodiscard]] unsigned int GetShadowMapNear() const noexcept { return m_ShadowMapNear; }
     [[nodiscard]] unsigned int GetShadowMapMid() const noexcept { return m_ShadowMapMid; }
     [[nodiscard]] unsigned int GetShadowMapFar() const noexcept { return m_ShadowMapFar; }
@@ -232,8 +264,14 @@ public:
     [[nodiscard]] float GetAtmosphericFogDensity() const noexcept { return m_AtmosphericFogDensity; }
     void SetAtmosphericFogDensity(float v) noexcept { m_AtmosphericFogDensity = v; }
 
+    // Next-Gen Technologies: Nanite & Hardware Ray Tracing accessors
+    [[nodiscard]] bool GetEnableNanite() const noexcept { return m_EnableNanite; }
+    void SetEnableNanite(bool v) noexcept { m_EnableNanite = v; }
+    [[nodiscard]] bool GetEnableRayTracing() const noexcept { return m_EnableRayTracing; }
+    void SetEnableRayTracing(bool v) noexcept { m_EnableRayTracing = v; }
+
     // Scene & ECS Management
-    void SetScene(std::shared_ptr<Scene> scene) noexcept { m_Scene = scene; }
+    void SetScene(std::shared_ptr<Scene> scene) noexcept;
     [[nodiscard]] Scene* GetScene() const noexcept { return m_Scene.get(); }
 
     // Interactive Gameplay Queries & Commands
@@ -266,6 +304,13 @@ public:
     [[nodiscard]] float GetTimeOfDay() const { return m_TimeOfDay; }
     [[nodiscard]] bool IsTimePaused() const { return !m_CycleTime; }
     [[nodiscard]] std::string GetTimeString() const;
+
+    // Realistic Weapon & Hitmarker Accessors
+    [[nodiscard]] float GetHitmarkerTimer() const noexcept { return m_HitmarkerTimer; }
+    void TriggerHitmarker() noexcept { m_HitmarkerTimer = 0.18f; }
+    void UpdateHitmarker(float dt) noexcept { if (m_HitmarkerTimer > 0.0f) m_HitmarkerTimer -= dt; }
+    [[nodiscard]] int GetEquippedWeapon() const noexcept { return m_EquippedWeapon; }
+    void SetEquippedWeapon(int index) noexcept;
 };
 
 } // namespace Hela

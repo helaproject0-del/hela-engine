@@ -3,13 +3,18 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <cstddef>
+#include <cstdint>
 #include "../Renderer/Renderer.h"
 #include "../Renderer/Camera.h"
 #include "../Renderer/Texture.h"
 #include "Gizmo.h"
 #include "../Asset/PolyHavenBridge.h"
+#include "../Asset/MaterialAsset.h"
+#include "../UI/Canvas.h"
 #include "../AI/GeminiBlueprintSystem.h"
 #include "../Renderer/CinematicSequencer.h"
+#include "IconsFontAwesome5.h"
 
 struct GLFWwindow;
 
@@ -38,8 +43,10 @@ enum class SelectedActorType {
 
 class EditorLayer {
 private:
-    bool m_Visible = false; // Starts in 100% Pure Fullscreen Cinematic Game Mode!
+    bool m_Visible = true; // Starts in Pure Professional Game Engine Editor Canvas!
     bool m_ShowInGamePauseMenu = false; // Standalone In-Game Pause Menu [ESC]
+    bool m_StandaloneGameMode = false;  // True when booted via game.manifest or --game
+    std::string m_StandaloneGameTitle = "HELA STANDALONE GAME";
 
     uint32_t m_SelectedEntityID = 4; // Defaults to Cyber Relic
     char m_EntitySearchFilter[64] = "";
@@ -57,17 +64,55 @@ private:
     int m_FrameTimeIndex = 0;
     float m_AverageFPS = 60.0f;
 
+    // Multi-Monitor & Resizable Unreal Engine Window Layout System
+    bool m_ShowLeftSidebar = true;
+    bool m_ShowRightSidebar = true;
+    bool m_OutlinerFloating = false;
+    bool m_DetailsFloating = false;
+    bool m_ContentBrowserFloating = false;
+    bool m_SplitterLeftActive = false;
+    bool m_SplitterRightActive = false;
+    bool m_SplitterBottomActive = false;
+    bool m_LayoutInitialized = false;
+
     // Content Drawer & Console Output Log (Unreal Engine 5 Style)
     bool m_ShowContentDrawer = true;
-    float m_ContentDrawerHeight = 295.0f;
+    float m_ContentDrawerHeight = 260.0f;
+    float m_LeftDockWidth = 380.0f;
+    float m_RightDockWidth = 320.0f;
+    float m_OutlinerPanelHeight = 260.0f;
     int m_SelectedDrawerTab = -1; // 0: Content Browser, 1: PolyHaven, 2: Gemini Studio, 3: Output Log
-    std::string m_ContentBrowserPath = "assets/models";
+    std::string m_ContentBrowserPath = "assets";
     std::vector<std::string> m_RecentProjectPaths;
+
+    // Unreal Engine 5 Content Browser System
+    bool m_ShowFolderTree = true;
+    float m_FolderTreeWidth = 200.0f;
+    float m_ContentThumbnailSize = 110.0f; // Slider 60.0f to 160.0f
+    bool m_ContentListView = false;        // Toggle Grid vs Details List
+    int m_ContentFilterType = 0;           // 0: All, 1: Meshes, 2: Materials, 3: Textures, 4: Maps, 5: UI Canvases, 6: Audio, 7: Scripts, 8: Animations
+    std::vector<std::string> m_ContentHistory = {"assets"};
+    int m_ContentHistoryIndex = 0;
+    std::string m_ContentBrowserSelectedFile = "";
+
+    // Content Browser Modals & Creation
+    bool m_ShowCreateMaterialModal = false;
+    bool m_ShowCreateCanvasModal = false;
+    bool m_ShowCreateScriptModal = false;
+    bool m_ShowCreateFolderModal = false;
+    bool m_ShowRenameAssetModal = false;
+    bool m_ShowDeleteAssetModal = false;
+    char m_ContentItemNameBuf[128] = "";
+    std::string m_ContextTargetAsset = "";
+    bool m_ContextTargetIsDir = false;
+
+    void NavigateContentTo(const std::string& path);
 
     // Pro Viewport & Studio Settings
     bool m_ShowEditorGrid = true;
     bool m_ShowOrientationCompass = true;
     bool m_ShowViewportStats = true;
+    bool m_ShowActorBillboards = true;
     float m_CameraFlySpeed = 1.0f;
     int m_CameraSpeedPreset = 4; // Unreal Engine 5 Speed Preset [1 - 8]
     float m_CameraSpeedToastTimer = 0.0f;
@@ -102,9 +147,19 @@ private:
     int m_GeminiGenMode = 0; // 0: Complete 3D Level (PolyHaven Auto-Builder), 1: Micro System
     bool m_GeminiClearSceneOnBuild = true;
 
+    struct GeminiChatMessage {
+        bool IsUser = true;
+        std::string Text;
+        std::string Timestamp;
+    };
+    std::vector<GeminiChatMessage> m_GeminiChatHistory;
+    char m_GeminiChatInput[512] = "";
+    bool m_GeminiChatScrollToBottom = true;
+
     // Universal 3D Model Importer (.obj, .gltf, .glb)
     bool m_ShowImportModelModal = false;
     char m_ImportModelPathBuf[512] = "";
+    char m_PlayerModelPathBuf[512] = "";
 
     // Scene Level Serialization & Management
     bool m_ShowSceneDialog = false;
@@ -115,18 +170,46 @@ private:
 
     // Engine Branding & Logo
     std::shared_ptr<Texture2D> m_LogoTexture;
+    std::shared_ptr<Texture2D> m_SplashLogoTexture;
     std::shared_ptr<Texture2D> m_DevPhoto;
+    std::vector<std::shared_ptr<Texture2D>> m_ProjectPreviewTextures;
 
     // Cinematic Splash Screen & Startup Branding
     bool m_ShowSplashScreen = false;
-    float m_SplashScreenTimer = 3.6f;
-    float m_SplashScreenTotalTime = 3.6f;
+    float m_SplashScreenTimer = 3.5f;
+    float m_SplashScreenTotalTime = 3.5f;
+    bool m_SplashAudioTriggered = false;
+
+    // Standalone Game Exporter (Windows & Android)
+    bool m_ShowPackageGameDialog = false;
+    int m_PackagePlatform = 0; // 0: Windows x64, 1: Android
+    char m_PackageGameName[64] = "MyHelaGame";
+    char m_PackageAuthor[64] = "Risidu Dev";
+
+    // Material Asset & In-Game UI Canvas System
+    bool m_ShowMaterialEditor = false;
+    bool m_ShowUICanvasEditor = false;
+    std::shared_ptr<MaterialAsset> m_ActiveEditingMaterial = nullptr;
+    char m_MaterialPathBuf[256] = "assets/materials/NewMaterial.hela_mat";
+    int m_SelectedUIElementIndex = -1;
+    char m_PackageStartupScene[128] = "assets/scenes/third_person_starter.hela";
+    char m_PackageOutputDir[256] = "Builds";
+    char m_PackageAndroidAppId[128] = "com.hela.game";
+    bool m_PackagePlayIntro = true;
+    bool m_PackageFullscreen = true;
+    bool m_PackageGenerateInstaller = true;
+    std::string m_PackageBuildStatus = "";
+    bool m_PackageBuildSuccess = false;
 
     // Dedicated Unreal/Godot-Style Project Manager Hub
     bool m_ShowProjectManager = false;
+    bool m_ShowProjectPreferences = false;
+    int m_RebindingActionIndex = -1;
     int m_ProjectManagerTab = 1; // 0: Recent Projects, 1: New Project & Templates, 2: Engine Settings
+    bool m_RuntimeLoading = false;
+    std::string m_RuntimeLoadingLabel;
     char m_NewProjectNameBuf[64] = "FirstPersonGame";
-    char m_NewProjectPathBuf[256] = "C:/Users/Risidu/Desktop/HelaProjects";
+    char m_NewProjectPathBuf[512] = "";
     int m_SelectedTemplateIndex = 0; // 0: First Person, 1: Third Person, 2: Blank
 
     // Modern High-DPI Fonts (Godot & Unreal Studio Standard)
@@ -134,37 +217,117 @@ private:
     ImFont* m_FontBold = nullptr;
     ImFont* m_FontHeader = nullptr;
     ImFont* m_FontMono = nullptr;
+    ImFont* m_FontIcons = nullptr;
 
     int m_LogFilterLevel = 0; // 0: All, 1: OK, 2: INFO, 3: WARN, 4: ERROR
     int m_ActiveWorkspaceTab = 0; // 0: 3D Scene, 1: Script, 2: AssetLib, 3: NodeGraph
 
     // Unreal Engine 5 Editor States
     int m_EditorMode = 0; // 0: Select, 1: Landscape, 2: Foliage, 3: Modeling, 4: Animation
+    int m_RequestLeftSidebarTab = -1; // 0: Details, 1: Landscape, 2: Foliage, 4: Animation (-1 = none)
     bool m_TerrainPaintMode = false;
+    int m_TerrainToolMode = 0; // 0: Sculpt (Raise/Lower), 1: Smooth, 2: Flatten, 3: Paint Material
     int m_TerrainPaintLayer = 1; // Grass, Dirt, Rock, Snow
     float m_TerrainBrushRadius = 5.0f;
     float m_TerrainBrushStrength = 2.5f;
+    float m_TerrainFlattenTargetHeight = 0.0f;
+
+    // Foliage Painter States
+    bool m_FoliagePaintMode = false;
+    int m_FoliageType = 0; // 0: Grass, 1: Fern/Bush, 2: Wildflowers, 3: Velvet Moss, 4: Pine Sapling
+    float m_FoliageBrushRadius = 4.5f;
+    int m_FoliageBrushDensity = 8;
+    float m_FoliageMinScale = 0.75f;
+    float m_FoliageMaxScale = 1.35f;
+    bool m_FoliageUseCustomMesh = false;
+    std::string m_FoliageCustomMeshPath = "assets/models/polyhaven/island_tree_01/island_tree_01_1k.gltf";
+    std::string m_FoliageCustomMeshName = "Island Tree";
+    PBRMaterialType m_FoliageCustomMaterial = PBRMaterialType::FloorCobblestone;
+    float m_FoliageCustomBaseScale = 1.0f;
+    bool m_FoliageRandomYaw = true;
+    float m_FoliageStrokeCooldown = 0.0f;
     int m_SelectedMobility = 0; // 0: Static, 1: Stationary, 2: Movable
     bool m_ShowAtmospherePopup = false;
+
+    // Scratch-style visual game logic editor.
+    enum class GameBlockType : uint8_t {
+        MovePlayer, TurnPlayer, JumpPlayer, Wait, Repeat,
+        ShowMessage, ChangeScore, SetGoal, SpawnCube, HealPlayer, IfKeyPressed
+    };
+    enum class GameScriptEvent : uint8_t { GameStart, KeyPressed };
+    struct GameBlock {
+        GameBlockType Type = GameBlockType::MovePlayer;
+        float Value = 10.0f;
+        int Key = 32; // GLFW_KEY_SPACE.
+        std::string Text = "Hello, world!";
+        std::vector<GameBlock> Children;
+    };
+    struct GameScript {
+        GameScriptEvent Event = GameScriptEvent::GameStart;
+        int Key = 32; // GLFW_KEY_SPACE; keep the header independent of GLFW.
+        std::vector<GameBlock> Blocks;
+        bool Started = false;
+        bool KeyWasDown = false;
+        bool Running = false;
+        float WaitRemaining = 0.0f;
+        struct RuntimeFrame {
+            std::vector<size_t> ParentPath;
+            size_t Index = 0;
+            int RepeatRemaining = 1;
+        };
+        std::vector<RuntimeFrame> Execution;
+    };
+    GLFWwindow* m_Window = nullptr;
+    bool m_ShowBlockCoding = false;
+    bool m_BlockSelectTabNext = false;
+    bool m_BlockWasPlaying = false;
+    int m_ActiveBlockScript = 0;
+    std::vector<size_t> m_SelectedBlockPath;
+    std::vector<GameScript> m_GameScripts;
+    std::string m_BlockProgramsLoadedFor;
+    int m_BlockScore = 0;
+    std::string m_BlockRunStatus = "Ready";
 
     void ApplyGodotStudioTheme();
     void ApplyOneUITheme() { ApplyGodotStudioTheme(); }
     void ApplyUnrealEngineTheme() { ApplyGodotStudioTheme(); }
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
-    void DrawLeftSidebar(Scene* scene, Camera3D& camera, float deltaTime, Renderer3D* renderer = nullptr);
-    void DrawRightSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
+    void DrawModeToolRail();
+    void DrawBlockCodingWindow(Scene* scene);
+    void UpdateGameScripts(float deltaTime, Scene* scene, Camera3D& camera, Renderer3D& renderer);
+    void LoadGameScripts(const Scene* scene);
+    bool SaveGameScripts(const Scene* scene) const;
+    void DrawLeftSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
+    void DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
+    void DrawRightSidebar(Scene* scene, Camera3D& camera, float deltaTime, Renderer3D* renderer = nullptr);
+    void DrawOutlinerContent(Scene* scene, Camera3D& camera, float deltaTime, Renderer3D* renderer = nullptr);
+    void DrawLayoutSplitters(float windowW, float windowH);
+    void DrawGeminiSideChat(Scene* scene, Camera3D& camera);
+    void DrawPolyHavenSideHub(Scene* scene, Camera3D& camera);
     void DrawBottomStatusBar(Scene* scene, float deltaTime);
     void DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime);
+    void DrawContentBrowser(Scene* scene, const Camera3D& camera);
+    void DrawContentModals(Scene* scene);
     void DrawViewportToolbar(float vx, float vy, float vw, float vh, Camera3D& camera, Scene* scene);
     void DrawViewportOrientationCompass(float vx, float vy, float vw, float vh, const Camera3D& camera);
     void DrawEditorGrid(float vx, float vy, float vw, float vh, const Camera3D& camera);
+    void DrawViewportActorBillboards(float vx, float vy, float vw, float vh, const Camera3D& camera, Scene* scene);
+    void DrawViewportMotionMatchingTrajectory(float vx, float vy, float vw, float vh, const Camera3D& camera, Renderer3D& renderer);
+    void DrawViewportUICanvases(float vx, float vy, float vw, float vh, Scene* scene, float deltaTime);
+    void DrawViewportDropTarget(float vx, float vy, float vw, float vh, const Camera3D& camera, Scene* scene);
+    void DrawMaterialEditorTab(Scene* scene);
+    void DrawUICanvasEditorTab(Scene* scene);
     void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
-    void DrawHUD(Renderer3D& renderer, const Camera3D& camera, Scene* scene = nullptr);
+    void DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
     void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
-    void DrawSplashScreen(float deltaTime);
+    void DrawSplashScreen(float deltaTime, AudioEngine* audio = nullptr);
     void DrawAboutDialog();
     void DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3D& camera);
+    void DrawProjectPreferencesDialog();
+    void DrawPackageGameDialog(Scene* scene);
+    bool ExecutePackageWindows(Scene* scene);
+    bool ExecutePackageAndroid(Scene* scene);
     void RememberProjectPath(const std::string& scenePath);
 
 public:
@@ -188,16 +351,41 @@ public:
             m_ViewportH = windowHeight;
             return;
         }
+
         float topBarH = 32.0f;
         float botBarH = 28.0f;
-        float leftSideW = 320.0f;
-        float rightSideW = 350.0f;
-        float drawerH = m_ShowContentDrawer ? m_ContentDrawerHeight : 0.0f;
 
-        m_ViewportX = leftSideW;
+        // Auto-scale default proportions on first boot / monitor resolution discovery
+        if (!m_LayoutInitialized && windowWidth > 0.0f && windowHeight > 0.0f) {
+            m_LeftDockWidth = std::clamp(windowWidth * 0.22f, 220.0f, 440.0f);
+            m_RightDockWidth = std::clamp(windowWidth * 0.19f, 200.0f, 380.0f);
+            m_ContentDrawerHeight = std::clamp(windowHeight * 0.30f, 180.0f, 380.0f);
+            m_LayoutInitialized = true;
+        }
+
+        // Active dock dimensions based on visibility and pop-out state
+        float actualLeftW = (m_ShowLeftSidebar && !m_DetailsFloating) ? m_LeftDockWidth : 0.0f;
+        float actualRightW = (m_ShowRightSidebar && !m_OutlinerFloating) ? m_RightDockWidth : 0.0f;
+
+        // Ensure docks don't crush the viewport on lower resolutions (keep minimum 200px or 30% width)
+        float maxAvailableForDocks = std::max(windowWidth - 200.0f, 100.0f);
+        if (actualLeftW + actualRightW > maxAvailableForDocks) {
+            float scale = maxAvailableForDocks / (actualLeftW + actualRightW);
+            actualLeftW *= scale;
+            actualRightW *= scale;
+        }
+
+        const float workspaceHeight = std::max(windowHeight - topBarH - botBarH, 100.0f);
+        const float drawerMax = workspaceHeight * 0.75f;
+        const float drawerMin = 90.0f;
+        m_ContentDrawerHeight = std::clamp(m_ContentDrawerHeight, drawerMin, drawerMax);
+        const float actualDrawerH = (m_ShowContentDrawer && !m_ContentBrowserFloating) ? m_ContentDrawerHeight : 0.0f;
+        const float viewportHeight = std::max(workspaceHeight - actualDrawerH, 60.0f);
+
+        m_ViewportX = actualLeftW;
         m_ViewportY = topBarH;
-        m_ViewportW = std::max(windowWidth - leftSideW - rightSideW, 100.0f);
-        m_ViewportH = std::max(windowHeight - topBarH - botBarH - drawerH, 100.0f);
+        m_ViewportW = std::max(windowWidth - actualLeftW - actualRightW, 60.0f);
+        m_ViewportH = viewportHeight;
     }
 
     [[nodiscard]] float GetViewportX() const noexcept { return m_Visible ? m_ViewportX : 0.0f; }
@@ -214,10 +402,41 @@ public:
     [[nodiscard]] bool IsPauseMenuOpen() const noexcept { return m_ShowInGamePauseMenu; }
     void TogglePauseMenu() noexcept { m_ShowInGamePauseMenu = !m_ShowInGamePauseMenu; }
 
+    void SetStandaloneMode(bool standalone, const std::string& title = "") {
+        m_StandaloneGameMode = standalone;
+        if (!title.empty()) m_StandaloneGameTitle = title;
+    }
+    [[nodiscard]] bool IsStandaloneMode() const noexcept { return m_StandaloneGameMode; }
+
     void OpenProjectManager() noexcept { m_ShowProjectManager = true; m_Visible = true; }
-    void OpenSplashScreen() noexcept { m_ShowSplashScreen = true; m_SplashScreenTimer = 4.0f; }
+    void CloseProjectManager() noexcept { m_ShowProjectManager = false; }
+    [[nodiscard]] bool IsProjectManagerOpen() const noexcept { return m_ShowProjectManager; }
+    void OpenProjectPreferences() noexcept { m_ShowProjectPreferences = true; }
+    void CloseProjectPreferences() noexcept { m_ShowProjectPreferences = false; }
+    void ToggleProjectPreferences() noexcept { m_ShowProjectPreferences = !m_ShowProjectPreferences; }
+    [[nodiscard]] bool IsProjectPreferencesOpen() const noexcept { return m_ShowProjectPreferences; }
+    void SaveCurrentScene(Scene* scene);
+    void SetRuntimeLoading(bool loading, const std::string& label = {}) {
+        m_RuntimeLoading = loading;
+        m_RuntimeLoadingLabel = label;
+    }
+    void OpenSplashScreen() noexcept { m_ShowSplashScreen = true; m_SplashScreenTimer = m_SplashScreenTotalTime; m_SplashAudioTriggered = false; }
+    void CloseSplashScreen() noexcept { m_ShowSplashScreen = false; }
     [[nodiscard]] bool IsSplashScreenActive() const noexcept { return m_ShowSplashScreen; }
 
+    void SetEditorMode(int mode);
+    [[nodiscard]] int GetEditorMode() const noexcept { return m_EditorMode; }
+
+    [[nodiscard]] bool IsLeftSidebarOpen() const noexcept { return m_ShowLeftSidebar; }
+    void SetLeftSidebarOpen(bool open) noexcept { m_ShowLeftSidebar = open; }
+    [[nodiscard]] bool IsRightSidebarOpen() const noexcept { return m_ShowRightSidebar; }
+    void SetRightSidebarOpen(bool open) noexcept { m_ShowRightSidebar = open; }
+    [[nodiscard]] bool IsOutlinerFloating() const noexcept { return m_OutlinerFloating; }
+    void SetOutlinerFloating(bool floating) noexcept { m_OutlinerFloating = floating; }
+    [[nodiscard]] bool IsDetailsFloating() const noexcept { return m_DetailsFloating; }
+    void SetDetailsFloating(bool floating) noexcept { m_DetailsFloating = floating; }
+    [[nodiscard]] bool IsContentBrowserFloating() const noexcept { return m_ContentBrowserFloating; }
+    void SetContentBrowserFloating(bool floating) noexcept { m_ContentBrowserFloating = floating; }
     [[nodiscard]] bool IsContentDrawerOpen() const noexcept { return m_ShowContentDrawer; }
     void ToggleContentDrawer() noexcept { m_ShowContentDrawer = !m_ShowContentDrawer; }
     void SetContentDrawerOpen(bool open) noexcept { m_ShowContentDrawer = open; }
