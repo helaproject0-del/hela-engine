@@ -24,6 +24,16 @@ A compact, source-available C++20 game engine and editor for Windows, built as a
 
 ## Build
 
+The game assets (~3.4 GB: models, animations, motion data, textures) are stored in **Git LFS**.
+Install it once before cloning or pulling:
+
+```bash
+git lfs install
+git clone <repo-url> hela && cd hela   # or: git lfs pull  in an existing clone
+```
+
+Then build:
+
 ```bash
 cmake -B build
 cmake --build build --parallel
