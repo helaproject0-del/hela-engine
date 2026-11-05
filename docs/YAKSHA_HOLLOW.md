@@ -95,6 +95,27 @@ Regenerate the map after tweaking: `python tools/gen_yaksha_hollow.py` (overwrit
 | `Play_YakshaHollow.bat` | launcher (`--game` mode) |
 | `tests/HelaTests.cpp` → `TestYakshaHollowScene` | smoke test (loads map, starts all scripts, 0 failures) |
 
+## Performance (the engine can run heavy)
+
+The OpenGL renderer is forward-rendered with SSAO + SSR + MSAA 4x + cascaded PCSS shadows — all on by
+default, which is beautiful on a strong GPU and sluggish on a weak one. **YAKSHA HOLLOW now ships with a
+graphics quality preset system:**
+
+```bat
+set HELA_QUALITY=low      (best fps - SSAO/SSR/Bloom/MSAA off; Play_YakshaHollow.bat defaults to this)
+set HELA_QUALITY=medium   (balanced - SSAO on, SSR off, tighter radius)
+set HELA_QUALITY=high     (engine defaults)
+```
+
+or from the command line:
+
+```bat
+build\HelaEngine.exe --game assets\scenes\yaksha_hollow.hela --quality low
+```
+
+Also: the OpenGL draw path now **frustum-culls every entity** (main pass + all 3 shadow cascades),
+so off-screen props/pillars/trees no longer cost draw calls.
+
 ## Known limitations (honest)
 
 - No in-game settings menu (difficulty is fixed); audio reuses the engine's `.wav` set.

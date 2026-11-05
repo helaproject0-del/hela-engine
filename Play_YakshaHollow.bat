@@ -1,6 +1,17 @@
 @echo off
 cd /d "%~dp0"
 
+REM =========================================================
+REM   YAKSHA HOLLOW  -  a Lankan-mythology action game
+REM   Kindle the sun. Cleanse the hollow. Escape the night.
+REM
+REM   HELA_QUALITY controls the graphics preset:
+REM       low     = fastest (no SSAO/SSR/Bloom/MSAA)
+REM       medium  = balanced (SSAO on, SSR off)
+REM       high    = full engine quality (default)
+REM =========================================================
+set HELA_QUALITY=low
+
 if not exist "build\HelaEngine.exe" (
     echo.
     echo HelaEngine.exe was not found in .\build
@@ -12,9 +23,5 @@ if not exist "build\HelaEngine.exe" (
     exit /b 1
 )
 
-echo =========================================================
-echo   YAKSHA HOLLOW  -  a Lankan-mythology action game
-echo   Kindle the sun. Cleanse the hollow. Escape the night.
-echo =========================================================
-echo Launching the game in standalone mode...
+echo Launching the game (HELA_QUALITY=%HELA_QUALITY%)...
 start "" "build\HelaEngine.exe" --game assets\scenes\yaksha_hollow.hela

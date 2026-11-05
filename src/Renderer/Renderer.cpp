@@ -1,4 +1,6 @@
 #include "Renderer.h"
+#include <cstdlib>
+#include <cmath>
 #include <unordered_set>
 #include "../Scene/Scene.h"
 #include "../Asset/MaterialAsset.h"
@@ -612,7 +614,9 @@ std::string Renderer3D::GetTimeString() const {
 bool Renderer3D::Initialize(LinearArena& frameArena) {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
-    glEnable(GL_MULTISAMPLE); // 4x Hardware MSAA Anti-Aliasing!
+    if (m_MSAAEnabled) {
+        glEnable(GL_MULTISAMPLE); // 4x Hardware MSAA Anti-Aliasing (off on low/medium presets)
+    }
 
     // =========================================================================
     // 1. Build Cube Geometry
@@ -933,8 +937,83 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
+    // Graphics quality preset from the HELA_QUALITY env var (set by the launcher or --quality flag).
+    if (const char* q = std::getenv("HELA_QUALITY")) {
+        ApplyQualityPreset(q);
+    } else {
+        ApplyQualityPreset("high");
+    }
+
     std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 2500 GPU Particles, Spells, Combat System, Post-Processing (ACES + Bloom) & 3rd-Person Hero Initialized!" << std::endl;
     return true;
+}
+
+// Column-major Mat4 Gribb-Hartmann frustum planes (OpenGL clip space, z in [-w, w]).
+struct FrustumPlane {
+    Vec3 n;
+    float d = 0.0f;
+};
+
+static void ExtractFrustum(const Mat4& m, FrustumPlane planes[6]) {
+    auto row = [](const Mat4& mm, int i, Vec4& r) {
+        r.x = mm.m[i + 0]; r.y = mm.m[i + 4]; r.z = mm.m[i + 8]; r.w = mm.m[i + 12];
+    };
+    Vec4 r0, r1, r2, r3;
+    row(m, 0, r0); row(m, 1, r1); row(m, 2, r2); row(m, 3, r3);
+    const Vec4 raw[6] = {
+        {r3.x + r0.x, r3.y + r0.y, r3.z + r0.z, r3.w + r0.w},  // left
+        {r3.x - r0.x, r3.y - r0.y, r3.z - r0.z, r3.w - r0.w},  // right
+        {r3.x + r1.x, r3.y + r1.y, r3.z + r1.z, r3.w + r1.w},  // bottom
+        {r3.x - r1.x, r3.y - r1.y, r3.z - r1.z, r3.w - r1.w},  // top
+        {r3.x + r2.x, r3.y + r2.y, r3.z + r2.z, r3.w + r2.w},  // near
+        {r3.x - r2.x, r3.y - r2.y, r3.z - r2.z, r3.w - r2.w},  // far
+    };
+    for (int i = 0; i < 6; ++i) {
+        const float len = std::sqrt(raw[i].x * raw[i].x + raw[i].y * raw[i].y + raw[i].z * raw[i].z);
+        const float inv = (len > 1e-6f) ? (1.0f / len) : 1.0f;
+        planes[i].n = Vec3(raw[i].x * inv, raw[i].y * inv, raw[i].z * inv);
+        planes[i].d = raw[i].w * inv;
+    }
+}
+
+static bool SphereInFrustum(const FrustumPlane* planes, const Vec3& center, float radius) noexcept {
+    for (int i = 0; i < 6; ++i) {
+        if (Vec3::Dot(planes[i].n, center) + planes[i].d < -radius) return false;
+    }
+    return true;
+}
+
+void Renderer3D::ApplyQualityPreset(const std::string& name) {
+    std::string q = name;
+    for (char& c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (!m_PostProcessing) return;
+    PostProcessSettings& ps = m_PostProcessing->GetSettings();
+
+    if (q == "low") {
+        // Fill-rate focus: no SSAO/SSR/Bloom/MSAA/vignette/CA. Fastest, softest look.
+        ps.EnableSSAO = false;
+        ps.EnableSSR = false;
+        ps.EnableBloom = false;
+        ps.EnableVignette = false;
+        ps.EnableChromaticAberration = false;
+        m_MSAAEnabled = false;
+        glDisable(GL_MULTISAMPLE);
+        std::cout << "[HELA QUALITY] Preset LOW applied: SSAO/SSR/Bloom/MSAA/Vignette/CA OFF" << std::endl;
+    } else if (q == "medium") {
+        // Balanced: SSAO on (tighter), SSR off, Bloom on, MSAA off.
+        ps.EnableSSR = false;
+        ps.SSAORadius = 0.45f;
+        ps.SSAOIntensity = 1.1f;
+        ps.EnableChromaticAberration = false;
+        ps.BloomIntensity = 0.05f;
+        m_MSAAEnabled = false;
+        glDisable(GL_MULTISAMPLE);
+        std::cout << "[HELA QUALITY] Preset MEDIUM applied: SSR OFF, SSAO tightened, MSAA OFF" << std::endl;
+    } else if (q == "high" || q == "ultra" || q.empty()) {
+        std::cout << "[HELA QUALITY] Preset HIGH applied: engine defaults" << std::endl;
+    } else {
+        std::cout << "[HELA QUALITY] Unknown preset '" << q << "', using HIGH (engine defaults)" << std::endl;
+    }
 }
 
 void Renderer3D::SyncSceneTerrains(Scene& scene) {
@@ -996,8 +1075,12 @@ void Renderer3D::SetScene(std::shared_ptr<Scene> scene) noexcept {
     if (m_Scene) m_Scene->BindTerrain(m_Terrain.get());
 }
 
-void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass) {
+void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj) {
     int locModel = isShadowPass ? m_LocShadowModel : m_LocModel;
+
+    // Frustum planes for this pass's view (camera for the main pass, light-space for cascades).
+    FrustumPlane frustum[6];
+    if (viewProj) ExtractFrustum(*viewProj, frustum);
 
     auto applyMat = [&](const PBRMaterial& mat, float uvX, float uvY, float emissive = 0.0f, float useTriplanar = 1.0f, float triScale = 0.65f) {
         if (isShadowPass) return;
@@ -1027,6 +1110,22 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     glBindVertexArray(m_CylinderVAO);
                 } else {
                     glBindVertexArray(m_CubeVAO);
+                }
+
+                // Frustum culling: world-space bounding sphere from the entity transform + model bounds.
+                if (viewProj) {
+                    const Vec3 worldPos = m_Scene->GetWorldPosition(entity.ID);
+                    const Vec3 scl = entity.Transform.Scale;
+                    const float maxScale = std::max({scl.x, scl.y, scl.z});
+                    Vec3 center = worldPos;
+                    float radius = 0.75f * std::sqrt(scl.x * scl.x + scl.y * scl.y + scl.z * scl.z);
+                    if (customModel) {
+                        const AABB& b = customModel->GetBounds();
+                        const Vec3 extent = (b.max - b.min) * 0.5f;
+                        const Vec3 halfC = (b.min + b.max) * 0.5f;
+                        radius = (extent.Length() + halfC.Length()) * maxScale;
+                    }
+                    if (!SphereInFrustum(frustum, center, radius)) continue;
                 }
 
                 std::shared_ptr<MaterialAsset> matAsset = (!isShadowPass && !entity.Mesh.MaterialAssetPath.empty())
@@ -1145,6 +1244,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
             // Render Skeletal Animated Mesh if HasSkeletalMesh
             if (entity.HasSkeletalMesh && entity.SkeletalMesh.Enabled && !entity.SkeletalMesh.ModelPath.empty()) {
+                if (viewProj) {
+                    const Vec3 worldPos = m_Scene->GetWorldPosition(entity.ID);
+                    const Vec3 scl = entity.Transform.Scale;
+                    const float maxScale = std::max({scl.x, scl.y, scl.z});
+                    if (!SphereInFrustum(frustum, worldPos, 2.2f * maxScale)) continue;
+                }
                 auto skelModel = ModelManager::GetOrLoadModel(entity.SkeletalMesh.ModelPath);
                 if (skelModel && skelModel->IsLoaded()) {
                     if (skelModel->HasSkeletalAnimation() && entity.SkeletalMesh.ActiveClipIndex >= 0) {
@@ -1858,7 +1963,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUseProgram(m_ShadowShader);
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixNear.Data());
 
-    RenderSceneGeometry(m_ShadowShader, true);
+    RenderSceneGeometry(m_ShadowShader, true, &lightSpaceMatrixNear);
     if (sceneHasTerrain) {
         if (m_Terrain && m_Terrain->IsInitialized()) {
             m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
@@ -1891,7 +1996,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixMid.Data());
 
-    RenderSceneGeometry(m_ShadowShader, true);
+    RenderSceneGeometry(m_ShadowShader, true, &lightSpaceMatrixMid);
     if (sceneHasTerrain) {
         if (m_Terrain && m_Terrain->IsInitialized()) {
             m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
@@ -1924,7 +2029,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
     glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrixFar.Data());
 
-    RenderSceneGeometry(m_ShadowShader, true);
+    RenderSceneGeometry(m_ShadowShader, true, &lightSpaceMatrixFar);
     if (sceneHasTerrain) {
         if (m_Terrain && m_Terrain->IsInitialized()) {
             m_Terrain->RenderShadowPass(m_ShadowShader, m_LocShadowModel, camera);
@@ -2040,7 +2145,8 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         glUseProgram(m_ShaderProgram);
     }
 
-    RenderSceneGeometry(m_ShaderProgram, false);
+    const Mat4 viewProjMain = projection * view;
+    RenderSceneGeometry(m_ShaderProgram, false, &viewProjMain);
 
     // Reset ORM map and UV/Triplanar state so characters and operators render with clean PBR colors
     glUseProgram(m_ShaderProgram);

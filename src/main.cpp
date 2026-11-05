@@ -2087,6 +2087,11 @@ int main(int argc, char* argv[]) {
         } else if (arg == "--tlou" || arg == "-tlou") {
             isStoryMode = true;
             m_TLOUMode = true;
+        } else if (arg == "--quality" && i + 1 < argc) {
+            _putenv(("HELA_QUALITY=" + std::string(argv[i + 1])).c_str()); // --quality low|medium|high
+            ++i;
+        } else if (arg.rfind("--quality=", 0) == 0) {
+            _putenv(("HELA_QUALITY=" + arg.substr(10)).c_str());
         } else if (arg == "--record-tlou" || arg == "-record-tlou") {
             isRecordStory = true;
             isStoryMode = true;
@@ -2108,6 +2113,7 @@ int main(int argc, char* argv[]) {
         std::cout << "       >>> CINEMATIC TECH DEMO MODE ACTIVE: POLY HAVEN SHOWCASE <<<\n";
     } else if (isGameMode) {
         std::cout << "       >>> STANDALONE GAME MODE ACTIVE: ACTION RPG ARENA <<<\n";
+        if (const char* q = std::getenv("HELA_QUALITY")) std::cout << "       >>> HELA_QUALITY=" << q << "\n";
     }
     std::cout << "       Player Physics, Gravity & Collision Active\n";
     std::cout << "       Directed by RISINDU SANUTHAKA\n";

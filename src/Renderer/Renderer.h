@@ -179,6 +179,8 @@ private:
     std::unordered_map<uint32_t, uint64_t> m_TerrainSyncedRevisions;
     bool m_SceneHasTerrain = false;
     bool m_LastTLOUScene = false;  // tracks whether TLOU preset was active last frame
+    bool m_MSAAEnabled = true;     // 4x MSAA (glEnable(GL_MULTISAMPLE)); off on low/medium presets
+    std::string m_QualityPreset = "high";
     std::unique_ptr<PhysicsEngine> m_PhysicsEngine;
     std::unique_ptr<AnimationController> m_AnimationController;
     std::unique_ptr<MotionMatchingController> m_MotionMatching;
@@ -203,7 +205,11 @@ private:
     float m_HitmarkerTimer = 0.0f;
     int m_EquippedWeapon = 0; // 0: AR-7, 1: SG-12, 2: M9 Pistol, 3: 7.62 Sniper
 
-    void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass);
+    void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj = nullptr);
+
+    // Graphics quality preset: "low" | "medium" | "high" (default). Read from HELA_QUALITY env var
+    // or --quality <preset> on the command line. Applied to the post-process pipeline + MSAA.
+    void ApplyQualityPreset(const std::string& name);
 
 public:
     static inline const Vec3 BRAZIER_POSITIONS[4] = {
