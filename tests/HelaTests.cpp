@@ -735,6 +735,42 @@ static void TestTLOUDemoScene() {
     eng.Stop();
 }
 
+static void TestYakshaHollowScene() {
+    // The generated YAKSHA HOLLOW game scene must load and every one of its Lua scripts must start & run.
+    Hela::Scene s;
+    const char* path = "assets/scenes/yaksha_hollow.hela";
+    if (!std::filesystem::exists(path)) path = "../assets/scenes/yaksha_hollow.hela";
+    CHECK(Hela::SceneSerializer::Load(path, s));
+    CHECK(s.GetEntities().size() > 200);
+    bool hasPlayer = false;
+    int scripted = 0;
+    int braziers = 0, enemies = 0;
+    bool hasRelic = false, hasNightGate = false;
+    for (const auto& r : s.GetEntities()) {
+        if (r.IsPlayer) hasPlayer = true;
+        if (r.HasScript) ++scripted;
+        if (r.Tag.Tag.rfind("Sun Brazier", 0) == 0 && r.HasScript) ++braziers;
+        if (r.Tag.Tag == "Husk 1" || r.Tag.Tag == "Husk 2" || r.Tag.Tag == "Hunter 1" || r.Tag.Tag == "Brute 1") ++enemies;
+        if (r.Tag.Tag == "Relic of Dawn") hasRelic = true;
+        if (r.Tag.Tag == "Night Gate") hasNightGate = true;
+    }
+    CHECK(hasPlayer);
+    CHECK(scripted >= 13);
+    CHECK(braziers == 3);
+    CHECK(enemies == 4);
+    CHECK(hasRelic);
+    CHECK(hasNightGate);
+
+    Hela::ScriptEngine eng;
+    eng.SetLogCallback([](const std::string&) {});
+    const int started = eng.Start(&s);
+    CHECK(started == scripted);
+    Hela::Camera3D cam({0.0f, 1.7f, 42.0f}, 0.0f, 0.0f);
+    for (int i = 0; i < 60; ++i) eng.Update(0.016f, cam);
+    CHECK(eng.GetFailedCount() == 0);
+    eng.Stop();
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -755,6 +791,7 @@ int main(int argc, char** argv) {
     run("multiterrain", TestMultiTerrain);
     run("budget", TestScriptBudget);
     run("tlou", TestTLOUDemoScene);
+    run("yaksha", TestYakshaHollowScene);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

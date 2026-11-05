@@ -145,4 +145,9 @@ add_test(NAME HelaTemplate   COMMAND HelaTests template)
 add_test(NAME HelaSaveData   COMMAND HelaTests savedata)
 add_test(NAME HelaMultiTerrain   COMMAND HelaTests multiterrain)
 add_test(NAME HelaLuaBudget  COMMAND HelaTests budget)
+add_test(NAME HelaTLOU       COMMAND HelaTests tlou)
+add_test(NAME HelaYaksha     COMMAND HelaTests yaksha)
+# These tests load scenes and the Lua scripts referenced inside them, so they
+# must run from the repository root (build/ is not a substitute).
+set_tests_properties(HelaTLOU HelaYaksha PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(HelaLuaBudget PROPERTIES TIMEOUT 60)
