@@ -366,7 +366,7 @@ private:
     float m_RootMotionYawDelta = 0.0f;
 
     bool m_IsEnabled = true;
-    bool m_DebugDrawTrajectory = true;
+    bool m_DebugDrawTrajectory = false; // release default; flip in editor/debug session only
 
     // Ember Engine + Motorica MM Dataset v1 + UE5 Manny Retargeter
     Motorica::MotionPack m_MotoricaPack;

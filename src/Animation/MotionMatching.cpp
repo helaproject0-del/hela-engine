@@ -6,6 +6,7 @@
 #include <limits>
 #include <filesystem>
 #include <cstdlib>
+#include <chrono>
 
 namespace Hela {
 
@@ -681,8 +682,9 @@ void MotionMatchingController::Initialize() {
     int calfR    = m_Skeleton.AddBone("Calf_R", thighR, Mat4::Translation({0.0f, -0.42f, 0.0f}));
     int footR    = m_Skeleton.AddBone("Foot_R", calfR, Mat4::Translation({0.0f, -0.40f, 0.0f}));
 
-    m_Database.BuildStandardLocomotionLibrary(m_Skeleton);
-
+    // The procedural "Ember" locomotion library is expensive to synthesize and is only
+    // used as a fallback when the Motorica dataset is unavailable, so defer it until we
+    // know whether Motorica loaded successfully.
     m_BoneVelocitiesP.resize(m_Skeleton.Bones.size(), Vec3(0.0f, 0.0f, 0.0f));
     m_BoneVelocitiesR.resize(m_Skeleton.Bones.size(), Vec3(0.0f, 0.0f, 0.0f));
     m_PreviousBonePositions.resize(m_Skeleton.Bones.size(), Vec3(0.0f, 0.0f, 0.0f));
@@ -866,6 +868,23 @@ void MotionMatchingController::Initialize() {
                       << " sprint=" << m_MotoricaSprintSpeed << " m/s) + UE5 Manny Retargeter ("
                       << m_MannySkinnedModel.bones.size() << " bones)!" << std::endl;
         }
+    }
+
+    // Motorica missing or failed -> loud warning + procedural fallback (with a build-time log).
+    if (!m_HasMotorica) {
+        if (!std::filesystem::exists(empPath)) {
+            std::cerr << "[HELA ANIM] WARNING: Motorica dataset NOT found at " << empPath << std::endl;
+        } else if (!std::filesystem::exists(emmPath)) {
+            std::cerr << "[HELA ANIM] WARNING: Manny model NOT found at " << emmPath << std::endl;
+        } else {
+            std::cerr << "[HELA ANIM] WARNING: Motorica dataset/model failed to load (corrupt EMP/EMM?)" << std::endl;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        m_Database.BuildStandardLocomotionLibrary(m_Skeleton);
+        const auto t1 = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        std::cout << "[HELA ANIM] Procedural locomotion fallback ready: "
+                  << m_Database.GetSampleCount() << " samples in " << ms << " ms" << std::endl;
     }
 }
 
