@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+<meta charset="UTF-8">
+<title>HELA Engine v1.0 Pro — සම්පූර්ණ සිංහල අත්පොත (Full Sinhala User Manual)</title>
+<style>
+  @page {
+    size: A4;
+    margin: 10mm 12mm;
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Nirmala UI', 'Iskoola Pota', 'Segoe UI', system-ui, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    line-height: 1.52;
+    font-size: 9.6pt;
+  }
+  .page {
+    page-break-after: always;
+    break-after: page;
+  }
+  .page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  /* Cover Page */
+  .cover-page {
+    background: linear-gradient(145deg, #090d16 0%, #111827 55%, #0f172a 100%);
+    color: #f8fafc;
+    border-radius: 14px;
+    padding: 24px 28px;
+    height: 275mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 2px solid #1e293b;
+  }
+  .cover-badge {
+    display: inline-block;
+    background: linear-gradient(90deg, #2563eb, #0ea5e9);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 9pt;
+    padding: 4px 14px;
+    border-radius: 999px;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+  .cover-title {
+    font-size: 26pt;
+    font-weight: 800;
+    margin: 12px 0 6px 0;
+    line-height: 1.18;
+    color: #ffffff;
+  }
+  .cover-subtitle {
+    font-size: 13.5pt;
+    color: #38bdf8;
+    font-weight: 600;
+    margin: 0 0 12px 0;
+  }
+  .cover-desc {
+    font-size: 10pt;
+    color: #cbd5e1;
+    margin-bottom: 14px;
+    line-height: 1.6;
+  }
+  .cover-hero-img {
+    width: 100%;
+    height: 270px;
+    object-fit: cover;
+    border-radius: 12px;
+    border: 2px solid #38bdf8;
+    margin-bottom: 14px;
+  }
+  .cover-highlights {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .cover-stat-box {
+    background: rgba(30, 41, 59, 0.85);
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .cover-stat-box h4 {
+    margin: 0 0 4px 0;
+    color: #38bdf8;
+    font-size: 9.8pt;
+  }
+  .cover-stat-box p {
+    margin: 0;
+    font-size: 8.6pt;
+    color: #e2e8f0;
+  }
+  .creator-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid #38bdf8;
+    border-radius: 12px;
+    padding: 10px 16px;
+  }
+  .creator-card img {
+    width: 62px;
+    height: 62px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 2px solid #38bdf8;
+  }
+  .creator-info h3 {
+    margin: 0 0 2px 0;
+    font-size: 11.2pt;
+    color: #ffffff;
+  }
+  .creator-info p {
+    margin: 0;
+    font-size: 8.8pt;
+    color: #94a3b8;
+  }
+
+  /* Headings & Chapter Banners */
+  .chapter-banner {
+    background: linear-gradient(90deg, #0f172a 0%, #1e3a8a 100%);
+    color: #ffffff;
+    padding: 10px 16px;
+    border-radius: 9px;
+    margin: 0 0 10px 0;
+    border-left: 5px solid #38bdf8;
+  }
+  .chapter-banner .ch-num {
+    font-size: 8.2pt;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #7dd3fc;
+    font-weight: 700;
+    display: block;
+  }
+  .chapter-banner h1 {
+    margin: 2px 0 0 0;
+    font-size: 14.5pt;
+    font-weight: 800;
+  }
+  h2 {
+    font-size: 11.2pt;
+    color: #0f172a;
+    border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 3px;
+    margin-top: 10px;
+    margin-bottom: 6px;
+  }
+  h3 {
+    font-size: 10.2pt;
+    color: #1d4ed8;
+    margin-top: 8px;
+    margin-bottom: 4px;
+  }
+  p {
+    margin: 0 0 6px 0;
+  }
+  ul, ol {
+    margin: 0 0 6px 0;
+    padding-left: 20px;
+  }
+  li {
+    margin-bottom: 3px;
+  }
+
+  /* Screenshots & Figures */
+  .figure-card {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 7px;
+    margin: 8px 0;
+    break-inside: avoid;
+  }
+  .figure-card img {
+    width: 100%;
+    max-height: 200px;
+    object-fit: contain;
+    border-radius: 5px;
+    background: #090d16;
+    display: block;
+    margin: 0 auto;
+  }
+  .figure-caption {
+    font-size: 8.6pt;
+    color: #334155;
+    margin-top: 5px;
+    text-align: center;
+    font-weight: 600;
+  }
+  .two-col-figures {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 8px 0;
+    break-inside: avoid;
+  }
+  .two-col-figures .figure-card {
+    margin: 0;
+  }
+  .two-col-figures .figure-card img {
+    height: 145px;
+    object-fit: cover;
+  }
+
+  /* Step Boxes */
+  .step-box {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #2563eb;
+    border-radius: 7px;
+    padding: 8px 12px;
+    margin-bottom: 7px;
+    break-inside: avoid;
+  }
+  .step-title {
+    font-weight: 800;
+    color: #1e3a8a;
+    font-size: 10pt;
+    margin-bottom: 3px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .step-badge {
+    background: #2563eb;
+    color: #ffffff;
+    padding: 1px 8px;
+    border-radius: 99px;
+    font-size: 8.2pt;
+    font-weight: 700;
+  }
+
+  /* Callout Tips / Warnings */
+  .tip-box {
+    background: #eff6ff;
+    border: 1px solid #93c5fd;
+    border-left: 4px solid #2563eb;
+    border-radius: 7px;
+    padding: 8px 12px;
+    margin: 8px 0;
+    font-size: 9pt;
+    break-inside: avoid;
+  }
+  .warn-box {
+    background: #fefce8;
+    border: 1px solid #fde047;
+    border-left: 4px solid #ca8a04;
+    border-radius: 7px;
+    padding: 9px 12px;
+    margin: 10px 0;
+    font-size: 9.2pt;
+    break-inside: avoid;
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 6px 0 8px 0;
+    font-size: 8.8pt;
+    break-inside: avoid;
+  }
+  th {
+    background: #0f172a;
+    color: #ffffff;
+    text-align: left;
+    padding: 6px 8px;
+    font-weight: 700;
+  }
+  td {
+    border: 1px solid #cbd5e1;
+    padding: 5px 8px;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+
+  /* Keyboard Key Pill */
+  .kbd {
+    display: inline-block;
+    background: #1e293b;
+    color: #f8fafc;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 8.2pt;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border-bottom: 2px solid #090d16;
+  }
+  code {
+    font-family: 'Consolas', 'Courier New', monospace;
+    background: #e2e8f0;
+    color: #0f172a;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 8.6pt;
+  }
+  pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 7.9pt;
+    line-height: 1.32;
+    overflow-x: auto;
+    border: 1px solid #334155;
+    margin: 3px 0 6px 0;
+    break-inside: avoid;
+  }
+  pre .comment { color: #38bdf8; }
+  pre .kw { color: #f472b6; font-weight: bold; }
+  pre .fn { color: #fde047; }
+  pre .str { color: #86efac; }
+
+  /* UI Map Grid */
+  .ui-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+    margin: 7px 0;
+  }
+  .ui-item {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 6px 9px;
+    font-size: 8.8pt;
+    break-inside: avoid;
+  }
+  .ui-item .ui-title {
+    color: #0f172a;
+    display: block;
+    font-weight: 800;
+    margin-bottom: 2px;
+    font-size: 9.2pt;
+  }
+  .num-circle {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    line-height: 18px;
+    text-align: center;
+    background: #2563eb;
+    color: #fff;
+    border-radius: 50%;
+    font-size: 8pt;
+    font-weight: 800;
+    margin-right: 5px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1: COVER PAGE ==================== -->
+<div class="page">
+  <div class="cover-page">
+    <div>
+      <span class="cover-badge">HELA ENGINE v1.0 PRO • OFFICIAL SINHALA USER MANUAL</span>
+      <h1 class="cover-title">HELA 3D Game Engine<br>සම්පූර්ණ සිංහල අත්පොත</h1>
+      <div class="cover-subtitle">මුල සිට සරලව — ඕනෑම කෙනෙකුට තනිවම 3D Game එකක් නිර්මාණය කර ගැනීමට පියවරෙන් පියවර මඟපෙන්වීම</div>
+      <p class="cover-desc">
+        ක්‍රීඩා නිර්මාණය (Game Development) පිළිබඳ කිසිදු මූලික දැනුමක් නොමැති අයෙකුට වුවද, <strong>HELA Studio v1.0</strong> භාවිතා කර තමන්ගේම 3D ලෝකයක් (Level), භූමි නිර්මාණ (Terrain &amp; Foliage), ආලෝකකරණය (PBR Lighting &amp; Dynamic Sky), භෞතික විද්‍යාව (Physics &amp; Colliders), සතුරු AI (Enemy AI), සහ කේතනය (Visual Block Coding හා Lua Scripting) යොදාගෙන සම්පූර්ණ පරිගණක හෝ ජංගම දුරකථන ක්‍රීඩාවක් (<code>.exe</code> / <code>.apk</code>) නිර්මාණය කරගන්නා ආකාරය රූපසටහන් සහිතව මෙහි විස්තර කෙරේ.
+      </p>
+
+      <img class="cover-hero-img" src="../assets/branding/hela_engine_v040_cover.jpg" alt="HELA Engine Cover">
+
+      <div class="cover-highlights">
+        <div class="cover-stat-box">
+          <h4>🎮 6+ Ready Templates</h4>
+          <p>First Person, Third Person, Action RPG, Battle Royale, The Last of Us සහ Blank Level</p>
+        </div>
+        <div class="cover-stat-box">
+          <h4>⚡ No-Code + Pro Lua</h4>
+          <p>ආධුනිකයන්ට Block Coding සහ උසස් නිර්මාණ සඳහා සම්පූර්ණ Lua Scripting API</p>
+        </div>
+        <div class="cover-stat-box">
+          <h4>🚀 1-Click Packaging</h4>
+          <p>Windows Standalone <code>.exe</code> Installer හා Android <code>.apk</code> ව්‍යාපෘති නිර්මාණය</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="creator-card">
+      <img src="../assets/branding/risindu_dev.png" alt="Risindu Sanuthaka">
+      <div class="creator-info">
+        <h3>නිර්මාණය සහ සංවර්ධනය: රිසිඳු සනුතක (Risindu Sanuthaka)</h3>
+        <p>Creator &amp; Lead Engine Architect — HELA Studios • C++20 / OpenGL 4.5 / DirectX 12 / Vulkan Simulation Engine</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== PAGE 2: CHAPTER 1 — INTRODUCTION & PROJECT MANAGER ==================== -->
+<div class="page">
+  <div class="chapter-banner">
+    <span class="ch-num">1 වන පරිච්ඡේදය • CHAPTER 01</span>
+    <h1>හැඳින්වීම සහ පළමු ව්‍යාපෘතිය ආරම්භ කිරීම (Getting Started)</h1>
+  </div>
+
+  <p>
+    <strong>HELA Engine</strong> යනු ශ්‍රී ලංකාවේ නිර්මාණය කරන ලද නවීන C++20 3D ක්‍රීඩා එන්ජිමකි (3D Game Engine). Unreal Engine සහ Unity වැනි ලොව ප්‍රධාන පෙළේ එන්ජින්වල ඇති පහසුකම් ඉතා සැහැල්ලු (Lightweight), වේගවත් (60+ FPS O(1) Arena Memory), සහ ඕනෑම පරිගණකයක පහසුවෙන් ක්‍රියාත්මක කළ හැකි අයුරින් මෙහි අන්තර්ගත කර ඇත.
+  </p>
+
+  <h2>1.1 HELA Engine ආරම්භ කරන ආකාරය</h2>
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 1</span> HelaEngine.exe විවෘත කරන්න</div>
+    <p>ඔබේ <code>hela/build/HelaEngine.exe</code> ගොනුව Double-Click කර විවෘත කරන්න. එන්ජිම ආරම්භ වූ සැණින් ඔබට පහත දැක්වෙන <strong>HELA Studio Project Manager (Project Hub &amp; Launcher)</strong> කවුළුව දිස්වනු ඇත.</p>
+  </div>
+
+  <div class="figure-card">
+    <img src="manual_assets/project_manager.png" alt="HELA Studio Project Manager">
+    <div class="figure-caption">රූපය 1.1: HELA Studio Project Manager — ක්‍රීඩා ආකෘතියක් (Template) තෝරාගෙන අලුත් Game Project එකක් ආරම්භ කරන මුල් තිරය</div>
+  </div>
+
+  <h2>1.2 Project Templates (ක්‍රීඩා ආකෘති) හඳුනා ගනිමු</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 25%;">Template නාමය</th>
+        <th style="width: 30%;">ක්‍රීඩා කැමරා කෝණය (Camera Mode)</th>
+        <th>කුමන ආකාරයේ Game එකකට සුදුසුද?</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>1. First Person Starter</strong></td>
+        <td>ක්‍රීඩකයාගේ ඇසින් පෙනෙන (FPS)</td>
+        <td>වෙඩි තැබීමේ ක්‍රීඩා (FPS Shooters), Horror Games, සහ ගවේෂණ (Exploration) ක්‍රීඩා සඳහා.</td>
+      </tr>
+      <tr>
+        <td><strong>2. Third Person Starter</strong></td>
+        <td>චරිතය පිටුපසින් පෙනෙන (TPS)</td>
+        <td>Action-Adventure, Parkour, සහ 3D Character ක්‍රීඩා සඳහා (Animated Mannequin සහිතයි).</td>
+      </tr>
+      <tr>
+        <td><strong>3. Blank (Clean Project)</strong></td>
+        <td>ඔබට කැමති ලෙස වෙනස් කළ හැක</td>
+        <td><strong>ආධුනිකයන්ට වඩාත් සුදුසුයි!</strong> හිස් බිමක් (Ground Plane) සහ හිරු එළිය පමණක් ඇති අතර ඔබට කැමති ලෙස මුල සිටම ගොඩනැගිය හැක.</td>
+      </tr>
+      <tr>
+        <td><strong>4. Action RPG / Battle Royale / Last of Us</strong></td>
+        <td>TPS Combat &amp; Survival</td>
+        <td>කඩු සටන්, මැජික් බල, සතුරු AI (Zombies/Raiders), සහ Inventory පද්ධති සහිත සම්පූර්ණ ක්‍රීඩා නිදසුන්.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="tip-box">
+    💡 <strong>ඉඟිය (Quick Tip):</strong> Project Manager තිරයේ පහළින් ඔබේ ක්‍රීඩාවට නමක් (උදා: <code>MyFirstGame</code>) ලබා දී <strong>Create Project</strong> හෝ <strong>Close Hub</strong> ඔබා කෙලින්ම HELA Studio Editor වෙත පිවිසෙන්න. ඕනෑම වේලාවක <span class="kbd">File</span> &rarr; <span class="kbd">Project Hub...</span> මගින් නැවත මෙම කවුළුව විවෘත කළ හැක.
+  </div>
+</div>
+
+<!-- ==================== PAGE 3: CHAPTER 2 — EDITOR UI WALKTHROUGH ==================== -->
+<div class="page">
+  <div class="chapter-banner">
+    <span class="ch-num">2 වන පරිච්ඡේදය • CHAPTER 02</span>
+    <h1>HELA Studio Editor අතුරුමුහුණත හඳුනා ගනිමු (Editor UI Guide)</h1>
+  </div>
+
+  <p>
+    HELA Studio Editor එක නිර්මාණය කර ඇත්තේ <strong>Unreal Engine 5</strong> හි පිරිසැලසුමට (Layout) සමානව ඉතා පැහැදිලි කොටස් 6 කිනි. පහත රූපසටහන් දෙක සහ එහි කොටස් හොඳින් නිරීක්ෂණය කරන්න.
+  </p>
+
+  <div class="figure-card">
+    <img src="manual_assets/editor_full_ui.png" style="max-height: 175px;" alt="HELA Studio Full Editor UI">
+    <div class="figure-caption">රූපය 2.1: HELA Studio v1.0 ප්‍රධාන සංස්කරණ තිරය (Main Editor Interface) — Viewport, Outliner, Details Inspector සහ Content Drawer</div>
+  </div>
+
+  <div class="ui-grid">
+    <div class="ui-item">
+      <span class="ui-title"><span class="num-circle">1</span> ඉහළ මෙනු තීරුව සහ Playbar (Top Bar)</span>
+      <code>File</code>, <code>Edit</code>, <code>Window</code>, <code>Tools</code>, <code>Build</code> මෙනු සහ ක්‍රීඩාව ක්ෂණිකව පරීක්ෂා කිරීමට <strong>Play</strong>, <strong>Pause</strong>, <strong>Stop</strong> බොත්තම් මෙහි පිහිටා ඇත.
+    </div>
+    <div class="ui-item">
+      <span class="ui-title"><span class="num-circle">2</span> වම්පස Mode Rail තීරුව (Left Mode Strip)</span>
+      <code>SEL</code> (Select/Objects තේරීම), <code>LAN</code> (Landscape/කඳු නිර්මාණය), <code>FOL</code> (Foliage/ගස්-තණකොළ), <code>MOD</code> (Modeling), සහ <code>BLK</code> (Block Coding) අතර මාරු වීමට.
+    </div>
+    <div class="ui-item">
+      <span class="ui-title"><span class="num-circle">3</span> 3D Viewport (මැද පිහිටි 3D ලෝකය)</span>
+      ඔබේ ක්‍රීඩා ලෝකය සජීවීව පෙනෙන කවුළුවයි. මෙහි ඇති වස්තූන් (Objects) මත Click කර ඒවා එහා මෙහා ගෙන යාම, කරකැවීම සහ ලොකු-කුඩා කිරීම සිදු කරයි.
+    </div>
+    <div class="ui-item">
+      <span class="ui-title"><span class="num-circle">4</span> World Outliner (දකුණුපස ඉහළ ලැයිස්තුව)</span>
+      ඔබේ Level එක තුළ දැනට තිබෙන සියලුම වස්තූන් (Actors, Lights, Enemies, Meshes) ලැයිස්තුවක් ලෙස පෙන්වයි. <code>+ Add Actor</code> සහ <code>+ Spawn Enemy</code> බොත්තම් මෙහි ඇත.
+    </div>
+    <div class="ui-item">
+      <span class="ui-title"><span class="num-circle">5</span> Details Inspector (දකුණුපස පහළ පැනලය)</span>
+      ඔබ තෝරාගත් (Select කළ) වස්තුවක Position, Rotation, Scale, 3D Model, PBR Material, Physics Collider, RigidBody3D, සහ Lua Script වෙනස් කරන ස්ථානයයි.
+    </div>
+    <div class="ui-item">
+      <span class="ui-title"><span class="num-circle">6</span> Content Drawer &amp; Asset Hub (පහළ තීරුව)</span>
+      <span class="kbd">Ctrl</span> + <span class="kbd">Space</span> එබූ විට විවෘත වේ. ඔබේ 3D Models, Maps, සහ අන්තර්ජාලයෙන් නොමිලේ 3D Models ලබාගන්නා <strong>Fab Asset Hub (Poly Haven 3D)</strong> මෙහි ඇත.
+    </div>
+  </div>
+
+  <div class="figure-card">
+    <img src="manual_assets/editor_blank_scene.png" style="max-height: 175px;" alt="Blank Scene with Content Drawer">
+    <div class="figure-caption">රූපය 2.2: හිස් Level එකක් (Blank Scene) සහ පහළින් විවෘත කර ඇති Content Browser (/Game/Meshes/) කවුළුව</div>
+  </div>
+</div>
+
+<!-- ==================== PAGE 4: CHAPTER 3 — NAVIGATION & SHORTCUTS ==================== -->
+<div class="page">
+  <div class="chapter-banner">
+    <span class="ch-num">3 වන පරිච්ඡේදය • CHAPTER 03</span>
+    <h1>3D ලෝකය තුළ ගමන් කිරීම සහ කෙටිමං (Navigation &amp; Shortcuts)</h1>
+  </div>
+
+  <p>
+    ක්‍රීඩාවක් සෑදීමේදී පළමුවෙන්ම පුරුදු විය යුත්තේ 3D Viewport එක තුළ කැමරාව හැසිරවීම (Fly Navigation) සහ වස්තූන් (Actors) එහා මෙහා ගෙන යන Gizmo මෙවලම් භාවිතා කිරීමයි.
+  </p>
+
+  <h2>3.1 3D Viewport කැමරාව හසුරුවන ආකාරය (Mouse + Keyboard)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 30%;">ක්‍රියාව (Action)</th>
+        <th style="width: 33%;">Mouse / Keyboard විධානය</th>
+        <th>විස්තරය</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>3D ලෝකය තුළ පියාසර කිරීම (Fly Mode)</strong></td>
+        <td><span class="kbd">Right Mouse Button (RMB)</span> + <span class="kbd">W</span> <span class="kbd">A</span> <span class="kbd">S</span> <span class="kbd">D</span></td>
+        <td>Mouse එකේ දකුණු බොත්තම ඔබාගෙන සිටින අතරතුර <code>W, A, S, D</code> එබීමෙන් ඉදිරියට, පසුපසට සහ දෙපසට ගමන් කළ හැක.</td>
+      </tr>
+      <tr>
+        <td><strong>ඉහළට සහ පහළට යාම (Up / Down)</strong></td>
+        <td><span class="kbd">RMB</span> ඔබාගෙන <span class="kbd">E</span> හෝ <span class="kbd">Q</span></td>
+        <td><code>E</code> එබීමෙන් ඉහළටත්, <code>Q</code> එබීමෙන් පහළටත් කැමරාව ගමන් කරයි.</td>
+      </tr>
+      <tr>
+        <td><strong>කැමරා වේගය වැඩි/අඩු කිරීම (Fly Speed)</strong></td>
+        <td><span class="kbd">RMB</span> + <span class="kbd">Mouse Wheel</span> (හෝ <span class="kbd">1</span>–<span class="kbd">8</span>)</td>
+        <td>විශාල Maps වල වේගයෙන් ගමන් කිරීමට Scroll Wheel එක ඉදිරියට කරකවන්න, නැතහොත් <code>1–8</code> අංක ඔබන්න.</td>
+      </tr>
+      <tr>
+        <td><strong>වස්තුවක් තේරීම (Select Object)</strong></td>
+        <td><span class="kbd">Left Mouse Button (LMB)</span> Click</td>
+        <td>Viewport එකේ ඇති ඕනෑම 3D වස්තුවක් මත වම් Click කිරීමෙන් එය Select වේ.</td>
+      </tr>
+      <tr>
+        <td><strong>වස්තුවක් වෙත ක්ෂණිකව ළං වීම (Focus)</strong></td>
+        <td><span class="kbd">F</span></td>
+        <td>තෝරාගත් වස්තුව වෙත කැමරාව ක්ෂණිකව Zoom කර පෙන්වයි.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3.2 වස්තූන් හැසිරවීම සහ අත්‍යවශ්‍ය Keyboard Shortcuts</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 26%;">කෙටිමඟ (Shortcut)</th>
+        <th style="width: 28%;">මෙවලම (Tool / Command)</th>
+        <th>කාර්යය (Function)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="kbd">W</span></td>
+        <td><strong>Translate Gizmo (Move)</strong></td>
+        <td>තෝරාගත් වස්තුව <code>X, Y, Z</code> ඊතල දිගේ එහා මෙහා ගෙන යාමට.</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">E</span></td>
+        <td><strong>Rotate Gizmo</strong></td>
+        <td>තෝරාගත් වස්තුව ඕනෑම අක්ෂයක් වටා කරකැවීමට (අංශක වලින්).</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">R</span></td>
+        <td><strong>Scale Gizmo</strong></td>
+        <td>තෝරාගත් වස්තුවේ ප්‍රමාණය (දිග, පළල, උස) ලොකු හෝ කුඩා කිරීමට.</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">Ctrl</span> + <span class="kbd">D</span></td>
+        <td><strong>Duplicate Actor</strong></td>
+        <td>තෝරාගත් වස්තුවේ සියලුම Physics, Scripts සහ Materials සමඟ තවත් පිටපතක් (Clone) සාදයි.</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">Delete</span></td>
+        <td><strong>Delete Actor</strong></td>
+        <td>තෝරාගත් වස්තුව Level එකෙන් ඉවත් කරයි.</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">Ctrl</span> + <span class="kbd">Z</span> / <span class="kbd">Ctrl</span> + <span class="kbd">Y</span></td>
+        <td><strong>Undo / Redo (පියවර 32ක්)</strong></td>
+        <td>අත්වැරදීමකින් සිදු වූ වෙනස්කමක් ආපසු හැරවීමට (Undo) හෝ නැවත ගෙන ඒමට (Redo).</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">Ctrl</span> + <span class="kbd">S</span></td>
+        <td><strong>Save Level (`.hela`)</strong></td>
+        <td>ඔබේ ක්‍රීඩා ලෝකය (Lighting, Sky, Fog, Actors සියල්ල සමඟ) Save කරයි.</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">Alt</span> + <span class="kbd">P</span> (හෝ <span class="kbd">F5</span>)</td>
+        <td><strong>Play / Stop In Editor</strong></td>
+        <td>Editor එක තුළම ක්‍රීඩාව Play කර පරීක්ෂා කිරීමට සහ නැවත Edit Mode වෙත ඒමට.</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">Tab</span> (හෝ <span class="kbd">F10</span>)</td>
+        <td><strong>Fullscreen Game View</strong></td>
+        <td>Editor පැනල සියල්ල සඟවා මුළු තිරය පුරාම (Fullscreen) ක්‍රීඩාව Play කිරීමට.</td>
+      </tr>
+      <tr>
+        <td><span class="kbd">Ctrl</span> + <span class="kbd">Space</span></td>
+        <td><strong>Toggle Content Drawer</strong></td>
+        <td>පහළින් ඇති Content Browser / Asset Drawer කවුළුව විවෘත කිරීමට හෝ වැසීමට.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ==================== PAGE 5: CHAPTER 4 (PART 1) — STEP BY STEP BUILDING A GAME ==================== -->
+<div class="page">
+  <div class="chapter-banner">
+    <span class="ch-num">4 වන පරිච්ඡේදය • CHAPTER 04 (I කොටස)</span>
+    <h1>පියවරෙන් පියවර මුල සිටම අලුත් 3D Game එකක් හදමු!</h1>
+  </div>
+
+  <p>
+    දැන් අපි කිසිවක් නැති හිස් Level එකකින් පටන් ගෙන, බිමක්, ගොඩනැගිලි/කුළුණු, 3D Models, Physics Colliders, ආලෝකකරණය (Lighting &amp; Sky), සහ කඳු-තණකොළ සහිත සම්පූර්ණ ක්‍රීඩා ලෝකයක් නිර්මාණය කරන ආකාරය පියවර 6 කින් ඉගෙන ගනිමු.
+  </p>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 1</span> අලුත් හිස් Level එකක් (New Blank Level) සාදා Save කරන්න</div>
+    <ol>
+      <li>ඉහළ මෙනුවෙන් <strong>File &rarr; New Level (Blank Scene)</strong> තෝරන්න (නැතහොත් <span class="kbd">Ctrl</span> + <span class="kbd">N</span> ඔබන්න).</li>
+      <li>දැන් ඔබේ Viewport එක සම්පූර්ණයෙන්ම හිස් වනු ඇත. වහාම <span class="kbd">Ctrl</span> + <span class="kbd">S</span> ඔබා හෝ <code>World Outliner</code> හි ඉහළ ඇති <code>Map: /Game/my_first_game.hela</code> ලෙස නම ලබා දී Save කරගන්න.</li>
+    </ol>
+  </div>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 2</span> ක්‍රීඩකයාට ඇවිදීමට බිමක් (Ground Floor) සහ වස්තූන් එකතු කරන්න</div>
+    <ol>
+      <li>දකුණුපස ඉහළ ඇති <strong>World Outliner</strong> පැනලයේ <strong><code>+ Add Actor</code></strong> බොත්තම ඔබන්න (නැතහොත් ඉහළ තීරුවේ <code>+ Quick Add &rarr; Basic Shapes &rarr; Cube</code> ඔබන්න).</li>
+      <li>අලුතින් සෑදුණු Cube එක තෝරා, දකුණුපස පහළ ඇති <strong>Details Inspector</strong> පැනලයේ පහත අගයන් ලබා දෙන්න:
+        <ul>
+          <li><strong>Actor Label:</strong> <code>MainGround</code> &nbsp;|&nbsp; <strong>Position:</strong> <code>X: 0.0, Y: -0.5, Z: 0.0</code> &nbsp;|&nbsp; <strong>Scale:</strong> <code>X: 60.0, Y: 1.0, Z: 60.0</code> (මීටර් 60x60 බිමක්).</li>
+        </ul>
+      </li>
+      <li>පහළ <strong>Content Browser</strong> එකේ ඇති <code>Arcane Blade</code>, <code>Combat Dummy</code>, <code>Ancient Urn</code>, <code>Crystal Obelisk</code> මත <strong><code>+ Instantiate</code></strong> එබීමෙන් ඒවා ක්ෂණිකව ඔබේ ලෝකයට එකතු වේ!</li>
+    </ol>
+  </div>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 3</span> 3D Models (.obj / .fbx / .gltf) සහ Materials (වර්ණ හා මතුපිට පෙනුම) යෙදීම</div>
+    <ul>
+      <li><strong>Shape:</strong> <code>Cube</code>, <code>Sphere</code>, <code>Cylinder</code>, <code>Plane</code>, <code>Capsule</code> හෝ ඔබේම 3D Model එකක් දැමීමට <strong><code>Custom 3D Model (.obj)</code></strong> තෝරන්න.</li>
+      <li><strong>අන්තර්ජාලයෙන් නොමිලේ 3D Models ගැනීමට:</strong> පහළ Content Drawer හි <strong><code>Fab Asset Hub (Poly Haven 3D)</code></strong> ටැබ් එකට ගොස් ඕනෑම 3D භාණ්ඩයක් (ගස්, ගල්, පුටු, බැරල්, ගොඩනැගිලි) <strong>Download &amp; Spawn</strong> කරන්න!</li>
+      <li><strong>PBR Material:</strong> <code>Polished Marble</code>, <code>Brushed Gold</code>, <code>Neon Cyan</code>, <code>Teak Wood</code>, <code>Cobblestone</code>, <code>Crimson Metal</code> වැනි Materials 15+ අතරින් තෝරන්න. ඔබේම <code>.png</code> / <code>.jpg</code> Texture පින්තූරයක් දැමීමට <code>Custom Texture Path</code> භාවිතා කරන්න.</li>
+    </ul>
+  </div>
+
+  <div class="figure-card">
+    <img src="manual_assets/gameplay_tps_altar.png" style="max-height: 185px;" alt="Third Person Gameplay with Marble Altar and Urns">
+    <div class="figure-caption">රූපය 4.1: Marble Material, Ancient Urns, Particle VFX සහ 3rd-Person Mannequin චරිතය යොදා ගොඩනැගූ Level එකක්</div>
+  </div>
+</div>
+
+<!-- ==================== PAGE 6: CHAPTER 4 (PART 2) — PHYSICS, LIGHTING & TERRAIN ==================== -->
+<div class="page">
+  <div class="chapter-banner">
+    <span class="ch-num">4 වන පරිච්ඡේදය • CHAPTER 04 (II කොටස)</span>
+    <h1>Physics Colliders, ආලෝකකරණය (Sky/Fog) සහ කඳු නිර්මාණය</h1>
+  </div>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 4</span> Physics Colliders සහ RigidBody3D (ගැටීම් සහ ගුරුත්වාකර්ෂණය)</div>
+    <ul>
+      <li><strong>Physics Collider &rarr; Enable Collision:</strong> <span class="kbd">&check;</span> (Tick කරන්න) — ක්‍රීඩකයා බිත්ති හරහා නොයාමට.</li>
+      <li><strong>Walkable Surface:</strong> ක්‍රීඩකයාට එම වස්තුව උඩට පැන ඇවිදීමට හැකි වීමට මෙය <span class="kbd">&check;</span> කරන්න.</li>
+      <li><strong>RigidBody3D Component:</strong> පෙට්ටි, බැරල් වැනි දේවල් ගුරුත්වාකර්ෂණයෙන් බිමට වැටීමට සහ තල්ලු වීමට <code>+ Add RigidBody3D</code> ඔබා <code>Body Type: Dynamic</code> සහ <code>Use Gravity</code> <span class="kbd">&check;</span> කරන්න.</li>
+      <li><strong>Trigger Volume Component:</strong> ක්‍රීඩකයා යම් ප්‍රදේශයකට ඇතුළු වූ විට Event එකක් ක්‍රියාත්මක කිරීමට <code>+ Add Trigger Volume</code> යොදන්න.</li>
+    </ul>
+  </div>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 5</span> ආලෝකකරණය, අහස සහ මීදුම (World Settings, Sky &amp; Lighting)</div>
+    <ul>
+      <li><strong>Time of Day (Solar Hour):</strong> දකුණුපස <strong><code>World</code></strong> ටැබ් එකේ Slider එකෙන් දහවල් (Noon), හිරු බැස යන සවස (Sunset - 17:30), හෝ තරු පිරුණු රාත්‍රිය (Midnight - 0:00) සකසන්න. <span class="kbd">Ctrl</span> + <span class="kbd">S</span> මගින් මේවා <code>.hela</code> ගොනුවේ Save වේ!</li>
+      <li><strong>Point Lights (විදුලි බුබුළු / පන්දම්):</strong> Outliner හි <code>+ Add Actor</code> මගින් වස්තුවක් සාදා එහි Shape එක <code>OmniLight3D (Point Light)</code> ලෙස තෝරන්න.</li>
+    </ul>
+  </div>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 6</span> කඳු වැටි සහ ගස්-තණකොළ නිර්මාණය (Terrain &amp; Foliage System)</div>
+    <ul>
+      <li>දකුණුපස <strong><code>Terrain</code></strong> ටැබ් එකෙන් <code>Alpine Peaks</code>, <code>Nordic Fjord</code>, හෝ <code>Volcanic Crater</code> තෝරා ස්වභාවික කඳු වැටි සාදන්න. <code>Raise/Lower/Smooth</code> බුරුසු සහ <code>Grass, Dirt, Rock, Snow</code> වර්ණ ගැන්වීම් භාවිතා කරන්න.</li>
+    </ul>
+  </div>
+
+  <div class="two-col-figures">
+    <div class="figure-card">
+      <img src="manual_assets/terrain_foliage_1.png" style="height: 120px;" alt="Terrain and Foliage Day">
+      <div class="figure-caption">රූපය 4.2: කඳු වැටි (Rocky Cliffs) සහ තණකොළ/ගස් (Foliage)</div>
+    </div>
+    <div class="figure-card">
+      <img src="manual_assets/night_sky_terrain.png" style="height: 120px;" alt="Night Sky and Stars">
+      <div class="figure-caption">රූපය 4.3: Time of Day = 0.0 මගින් තරු පිරුණු රාත්‍රී අහස</div>
+    </div>
+  </div>
+
+  <div class="figure-card">
+    <img src="manual_assets/gameplay_courtyard.png" style="max-height: 165px;" alt="Gameplay Courtyard">
+    <div class="figure-caption">රූපය 4.4: <code>Alt + P</code> (Play In Editor) එබූ විට Health Bar, Weapon/Element HUD සහ Objective පණිවිඩ සමඟ ක්‍රීඩාව ක්‍රියාත්මක වන ආකාරය</div>
+  </div>
+</div>
+
+<!-- ==================== PAGE 7: CHAPTER 5 (PART 1) — BLOCK CODING & LUA EXAMPLES ==================== -->
+<div class="page">
+  <div class="chapter-banner">
+    <span class="ch-num">5 වන පරිච්ඡේදය • CHAPTER 05 (I කොටස)</span>
+    <h1>ක්‍රීඩාවට පණ දීම: Block Coding සහ Lua Scripting</h1>
+  </div>
+
+  <h2>5.1 1 වන ක්‍රමය: කේත ලිවීමකින් තොරව Visual Block Coding (ආධුනිකයන් සඳහා)</h2>
+  <p>
+    වම්පස Mode Rail තීරුවේ ඇති <strong><code>BLK</code> (Block Coding)</strong> බොත්තම ඔබන්න. Scratch වැනි Visual Blocks එකිනෙකට සම්බන්ධ කිරීමෙන් කේත නොලියාම ක්‍රීඩා තර්කනය (Game Logic) ගොඩනැගිය හැක:
+  </p>
+  <ul>
+    <li><strong>Trigger Blocks (ආරම්භක අවස්ථා):</strong> <code>OnGameStart</code>, <code>OnKeyPress (E / Space / F)</code>, <code>OnTimer</code>, <code>OnReachGoal</code>.</li>
+    <li><strong>Action Blocks (ක්‍රියාවන්):</strong> <code>MovePlayer</code>, <code>JumpPlayer</code>, <code>SpawnEnemy</code>, <code>HealPlayer</code>, <code>DamageEnemies</code>, <code>ChangeScore</code>, <code>ShowMessage</code>, <code>SetTimeOfDay</code>, <code>SetGravity</code>.</li>
+  </ul>
+
+  <h2>5.2 2 වන ක්‍රමය: Lua Scripting (වෘත්තීය මට්ටමේ ඕනෑම Game එකක් සඳහා)</h2>
+  <p>
+    ඕනෑම වස්තුවක් (Actor) තෝරා, <strong>Details Inspector</strong> පැනලයේ පහළම ඇති <strong>Lua Script Component</strong> කොටසේ <strong><code>+ Add Lua Script</code></strong> ඔබා <code>Script Path</code> කොටුවේ <code>assets/scripts/my_script.lua</code> ලෙස ලබා දෙන්න.
+  </p>
+
+  <h3>උදාහරණය 1: කැරකෙන කාසියක් / නිධානයක් සහ [E] එබූ විට ලකුණු ලැබීම</h3>
+  <pre><span class="comment">-- assets/scripts/coin_pickup.lua</span>
+<span class="kw">local</span> score = 0
+
+<span class="kw">function</span> <span class="fn">OnStart</span>()
+    hela.<span class="fn">log</span>(<span class="str">"කාසිය සූදානම්! ළඟට ගොස් [E] ඔබන්න."</span>)
+<span class="kw">end</span>
+
+<span class="kw">function</span> <span class="fn">OnUpdate</span>(dt)
+    <span class="comment">-- සෑම තත්පරයකම අංශක 90 බැගින් Y අක්ෂය වටා කරකවන්න</span>
+    <span class="kw">local</span> rx, ry, rz = self:<span class="fn">get_rotation</span>()
+    self:<span class="fn">set_rotation</span>(rx, ry + 90.0 * dt, rz)
+    hela.<span class="fn">ui_text</span>(<span class="str">"ලකුණු (SCORE): "</span> .. score, 0.03, 0.05, 1.3)
+<span class="kw">end</span>
+
+<span class="kw">function</span> <span class="fn">OnInteract</span>() <span class="comment">-- ක්‍රීඩකයා ළඟට පැමිණ [E] එබූ විට ඉබේම ක්‍රියාත්මක වේ</span>
+    score = score + 100
+    hela.<span class="fn">save_data</span>(<span class="str">"player_score"</span>, tostring(score))
+    hela.<span class="fn">play_sound</span>(<span class="str">"assets/audio/pickup.wav"</span>, 1.0)
+    <span class="kw">local</span> x, y, z = self:<span class="fn">get_position</span>()
+    hela.<span class="fn">spawn_sparks</span>(x, y, z, 25)
+    self:<span class="fn">destroy</span>()
+<span class="kw">end</span></pre>
+
+  <h3>උදාහරණය 2: ක්‍රීඩකයා දෙස බලා පසුපස හඹා එන සතුරු AI (Enemy Chaser AI)</h3>
+  <pre><span class="comment">-- assets/scripts/enemy_chaser.lua</span>
+<span class="kw">function</span> <span class="fn">OnUpdate</span>(dt)
+    <span class="kw">local</span> player = hela.<span class="fn">find_entity</span>(<span class="str">"Player"</span>)
+    <span class="kw">if</span> player <span class="kw">then</span>
+        <span class="kw">local</span> px, py, pz = player:<span class="fn">get_position</span>()
+        <span class="kw">local</span> dist = self:<span class="fn">distance_to</span>(px, py, pz)
+        <span class="kw">if</span> dist &lt; 20.0 <span class="kw">and</span> dist &gt; 1.8 <span class="kw">then</span>
+            self:<span class="fn">look_at</span>(px, py, pz) <span class="comment">-- ක්‍රීඩකයා දෙසට හැරෙන්න</span>
+            <span class="kw">local</span> ex, ey, ez = self:<span class="fn">get_position</span>()
+            <span class="kw">local</span> speed = 4.0 * dt
+            self:<span class="fn">set_position</span>(ex + (px - ex) / dist * speed, ey, ez + (pz - ez) / dist * speed)
+        <span class="kw">end</span>
+    <span class="kw">end</span>
+<span class="kw">end</span>
+
+<span class="kw">function</span> <span class="fn">OnDamage</span>(amount)
+    self:<span class="fn">set_material</span>(<span class="str">"Crimson Metal"</span>) <span class="comment">-- පහර වැදුණු විට රතු පැහැ කරන්න</span>
+    <span class="kw">if</span> self:<span class="fn">get_health</span>() &lt;= 0 <span class="kw">then</span>
+        <span class="kw">local</span> x, y, z = self:<span class="fn">get_position</span>()
+        hela.<span class="fn">spawn_explosion</span>(x, y, z, 1.5)
+    <span class="kw">end</span>
+<span class="kw">end</span></pre>
+</div>
+
+<!-- ==================== PAGE 8: CHAPTER 5 (PART 2) — UI BUTTONS & FULL LUA API REFERENCE ==================== -->
+<div class="page">
+  <div class="chapter-banner">
+    <span class="ch-num">5 වන පරිච්ඡේදය • CHAPTER 05 (II කොටස)</span>
+    <h1>UI Menus, Level Switching සහ සම්පූර්ණ Lua API විධාන වගුව</h1>
+  </div>
+
+  <h2>5.3 තිරය මත Click කළ හැකි Menu Buttons සහ Level මාරු කිරීම</h2>
+  <pre><span class="comment">-- assets/scripts/menu_and_portal.lua</span>
+<span class="kw">function</span> <span class="fn">OnUpdate</span>(dt)
+    <span class="kw">if</span> hela.<span class="fn">is_key_pressed</span>(<span class="str">"M"</span>) <span class="kw">then</span>
+        hela.<span class="fn">set_cursor_visible</span>(<span class="kw">true</span>) <span class="comment">-- [M] එබූ විට Mouse Cursor එක පෙන්වන්න</span>
+    <span class="kw">end</span>
+    <span class="comment">-- තිරය මත Click කළ හැකි බොත්තමක් (UI Button) අඳින්න</span>
+    <span class="kw">if</span> hela.<span class="fn">ui_button</span>(<span class="str">"NEXT LEVEL (ඊළඟ අදියර)"</span>, 0.40, 0.85, 0.20, 0.06) <span class="kw">then</span>
+        hela.<span class="fn">set_cursor_visible</span>(<span class="kw">false</span>)
+        hela.<span class="fn">load_scene</span>(<span class="str">"assets/scenes/level2.hela"</span>)
+    <span class="kw">end</span>
+<span class="kw">end</span>
+
+<span class="kw">function</span> <span class="fn">OnTriggerEnter</span>(other) <span class="comment">-- Trigger Volume එකක් තුළට ඇතුළු වූ සැණින් ඊළඟ Level එකට යවන්න</span>
+    hela.<span class="fn">load_scene</span>(<span class="str">"assets/scenes/boss_arena.hela"</span>)
+<span class="kw">end</span></pre>
+
+  <h2>5.4 HELA Lua API සම්පූර්ණ විධාන වගුව (Complete Cheat Sheet)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 39%;">Lua විධානය (Function)</th>
+        <th>කාර්යය (Description in Sinhala)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>self:get_position()</code> / <code>self:set_position(x,y,z)</code></td>
+        <td>වස්තුවේ පිහිටීම (X, Y, Z) ලබා ගැනීම සහ වෙනස් කිරීම.</td>
+      </tr>
+      <tr>
+        <td><code>self:get_rotation()</code> / <code>self:set_rotation(rx,ry,rz)</code></td>
+        <td>වස්තුවේ කැරකැවුම් කෝණය ලබා ගැනීම සහ වෙනස් කිරීම.</td>
+      </tr>
+      <tr>
+        <td><code>self:look_at(tx, ty, tz)</code></td>
+        <td>වස්තුව ලබා දුන් ඉලක්කය (උදා: ක්‍රීඩකයා) දෙසට ක්ෂණිකව හැරවීම.</td>
+      </tr>
+      <tr>
+        <td><code>self:distance_to(tx, ty, tz)</code></td>
+        <td>වස්තුවේ සිට ලබා දුන් ලක්ෂ්‍යයට ඇති දුර (මීටර් වලින්) ගණනය කිරීම.</td>
+      </tr>
+      <tr>
+        <td><code>self:set_material(name)</code> / <code>self:set_color(r,g,b)</code></td>
+        <td>ක්‍රීඩාව අතරතුර වස්තුවේ PBR Material එක හෝ RGB වර්ණය වෙනස් කිරීම.</td>
+      </tr>
+      <tr>
+        <td><code>self:apply_force(fx,fy,fz)</code> / <code>self:set_velocity(vx,vy,vz)</code></td>
+        <td>RigidBody වස්තුවකට භෞතික බලයක් (Force) හෝ ප්‍රවේගයක් (Velocity) ලබා දීම.</td>
+      </tr>
+      <tr>
+        <td><code>hela.spawn(name, shape, x, y, z)</code> / <code>hela.clone(ent, x, y, z)</code></td>
+        <td>අලුත් වස්තුවක් හෝ දැනට ඇති වස්තුවක පිටපතක් (Clone) ක්‍රීඩාව තුළ බිහි කිරීම.</td>
+      </tr>
+      <tr>
+        <td><code>hela.raycast(ox, oy, oz, dx, dy, dz, maxDist)</code></td>
+        <td>වෙඩි තැබීම් සහ ලේසර් කිරණ ගැටෙන වස්තුව හඳුනා ගැනීම (<code>hit, ent, dist, hx, hy, hz</code>).</td>
+      </tr>
+      <tr>
+        <td><code>hela.spawn_explosion(x,y,z,scale)</code> / <code>hela.spawn_sparks(...)</code></td>
+        <td>3D පිපිරීම් (Explosions), ගිනි පුපුරු (Sparks), සහ Bullet Tracers නිර්මාණය කිරීම.</td>
+      </tr>
+      <tr>
+        <td><code>hela.ui_text(...)</code> / <code>hela.ui_bar(...)</code> / <code>hela.ui_button(...)</code></td>
+        <td>තිරය මත අකුරු, Health Bars, සහ Click කළ හැකි බොත්තම් ඇඳීම.</td>
+      </tr>
+      <tr>
+        <td><code>hela.set_time_of_day(hour)</code> / <code>hela.set_fog(density)</code></td>
+        <td>ක්‍රීඩාව අතරතුර දිවා/රාත්‍රී කාලය (0–24) සහ මීදුම වෙනස් කිරීම.</td>
+      </tr>
+      <tr>
+        <td><code>hela.play_sound(path, vol)</code> / <code>hela.play_music(path, vol)</code></td>
+        <td>ශබ්ද ප්‍රයෝග (SFX) සහ පසුබිම් සංගීතය (BGM) වාදනය කිරීම.</td>
+      </tr>
+      <tr>
+        <td><code>hela.save_data(key, val)</code> / <code>hela.load_data(key, default)</code></td>
+        <td>ක්‍රීඩකයාගේ ලකුණු සහ ප්‍රගතිය පරිගණකයේ ස්ථිරවම Save කර තබා ගැනීම.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ==================== PAGE 9: CHAPTER 6 & 7 — AI ARCHITECT & PACKAGING (.EXE / .APK) ==================== -->
+<div class="page">
+  <div class="chapter-banner">
+    <span class="ch-num">6 සහ 7 වන පරිච්ඡේද • CHAPTERS 06 &amp; 07</span>
+    <h1>AI Level Architect සහ ඔබේ ක්‍රීඩාව .EXE / .APK ලෙස Export කිරීම</h1>
+  </div>
+
+  <h2>6.1 Gemini AI 3D Level Architect (AI මගින් ස්වයංක්‍රීයව Levels සෑදීම)</h2>
+  <p>
+    ඔබට ඉතා ඉක්මනින් ලෝකයක් නිර්මාණය කර ගැනීමට අවශ්‍ය නම්, ඉහළ තීරුවේ ඇති <strong><code>Gemini Studio</code></strong> බොත්තම හෝ පහළ Content Drawer හි ඇති <strong><code>Gemini AI Studio</code></strong> ටැබ් එක විවෘත කරන්න:
+  </p>
+  <ul>
+    <li>එහි ඇති Prompt කොටුව තුළ ඔබට අවශ්‍ය ලෝකය සිංහලෙන් හෝ ඉංග්‍රීසියෙන් ටයිප් කරන්න (උදා: <em>"Build a medieval castle courtyard with 4 guard towers, torches, and enemies"</em> හෝ <em>"Cyberpunk neon street with glowing pillars"</em>).</li>
+    <li><strong>Generate 3D Level</strong> එබූ සැණින් AI මගින් 3D වස්තූන්, ආලෝකකරණය සහ සතුරන් ස්වයංක්‍රීයව ඔබේ Level එක තුළ ස්ථානගත කරයි!</li>
+  </ul>
+
+  <h2>7.1 ඔබේ Game එක Standalone Windows (.exe) හෝ Android (.apk) ලෙස බෙදා හැරීම</h2>
+  <p>
+    ඔබ ක්‍රීඩාව සාදා අවසන් වූ පසු, HELA Engine නොමැති වෙනත් ඕනෑම මිතුරෙකුගේ පරිගණකයක හෝ දුරකථනයක එය Play කළ හැකි ලෙස Export (Package) කරන ආකාරය පහත පියවරවලින් දැක්වේ:
+  </p>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 1</span> ක්‍රීඩාව අවසන් වරට Save කරන්න (<span class="kbd">Ctrl</span> + <span class="kbd">S</span>)</div>
+    <p>ඔබ කළ සියලුම වෙනස්කම් <code>.hela</code> ගොනුවට Save වී ඇති බව තහවුරු කරගන්න.</p>
+  </div>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 2</span> Build &rarr; Package Standalone Game... විවෘත කරන්න</div>
+    <p>ඉහළ මෙනුවෙන් <strong><code>Build &rarr; Package Standalone Game...</code></strong> තෝරන්න (නැතහොත් <span class="kbd">Ctrl</span> + <span class="kbd">Shift</span> + <span class="kbd">B</span> ඔබන්න).</p>
+  </div>
+
+  <div class="step-box">
+    <div class="step-title"><span class="step-badge">පියවර 3</span> Windows (.exe) හෝ Android (.apk) තෝරා Export කරන්න</div>
+    <ul>
+      <li><strong>Windows Standalone (.exe):</strong> ඔබේ ක්‍රීඩාව සඳහා <code>build/ExportedGame/</code> ෆෝල්ඩරය තුළ සියලුම <code>assets/</code>, <code>scenes/</code>, <code>scripts/</code> සහ <code>.exe</code> ගොනුව සහිතව වෙනම ක්‍රියාත්මක කළ හැකි ක්‍රීඩාවක් සාදයි.</li>
+      <li><strong>Windows Installer (Setup.exe):</strong> ඔබේ පරිගණකයේ Inno Setup තිබේ නම් ස්වයංක්‍රීයව <code>HELA_Game_Setup.exe</code> Installer එකක්ද නිර්මාණය කර දෙයි.</li>
+      <li><strong>Android Mobile Export:</strong> Android Studio / Gradle හරහා ජංගම දුරකථන සඳහා <code>.apk</code> ගොනුවක් ගොඩනැගීමට අවශ්‍ය සම්පූර්ණ Android CMake/NDK ව්‍යාපෘතිය සූදානම් කර දෙයි.</li>
+    </ul>
+  </div>
+
+  <div class="warn-box">
+    🏆 <strong>සුබ පැතුම්! (Congratulations!):</strong> දැන් ඔබ <strong>HELA Engine v1.0 Pro</strong> භාවිතා කර මුල සිටම සම්පූර්ණ 3D ක්‍රීඩාවක් නිර්මාණය කිරීම, කේතනය කිරීම (Block Coding / Lua), සහ Standalone Game එකක් ලෙස Export කිරීම දක්වා සියලුම කොටස් ප්‍රගුණ කර අවසන්!
+  </div>
+
+  <div style="margin-top: 16px; padding-top: 10px; border-top: 2px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 8.8pt; color: #64748b;">
+    <div><strong>HELA Engine v1.0 Pro</strong> • Official Sinhala Documentation</div>
+    <div>Created by <strong>Risindu Sanuthaka</strong> • HELA Studios</div>
+  </div>
+</div>
+
+</body>
+</html>
