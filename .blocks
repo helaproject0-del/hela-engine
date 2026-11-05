@@ -1,0 +1,7 @@
+HELA_BLOCKS 2 3
+SCRIPT 0 32 2
+BLOCK 7 10 32 "Press E to score points" 0
+BLOCK 5 10 32 "Press E for a point. Press Space to jump." 0
+SCRIPT 1 69 0
+SCRIPT 1 32 1
+BLOCK 2 10 32 "Hello, world!" 0
