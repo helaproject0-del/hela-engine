@@ -1814,8 +1814,20 @@ namespace Hela {
                 glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                 g_FirstMouse = true;
                 Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active!");
+            } else if (isStartupProjectBrowser) {
+                // Standalone Hub Startup: Open directly into Unreal Engine 5 Style Project Browser Hub!
+                m_Editor->SetVisible(true);
+                m_Editor->OpenProjectManager(true);
+                m_Editor->CloseSplashScreen();
+                m_Scene->SetState(SceneState::Edit);
+                g_Camera.SetFlyMode(true);
+                g_Camera.SetThirdPerson(false);
+                g_CursorCaptured = false;
+                glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                g_FirstMouse = true;
+                Logger::Log(LogLevel::Success, "HELA Studio launched directly into Project Browser Hub.");
             } else {
-                // Default Startup: Authentic Unreal Engine Style Third-Person Starter Arena with Manny & Motion Matching
+                // Specific Scene Launch / Command Line Target
                 std::string defaultScene = !customScenePath.empty() ? customScenePath : "assets/scenes/third_person_starter.hela";
                 if (!std::filesystem::exists(defaultScene)) {
                     m_Scene->CreateThirdPersonStarterTemplate();

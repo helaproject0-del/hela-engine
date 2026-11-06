@@ -211,7 +211,7 @@ private:
     bool m_RuntimeLoading = false;
     std::string m_RuntimeLoadingLabel;
     char m_NewProjectNameBuf[64] = "ThirdPersonGame";
-    char m_NewProjectPathBuf[512] = "";
+    char m_NewProjectPathBuf[512] = "assets/projects";
     std::string m_HubSelectedPath;
     std::string m_HubSelectedTitle;
     int m_HubSelectedFocus = 1;

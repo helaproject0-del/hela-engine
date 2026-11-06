@@ -128,8 +128,10 @@ target_include_directories(HelaCore PUBLIC
 
 add_executable(HelaEngine WIN32 src/main.cpp)
 target_link_libraries(HelaEngine PRIVATE HelaCore)
-if(MINGW)
-    target_link_options(HelaEngine PRIVATE "-mwindows" "-Wl,--subsystem,windows")
+if(WIN32)
+    if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_link_options(HelaEngine PRIVATE "-mwindows" "-Wl,--subsystem,windows")
+    endif()
 endif()
 
 # ---- Automated tests (run with: ctest --test-dir build) ----

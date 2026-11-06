@@ -6622,13 +6622,11 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
 
             // Aspect ratio preserving crop (Center-aligned Cover)
             if (targetAspect > srcAspect) {
-                // Target is wider than image: crop top and bottom
                 float factor = srcAspect / targetAspect;
                 float delta = (1.0f - factor) * 0.5f;
                 uv0 = ImVec2(0.0f, delta);
                 uv1 = ImVec2(1.0f, 1.0f - delta);
             } else {
-                // Target is taller than image: crop left and right
                 float factor = targetAspect / srcAspect;
                 float delta = (1.0f - factor) * 0.5f;
                 uv0 = ImVec2(delta, 0.0f);
@@ -6637,7 +6635,6 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
 
             dList->AddImageRounded((ImTextureID)handle, minPos, maxPos, uv0, uv1, IM_COL32_WHITE, rounding, roundFlags);
         } else {
-            // High-end stylized Unreal perspective grid vector graphic
             dList->AddRectFilled(minPos, maxPos, IM_COL32(20, 22, 28, 255), rounding, roundFlags);
             float cx = minPos.x + rectW * 0.5f;
             float cy = minPos.y + rectH * 0.5f;
@@ -6666,56 +6663,63 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
 
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.075f, 0.080f, 0.095f, 1.0f)); // UE5 Dark Slate (#131418)
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.20f, 0.24f, 1.0f));     // Subtle dark border
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.065f, 0.070f, 0.085f, 1.0f)); // UE5 Dark Slate (#111216)
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.20f, 0.24f, 1.0f));
 
     if (ImGui::Begin("UnrealProjectBrowser###HelaProjectHub", &m_ShowProjectManager, flags)) {
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         ImVec2 winPos = ImGui::GetWindowPos();
 
         // ---------------------------------------------------------------------
-        // 1. UNREAL ENGINE 5 HEADER BAR (Height: 46px)
+        // 1. UNREAL ENGINE 5 HEADER BAR (Height: 48px)
         // ---------------------------------------------------------------------
-        float headerH = 46.0f;
-        drawList->AddRectFilled(winPos, ImVec2(winPos.x + winW, winPos.y + headerH), IM_COL32(20, 22, 27, 255), 6.0f, ImDrawFlags_RoundCornersTop);
-        drawList->AddLine(ImVec2(winPos.x, winPos.y + headerH), ImVec2(winPos.x + winW, winPos.y + headerH), IM_COL32(38, 42, 50, 255), 1.0f);
+        float headerH = 48.0f;
+        drawList->AddRectFilled(winPos, ImVec2(winPos.x + winW, winPos.y + headerH), IM_COL32(18, 20, 26, 255));
+        drawList->AddLine(ImVec2(winPos.x, winPos.y + headerH), ImVec2(winPos.x + winW, winPos.y + headerH), IM_COL32(36, 40, 52, 255), 1.0f);
 
-        // UE5 Monogram / Lion Shield Icon
-        float logoSz = 26.0f;
+        // HELA Lion Shield / Monogram Icon with soft cyan-blue illuminated ring
+        float logoSz = 28.0f;
         float logoX = winPos.x + 16.0f;
         float logoY = winPos.y + 10.0f;
-        if (m_LogoTexture && m_LogoTexture->GetRendererID() != 0 && Hela::RHI::RHIManager::Get().GetActiveAPI() != Hela::RHI::GraphicsAPI::DirectX12) {
-            drawList->AddImage((ImTextureID)(intptr_t)m_LogoTexture->GetRendererID(),
-                               ImVec2(logoX, logoY), ImVec2(logoX + logoSz, logoY + logoSz),
-                               ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE);
+        uintptr_t logoHandle = m_LogoTexture ? m_LogoTexture->GetImGuiTextureHandle() : 0;
+        if (logoHandle != 0) {
+            drawList->AddCircleFilled(ImVec2(logoX + logoSz * 0.5f, logoY + logoSz * 0.5f), logoSz * 0.55f, IM_COL32(24, 28, 38, 255));
+            drawList->AddCircle(ImVec2(logoX + logoSz * 0.5f, logoY + logoSz * 0.5f), logoSz * 0.55f, IM_COL32(14, 112, 232, 200), 32, 1.2f);
+            drawList->AddImageRounded((ImTextureID)logoHandle,
+                                      ImVec2(logoX + 2.0f, logoY + 2.0f),
+                                      ImVec2(logoX + logoSz - 2.0f, logoY + logoSz - 2.0f),
+                                      ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 4.0f);
         } else {
             drawList->AddRectFilled(ImVec2(logoX, logoY), ImVec2(logoX + logoSz, logoY + logoSz), IM_COL32(14, 112, 232, 255), 4.0f);
-            drawList->AddText(ImVec2(logoX + 8.0f, logoY + 5.0f), IM_COL32(255, 255, 255, 255), "H");
+            drawList->AddText(ImVec2(logoX + 9.0f, logoY + 6.0f), IM_COL32(255, 255, 255, 255), "H");
         }
 
-        // Unreal Engine 5 Title typography
-        ImGui::SetCursorPos(ImVec2(50.0f, 12.0f));
+        // Title typography
+        ImGui::SetCursorPos(ImVec2(54.0f, 13.0f));
         if (m_FontBold) ImGui::PushFont(m_FontBold);
         ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "HELA");
         if (m_FontBold) ImGui::PopFont();
 
         ImGui::SameLine(0.0f, 6.0f);
-        ImGui::TextColored(ImVec4(0.70f, 0.74f, 0.82f, 1.0f), "|  PROJECT BROWSER");
+        ImGui::TextColored(ImVec4(0.65f, 0.70f, 0.80f, 1.0f), "|  PROJECT BROWSER");
+
+        ImGui::SameLine(0.0f, 10.0f);
+        ImGui::TextColored(ImVec4(0.20f, 0.65f, 1.0f, 1.0f), "v0.4.0");
 
         // Status Badges on right
-        float rightBadgesX = winW - 370.0f;
-        ImGui::SetCursorPos(ImVec2(rightBadgesX, 10.0f));
+        float rightBadgesX = winW - 390.0f;
+        ImGui::SetCursorPos(ImVec2(rightBadgesX, 11.0f));
 
         auto drawUE5Pill = [&](const char* text, bool highlight) {
             ImVec2 txtSz = ImGui::CalcTextSize(text);
             ImVec2 cur = ImGui::GetCursorScreenPos();
             float padX = 7.0f;
             float padY = 3.0f;
-            ImU32 bg = highlight ? IM_COL32(14, 80, 160, 200) : IM_COL32(28, 30, 38, 255);
-            ImU32 brd = highlight ? IM_COL32(30, 130, 240, 255) : IM_COL32(45, 48, 60, 255);
+            ImU32 bg = highlight ? IM_COL32(14, 80, 160, 200) : IM_COL32(26, 28, 36, 255);
+            ImU32 brd = highlight ? IM_COL32(30, 130, 240, 255) : IM_COL32(42, 46, 58, 255);
             drawList->AddRectFilled(cur, ImVec2(cur.x + txtSz.x + padX * 2.0f, cur.y + txtSz.y + padY * 2.0f), bg, 3.0f);
             drawList->AddRect(cur, ImVec2(cur.x + txtSz.x + padX * 2.0f, cur.y + txtSz.y + padY * 2.0f), brd, 3.0f, 0, 1.0f);
             drawList->AddText(ImVec2(cur.x + padX, cur.y + padY), IM_COL32(220, 225, 235, 255), text);
@@ -6747,39 +6751,60 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
         ImGui::PopStyleColor(3);
 
         // ---------------------------------------------------------------------
-        // 2. MAIN 3-PANEL LAYOUT (Sidebar 210px | Center Grid | Right Inspector 350px)
+        // 2. MAIN 3-PANEL LAYOUT (Sidebar 220px | Center Grid | Right Inspector 350px)
         // ---------------------------------------------------------------------
-        float sidebarW = 210.0f;
+        float sidebarW = 220.0f;
         float inspectorW = 350.0f;
         float centerW = winW - sidebarW - inspectorW;
         float bodyH = winH - headerH;
+
+        // Common launcher helper for scenes
+        auto executeOpenProject = [&](const std::string& path, const std::string& title, int focusID) {
+            if (!scene) return;
+            if (SceneSerializer::Load(path, *scene)) {
+                scene->SetCurrentScenePath(path);
+                m_SelectedEntityID = focusID;
+                camera.SetFlyMode(true);
+                camera.SetThirdPerson(false);
+                scene->SetState(SceneState::Edit);
+                RememberProjectPath(path);
+                ShowStatusMessage("Launched Project: " + title);
+                AddLog("OK", "Launched Project from Hub: " + path, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                m_Visible = true;
+                CloseProjectManager();
+                if (m_Window) {
+                    glfwSetWindowTitle(m_Window, ("Hela Engine 0.4.0 - Studio Editor - " + title).c_str());
+                }
+            } else {
+                AddLog("ERROR", "Failed to load project: " + path, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+            }
+        };
 
         // ---------------------------------------------------------------------
         // PANEL A: LEFT CATEGORIES SIDEBAR (Unreal Engine 5 Style)
         // ---------------------------------------------------------------------
         drawList->AddRectFilled(ImVec2(winPos.x, winPos.y + headerH),
                                 ImVec2(winPos.x + sidebarW, winPos.y + winH),
-                                IM_COL32(20, 22, 27, 255), 6.0f, ImDrawFlags_RoundCornersBottomLeft);
+                                IM_COL32(18, 20, 26, 255));
         drawList->AddLine(ImVec2(winPos.x + sidebarW, winPos.y + headerH),
                           ImVec2(winPos.x + sidebarW, winPos.y + winH),
-                          IM_COL32(36, 40, 50, 255), 1.0f);
+                          IM_COL32(34, 38, 48, 255), 1.0f);
 
         ImGui::SetCursorPos(ImVec2(0.0f, headerH));
         ImGui::BeginChild("UE5CategoriesSidebar", ImVec2(sidebarW, bodyH), false, ImGuiWindowFlags_NoScrollbar);
         {
             ImGui::Spacing();
             ImGui::SetCursorPosX(14.0f);
-            ImGui::TextDisabled("CATEGORIES");
+            ImGui::TextDisabled("PROJECTS");
             ImGui::Spacing();
 
             auto drawCategoryBtn = [&](int catIdx, const char* icon, const char* label) {
                 bool isSelected = (m_ProjectManagerTab == catIdx);
                 ImVec2 btnPos = ImGui::GetCursorScreenPos();
-                float itemH = 34.0f;
+                float itemH = 36.0f;
 
                 if (isSelected) {
-                    drawList->AddRectFilled(btnPos, ImVec2(btnPos.x + sidebarW, btnPos.y + itemH), IM_COL32(30, 34, 44, 255));
-                    // Iconic Unreal Engine Blue Left Strip (#0E70E8)
+                    drawList->AddRectFilled(btnPos, ImVec2(btnPos.x + sidebarW, btnPos.y + itemH), IM_COL32(28, 32, 42, 255));
                     drawList->AddRectFilled(btnPos, ImVec2(btnPos.x + 3.5f, btnPos.y + itemH), IM_COL32(14, 112, 232, 255));
                 }
 
@@ -6802,17 +6827,24 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
             ImGui::TextDisabled("NEW PROJECT TEMPLATES");
             ImGui::Spacing();
 
-            drawCategoryBtn(1, ICON_FA_GAMEPAD, "Games");
+            drawCategoryBtn(1, ICON_FA_GAMEPAD, "Games & Levels");
+
+            ImGui::Spacing();
+            ImGui::SetCursorPosX(14.0f);
+            ImGui::TextDisabled("SYSTEM SPECS");
+            ImGui::Spacing();
+
+            drawCategoryBtn(2, ICON_FA_INFO_CIRCLE, "Architecture");
 
             // Developer Showcase & Content Root at Bottom
-            float devCardH = 135.0f;
+            float devCardH = 145.0f;
             ImGui::SetCursorPos(ImVec2(10.0f, bodyH - devCardH - 10.0f));
             ImGui::BeginChild("UE5DevCard", ImVec2(sidebarW - 20.0f, devCardH), true, ImGuiWindowFlags_NoScrollbar);
             {
                 ImDrawList* cd = ImGui::GetWindowDrawList();
                 ImVec2 cp = ImGui::GetWindowPos();
-                cd->AddRectFilled(cp, ImVec2(cp.x + sidebarW - 20.0f, cp.y + devCardH), IM_COL32(16, 17, 21, 255), 4.0f);
-                cd->AddRect(cp, ImVec2(cp.x + sidebarW - 20.0f, cp.y + devCardH), IM_COL32(35, 38, 48, 255), 4.0f);
+                cd->AddRectFilled(cp, ImVec2(cp.x + sidebarW - 20.0f, cp.y + devCardH), IM_COL32(14, 15, 19, 255), 4.0f);
+                cd->AddRect(cp, ImVec2(cp.x + sidebarW - 20.0f, cp.y + devCardH), IM_COL32(32, 36, 46, 255), 4.0f);
 
                 ImGui::SetCursorPos(ImVec2(8.0f, 8.0f));
                 ImGui::TextDisabled("DIRECTOR & ARCHITECT");
@@ -6823,24 +6855,27 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 if (m_FontBold) ImGui::PopFont();
 
                 ImGui::SetCursorPos(ImVec2(8.0f, 42.0f));
-                ImGui::TextDisabled("Pelmadulla, Sri Lanka");
+                ImGui::TextDisabled("Ratnapura, Sri Lanka");
                 ImGui::SetCursorPos(ImVec2(8.0f, 58.0f));
-                ImGui::TextColored(ImVec4(0.15f, 0.65f, 1.0f, 1.0f), "Age 16  *  Engine Architect");
+                ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.0f, 1.0f), "Age 16  *  Engine Architect");
 
-                ImGui::SetCursorPos(ImVec2(6.0f, 78.0f));
+                ImGui::SetCursorPos(ImVec2(8.0f, 74.0f));
+                ImGui::TextDisabled("Ryzen 5 2600 * RX 580 8GB");
+
+                ImGui::SetCursorPos(ImVec2(6.0f, 94.0f));
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.14f, 0.17f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.22f, 0.28f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.94f, 1.0f));
-                if (ImGui::Button("Explore Content", ImVec2(sidebarW - 32.0f, 22.0f))) {
-                    system("explorer assets");
+                if (ImGui::Button("Explore Projects", ImVec2(sidebarW - 32.0f, 20.0f))) {
+                    system("explorer assets\\projects");
                 }
                 ImGui::PopStyleColor(3);
 
-                ImGui::SetCursorPos(ImVec2(6.0f, 104.0f));
+                ImGui::SetCursorPos(ImVec2(6.0f, 118.0f));
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.14f, 0.17f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.35f, 0.15f, 0.18f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.94f, 1.0f));
-                if (ImGui::Button("Exit Engine", ImVec2(sidebarW - 32.0f, 22.0f))) {
+                if (ImGui::Button("Exit Engine", ImVec2(sidebarW - 32.0f, 20.0f))) {
                     if (m_Window) glfwSetWindowShouldClose(m_Window, true);
                     else exit(0);
                 }
@@ -6851,7 +6886,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
         ImGui::EndChild();
 
         // ---------------------------------------------------------------------
-        // 3 CORE TEMPLATES (UNREAL ENGINE 5 STANDARD: THIRD PERSON, FIRST PERSON, BLANK)
+        // 3 CORE TEMPLATES (UNREAL ENGINE 5 STANDARD)
         // ---------------------------------------------------------------------
         struct UE5TmplData {
             const char* title;
@@ -6903,7 +6938,6 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
             }
         };
 
-        // Helpers to build & save project from templates
         auto executeCreateProject = [&]() {
             if (!scene) return;
             int tmpl = std::clamp(m_SelectedTemplateIndex, 0, 2);
@@ -6943,7 +6977,6 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
             if (root.empty()) root = "assets/projects";
             std::string fullPath = (root / cleanName / "Scenes" / "Main.hela").string();
 
-            // Save or update scene on disk without blocking
             if (SceneSerializer::Save(fullPath, *scene)) {
                 scene->SetCurrentScenePath(fullPath);
                 RememberProjectPath(fullPath);
@@ -6962,7 +6995,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
         };
 
         // ---------------------------------------------------------------------
-        // PANEL B: CENTER TEMPLATES / RECENT PROJECTS GRID
+        // PANEL B: CENTER TEMPLATES / RECENT PROJECTS / SPECS GRID
         // ---------------------------------------------------------------------
         ImGui::SetCursorPos(ImVec2(sidebarW + 1.0f, headerH));
         ImGui::BeginChild("UE5CenterGrid", ImVec2(centerW, bodyH), false);
@@ -6972,19 +7005,25 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
             if (m_ProjectManagerTab == 0) {
                 // RECENT PROJECTS VIEW
                 if (m_FontBold) ImGui::PushFont(m_FontBold);
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "RECENT PROJECTS");
+                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "RECENT PROJECTS & SCENES");
                 if (m_FontBold) ImGui::PopFont();
-                ImGui::TextDisabled("Select a project to launch directly into Hela Studio Editor.");
+                ImGui::TextDisabled("Select any project or showcase level to launch directly into HELA Studio Editor.");
                 ImGui::Spacing();
 
                 // Search Bar
                 static char s_ProjSearch[64] = "";
                 ImGui::SetNextItemWidth(centerW - 36.0f);
-                ImGui::InputTextWithHint("##SearchProj", "Search projects by name...", s_ProjSearch, sizeof(s_ProjSearch));
+                ImGui::InputTextWithHint("##SearchProj", "Search projects or scenes by name...", s_ProjSearch, sizeof(s_ProjSearch));
 
                 ImGui::Spacing();
                 ImGui::Separator();
                 ImGui::Spacing();
+
+                // Initialize default selection if empty
+                if (m_HubSelectedPath.empty()) {
+                    m_HubSelectedPath = "assets/scenes/third_person_starter.hela";
+                    m_HubSelectedTitle = "Third Person Starter Arena";
+                }
 
                 ImGui::BeginChild("RecentProjectsScrollGrid", ImVec2(centerW - 36.0f, bodyH - 110.0f), false);
                 {
@@ -7008,6 +7047,18 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         bool hovered = (io.MousePos.x >= cur.x && io.MousePos.x <= cur.x + cardW &&
                                         io.MousePos.y >= cur.y && io.MousePos.y <= cur.y + cardH);
 
+                        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                            m_HubSelectedPath = path;
+                            m_HubSelectedTitle = title;
+                            m_HubSelectedFocus = focusID;
+                        }
+                        if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                            m_HubSelectedPath = path;
+                            m_HubSelectedTitle = title;
+                            m_HubSelectedFocus = focusID;
+                            executeOpenProject(path, title, focusID);
+                        }
+
                         ImU32 bg = isSelected ? IM_COL32(32, 38, 52, 255) : (hovered ? IM_COL32(26, 28, 36, 255) : IM_COL32(18, 19, 24, 255));
                         ImU32 brd = isSelected ? IM_COL32(14, 112, 232, 255) : (hovered ? IM_COL32(70, 75, 90, 255) : IM_COL32(36, 39, 48, 255));
                         float bThick = isSelected ? 2.0f : 1.0f;
@@ -7015,72 +7066,80 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         cDraw->AddRectFilled(cur, ImVec2(cur.x + cardW, cur.y + cardH), bg, 5.0f);
                         cDraw->AddRect(cur, ImVec2(cur.x + cardW, cur.y + cardH), brd, 5.0f, 0, bThick);
 
-                        // Draw thumbnail on left side of recent project row (Exact Aspect Ratio preserved)
+                        // Thumbnail on left
                         ImVec2 tMin = ImVec2(cur.x + 2.0f, cur.y + 2.0f);
                         ImVec2 tMax = ImVec2(cur.x + tWidth, cur.y + cardH - 2.0f);
                         drawCroppedImage(cDraw, tex, tMin, tMax, 0, 4.0f, ImDrawFlags_RoundCornersLeft);
 
-                        // Text content to right of thumbnail
-                        ImGui::BeginGroup();
-                        ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + tWidth + 14.0f, ImGui::GetCursorPosY() + 10.0f));
+                        // Text content
+                        float textX = cur.x + tWidth + 14.0f;
+                        float textY = cur.y + 10.0f;
+                        if (m_FontBold) {
+                            cDraw->AddText(m_FontBold, m_FontBold->FontSize, ImVec2(textX, textY),
+                                           isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(230, 235, 245, 255),
+                                           title);
+                        } else {
+                            cDraw->AddText(ImVec2(textX, textY), IM_COL32(255, 255, 255, 255), title);
+                        }
 
-                        if (m_FontBold) ImGui::PushFont(m_FontBold);
-                        ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", title);
-                        if (m_FontBold) ImGui::PopFont();
+                        cDraw->AddText(ImVec2(textX, textY + 22.0f), IM_COL32(140, 146, 160, 255), desc);
+                        cDraw->AddText(ImVec2(textX, textY + 54.0f), IM_COL32(32, 145, 250, 255), tag);
 
-                        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + tWidth + 14.0f);
-                        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + cardW - tWidth - 160.0f);
-                        ImGui::TextDisabled("%s", desc);
-                        ImGui::PopTextWrapPos();
+                        // Action button on right
+                        float btnW = 120.0f;
+                        float btnH = 32.0f;
+                        float btnX = cur.x + cardW - btnW - 14.0f;
+                        float btnY = cur.y + (cardH - btnH) * 0.5f;
 
-                        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + tWidth + 14.0f);
-                        ImGui::TextColored(ImVec4(0.15f, 0.65f, 1.0f, 1.0f), "%s", tag);
-                        ImGui::EndGroup();
-
-                        // Launch button on right
-                        ImGui::SameLine(cardW - 135.0f);
-                        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 28.0f);
-
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.055f, 0.440f, 0.910f, 1.0f));
+                        ImGui::SetCursorScreenPos(ImVec2(btnX, btnY));
+                        ImGui::PushStyleColor(ImGuiCol_Button, isSelected ? ImVec4(0.055f, 0.440f, 0.910f, 1.0f) : ImVec4(0.12f, 0.14f, 0.18f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.120f, 0.520f, 0.980f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
                         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 
-                        if (ImGui::Button(" Open Project ", ImVec2(120.0f, 32.0f)) || (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))) {
-                            if (scene) {
-                                if (SceneSerializer::Load(path, *scene)) {
-                                    scene->SetCurrentScenePath(path);
-                                    m_SelectedEntityID = focusID;
-                                    ShowStatusMessage("Launched Project: " + std::string(title));
-                                    AddLog("OK", "Launched Project from Hub: " + std::string(path), ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
-                                    m_Visible = true;
-                                    CloseProjectManager();
-                                    if (m_Window) {
-                                        glfwSetWindowTitle(m_Window, ("Hela Engine 0.4.0 - Studio Editor - " + std::string(title)).c_str());
-                                    }
-                                }
-                            }
+                        std::string openBtnLabel = " Open Project ##" + std::string(path);
+                        if (ImGui::Button(openBtnLabel.c_str(), ImVec2(btnW, btnH))) {
+                            m_HubSelectedPath = path;
+                            m_HubSelectedTitle = title;
+                            m_HubSelectedFocus = focusID;
+                            executeOpenProject(path, title, focusID);
                         }
                         ImGui::PopStyleVar();
                         ImGui::PopStyleColor(3);
 
-                        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
+                        // Advance ImGui cursor
+                        ImGui::SetCursorScreenPos(ImVec2(cur.x, cur.y + cardH + 8.0f));
                         ImGui::PopID();
                     };
 
+                    drawRecentTile("Third Person Starter Arena",
+                                   "assets/scenes/third_person_starter.hela",
+                                   "Articulated Manny mannequin with third-person spring-arm camera, responsive locomotion & obstacle arena.",
+                                   "[ ACTION ADVENTURE ] [ MOTION MATCHING ]", 4, s_ThumbTP);
+
+                    drawRecentTile("First Person Tactical Arena",
+                                   "assets/scenes/first_person_starter.hela",
+                                   "Tactical shooting range with Manny mannequin, ballistic arsenal (AR-7, Shotgun, Sniper) & target dummies.",
+                                   "[ FPS ] [ WEAPON ARSENAL ]", 1, s_ThumbFP);
+
+                    drawRecentTile("Yaksha Hollow Showcase",
+                                   "assets/scenes/yaksha_hollow.hela",
+                                   "Ancient misty ruins with dramatic cinematic lighting, sacred shrines & volumetric fog.",
+                                   "[ CINEMATIC SHOWCASE ] [ 200+ ACTORS ]", 1, s_ThumbCover);
+
                     drawRecentTile("Sacred Sanctuary Benchmark",
                                    "assets/scenes/courtyard_benchmark.hela",
-                                   "AAA ArchViz Courtyard Benchmark with PBR materials, PCSS shadows, and 4K skybox.",
+                                   "AAA ArchViz Courtyard Benchmark with PBR materials, PCSS soft shadows, and 4K skybox.",
                                    "[ ARCHVIZ ] [ DIRECTX 12 ]", 4, s_ThumbCover);
 
                     drawRecentTile("Action RPG Spartan Arena",
                                    "assets/scenes/gemini_spartan_boss_arena.hela",
-                                   "High-intensity Colosseum boss arena with Spartan Rogue Guardian, dodges, and arcane weapon spells.",
+                                   "High-intensity Colosseum boss arena with Spartan Rogue Guardian, combat dodges & arcane spells.",
                                    "[ ACTION RPG ] [ JOLT PHYSICS ]", 4, s_ThumbCover);
 
                     drawRecentTile("The Last of Us QZ Template",
                                    "assets/scenes/tlou_quarantine_zone.hela",
-                                   "Post-apocalyptic Quarantine Zone with 300+ actors, volumetric fog, and urban ruins.",
+                                   "Post-apocalyptic Quarantine Zone with 300+ actors, volumetric lighting, and urban ruins.",
                                    "[ CINEMATIC ] [ 300+ ACTORS ]", 1, s_ThumbCover);
 
                     drawRecentTile("Monolith Sanctuary",
@@ -7093,7 +7152,24 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                                    "Clean minimal sandbox with direction light and infinite 3D grid ready for building.",
                                    "[ CLEAN SANDBOX ] [ FAST PROTOTYPING ]", 3, s_ThumbBlank);
 
+                    // User saved projects from recent_projects.txt
+                    std::vector<std::string> seen = {
+                        "assets/scenes/third_person_starter.hela",
+                        "assets/scenes/first_person_starter.hela",
+                        "assets/scenes/yaksha_hollow.hela",
+                        "assets/scenes/courtyard_benchmark.hela",
+                        "assets/scenes/gemini_spartan_boss_arena.hela",
+                        "assets/scenes/tlou_quarantine_zone.hela",
+                        "assets/scenes/monolith_sanctuary.hela",
+                        "assets/scenes/empty_sandbox.hela"
+                    };
                     for (const auto& recentPath : m_RecentProjectPaths) {
+                        bool alreadyInList = false;
+                        for (const auto& s : seen) {
+                            if (s == recentPath) { alreadyInList = true; break; }
+                        }
+                        if (alreadyInList) continue;
+
                         const std::string projectName = std::filesystem::path(recentPath).parent_path().parent_path().filename().string();
                         const std::string title = projectName.empty() ? "Recent HELA Project" : projectName;
                         drawRecentTile(title.c_str(), recentPath.c_str(),
@@ -7103,19 +7179,12 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 }
                 ImGui::EndChild();
 
-            } else {
-                // TEMPLATES GRID VIEW (Games)
-                const char* catNames[] = { "Recent Projects", "GAMES" };
-                const char* catDescs[] = {
-                    "",
-                    "Select a template to generate a new level, then configure project parameters on the right."
-                };
-                int safeTab = (m_ProjectManagerTab == 0) ? 0 : 1;
-
+            } else if (m_ProjectManagerTab == 1) {
+                // TEMPLATES GRID VIEW (Games & Levels)
                 if (m_FontBold) ImGui::PushFont(m_FontBold);
-                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", catNames[safeTab]);
+                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "GAMES & LEVEL TEMPLATES");
                 if (m_FontBold) ImGui::PopFont();
-                ImGui::TextDisabled("%s", catDescs[safeTab]);
+                ImGui::TextDisabled("Select a template to generate a new level, then configure project parameters on the right.");
                 ImGui::Spacing();
 
                 // Clean Unreal Engine 5 3-Column Template Grid (Zero Overlapping, True 16:9)
@@ -7123,7 +7192,6 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 float availW = centerW - 36.0f;
                 const int numCards = 3;
                 float cardW = std::floor((availW - (numCards - 1) * gridPad) / static_cast<float>(numCards));
-                // Perfect 16:9 thumbnail calculation: thumbH = cardW * (9 / 16)
                 float thumbH = std::round(cardW * 0.5625f);
                 float textH = 88.0f;
                 float cardH = thumbH + textH;
@@ -7136,11 +7204,9 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         ImGui::PushID(i);
                         ImVec2 cur = ImGui::GetCursorScreenPos();
 
-                        // InvisibleButton reserves EXACT (cardW, cardH) space in the ImGui layout!
                         std::string btnId = "##TmplCardBtn_" + std::to_string(i);
                         bool clicked = ImGui::InvisibleButton(btnId.c_str(), ImVec2(cardW, cardH));
                         bool hovered = ImGui::IsItemHovered();
-
                         bool doubleClicked = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
                         if (clicked) {
@@ -7162,7 +7228,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         cDraw->AddRectFilled(cur, ImVec2(cur.x + cardW, cur.y + cardH), bg, 5.0f);
                         cDraw->AddRect(cur, ImVec2(cur.x + cardW, cur.y + cardH), brd, 5.0f, 0, bThick);
 
-                        // True 16:9 Widescreen Image Rendering (Zero Stretching, Zero Distortion!)
+                        // True 16:9 Widescreen Image Rendering
                         ImVec2 imgMin = ImVec2(cur.x + 1.0f, cur.y + 1.0f);
                         ImVec2 imgMax = ImVec2(cur.x + cardW - 1.0f, cur.y + thumbH);
                         drawCroppedImage(cDraw, ue5Templates[tmplIdx].texture, imgMin, imgMax, ue5Templates[tmplIdx].placeholderIcon, 4.0f, ImDrawFlags_RoundCornersTop);
@@ -7217,9 +7283,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         }
                     }
 
-                    // ---------------------------------------------------------
-                    // TEMPLATE SPECIFICATIONS & ARCHITECTURE SHOWCASE PANEL
-                    // ---------------------------------------------------------
+                    // Specifications Showcase Box
                     ImGui::Spacing();
                     ImGui::Spacing();
                     ImGui::Spacing();
@@ -7233,11 +7297,9 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                     cDraw->AddRectFilled(specPos, ImVec2(specPos.x + specW, specPos.y + specH), IM_COL32(17, 19, 24, 255), 5.0f);
                     cDraw->AddRect(specPos, ImVec2(specPos.x + specW, specPos.y + specH), IM_COL32(36, 40, 50, 255), 5.0f, 0, 1.0f);
 
-                    // Header strip
                     cDraw->AddRectFilled(specPos, ImVec2(specPos.x + specW, specPos.y + 32.0f), IM_COL32(23, 26, 33, 255), 5.0f, ImDrawFlags_RoundCornersTop);
                     cDraw->AddLine(ImVec2(specPos.x, specPos.y + 32.0f), ImVec2(specPos.x + specW, specPos.y + 32.0f), IM_COL32(36, 40, 50, 255), 1.0f);
 
-                    // Header title
                     std::string specTitle = std::string("   ") + ICON_FA_INFO_CIRCLE + "   ARCHITECTURE & SPECIFICATIONS - " + ue5Templates[curTmpl].title;
                     if (m_FontBold) {
                         cDraw->AddText(m_FontBold, m_FontBold->FontSize, ImVec2(specPos.x + 8.0f, specPos.y + 8.0f), IM_COL32(240, 244, 255, 255), specTitle.c_str());
@@ -7245,7 +7307,6 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         cDraw->AddText(ImVec2(specPos.x + 12.0f, specPos.y + 8.0f), IM_COL32(240, 244, 255, 255), specTitle.c_str());
                     }
 
-                    // Content rows inside specifications box
                     ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + 16.0f, ImGui::GetCursorPosY() + 42.0f));
                     ImGui::BeginGroup();
                     {
@@ -7266,12 +7327,59 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         ImGui::Spacing();
                         ImGui::TextColored(ImVec4(0.40f, 0.70f, 1.0f, 1.0f), "Quick Start Guide:");
                         ImGui::SameLine(180.0f);
-                        ImGui::TextDisabled("Click 'Create' to generate project folder & scenes, or press 'Play (F5)' for immediate test.");
+                        ImGui::TextDisabled("Click 'Create' to generate project files, or 'Play (F5)' for immediate test.");
                     }
                     ImGui::EndGroup();
 
-                    // Advance cursor past the spec box
                     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 15.0f);
+                }
+                ImGui::EndChild();
+
+            } else {
+                // TAB 2: SYSTEM ARCHITECTURE & ENGINE SPECIFICATIONS
+                if (m_FontBold) ImGui::PushFont(m_FontBold);
+                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "HELA ENGINE 0.4.0 ARCHITECTURE & HARDWARE CALIBRATION");
+                if (m_FontBold) ImGui::PopFont();
+                ImGui::TextDisabled("Engine internals, memory arena allocations, and renderer subsystem specs.");
+                ImGui::Spacing();
+
+                float availW = centerW - 36.0f;
+                float cardW = (availW - 14.0f) * 0.5f;
+                float cardH = 110.0f;
+
+                ImGui::BeginChild("SpecsScrollGrid", ImVec2(availW, bodyH - 85.0f), false);
+                {
+                    auto drawSpecBox = [&](const char* title, const char* desc, const char* pill) {
+                        ImVec2 cur = ImGui::GetCursorScreenPos();
+                        ImDrawList* cd = ImGui::GetWindowDrawList();
+                        cd->AddRectFilled(cur, ImVec2(cur.x + cardW, cur.y + cardH), IM_COL32(18, 20, 26, 255), 5.0f);
+                        cd->AddRect(cur, ImVec2(cur.x + cardW, cur.y + cardH), IM_COL32(36, 40, 52, 255), 5.0f, 0, 1.0f);
+
+                        if (m_FontBold) {
+                            cd->AddText(m_FontBold, m_FontBold->FontSize, ImVec2(cur.x + 12.0f, cur.y + 10.0f), IM_COL32(255, 255, 255, 255), title);
+                        } else {
+                            cd->AddText(ImVec2(cur.x + 12.0f, cur.y + 10.0f), IM_COL32(255, 255, 255, 255), title);
+                        }
+
+                        cd->AddText(ImVec2(cur.x + 12.0f, cur.y + 32.0f), IM_COL32(150, 156, 172, 255), desc);
+                        cd->AddText(ImVec2(cur.x + 12.0f, cur.y + 82.0f), IM_COL32(14, 140, 255, 255), pill);
+
+                        ImGui::SetCursorScreenPos(ImVec2(cur.x, cur.y + cardH + 12.0f));
+                    };
+
+                    ImGui::BeginGroup();
+                    drawSpecBox("Zero-GC Linear Frame Arena", "16MB pre-allocated SIMD buffer. O(1) instantaneous frame reset with zero CRT heap locks.", "[ MEMORY: 16 MB SIMD ]");
+                    drawSpecBox("ACES Film Tonemapping & SSAO", "High dynamic range post-processing with Bloom, Screen-Space Ambient Occlusion & SSR.", "[ PIPELINE: HDR + SSAO ]");
+                    drawSpecBox("Entity Component System (ECS)", "Linear cache-friendly memory layout for transforms, meshes, lights, and scripts.", "[ DATA ORIENTED ]");
+                    ImGui::EndGroup();
+
+                    ImGui::SameLine(0.0f, 14.0f);
+
+                    ImGui::BeginGroup();
+                    drawSpecBox("DirectX 12 & OpenGL Dual RHI", "Native D3D12 hardware command queues & descriptors with robust OpenGL 3.3 core fallback.", "[ GRAPHICS: D3D12 / GL ]");
+                    drawSpecBox("Jolt Physics & Character Controller", "Multithreaded collision, kinematic character controller, gravity & raycasts.", "[ PHYSICS: JOLT NATIVE ]");
+                    drawSpecBox("Hardware Optimization Profile", "AMD Ryzen 5 2600 6-Core (3.4 GHz) + AMD Radeon RX 580 (8GB VRAM) locked 60+ FPS.", "[ HARDWARE: RX 580 OPTIMIZED ]");
+                    ImGui::EndGroup();
                 }
                 ImGui::EndChild();
             }
@@ -7279,170 +7387,274 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
         ImGui::EndChild();
 
         // ---------------------------------------------------------------------
-        // PANEL C: RIGHT DETAILS & PROJECT SETTINGS INSPECTOR (Iconic UE5 Side Panel)
+        // PANEL C: RIGHT DETAILS & PROJECT SETTINGS INSPECTOR
         // ---------------------------------------------------------------------
         drawList->AddRectFilled(ImVec2(winPos.x + sidebarW + centerW, winPos.y + headerH),
                                 ImVec2(winPos.x + winW, winPos.y + winH),
-                                IM_COL32(20, 22, 27, 255), 6.0f, ImDrawFlags_RoundCornersBottomRight);
+                                IM_COL32(18, 20, 26, 255));
         drawList->AddLine(ImVec2(winPos.x + sidebarW + centerW, winPos.y + headerH),
                           ImVec2(winPos.x + sidebarW + centerW, winPos.y + winH),
-                          IM_COL32(36, 40, 50, 255), 1.0f);
+                          IM_COL32(34, 38, 48, 255), 1.0f);
 
         ImGui::SetCursorPos(ImVec2(sidebarW + centerW + 1.0f, headerH));
         ImGui::BeginChild("UE5RightInspector", ImVec2(inspectorW - 1.0f, bodyH), false);
         {
             ImGui::SetCursorPos(ImVec2(16.0f, 14.0f));
 
-            int curTmpl = std::clamp(m_SelectedTemplateIndex, 0, 2);
+            if (m_ProjectManagerTab == 0) {
+                // RIGHT PANEL FOR RECENT PROJECTS
+                float bannerW = inspectorW - 32.0f;
+                float bannerH = std::round(bannerW * 0.5625f);
+                ImVec2 bannerPos = ImGui::GetCursorScreenPos();
+                ImVec2 bannerMax = ImVec2(bannerPos.x + bannerW, bannerPos.y + bannerH);
 
-            // True 16:9 Preview Banner in Right Inspector (Zero Stretching!)
-            float bannerW = inspectorW - 32.0f;
-            float bannerH = std::round(bannerW * 0.5625f); // Exact 16:9 aspect ratio!
-            ImVec2 bannerPos = ImGui::GetCursorScreenPos();
-            ImVec2 bannerMax = ImVec2(bannerPos.x + bannerW, bannerPos.y + bannerH);
+                std::shared_ptr<Texture2D> activeThumb = s_ThumbCover;
+                if (m_HubSelectedPath.find("third_person") != std::string::npos) activeThumb = s_ThumbTP;
+                else if (m_HubSelectedPath.find("first_person") != std::string::npos) activeThumb = s_ThumbFP;
+                else if (m_HubSelectedPath.find("empty") != std::string::npos || m_HubSelectedPath.find("blank") != std::string::npos) activeThumb = s_ThumbBlank;
 
-            drawCroppedImage(drawList, ue5Templates[curTmpl].texture, bannerPos, bannerMax, ue5Templates[curTmpl].placeholderIcon, 5.0f, ImDrawFlags_RoundCornersAll);
-            drawList->AddRect(bannerPos, bannerMax, IM_COL32(45, 50, 62, 255), 5.0f, 0, 1.0f);
+                drawCroppedImage(drawList, activeThumb, bannerPos, bannerMax, 0, 5.0f, ImDrawFlags_RoundCornersAll);
+                drawList->AddRect(bannerPos, bannerMax, IM_COL32(45, 50, 62, 255), 5.0f, 0, 1.0f);
 
-            // Banner Title Overlay with soft shadow
-            drawList->AddRectFilled(ImVec2(bannerPos.x, bannerPos.y + bannerH - 32.0f),
-                                    bannerMax,
-                                    IM_COL32(10, 11, 15, 220), 5.0f, ImDrawFlags_RoundCornersBottom);
-            if (m_FontBold) ImGui::PushFont(m_FontBold);
-            drawList->AddText(ImVec2(bannerPos.x + 10.0f, bannerPos.y + bannerH - 24.0f),
-                              IM_COL32(255, 255, 255, 255), ue5Templates[curTmpl].title);
-            if (m_FontBold) ImGui::PopFont();
+                drawList->AddRectFilled(ImVec2(bannerPos.x, bannerPos.y + bannerH - 32.0f),
+                                        bannerMax,
+                                        IM_COL32(10, 11, 15, 220), 5.0f, ImDrawFlags_RoundCornersBottom);
+                if (m_FontBold) ImGui::PushFont(m_FontBold);
+                drawList->AddText(ImVec2(bannerPos.x + 10.0f, bannerPos.y + bannerH - 24.0f),
+                                  IM_COL32(255, 255, 255, 255), m_HubSelectedTitle.c_str());
+                if (m_FontBold) ImGui::PopFont();
 
-            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + bannerH + 10.0f);
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + bannerH + 12.0f);
 
-            // Full Description
-            ImGui::PushTextWrapPos(inspectorW - 20.0f);
-            ImGui::TextColored(ImVec4(0.74f, 0.78f, 0.86f, 1.0f), "%s", ue5Templates[curTmpl].fullDesc);
-            ImGui::PopTextWrapPos();
+                if (m_FontBold) ImGui::PushFont(m_FontBold);
+                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", m_HubSelectedTitle.c_str());
+                if (m_FontBold) ImGui::PopFont();
 
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
+                ImGui::Spacing();
+                ImGui::TextDisabled("Scene Path:");
+                ImGui::PushTextWrapPos(inspectorW - 24.0f);
+                ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.0f, 1.0f), "%s", m_HubSelectedPath.c_str());
+                ImGui::PopTextWrapPos();
 
-            // Project Settings Section (Iconic Unreal Engine 5 radio/toggle buttons)
-            if (m_FontBold) ImGui::PushFont(m_FontBold);
-            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "PROJECT SETTINGS");
-            if (m_FontBold) ImGui::PopFont();
-            ImGui::Spacing();
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
 
-            // 1. Scripting Mode (Blueprint vs C++)
-            static int s_ProjectType = 0; // 0: C++, 1: Lua
-            ImGui::TextDisabled("Scripting Backend:");
-            auto drawToggleBtn = [&](const char* label, bool active, float w) {
-                if (active) {
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.055f, 0.440f, 0.910f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-                } else {
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.18f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.70f, 0.74f, 0.80f, 1.0f));
+                ImGui::TextDisabled("Architecture Specifications:");
+                ImGui::BulletText("DirectX 12 / OpenGL 3.3 Core Pipeline");
+                ImGui::BulletText("Zero-GC SIMD 16MB Linear Memory Arena");
+                ImGui::BulletText("Jolt Physics Kinematics & Colliders");
+                ImGui::BulletText("PBR Materials & ACES Film Tonemapper");
+
+                float botControlsH = 100.0f;
+                ImGui::SetCursorPos(ImVec2(16.0f, bodyH - botControlsH));
+
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.055f, 0.440f, 0.910f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.120f, 0.520f, 0.980f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.040f, 0.350f, 0.750f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+
+                if (ImGui::Button(" Launch Project ", ImVec2(185.0f, 36.0f))) {
+                    executeOpenProject(m_HubSelectedPath, m_HubSelectedTitle, m_HubSelectedFocus);
                 }
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
-                bool clicked = ImGui::Button(label, ImVec2(w, 24.0f));
                 ImGui::PopStyleVar();
-                ImGui::PopStyleColor(2);
-                return clicked;
-            };
+                ImGui::PopStyleColor(4);
 
-            if (drawToggleBtn("C++ Native (Zero GC)", s_ProjectType == 0, 155.0f)) s_ProjectType = 0;
-            ImGui::SameLine();
-            if (drawToggleBtn("Lua Gameplay", s_ProjectType == 1, 145.0f)) s_ProjectType = 1;
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.18f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.24f, 0.28f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.94f, 1.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 
-            // 2. Target Platform (Desktop vs Mobile)
-            static int s_TargetPlatform = 0;
-            ImGui::TextDisabled("Target Platform:");
-            if (drawToggleBtn("Desktop (DX12)", s_TargetPlatform == 0, 145.0f)) s_TargetPlatform = 0;
-            ImGui::SameLine();
-            if (drawToggleBtn("Mobile (Vulkan)", s_TargetPlatform == 1, 145.0f)) s_TargetPlatform = 1;
-
-            // 3. Quality Preset (Maximum vs Scalable)
-            static int s_QualityPreset = 0;
-            ImGui::TextDisabled("Quality Preset:");
-            if (drawToggleBtn("Maximum (PBR)", s_QualityPreset == 0, 145.0f)) s_QualityPreset = 0;
-            ImGui::SameLine();
-            if (drawToggleBtn("Scalable (60+ FPS)", s_QualityPreset == 1, 145.0f)) s_QualityPreset = 1;
-
-            ImGui::Spacing();
-            static bool s_StarterContent = true;
-            ImGui::Checkbox("Starter Content & PBR Materials", &s_StarterContent);
-
-            static bool s_LumenGI = true;
-            ImGui::Checkbox("Lumen Global Illumination & Shadows", &s_LumenGI);
-
-            // -----------------------------------------------------------------
-            // BOTTOM CONTROLS: PROJECT NAME, PATH & CREATE BUTTON
-            // -----------------------------------------------------------------
-            float botControlsH = 142.0f;
-            ImGui::SetCursorPos(ImVec2(16.0f, bodyH - botControlsH));
-
-            ImGui::TextDisabled("Project Location:");
-            ImGui::SetNextItemWidth(inspectorW - 32.0f);
-            ImGui::InputTextWithHint("##ProjLoc", "assets/projects", m_NewProjectPathBuf, sizeof(m_NewProjectPathBuf));
-
-            ImGui::Spacing();
-            ImGui::TextDisabled("Project Name:");
-            ImGui::SetNextItemWidth(inspectorW - 32.0f);
-            ImGui::InputTextWithHint("##ProjName", "MyProject", m_NewProjectNameBuf, sizeof(m_NewProjectNameBuf));
-
-            ImGui::Spacing();
-            ImGui::Spacing();
-
-            // Execute project creation using the selected template
-
-            // Unreal Engine 5 Blue "Create" Action Button
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.055f, 0.440f, 0.910f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.120f, 0.520f, 0.980f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.040f, 0.350f, 0.750f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-
-            if (ImGui::Button(" Create ", ImVec2(185.0f, 36.0f))) {
-                executeCreateProject();
-            }
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor(4);
-
-            ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.18f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.24f, 0.28f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.94f, 1.0f));
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-
-            if (ImGui::Button(" Play (F5) ", ImVec2(120.0f, 36.0f))) {
-                if (scene) {
-                    int tmpl = curTmpl;
-                    if (tmpl == 0) {
-                        scene->CreateThirdPersonStarterTemplate();
-                        camera.SetPosition({0.0f, 1.31f, 9.0f});
-                        camera.SetRotation(-90.0f, -14.0f);
-                    } else if (tmpl == 1) {
-                        scene->CreateFirstPersonStarterTemplate();
-                        camera.SetPosition({0.0f, 1.65f, 12.0f});
-                        camera.SetRotation(-90.0f, -2.0f);
-                    } else if (tmpl == 2) {
-                        scene->CreateBlankPlaygroundTemplate();
-                        camera.SetPosition({0.0f, 1.20f, 8.0f});
-                        camera.SetRotation(-90.0f, -4.0f);
-                    }
-
-                    if (renderer && renderer->GetRogueGuardian()) {
-                        renderer->GetRogueGuardian()->SetEnabled(false);
-                    }
-                    scene->SavePlaySnapshot();
-                    scene->SetState(SceneState::Play);
-                    camera.SetFlyMode(false);
-                    const bool isFP = scene->IsFirstPerson() || (tmpl == 1);
-                    camera.SetThirdPerson(!isFP);
+                if (ImGui::Button(" Explore ", ImVec2(120.0f, 36.0f))) {
+                    system("explorer assets\\scenes");
                 }
-                m_Visible = true;
-                CloseProjectManager();
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor(3);
+
+            } else if (m_ProjectManagerTab == 1) {
+                // RIGHT PANEL FOR TEMPLATES
+                int curTmpl = std::clamp(m_SelectedTemplateIndex, 0, 2);
+
+                float bannerW = inspectorW - 32.0f;
+                float bannerH = std::round(bannerW * 0.5625f);
+                ImVec2 bannerPos = ImGui::GetCursorScreenPos();
+                ImVec2 bannerMax = ImVec2(bannerPos.x + bannerW, bannerPos.y + bannerH);
+
+                drawCroppedImage(drawList, ue5Templates[curTmpl].texture, bannerPos, bannerMax, ue5Templates[curTmpl].placeholderIcon, 5.0f, ImDrawFlags_RoundCornersAll);
+                drawList->AddRect(bannerPos, bannerMax, IM_COL32(45, 50, 62, 255), 5.0f, 0, 1.0f);
+
+                drawList->AddRectFilled(ImVec2(bannerPos.x, bannerPos.y + bannerH - 32.0f),
+                                        bannerMax,
+                                        IM_COL32(10, 11, 15, 220), 5.0f, ImDrawFlags_RoundCornersBottom);
+                if (m_FontBold) ImGui::PushFont(m_FontBold);
+                drawList->AddText(ImVec2(bannerPos.x + 10.0f, bannerPos.y + bannerH - 24.0f),
+                                  IM_COL32(255, 255, 255, 255), ue5Templates[curTmpl].title);
+                if (m_FontBold) ImGui::PopFont();
+
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + bannerH + 10.0f);
+
+                ImGui::PushTextWrapPos(inspectorW - 20.0f);
+                ImGui::TextColored(ImVec4(0.74f, 0.78f, 0.86f, 1.0f), "%s", ue5Templates[curTmpl].fullDesc);
+                ImGui::PopTextWrapPos();
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                if (m_FontBold) ImGui::PushFont(m_FontBold);
+                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "PROJECT SETTINGS");
+                if (m_FontBold) ImGui::PopFont();
+                ImGui::Spacing();
+
+                static int s_ProjectType = 0;
+                ImGui::TextDisabled("Scripting Backend:");
+                auto drawToggleBtn = [&](const char* label, bool active, float w) {
+                    if (active) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.055f, 0.440f, 0.910f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                    } else {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.18f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.70f, 0.74f, 0.80f, 1.0f));
+                    }
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+                    bool clicked = ImGui::Button(label, ImVec2(w, 24.0f));
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor(2);
+                    return clicked;
+                };
+
+                if (drawToggleBtn("C++ Native (Zero GC)", s_ProjectType == 0, 155.0f)) s_ProjectType = 0;
+                ImGui::SameLine();
+                if (drawToggleBtn("Lua Gameplay", s_ProjectType == 1, 145.0f)) s_ProjectType = 1;
+
+                static int s_TargetPlatform = 0;
+                ImGui::TextDisabled("Target Platform:");
+                if (drawToggleBtn("Desktop (DX12)", s_TargetPlatform == 0, 145.0f)) s_TargetPlatform = 0;
+                ImGui::SameLine();
+                if (drawToggleBtn("Mobile (Vulkan)", s_TargetPlatform == 1, 145.0f)) s_TargetPlatform = 1;
+
+                static int s_QualityPreset = 0;
+                ImGui::TextDisabled("Quality Preset:");
+                if (drawToggleBtn("Maximum (PBR)", s_QualityPreset == 0, 145.0f)) s_QualityPreset = 0;
+                ImGui::SameLine();
+                if (drawToggleBtn("Scalable (60+ FPS)", s_QualityPreset == 1, 145.0f)) s_QualityPreset = 1;
+
+                ImGui::Spacing();
+                static bool s_StarterContent = true;
+                ImGui::Checkbox("Starter Content & PBR Materials", &s_StarterContent);
+
+                static bool s_LumenGI = true;
+                ImGui::Checkbox("Lumen Global Illumination & Shadows", &s_LumenGI);
+
+                float botControlsH = 142.0f;
+                ImGui::SetCursorPos(ImVec2(16.0f, bodyH - botControlsH));
+
+                ImGui::TextDisabled("Project Location:");
+                ImGui::SetNextItemWidth(inspectorW - 32.0f);
+                ImGui::InputTextWithHint("##ProjLoc", "assets/projects", m_NewProjectPathBuf, sizeof(m_NewProjectPathBuf));
+
+                ImGui::Spacing();
+                ImGui::TextDisabled("Project Name:");
+                ImGui::SetNextItemWidth(inspectorW - 32.0f);
+                ImGui::InputTextWithHint("##ProjName", "MyProject", m_NewProjectNameBuf, sizeof(m_NewProjectNameBuf));
+
+                ImGui::Spacing();
+                ImGui::Spacing();
+
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.055f, 0.440f, 0.910f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.120f, 0.520f, 0.980f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.040f, 0.350f, 0.750f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+
+                if (ImGui::Button(" Create ", ImVec2(185.0f, 36.0f))) {
+                    executeCreateProject();
+                }
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor(4);
+
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.18f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.24f, 0.28f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.94f, 1.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+
+                if (ImGui::Button(" Play (F5) ", ImVec2(120.0f, 36.0f))) {
+                    if (scene) {
+                        int tmpl = curTmpl;
+                        if (tmpl == 0) {
+                            scene->CreateThirdPersonStarterTemplate();
+                            camera.SetPosition({0.0f, 1.31f, 9.0f});
+                            camera.SetRotation(-90.0f, -14.0f);
+                        } else if (tmpl == 1) {
+                            scene->CreateFirstPersonStarterTemplate();
+                            camera.SetPosition({0.0f, 1.65f, 12.0f});
+                            camera.SetRotation(-90.0f, -2.0f);
+                        } else if (tmpl == 2) {
+                            scene->CreateBlankPlaygroundTemplate();
+                            camera.SetPosition({0.0f, 1.20f, 8.0f});
+                            camera.SetRotation(-90.0f, -4.0f);
+                        }
+
+                        if (renderer && renderer->GetRogueGuardian()) {
+                            renderer->GetRogueGuardian()->SetEnabled(false);
+                        }
+                        scene->SavePlaySnapshot();
+                        scene->SetState(SceneState::Play);
+                        camera.SetFlyMode(false);
+                        const bool isFP = scene->IsFirstPerson() || (tmpl == 1);
+                        camera.SetThirdPerson(!isFP);
+                    }
+                    m_Visible = true;
+                    CloseProjectManager();
+                }
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor(3);
+
+            } else {
+                // RIGHT PANEL FOR ARCHITECTURE SPECS
+                float bannerW = inspectorW - 32.0f;
+                float bannerH = std::round(bannerW * 0.5625f);
+                ImVec2 bannerPos = ImGui::GetCursorScreenPos();
+                ImVec2 bannerMax = ImVec2(bannerPos.x + bannerW, bannerPos.y + bannerH);
+
+                drawCroppedImage(drawList, s_ThumbCover, bannerPos, bannerMax, 0, 5.0f, ImDrawFlags_RoundCornersAll);
+                drawList->AddRect(bannerPos, bannerMax, IM_COL32(45, 50, 62, 255), 5.0f, 0, 1.0f);
+
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + bannerH + 12.0f);
+
+                if (m_FontBold) ImGui::PushFont(m_FontBold);
+                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "HELA ENGINE 0.4.0 STUDIO");
+                if (m_FontBold) ImGui::PopFont();
+
+                ImGui::Spacing();
+                ImGui::TextDisabled("DirectX 12 & C++20 Simulation Core");
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                ImGui::TextColored(ImVec4(0.20f, 0.70f, 1.0f, 1.0f), "Runtime Status: OPTIMAL");
+                ImGui::BulletText("Target: 60 FPS V-Sync Lock");
+                ImGui::BulletText("MSAA: 8x Hardware Multisample");
+                ImGui::BulletText("Tonemapper: ACES Film Curve");
+                ImGui::BulletText("Shadows: PCSS Filtered Soft");
+
+                float botControlsH = 60.0f;
+                ImGui::SetCursorPos(ImVec2(16.0f, bodyH - botControlsH));
+
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.055f, 0.440f, 0.910f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.120f, 0.520f, 0.980f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+
+                if (ImGui::Button(" Launch Studio Sandbox ", ImVec2(inspectorW - 32.0f, 36.0f))) {
+                    executeOpenProject("assets/scenes/empty_sandbox.hela", "Empty C++ Sandbox", 3);
+                }
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor(3);
             }
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor(3);
         }
         ImGui::EndChild();
     }
