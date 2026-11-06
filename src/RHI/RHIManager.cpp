@@ -1,11 +1,12 @@
 #include "RHIManager.h"
 #include "D3D12/D3D12Device.h"
+#include <dxgi1_4.h>
 #include <iostream>
 
 namespace Hela::RHI {
 
 RHIManager::RHIManager() {
-    m_FallbackCaps.DeviceName = "DirectX 12 / OpenGL 4.5 Universal RHI Pipeline";
+    m_FallbackCaps.DeviceName = "Hardware Graphics Adapter";
     m_FallbackCaps.DedicatedVideoMemory = 0;
     m_FallbackCaps.SupportsRaytracing = false;
     DetectSystemCapabilities();
@@ -16,6 +17,34 @@ RHIManager::~RHIManager() {
 }
 
 void RHIManager::DetectSystemCapabilities() {
+    // 1. Query primary hardware GPU name & VRAM dynamically via DXGI on any Windows PC
+    Microsoft::WRL::ComPtr<IDXGIFactory1> dxgiFactory;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&dxgiFactory))) && dxgiFactory) {
+        SIZE_T bestVRAM = 0;
+        SIZE_T bestShared = 0;
+        std::string bestName;
+        for (UINT idx = 0; ; ++idx) {
+            Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+            if (dxgiFactory->EnumAdapters1(idx, &adapter) == DXGI_ERROR_NOT_FOUND) break;
+            DXGI_ADAPTER_DESC1 desc{};
+            if (FAILED(adapter->GetDesc1(&desc))) continue;
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+
+            char utf8Name[256] = {};
+            WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, utf8Name, sizeof(utf8Name), nullptr, nullptr);
+            if (desc.DedicatedVideoMemory > bestVRAM || (bestVRAM == 0 && desc.SharedSystemMemory > bestShared)) {
+                bestVRAM = desc.DedicatedVideoMemory;
+                bestShared = desc.SharedSystemMemory;
+                bestName = utf8Name;
+            }
+        }
+        if (!bestName.empty()) {
+            m_FallbackCaps.DeviceName = bestName;
+            m_FallbackCaps.DedicatedVideoMemory = static_cast<uint64_t>(bestVRAM > 0 ? bestVRAM : bestShared);
+        }
+    }
+
+    // 2. Probe DirectX 12 hardware support
     HMODULE hD3D12 = LoadLibraryA("d3d12.dll");
     if (hD3D12) {
         typedef HRESULT (WINAPI* PFN_D3D12CreateDevice)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
@@ -43,7 +72,7 @@ bool RHIManager::Initialize(GraphicsAPI api, void* windowHandle, uint32_t width,
             std::cout << "[RHI SUCCESS] Active backend: " << GraphicsAPIToString(m_ActiveAPI) << std::endl;
             return true;
         } else {
-            std::cerr << "[RHI WARN] DirectX 12 hardware initialization could not complete; falling back to OpenGL 4.5 Core Profile." << std::endl;
+            std::cerr << "[RHI WARN] DirectX 12 hardware initialization could not complete; falling back to OpenGL Core Profile." << std::endl;
         }
     }
 

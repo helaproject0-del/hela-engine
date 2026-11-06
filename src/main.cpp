@@ -15,10 +15,19 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #define GLFW_EXPOSE_NATIVE_WIN32
+
+#if defined(_WIN32)
+// Laptop Dual-GPU Selection Exports: Force high-performance discrete GPU (NVIDIA / AMD) on laptops
+extern "C" {
+    __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+    __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "Core/MemoryArena.h"
 #include "Core/Input.h"
@@ -31,6 +40,7 @@
 #include "Audio/AudioEngine.h"
 #include "Scene/Scene.h"
 #include "Scripting/ScriptEngine.h"
+#include "Scripting/VisualFlow.h"
 #include "Scene/SceneSerializer.h"
 #include "RHI/RHIManager.h"
 #include "Network/HttpUtility.h"
@@ -107,6 +117,17 @@ namespace Hela {
         }
     }
 
+    static inline std::vector<std::string> s_DroppedFiles;
+    static inline std::mutex s_DropMutex;
+
+    static void DropCallback(GLFWwindow* /*window*/, int count, const char** paths) {
+        if (!paths || count <= 0) return;
+        std::lock_guard<std::mutex> lock(s_DropMutex);
+        for (int i = 0; i < count; ++i) {
+            if (paths[i]) s_DroppedFiles.emplace_back(paths[i]);
+        }
+    }
+
     class Window {
     private:
         GLFWwindow* m_Window = nullptr;
@@ -119,7 +140,7 @@ namespace Hela {
         Window(int width, int height, const std::string& title)
             : m_Width(width), m_Height(height), m_Title(title) {}
 
-        bool Initialize() {
+        bool Initialize(bool startMaximized = true) {
             if (!glfwInit()) {
                 Logger::Log(LogLevel::Error, "Failed to initialize GLFW!");
                 return false;
@@ -132,12 +153,20 @@ namespace Hela {
 
             // Multi-monitor adaptive resolution: query primary monitor's work area
             GLFWmonitor* primaryMon = glfwGetPrimaryMonitor();
+            int posX = 100, posY = 100;
             if (primaryMon) {
                 int workX = 0, workY = 0, workW = 0, workH = 0;
                 glfwGetMonitorWorkarea(primaryMon, &workX, &workY, &workW, &workH);
                 if (workW > 0 && workH > 0) {
-                    m_Width = std::max(1280, (int)(workW * 0.92f));
-                    m_Height = std::max(720, (int)(workH * 0.90f));
+                    if (startMaximized) {
+                        m_Width = std::max(1280, (int)(workW * 0.92f));
+                        m_Height = std::max(720, (int)(workH * 0.90f));
+                    } else {
+                        m_Width = std::min(1240, workW - 40);
+                        m_Height = std::min(740, workH - 40);
+                        posX = workX + (workW - m_Width) / 2;
+                        posY = workY + (workH - m_Height) / 2;
+                    }
                 }
             }
 
@@ -160,8 +189,12 @@ namespace Hela {
                 return false;
             }
 
-            // Maximize on boot to cleanly fill the screen regardless of display resolution
-            glfwMaximizeWindow(m_Window);
+            if (startMaximized) {
+                // Maximize on boot to cleanly fill the screen regardless of display resolution
+                glfwMaximizeWindow(m_Window);
+            } else {
+                glfwSetWindowPos(m_Window, posX, posY);
+            }
 
             glfwMakeContextCurrent(m_Window);
             glfwSwapInterval(1); // Buttery smooth 60 FPS V-Sync
@@ -173,6 +206,7 @@ namespace Hela {
             glfwSetScrollCallback(m_Window, [](GLFWwindow*, double xoffset, double yoffset) {
                 Input::OnScrollCallback(xoffset, yoffset);
             });
+            glfwSetDropCallback(m_Window, DropCallback);
 
             // Set Window & Taskbar Icon to Official Hela Lion Logo
             int iconW = 0, iconH = 0, iconChannels = 0;
@@ -581,8 +615,14 @@ namespace Hela {
                             glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                             g_FirstMouse = true;
                         }
-                    } else {
-                        glfwSetWindowShouldClose(m_Window, true);
+                    } else if (editor && editor->IsVisible()) {
+                        // In Editor Mode: ESC closes Preferences or deselects the active Actor (never exits engine!)
+                        if (editor->IsProjectPreferencesOpen()) {
+                            editor->CloseProjectPreferences();
+                        } else if (editor->GetSelectedEntityID() != 0) {
+                            editor->SetSelectedEntityID(0);
+                            editor->ShowStatusMessage("Deselected Actor (ESC)");
+                        }
                     }
                     escKeyWasPressed = true;
                 }
@@ -630,7 +670,7 @@ namespace Hela {
             bool altPressed = (glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
             static bool playKeyWasPressed = false;
             if (!isStandalone && ((altPressed && glfwGetKey(m_Window, GLFW_KEY_P) == GLFW_PRESS) || glfwGetKey(m_Window, GLFW_KEY_F5) == GLFW_PRESS)) {
-                if (!playKeyWasPressed && scene && !scene->GetCurrentScenePath().empty()) {
+                if (!playKeyWasPressed && scene) {
                     if (scene->IsPlaying()) {
                         scene->SetState(SceneState::Edit);
                         scene->RestorePlaySnapshot();
@@ -639,16 +679,40 @@ namespace Hela {
                         g_CursorCaptured = false;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                         g_FirstMouse = true;
-                        if (editor) editor->AddLog("INFO", "Stopped Gameplay Test (Scene Restored to Edit Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                        if (editor) {
+                            editor->SetVisible(true);
+                            editor->ShowStatusMessage("Stopped Gameplay (Returned to Edit Mode)");
+                            editor->AddLog("INFO", "Stopped Gameplay Test (Scene Restored to Edit Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                        }
                     } else {
-                        scene->SavePlaySnapshot();
+                        if (!scene->HasPlaySnapshot()) scene->SavePlaySnapshot();
                         scene->SetState(SceneState::Play);
+                        VisualFlowSystem::OnStart(*scene);
                         g_Camera.SetFlyMode(false);
-                        g_Camera.SetThirdPerson(true);
+                        const bool isFP = scene->IsFirstPerson() ||
+                                          (scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
+                                           scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
+                                           scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                        g_Camera.SetThirdPerson(!isFP);
+                        Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
+                        for (const auto& ent : scene->GetEntities()) {
+                            if (IsPlayerEntity(ent)) {
+                                spawnFeet = ent.Transform.Position;
+                                break;
+                            }
+                        }
+                        if (renderer && renderer->GetTerrain() && (scene->HasAnyTerrain() || scene->GetTerrainSnapshot().HasData)) {
+                            float terrainH = renderer->GetTerrain()->GetHeightAt(spawnFeet.x, spawnFeet.z);
+                            if (spawnFeet.y < terrainH + 0.05f) spawnFeet.y = terrainH + 0.05f;
+                        }
+                        g_Camera.SetPlayerFeetPosition(spawnFeet);
                         g_CursorCaptured = true;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                         g_FirstMouse = true;
-                        if (editor) editor->AddLog("INFO", "Started Gameplay Test (PIE Session Active)", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                        if (editor) {
+                            editor->ShowStatusMessage("Play Mode Active (WASD/Arrows to Move, Space: Jump, Tab/Esc: Stop)");
+                            editor->AddLog("INFO", "Started Gameplay Test (PIE Session Active)", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                        }
                     }
                     playKeyWasPressed = true;
                 }
@@ -682,21 +746,67 @@ namespace Hela {
                 f11WasPressed = false;
             }
 
-            // Toggle Fullscreen Standalone View vs Docked Pro Studio [Tab or F1]
+            // Shift+F1 (Unreal Engine Standard): Unlock mouse cursor in Play Mode to interact with Editor UI
+            static bool shiftF1WasPressed = false;
+            bool shiftHeld = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+            if (!isStandalone && scene && scene->IsPlaying() && shiftHeld && glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS) {
+                if (!shiftF1WasPressed) {
+                    g_CursorCaptured = false;
+                    glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                    g_FirstMouse = true;
+                    if (editor) editor->ShowStatusMessage("Cursor Unlocked (Shift+F1) - Click Viewport to Resume Game Control");
+                    shiftF1WasPressed = true;
+                }
+            } else {
+                shiftF1WasPressed = false;
+            }
+
+            // Toggle Play Mode vs Docked Pro Studio [Tab or F1]
             static bool toggleEditorWasPressed = false;
-            if (!isStandalone &&
+            if (!isStandalone && !shiftHeld &&
                 (glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS ||
                  glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS)) {
                 if (!toggleEditorWasPressed) {
-                    if (editor) {
-                        editor->ToggleVisibility();
-                        if (editor->IsVisible()) {
-                            if (scene) scene->SetState(SceneState::Edit);
+                    if (editor && scene) {
+                        if (scene->IsPlaying()) {
+                            // Switch from Play back to Edit Mode
+                            scene->SetState(SceneState::Edit);
+                            scene->RestorePlaySnapshot();
                             g_Camera.SetFlyMode(true);
                             g_Camera.SetThirdPerson(false);
                             g_CursorCaptured = false;
                             glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                             g_FirstMouse = true;
+                            editor->SetVisible(true);
+                            editor->ShowStatusMessage("Switched to Edit Mode (Tab or F5 to Play, Hold RMB+WASD or Arrows to Fly)");
+                        } else {
+                            // Switch from Edit to Live Play Mode
+                            if (!scene->HasPlaySnapshot()) scene->SavePlaySnapshot();
+                            scene->SetState(SceneState::Play);
+                            VisualFlowSystem::OnStart(*scene);
+                            g_Camera.SetFlyMode(false);
+                            const bool isFP = scene->IsFirstPerson() ||
+                                              (scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
+                                               scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
+                                               scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                            g_Camera.SetThirdPerson(!isFP);
+                            Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
+                            for (const auto& ent : scene->GetEntities()) {
+                                if (IsPlayerEntity(ent)) {
+                                    spawnFeet = ent.Transform.Position;
+                                    break;
+                                }
+                            }
+                            if (renderer && renderer->GetTerrain() && (scene->HasAnyTerrain() || scene->GetTerrainSnapshot().HasData)) {
+                                float terrainH = renderer->GetTerrain()->GetHeightAt(spawnFeet.x, spawnFeet.z);
+                                if (spawnFeet.y < terrainH + 0.05f) spawnFeet.y = terrainH + 0.05f;
+                            }
+                            g_Camera.SetPlayerFeetPosition(spawnFeet);
+                            g_CursorCaptured = true;
+                            glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                            g_FirstMouse = true;
+                            editor->SetVisible(true);
+                            editor->ShowStatusMessage("Play Mode Active (WASD/Arrows: Move, Space: Jump, Tab/Esc: Stop)");
                         }
                     }
                     toggleEditorWasPressed = true;
@@ -727,13 +837,8 @@ namespace Hela {
                     g_FirstMouse = true;
                 }
 
-                // --- 2. LMB Walk & Turn Drag in Viewport ---
-                bool gizmoActive = editor ? editor->IsGizmoInteracting() : false;
-                if (lmbPressed && inViewport && !io.WantCaptureMouse && !gizmoActive && !g_RightMouseDown) {
-                    g_LeftMouseDown = true;
-                } else if (!lmbPressed) {
-                    g_LeftMouseDown = false;
-                }
+                // --- 2. LMB in Viewport is reserved for Actor Selection, 3D Gizmos, Landscape Sculpt/Paint & Foliage Brush ---
+                g_LeftMouseDown = false;
 
                 // --- 3. MMB Pan Drag ---
                 if (mmbPressed && inViewport) {
@@ -779,15 +884,96 @@ namespace Hela {
                 }
             }
 
-            // Only block movement keys if the user is actively typing text into an ImGui input field
             ImGuiIO& io = ImGui::GetIO();
+
+            // Synchronize cursor state and camera modes when scene state changes:
+            static SceneState s_LastSceneState = SceneState::Edit;
+            SceneState curSceneState = scene ? scene->GetState() : SceneState::Edit;
+            if (curSceneState != s_LastSceneState) {
+                if (curSceneState == SceneState::Play) {
+                    g_Camera.SetFlyMode(false);
+                    const bool isFP = scene && (scene->IsFirstPerson() ||
+                                                scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
+                                                scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
+                                                scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                    g_Camera.SetThirdPerson(!isFP);
+
+                    Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
+                    if (scene) {
+                        for (const auto& ent : scene->GetEntities()) {
+                            if (IsPlayerEntity(ent)) {
+                                spawnFeet = ent.Transform.Position;
+                                break;
+                            }
+                        }
+                        if (renderer && renderer->GetTerrain() && (scene->HasAnyTerrain() || scene->GetTerrainSnapshot().HasData)) {
+                            float terrainH = renderer->GetTerrain()->GetHeightAt(spawnFeet.x, spawnFeet.z);
+                            if (spawnFeet.y < terrainH + 0.05f) spawnFeet.y = terrainH + 0.05f;
+                        }
+                    }
+                    g_Camera.SetPlayerFeetPosition(spawnFeet);
+
+                    if (renderer && renderer->GetPhysicsEngine()) {
+                        if (!renderer->GetPhysicsEngine()->HasCharacterVirtual()) {
+                            renderer->GetPhysicsEngine()->InitCharacterVirtual(spawnFeet);
+                        } else {
+                            renderer->GetPhysicsEngine()->SetCharacterVirtualFeetPosition(spawnFeet);
+                        }
+                    }
+                    if (renderer && renderer->GetMotionMatching()) {
+                        renderer->GetMotionMatching()->SetEnabled(true);
+                        renderer->GetMotionMatching()->TeleportMotorica(spawnFeet);
+                    }
+
+                    g_CursorCaptured = true;
+                    glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                    g_FirstMouse = true;
+                    ImGui::ClearActiveID();
+                    ImGui::SetWindowFocus(nullptr);
+                } else {
+                    g_Camera.SetFlyMode(true);
+                    g_Camera.SetThirdPerson(false);
+                    g_CursorCaptured = false;
+                    glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                    g_FirstMouse = true;
+                    ImGui::ClearActiveID();
+                    ImGui::SetWindowFocus(nullptr);
+                }
+                s_LastSceneState = curSceneState;
+            }
+
+            // Guarantee that in Edit mode, cursor capture is never left active
+            if (scene && !scene->IsPlaying() && g_CursorCaptured && !g_RightMouseDown) {
+                g_CursorCaptured = false;
+                glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                g_FirstMouse = true;
+            }
+
+            // In Play mode: if scene requested visible cursor, unlock it
             if (scene && scene->IsPlaying() && scene->IsCursorVisible() && g_CursorCaptured) {
                 g_CursorCaptured = false;
                 glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                 g_FirstMouse = true;
             }
-            if (editor && editor->IsVisible() && io.WantTextInput) {
+
+            // In-game pause menu freezes movement
+            if (editor && editor->IsPauseMenuOpen()) {
                 return;
+            }
+
+            // Determine if the user is actively typing in an ImGui text field (do not cancel entire ProcessInput with return)
+            bool isTypingInField = (!scene || !scene->IsPlaying()) && !g_RightMouseDown && !g_CursorCaptured && (editor && editor->IsVisible() && io.WantTextInput);
+
+            // Recapture cursor on mouse click inside the 3D viewport canvas in Play Mode
+            if (scene && scene->IsPlaying() && (!editor || !editor->IsPauseMenuOpen()) && !g_CursorCaptured) {
+                bool overViewport = editor ? editor->IsViewportHovered() : true;
+                if (overViewport && (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS || glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS)) {
+                    g_CursorCaptured = true;
+                    glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                    g_FirstMouse = true;
+                    ImGui::ClearActiveID();
+                    ImGui::SetWindowFocus(nullptr);
+                }
             }
 
             // Gameplay Combat & Character Attack Input
@@ -818,8 +1004,9 @@ namespace Hela {
                             auto info = renderer->CheckPlayerInteraction(g_Camera.GetPlayerPosition(), g_Camera.GetFront());
                             if (info.CanInteract) {
                                 renderer->TriggerPlayerInteraction(info);
-                                if (scripts && info.EntityID != 0) {
-                                    scripts->InvokeInteract(info.EntityID, &g_Camera);
+                                if (info.EntityID != 0) {
+                                    if (scripts) scripts->InvokeInteract(info.EntityID, &g_Camera);
+                                    VisualFlowSystem::OnInteract(*scene, info.EntityID, g_Camera, audio, renderer ? renderer->GetParticleSystem() : nullptr);
                                 }
                             }
                         }
@@ -838,15 +1025,15 @@ namespace Hela {
             bool flyDown = false;
 
             if (scene && scene->IsPlaying()) {
-                // Live Player Gameplay Movement
-                if (glfwGetKey(m_Window, g_PlayerKeys.MoveForward) == GLFW_PRESS) forwardInput += 1.0f;
-                if (glfwGetKey(m_Window, g_PlayerKeys.MoveBackward) == GLFW_PRESS) forwardInput -= 1.0f;
-                if (glfwGetKey(m_Window, g_PlayerKeys.MoveRight) == GLFW_PRESS) rightInput += 1.0f;
-                if (glfwGetKey(m_Window, g_PlayerKeys.MoveLeft) == GLFW_PRESS) rightInput -= 1.0f;
+                // Live Player Gameplay Movement (WASD + Arrow Keys)
+                if (glfwGetKey(m_Window, g_PlayerKeys.MoveForward) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
+                if (glfwGetKey(m_Window, g_PlayerKeys.MoveBackward) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
+                if (glfwGetKey(m_Window, g_PlayerKeys.MoveRight) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;
+                if (glfwGetKey(m_Window, g_PlayerKeys.MoveLeft) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) rightInput -= 1.0f;
 
                 bool jumpTriggered = false;
                 static bool spaceWasPressed = false;
-                if (glfwGetKey(m_Window, g_PlayerKeys.Jump) == GLFW_PRESS) {
+                if (glfwGetKey(m_Window, g_PlayerKeys.Jump) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_KP_0) == GLFW_PRESS) {
                     if (!spaceWasPressed && !g_Camera.IsFlyMode()) {
                         jumpTriggered = true;
                         g_Camera.Jump();
@@ -924,13 +1111,14 @@ namespace Hela {
                     tKeyWasPressed = false;
                 }
 
-                // Action: Vault / Climb
+                // View Mode Toggle (V Key: Seamlessly switch between First-Person and Third-Person Spring-Arm)
                 static bool vKeyWasPressed = false;
-                if (glfwGetKey(m_Window, g_PlayerKeys.Vault) == GLFW_PRESS) {
+                if (glfwGetKey(m_Window, GLFW_KEY_V) == GLFW_PRESS) {
                     if (!vKeyWasPressed) {
-                        // The V key used to play the "Climbing" action and lunge the camera
-                        // forward. Both are disabled so the key no longer plays that animation.
-                        std::cout << "[HELA INPUT] V pressed - vault animation disabled" << std::endl;
+                        g_Camera.ToggleViewMode();
+                        if (editor) {
+                            editor->ShowStatusMessage(g_Camera.IsThirdPerson() ? "Switched to Third-Person Spring-Arm View (Manny Model)" : "Switched to First-Person Immersive View (Manny Arms/Shadows)");
+                        }
                         vKeyWasPressed = true;
                     }
                 } else {
@@ -1098,15 +1286,22 @@ namespace Hela {
                     }
                 }
 
-                // Directional Movement Lock during Grounded Actions
-                // (Prevents ice-skating / sliding glitches while punching, guarding, or rolling)
+                // Directional Movement during Grounded Actions
                 bool isAttacking = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsAttacking());
                 bool isBlocking = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsBlocking());
                 bool isRolling = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsRolling());
 
-                if (isAttacking || isBlocking || isRolling) {
+                // Rolling locks WASD because roll impulse provides directional motion
+                if (isRolling) {
                     forwardInput = 0.0f;
                     rightInput = 0.0f;
+                } else if (isBlocking) {
+                    // Guarding / aiming slows down movement instead of freezing the character
+                    forwardInput *= 0.5f;
+                    rightInput *= 0.5f;
+                } else if (isAttacking) {
+                    forwardInput *= 0.35f;
+                    rightInput *= 0.35f;
                 }
 
                 if (scene) {
@@ -1161,6 +1356,9 @@ namespace Hela {
                         Vec3 capsuleHorizVel;
                         if (wasGrounded) {
                             capsuleHorizVel = mm->StepMotoricaGrounded(deltaTime, desiredVel, desiredYaw);
+                            if (hasMoveInput && capsuleHorizVel.Length() < speed * 0.35f) {
+                                capsuleHorizVel = moveDir * (speed * 0.85f);
+                            }
                             if (jumpTriggered && hasMoveInput && capsuleHorizVel.Length() < speed * 0.85f) {
                                 capsuleHorizVel = moveDir * (speed * 0.85f);
                             }
@@ -1323,18 +1521,26 @@ namespace Hela {
 
                 // Unreal Engine 5 Navigation Standard:
                 // Holding RMB engages free-flight mode (WASD + Q/E + Mouse Look)
-                // Also allow WASD flight whenever viewport is hovered/focused without active text typing
+                // In Edit Mode, WASD and Arrow keys fly the camera freely whenever viewport is active or RMB is held!
                 ImGuiIO& io = ImGui::GetIO();
-                bool viewportActive = editor ? editor->IsViewportHovered() : true;
-                bool canFly = g_RightMouseDown || (viewportActive && !io.WantTextInput && !io.WantCaptureKeyboard);
+                bool canFly = g_RightMouseDown || !isTypingInField;
 
                 if (canFly) {
-                    if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) rightInput -= 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) flyUp = true;
-                    if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
+                    if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+                    if (g_RightMouseDown || (editor && editor->GetSelectedEntityID() == 0)) {
+                        if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) flyUp = true;
+                        if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) flyDown = true;
+                    }
+                    // Arrow Keys and PageUp/PageDown always fly camera when viewport is active
+                    if (glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) rightInput -= 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_UP) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) flyUp = true;
+                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_DOWN) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
 
                     float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
                     g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed, isSlowDown);
@@ -1364,12 +1570,16 @@ namespace Hela {
         }
 
         ~Window() {
-            if (m_LegacyGLContext) {
+            if (m_LegacyGLContext && m_LegacyGLContext != m_Window) {
                 if (glfwGetCurrentContext() == m_LegacyGLContext) glfwMakeContextCurrent(nullptr);
                 glfwDestroyWindow(m_LegacyGLContext);
+                m_LegacyGLContext = nullptr;
             }
             if (m_Window) {
+                if (glfwGetCurrentContext() == m_Window) glfwMakeContextCurrent(nullptr);
                 glfwDestroyWindow(m_Window);
+                m_Window = nullptr;
+                m_LegacyGLContext = nullptr;
             }
             glfwTerminate();
             Logger::Log(LogLevel::Info, "Window destroyed & GLFW terminated.");
@@ -1466,6 +1676,7 @@ namespace Hela {
         }
 
     public:
+        std::string m_WindowTitle = "Hela Engine";
         Engine() : m_FrameArena(16 * 1024 * 1024) {} // 16MB Linear Arena
 
         void Initialize(bool isGameMode = false, bool isDemoMode = false, bool isRecordDemo = false,
@@ -1502,10 +1713,12 @@ namespace Hela {
                 }
             }
 
-            std::string windowTitle = "Hela Engine";
+            bool isStartupProjectBrowser = (!isGameMode && !isDemoMode && !isStoryMode && !hasManifest && customScenePath.empty());
+            std::string windowTitle = isStartupProjectBrowser ? "HELA - Project Browser" : ((hasManifest && !manifestGameTitle.empty()) ? manifestGameTitle : "Hela Engine");
+            m_WindowTitle = windowTitle;
 
-            m_Window = std::make_unique<Window>(1280, 720, windowTitle);
-            if (!m_Window->Initialize()) {
+            m_Window = std::make_unique<Window>(1240, 740, windowTitle);
+            if (!m_Window->Initialize(!isStartupProjectBrowser)) {
                 Logger::Log(LogLevel::Error, "Engine Initialization failed!");
                 return;
             }
@@ -1567,7 +1780,9 @@ namespace Hela {
                 if (hasManifest && manifestPlayIntro) {
                     m_Editor->OpenSplashScreen();
                 }
-                std::string defaultScene = !customScenePath.empty() ? customScenePath : "assets/scenes/third_person_starter.hela";
+                std::string defaultScene = !customScenePath.empty() ? customScenePath
+                                         : ((hasManifest && !manifestStartupScene.empty()) ? manifestStartupScene
+                                         : "assets/scenes/third_person_starter.hela");
                 if (!std::filesystem::exists(defaultScene)) {
                     m_Scene->CreateThirdPersonStarterTemplate();
                     SceneSerializer::Save(defaultScene, *m_Scene);
@@ -1576,10 +1791,22 @@ namespace Hela {
                 }
                 m_Scene->SetCurrentScenePath(defaultScene);
                 m_Scene->SetState(SceneState::Play);
+                VisualFlowSystem::OnStart(*m_Scene);
                 g_Camera.SetFlyMode(false);
-                g_Camera.SetThirdPerson(true);
+                const bool isFP = m_Scene->IsFirstPerson() ||
+                                  (defaultScene.find("first_person") != std::string::npos ||
+                                   defaultScene.find("FirstPerson") != std::string::npos ||
+                                   defaultScene.find("dungeon_horror") != std::string::npos);
+                g_Camera.SetThirdPerson(!isFP);
                 g_Camera.SetPosition({0.0f, 2.0f, 5.5f});
-                g_Camera.SetPlayerFeetPosition({0.0f, 0.0f, 0.0f});
+                Vec3 standaloneSpawn = {0.0f, 0.0f, 0.0f};
+                for (const auto& ent : m_Scene->GetEntities()) {
+                    if (IsPlayerEntity(ent)) {
+                        standaloneSpawn = ent.Transform.Position;
+                        break;
+                    }
+                }
+                g_Camera.SetPlayerFeetPosition(standaloneSpawn);
                 g_Camera.SetRotation(-90.0f, -12.0f);
                 m_BossEncounterStarted = false;
                 m_BossVictoryAnnounced = false;
@@ -1608,16 +1835,9 @@ namespace Hela {
                 glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                 g_FirstMouse = true;
 
-                if (customScenePath.empty()) {
-                    // Unreal-style startup: cinematic splash -> project browser -> editor.
-                    m_Editor->OpenProjectManager();
-                    m_Editor->OpenSplashScreen();
-                    Logger::Log(LogLevel::Success, "HELA Studio started - Project Browser ready.");
-                } else {
-                    m_Editor->CloseSplashScreen();
-                    m_Editor->CloseProjectManager();
-                    Logger::Log(LogLevel::Success, "HELA Studio started with project: " + customScenePath);
-                }
+                m_Editor->CloseSplashScreen();
+                m_Editor->CloseProjectManager();
+                Logger::Log(LogLevel::Success, "HELA Studio launched directly into 3D level: " + defaultScene);
             }
 
             m_Running = true;
@@ -1796,6 +2016,46 @@ namespace Hela {
                 deltaTime = std::clamp(deltaTime, 0.001f, 0.05f);
 
                 m_Window->PollEvents();
+
+                // Process Windows Drag & Drop files (Scenes, 3D Models)
+                {
+                    std::vector<std::string> pendingDrops;
+                    {
+                        std::lock_guard<std::mutex> lock(s_DropMutex);
+                        pendingDrops = std::move(s_DroppedFiles);
+                        s_DroppedFiles.clear();
+                    }
+                    for (const auto& rawPath : pendingDrops) {
+                        try {
+                            std::filesystem::path p(rawPath);
+                            std::string ext = p.extension().string();
+                            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+                            if (ext == ".hela") {
+                                if (m_Scene) {
+                                    if (SceneSerializer::Load(rawPath, *m_Scene)) {
+                                        m_Scene->SetCurrentScenePath(rawPath);
+                                        if (m_Editor) {
+                                            m_Editor->SetSelectedEntityID(1);
+                                            m_Editor->ShowStatusMessage("Loaded Level: " + p.filename().string());
+                                            m_Editor->AddLog("OK", "Loaded Level via Drag & Drop: " + rawPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                                        }
+                                    }
+                                }
+                            } else if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb") {
+                                if (m_Scene && m_Editor && m_Editor->GetPolyHaven()) {
+                                    Vec3 spawnPos = g_Camera.GetPosition() + g_Camera.GetFront() * 3.5f;
+                                    if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+                                    Entity e = m_Editor->GetPolyHaven()->ImportCustomModel(rawPath, *m_Scene, spawnPos);
+                                    if (e.IsValid()) {
+                                        m_Editor->SetSelectedEntityID(e.GetID());
+                                        m_Editor->ShowStatusMessage("Imported 3D Model: " + p.filename().string());
+                                        m_Editor->AddLog("OK", "Imported 3D Model via Drag & Drop: " + rawPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                                    }
+                                }
+                            }
+                        } catch (...) {}
+                    }
+                }
                 // Deliver HTTP/asset completion callbacks on the main thread
                 // before input/scene/UI work touches shared state.
                 HttpUtility::PumpCallbacks();
@@ -1840,18 +2100,27 @@ namespace Hela {
                                 break;
                             }
                         }
-                        const bool isFP = (m_Scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
+                        if (m_Renderer && m_Renderer->GetTerrain() && (m_Scene->HasAnyTerrain() || m_Scene->GetTerrainSnapshot().HasData)) {
+                            float terrainH = m_Renderer->GetTerrain()->GetHeightAt(spawnFeet.x, spawnFeet.z);
+                            if (spawnFeet.y < terrainH + 0.05f) {
+                                spawnFeet.y = terrainH + 0.05f;
+                            }
+                        }
+                        const bool isFP = m_Scene->IsFirstPerson() ||
+                                          (m_Scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
                                            m_Scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
                                            m_Scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
                         g_Camera.SetPlayerFeetPosition(spawnFeet);
                         g_Camera.SetFlyMode(false);
-                        g_Camera.SetThirdPerson(hasPlayer || !isFP);
+                        g_Camera.SetThirdPerson(!isFP);
                         g_Camera.UpdateCameraFeel(0.016f, 0.0f);
                         if (m_Renderer && m_Renderer->GetMotionMatching()) {
                             m_Renderer->GetMotionMatching()->SetEnabled(true);
                             m_Renderer->GetMotionMatching()->TeleportMotorica(spawnFeet);
                         }
                         if (m_Renderer && m_Renderer->GetPhysicsEngine()) {
+                            bool sceneHasTerrain = m_Scene->HasAnyTerrain() || m_Scene->GetTerrainSnapshot().HasData;
+                            m_Renderer->GetPhysicsEngine()->SetActiveTerrain(sceneHasTerrain ? m_Renderer->GetTerrain() : nullptr);
                             if (!m_Renderer->GetPhysicsEngine()->HasCharacterVirtual()) {
                                 m_Renderer->GetPhysicsEngine()->InitCharacterVirtual(spawnFeet);
                             } else {
@@ -1886,6 +2155,7 @@ namespace Hela {
                 if (!m_RuntimeInitInProgress && m_Scene && m_Scene->IsPlaying()) {
                     m_Scene->OnUpdate(dt, g_Camera);
                     if (m_Scripts.IsRunning()) m_Scripts.Update(dt, g_Camera);
+                    VisualFlowSystem::OnUpdate(*m_Scene, dt, g_Camera, m_Audio.get(), m_Renderer ? m_Renderer->GetParticleSystem() : nullptr);
 
                     // Poll and execute dynamic gameplay trigger events (Boss Awakening, Greatsword Pickup, Sacred Waters)
                     if (m_Scene->HasPendingEvents()) {
@@ -1921,7 +2191,7 @@ namespace Hela {
                 }
 
                 // Synchronize Player Entity transform with Camera position in Play Mode / Live Locomotion
-                if (m_Scene && g_Camera.IsThirdPerson()) {
+                if (m_Scene && m_Scene->IsPlaying() && !g_Camera.IsFlyMode()) {
                     for (auto& ent : m_Scene->GetEntities()) {
                         if (IsPlayerEntity(ent)) {
                             Vec3 playerPos = g_Camera.GetPlayerPosition();
@@ -2003,22 +2273,18 @@ namespace Hela {
                 // Synchronize mouse cursor capture with scene state & editor visibility
                 if (m_Editor && m_Scene) {
                     const bool wantsUnlockedCursor = m_Scene->IsCursorVisible() || m_Editor->IsPauseMenuOpen() || m_Editor->IsProjectManagerOpen() || m_Editor->IsSplashScreenActive();
-                    if (m_Scene->IsPlaying() && !wantsUnlockedCursor && !g_CursorCaptured) {
-                        g_CursorCaptured = true;
-                        glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                        g_FirstMouse = true;
-                    } else if ((!m_Scene->IsPlaying() || wantsUnlockedCursor) && g_CursorCaptured && !g_RightMouseDown) {
+                    if ((!m_Scene->IsPlaying() || wantsUnlockedCursor) && g_CursorCaptured && !g_RightMouseDown) {
                         g_CursorCaptured = false;
                         glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                         g_FirstMouse = true;
                     }
                 }
 
-                // Window title strictly Hela Engine
+                // Window title strictly Hela Engine (or custom game title in Standalone mode)
                 titleUpdateTimer += deltaTime;
                 if (titleUpdateTimer > 1.0f) {
                     titleUpdateTimer = 0.0f;
-                    m_Window->SetTitle("Hela Engine");
+                    m_Window->SetTitle(m_WindowTitle.empty() ? "Hela Engine" : m_WindowTitle);
                 }
 
                 // If auto-recording demo, terminate loop when recording finishes
@@ -2074,6 +2340,21 @@ int main(int argc, char* argv[]) {
     }
     if (!keepConsole) {
         FreeConsole();
+    }
+
+    // High-DPI Awareness for crisp rendering and accurate mouse input on laptops (125%, 150%, 200% scaling)
+#ifndef DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    #define DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 ((DPI_AWARENESS_CONTEXT)-4)
+#endif
+    typedef BOOL(WINAPI* PFN_SetProcessDpiAwarenessContext)(DPI_AWARENESS_CONTEXT);
+    HMODULE hUser32 = GetModuleHandleW(L"user32.dll");
+    if (hUser32) {
+        auto pSetDpi = (PFN_SetProcessDpiAwarenessContext)GetProcAddress(hUser32, "SetProcessDpiAwarenessContext");
+        if (pSetDpi) {
+            pSetDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        } else {
+            SetProcessDPIAware();
+        }
     }
 #endif
 
@@ -2162,6 +2443,7 @@ int main(int argc, char* argv[]) {
     std::cout << "\n================================================================================\n";
     std::cout << "  HELA Engine session completed successfully!\n";
     std::cout << "================================================================================\n";
+    Hela::UninstallCrashHandler();
     return 0;
 }
 

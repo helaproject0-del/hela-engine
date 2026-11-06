@@ -5,6 +5,7 @@
 #include <string>
 #include "../Math/HelaMath.h"
 #include "../UI/Canvas.h"
+#include "../Scripting/VisualFlow.h"
 
 namespace Hela {
 

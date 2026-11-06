@@ -71,7 +71,14 @@ inline void InstallCrashHandler() {
     SetUnhandledExceptionFilter(HelaUnhandledExceptionFilter);
 }
 
+inline void UninstallCrashHandler() {
+    SetUnhandledExceptionFilter(nullptr);
+}
+
 } // namespace Hela
 #else
-namespace Hela { inline void InstallCrashHandler() {} }
+namespace Hela {
+    inline void InstallCrashHandler() {}
+    inline void UninstallCrashHandler() {}
+}
 #endif

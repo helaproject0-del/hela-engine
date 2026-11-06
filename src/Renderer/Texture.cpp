@@ -1,5 +1,6 @@
 #include "Texture.h"
 #include <glad/glad.h>
+#include <GLFW/glfw3.h>
 #include "../RHI/RHIManager.h"
 #include <vector>
 #include <cmath>
@@ -139,6 +140,9 @@ void Texture2D::ReleaseGLResources() {
     }
     release(s_DefaultWhite.get());
     release(s_DefaultFlatNormal.get());
+    s_TextureCache.clear();
+    s_DefaultWhite.reset();
+    s_DefaultFlatNormal.reset();
 }
 
 std::shared_ptr<Texture2D> Texture2D::GetDefaultFlatNormal() {
@@ -152,7 +156,9 @@ std::shared_ptr<Texture2D> Texture2D::GetDefaultFlatNormal() {
 
 Texture2D::~Texture2D() {
     if (m_RendererID != 0) {
-        glDeleteTextures(1, &m_RendererID);
+        if (glfwGetCurrentContext() != nullptr) {
+            glDeleteTextures(1, &m_RendererID);
+        }
         m_RendererID = 0;
     }
 }

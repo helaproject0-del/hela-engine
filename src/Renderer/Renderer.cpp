@@ -263,14 +263,14 @@ float SampleCascadeShadowPCSS(sampler2D shadowMap, vec4 lightSpacePos, vec3 norm
         return 0.0;
     }
 
-    float NdotL = dot(normal, lightDir);
-    float bias = max(0.0022 * (1.0 - NdotL), 0.0004);
+    float NdotL = clamp(dot(normal, lightDir), 0.0, 1.0);
+    float bias = max(0.0012 * (1.0 - NdotL), 0.00025);
     vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
 
     // STEP 1: Blocker Search (4 representative Poisson samples)
     float blockerDepthSum = 0.0;
     int numBlockers = 0;
-    float searchRadius = baseRadius * 1.6;
+    float searchRadius = baseRadius * 1.5;
 
     for (int i = 0; i < 4; ++i) {
         float sampleDepth = texture(shadowMap, projCoords.xy + poissonDisk[i * 4] * texelSize * searchRadius).r;
@@ -280,22 +280,31 @@ float SampleCascadeShadowPCSS(sampler2D shadowMap, vec4 lightSpacePos, vec3 norm
         }
     }
 
-    // Completely unoccluded point
+    float filterRadius = 0.65 * baseRadius;
+
     if (numBlockers == 0) {
-        return 0.0;
+        // Fast-path: Check center tap to verify if receiver is occluded by a thin caster
+        float centerDepth = texture(shadowMap, projCoords.xy).r;
+        if (centerDepth >= projCoords.z - bias) {
+            return 0.0; // Truly unoccluded
+        }
+        // Occluded by a thin caster missed by the 4 sparse samples:
+        // Use sharp contact filter radius instead of popping to zero shadow!
+        filterRadius = 0.65 * baseRadius;
+    } else {
+        float avgBlockerDepth = blockerDepthSum / float(numBlockers);
+
+        // STEP 2: Penumbra Estimation (Contact Hardening: sharp near contact foot/base, soft far away)
+        float penumbra = (projCoords.z - avgBlockerDepth) / max(avgBlockerDepth, 0.0001);
+        filterRadius = clamp(penumbra * 24.0 + 0.65, 0.65, 3.0) * baseRadius;
     }
 
-    float avgBlockerDepth = blockerDepthSum / float(numBlockers);
-
-    // STEP 2: Penumbra Estimation (Contact Hardening: sharp near contact foot/base, soft far away)
-    float penumbra = (projCoords.z - avgBlockerDepth) / max(avgBlockerDepth, 0.0001);
-    float filterRadius = clamp(penumbra * 26.0 + 0.65, 0.65, 3.2) * baseRadius;
-
-    // STEP 3: 16-Tap Percentage Closer Filtering (PCF)
+    // STEP 3: 16-Tap Percentage Closer Filtering (PCF) with sub-texel smooth ramp
     float shadow = 0.0;
     for (int i = 0; i < 16; ++i) {
         float pcfDepth = texture(shadowMap, projCoords.xy + poissonDisk[i] * texelSize * filterRadius).r;
-        shadow += (projCoords.z - bias > pcfDepth) ? 1.0 : 0.0;
+        float depthDiff = (projCoords.z - bias) - pcfDepth;
+        shadow += clamp(depthDiff * 3000.0, 0.0, 1.0);
     }
     return shadow / 16.0;
 }
@@ -316,22 +325,31 @@ float CalculateCascadedShadow(vec3 worldPos, vec3 normal, vec3 lightDir, vec3 vi
     float rMid  = 1.15 * max(uShadowSoftness, 0.2);
     float rFar  = 1.45 * max(uShadowSoftness, 0.2);
 
+    // Normal Offset Bias: shift world position slightly along normal before projection
+    // This stabilizes grazing angles and thin silhouettes without causing shadow detachment!
+    float NdotL = clamp(dot(normal, lightDir), 0.0, 1.0);
+    float slopeScale = clamp(1.0 - NdotL, 0.0, 1.0);
+
+    vec4 lsNear = uLightSpaceMatrixNear * vec4(worldPos + normal * (0.010 * slopeScale + 0.003), 1.0);
+    vec4 lsMid  = uLightSpaceMatrixMid  * vec4(worldPos + normal * (0.028 * slopeScale + 0.008), 1.0);
+    vec4 lsFar  = uLightSpaceMatrixFar  * vec4(worldPos + normal * (0.070 * slopeScale + 0.018), 1.0);
+
     if (distToCam < split0) {
-        return SampleCascadeShadowPCSS(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, rNear);
+        return SampleCascadeShadowPCSS(uShadowMapNear, lsNear, normal, lightDir, rNear);
     } else if (distToCam < split0 + blend0) {
-        float sNear = SampleCascadeShadowPCSS(uShadowMapNear, FragPosLightSpaceNear, normal, lightDir, rNear);
-        float sMid  = SampleCascadeShadowPCSS(uShadowMapMid,  FragPosLightSpaceMid,  normal, lightDir, rMid);
+        float sNear = SampleCascadeShadowPCSS(uShadowMapNear, lsNear, normal, lightDir, rNear);
+        float sMid  = SampleCascadeShadowPCSS(uShadowMapMid,  lsMid,  normal, lightDir, rMid);
         float t = (distToCam - split0) / blend0;
         return mix(sNear, sMid, t);
     } else if (distToCam < split1) {
-        return SampleCascadeShadowPCSS(uShadowMapMid, FragPosLightSpaceMid, normal, lightDir, rMid);
+        return SampleCascadeShadowPCSS(uShadowMapMid, lsMid, normal, lightDir, rMid);
     } else if (distToCam < split1 + blend1) {
-        float sMid = SampleCascadeShadowPCSS(uShadowMapMid, FragPosLightSpaceMid, normal, lightDir, rMid);
-        float sFar = SampleCascadeShadowPCSS(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, rFar);
+        float sMid = SampleCascadeShadowPCSS(uShadowMapMid, lsMid, normal, lightDir, rMid);
+        float sFar = SampleCascadeShadowPCSS(uShadowMapFar, lsFar, normal, lightDir, rFar);
         float t = (distToCam - split1) / blend1;
         return mix(sMid, sFar, t);
     } else {
-        return SampleCascadeShadowPCSS(uShadowMapFar, FragPosLightSpaceFar, normal, lightDir, rFar);
+        return SampleCascadeShadowPCSS(uShadowMapFar, lsFar, normal, lightDir, rFar);
     }
 }
 
@@ -922,7 +940,10 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     m_PhysicsEngine = std::make_unique<PhysicsEngine>();
     m_PhysicsEngine->Initialize();
     m_PhysicsEngine->SetActiveTerrain(m_Terrain.get());
-    if (m_Scene) m_Scene->BindTerrain(m_Terrain.get());
+    if (m_Scene) {
+        m_Scene->BindTerrain(m_Terrain.get());
+        m_Scene->BindFoliage(m_Foliage.get());
+    }
 
     // Initialize 17-Bone Humanoid Skeletal Animation & MoCap Controller
     m_AnimationController = std::make_unique<AnimationController>();
@@ -1072,7 +1093,10 @@ void Renderer3D::SyncSceneTerrains(Scene& scene) {
 
 void Renderer3D::SetScene(std::shared_ptr<Scene> scene) noexcept {
     m_Scene = scene;
-    if (m_Scene) m_Scene->BindTerrain(m_Terrain.get());
+    if (m_Scene) {
+        m_Scene->BindTerrain(m_Terrain.get());
+        m_Scene->BindFoliage(m_Foliage.get());
+    }
 }
 
 void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj) {
@@ -1102,30 +1126,65 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
             if (m_Character && IsPlayerEntity(entity)) continue;
 
             if (entity.HasMesh) {
+                // Optimization 1: Skip non-shadow-casting meshes during shadow cascades!
+                if (isShadowPass && !entity.Mesh.CastsShadow) continue;
+
+                // Optimization 2: Fast World Position & Camera Distance
+                const Vec3 worldPos = (entity.ParentID != 0) ? m_Scene->GetWorldPosition(entity.ID) : entity.Transform.Position;
+                const float distSq = (worldPos - m_CameraPos).LengthSquared();
+
+                // Optimization 3: Foliage distance cutoff
+                const bool isFoliage = (entity.Tag.Tag.rfind("Foliage_", 0) == 0);
+                if (isFoliage) {
+                    if (distSq > (220.0f * 220.0f)) continue;
+                    if (isShadowPass && distSq > (85.0f * 85.0f)) continue;
+                }
+
+                // Optimization 4: Shadow Cascade Horizon Pruning
+                // Directional shadows beyond 115m have sub-pixel screen footprint
+                if (isShadowPass && distSq > (115.0f * 115.0f)) continue;
+
+                // Optimization 5: Bounding sphere estimation
+                const Vec3 scl = entity.Transform.Scale;
+                const float maxScale = std::max({scl.x, scl.y, scl.z});
+                Vec3 center = worldPos;
+                float radius = 0.75f * std::sqrt(scl.x * scl.x + scl.y * scl.y + scl.z * scl.z);
+
                 std::shared_ptr<Model> customModel = nullptr;
                 if (entity.Mesh.Shape == MeshShape::CustomModel) {
                     customModel = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath);
                     if (!customModel) continue;
-                } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
-                    glBindVertexArray(m_CylinderVAO);
-                } else {
-                    glBindVertexArray(m_CubeVAO);
+                    const AABB& b = customModel->GetBounds();
+                    const Vec3 extent = (b.max - b.min) * 0.5f;
+                    const Vec3 halfC = (b.min + b.max) * 0.5f;
+                    radius = (extent.Length() + halfC.Length()) * maxScale;
                 }
 
-                // Frustum culling: world-space bounding sphere from the entity transform + model bounds.
-                if (viewProj) {
-                    const Vec3 worldPos = m_Scene->GetWorldPosition(entity.ID);
-                    const Vec3 scl = entity.Transform.Scale;
-                    const float maxScale = std::max({scl.x, scl.y, scl.z});
-                    Vec3 center = worldPos;
-                    float radius = 0.75f * std::sqrt(scl.x * scl.x + scl.y * scl.y + scl.z * scl.z);
-                    if (customModel) {
-                        const AABB& b = customModel->GetBounds();
-                        const Vec3 extent = (b.max - b.min) * 0.5f;
-                        const Vec3 halfC = (b.min + b.max) * 0.5f;
-                        radius = (extent.Length() + halfC.Length()) * maxScale;
-                    }
-                    if (!SphereInFrustum(frustum, center, radius)) continue;
+                // Optimization 6: Frustum Culling
+                if (viewProj && !SphereInFrustum(frustum, center, radius)) continue;
+
+                // Optimization 7: Sub-Pixel Screen-Coverage Rejection & Small Clutter Culling
+                const float dist = std::sqrt(std::max(distSq, 0.001f));
+                if (isShadowPass) {
+                    // Tiny objects (radius < 0.45m) do not produce visible shadows past 35m
+                    if (radius < 0.45f && dist > 35.0f) continue;
+                    // Small props (radius < 1.0m) do not produce visible shadows past 70m
+                    if (radius < 1.0f && dist > 70.0f) continue;
+                } else {
+                    // Main camera pass: skip sub-pixel objects (< 1.6 pixels screen diameter)
+                    const float screenHeight = (m_PostProcessing && m_PostProcessing->GetHeight() > 0) ? static_cast<float>(m_PostProcessing->GetHeight()) : 1080.0f;
+                    const float projectedPixels = (radius * 2.0f / dist) * screenHeight * 0.5f;
+                    if (projectedPixels < 1.6f) continue;
+
+                    // Clutter distance bounds: prevent distant small debris across large terrains
+                    if (radius < 0.6f && dist > 180.0f) continue;
+                    if (radius < 1.5f && dist > 320.0f) continue;
+                }
+
+                if (entity.Mesh.Shape == MeshShape::Cylinder) {
+                    glBindVertexArray(m_CylinderVAO);
+                } else if (entity.Mesh.Shape != MeshShape::CustomModel) {
+                    glBindVertexArray(m_CubeVAO);
                 }
 
                 std::shared_ptr<MaterialAsset> matAsset = (!isShadowPass && !entity.Mesh.MaterialAssetPath.empty())
@@ -1244,8 +1303,11 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
             // Render Skeletal Animated Mesh if HasSkeletalMesh
             if (entity.HasSkeletalMesh && entity.SkeletalMesh.Enabled && !entity.SkeletalMesh.ModelPath.empty()) {
+                const Vec3 worldPos = m_Scene->GetWorldPosition(entity.ID);
+                const float distSq = (worldPos - m_CameraPos).LengthSquared();
+                if (isShadowPass && distSq > (110.0f * 110.0f)) continue;
+
                 if (viewProj) {
-                    const Vec3 worldPos = m_Scene->GetWorldPosition(entity.ID);
                     const Vec3 scl = entity.Transform.Scale;
                     const float maxScale = std::max({scl.x, scl.y, scl.z});
                     if (!SphereInFrustum(frustum, worldPos, 2.2f * maxScale)) continue;
@@ -1613,6 +1675,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         vpH = static_cast<float>(windowHeight);
     }
 
+    m_CameraPos = camera.GetPosition();
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
     UpdateHitmarker(deltaTime);
@@ -1644,47 +1707,13 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         camera.SetTerrainCallback(nullptr, nullptr);
     }
 
-    // ---- TLOU photoreal post-processing preset (applied only while TLOU scene is active) ----
-    // These settings are ephemeral; they are not written back to m_PostProcessing->GetSettings()
-    // so the user's own preferences remain untouched when switching scenes.
-    if (isTLOUScene && m_PostProcessing) {
-        const PostProcessSettings& tlouSettings = m_PostProcessing->GetSettings();
-        PostProcessSettings working = tlouSettings;
-        working.Exposure = 0.65f;
-        working.EnableSSAO = true;
-        working.SSAORadius = 0.65f;
-        working.SSAOIntensity = 1.65f;
-        working.EnableSSR = true;
-        working.SSRIntensity = 0.95f;
-        working.SSRMaxSteps = 64;
-        working.SSRThickness = 0.45f;
-        working.EnableFilmGrain = true;
-        working.FilmGrainIntensity = 0.045f;
-        working.EnableColorGrade = true;
-        working.ShadowTealTint = 0.14f;
-        working.HighlightWarmTint = 0.10f;
-        working.Saturation = 0.92f;
-        working.Contrast = 1.08f;
-        // Use 'working' as the effective settings below (pass to EndSceneAndComposite etc.)
-        // We'll reassign the reference later in the composite pass.
-        m_PostProcessing->SetCustomPreset(working);  // <-- new helper
-    }
-
-    // Clear TLOU custom preset when leaving the TLOU scene
-    if (m_LastTLOUScene && !isTLOUScene && m_PostProcessing) {
+    // Post-processing overrides disabled so the viewport stays clean and post-process-free by default
+    if (m_PostProcessing) {
         m_PostProcessing->ClearCustomPreset();
     }
     m_LastTLOUScene = isTLOUScene;
 
     // ---- Next-Gen Technologies: Nanite & Hardware Ray Tracing feature switches ----
-    if (m_EnableRayTracing) {
-        // Hardware Ray Tracing mode: engage RT-quality reflections (SSR + full GI blend)
-        if (m_PostProcessing) {
-            auto& rtSettings = m_PostProcessing->GetSettings();
-            rtSettings.EnableSSR = true;
-            rtSettings.SSRIntensity = (rtSettings.SSRIntensity < 0.95f) ? 0.95f : rtSettings.SSRIntensity;
-        }
-    }
     if (m_EnableNanite) {
         // Nanite-style virtualized static geometry: elevate full-scene indirect GI quality
         m_LumenBounceIntensity = (m_LumenBounceIntensity < 0.80f) ? 0.80f : m_LumenBounceIntensity;
@@ -1708,6 +1737,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     // Sync Scene Entities with Physics Engine
     if (m_PhysicsEngine && m_Scene) {
         static uint64_t lastColliderSyncFrame = 0;
+        m_PhysicsEngine->SetActiveTerrain(m_SceneHasTerrain ? m_Terrain.get() : nullptr);
         m_PhysicsEngine->SyncSceneColliders(m_Scene->GetActiveColliders());
 
         std::unordered_set<uint32_t> sceneBodyIDs;
@@ -1910,34 +1940,40 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     // -------------------------------------------------------------------------
     Vec3 lightUp = (std::abs(lightDir.y) > 0.95f) ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
 
-    // 1. Near Contact Cascade (Texel-snapped, sub-centimeter contact hardening)
-    Vec3 focusPos = camera.GetPosition();
-    focusPos.y = 0.5f;
-    float nearTexel = 11.0f / static_cast<float>(SHADOW_WIDTH);
-    focusPos.x = std::floor(focusPos.x / nearTexel) * nearTexel;
-    focusPos.z = std::floor(focusPos.z / nearTexel) * nearTexel;
-    Vec3 lightPosNear = focusPos + lightDir * 20.0f;
-    Mat4 lightViewNear = Mat4::LookAt(lightPosNear, focusPos, lightUp);
-    Mat4 lightProjNear = Mat4::Ortho(-5.5f, 5.5f, -5.5f, 5.5f, 1.0f, 48.0f);
-    Mat4 lightSpaceMatrixNear = lightProjNear * lightViewNear;
+    // True Light-Space Texel Stabilization (eliminates sub-pixel swimming on small edges):
+    auto CreateStabilizedCascadeMatrix = [&](const Vec3& center, float orthoRadius, float nearZ, float farZ, float lightDist) -> Mat4 {
+        Vec3 lightPos = center + lightDir * lightDist;
+        Mat4 lightView = Mat4::LookAt(lightPos, center, lightUp);
 
-    // 2. Mid Courtyard Cascade (Texel-snapped, 16.0m radius)
-    float midTexel = 32.0f / static_cast<float>(SHADOW_WIDTH);
-    Vec3 midFocus = camera.GetPosition();
+        float worldUnitsPerTexel = (orthoRadius * 2.0f) / static_cast<float>(SHADOW_WIDTH);
+        Vec3 shadowOrigin = lightView.TransformPoint(Vec3(0.0f, 0.0f, 0.0f));
+
+        float subTexelX = std::fmod(shadowOrigin.x, worldUnitsPerTexel);
+        if (subTexelX < 0.0f) subTexelX += worldUnitsPerTexel;
+
+        float subTexelY = std::fmod(shadowOrigin.y, worldUnitsPerTexel);
+        if (subTexelY < 0.0f) subTexelY += worldUnitsPerTexel;
+
+        float left   = -orthoRadius + subTexelX;
+        float right  =  orthoRadius + subTexelX;
+        float bottom = -orthoRadius + subTexelY;
+        float top    =  orthoRadius + subTexelY;
+
+        Mat4 lightProj = Mat4::Ortho(left, right, bottom, top, nearZ, farZ);
+        return lightProj * lightView;
+    };
+
+    Vec3 cameraPos = camera.GetPosition();
+    Vec3 nearFocus = cameraPos;
+    nearFocus.y = 0.5f;
+    Mat4 lightSpaceMatrixNear = CreateStabilizedCascadeMatrix(nearFocus, 5.5f, 1.0f, 48.0f, 20.0f);
+
+    Vec3 midFocus = cameraPos;
     midFocus.y = 0.5f;
-    midFocus.x = std::floor(midFocus.x / midTexel) * midTexel;
-    midFocus.z = std::floor(midFocus.z / midTexel) * midTexel;
-    Vec3 lightPosMid = midFocus + lightDir * 28.0f;
-    Mat4 lightViewMid = Mat4::LookAt(lightPosMid, midFocus, lightUp);
-    Mat4 lightProjMid = Mat4::Ortho(-16.0f, 16.0f, -16.0f, 16.0f, 1.0f, 58.0f);
-    Mat4 lightSpaceMatrixMid = lightProjMid * lightViewMid;
+    Mat4 lightSpaceMatrixMid = CreateStabilizedCascadeMatrix(midFocus, 16.0f, 1.0f, 58.0f, 28.0f);
 
-    // 3. Far Sanctuary Cascade (Full 42.0m sanctuary landscape coverage)
-    Vec3 lightPosFar = lightDir * 38.0f;
-    Vec3 lightTargetFar = {0.0f, 0.0f, 0.0f};
-    Mat4 lightViewFar = Mat4::LookAt(lightPosFar, lightTargetFar, lightUp);
-    Mat4 lightProjFar = Mat4::Ortho(-42.0f, 42.0f, -42.0f, 42.0f, 1.0f, 75.0f);
-    Mat4 lightSpaceMatrixFar = lightProjFar * lightViewFar;
+    Vec3 farFocus = Vec3(0.0f, 0.0f, 0.0f);
+    Mat4 lightSpaceMatrixFar = CreateStabilizedCascadeMatrix(farFocus, 42.0f, 1.0f, 75.0f, 38.0f);
 
     // Update the character once before all four render passes so the color pass and
     // each shadow cascade use the same animation pose.

@@ -102,6 +102,12 @@ public:
     const UICanvasComponent& GetUICanvas() const;
     void AddUICanvas(const UICanvasComponent& canvas);
     void RemoveUICanvas();
+
+    bool HasVisualFlow() const;
+    VisualFlowComponent& GetVisualFlow();
+    const VisualFlowComponent& GetVisualFlow() const;
+    void AddVisualFlow(const VisualFlowComponent& flow);
+    void RemoveVisualFlow();
 };
 
 } // namespace Hela

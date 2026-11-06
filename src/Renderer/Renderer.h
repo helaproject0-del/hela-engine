@@ -153,6 +153,9 @@ private:
     bool m_EnableNanite = false;
     bool m_EnableRayTracing = false;
 
+    // Active Camera Position for high-performance frustum & distance culling
+    Vec3 m_CameraPos = {0.0f, 0.0f, 0.0f};
+
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
 

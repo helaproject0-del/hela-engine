@@ -95,8 +95,8 @@ bool Terrain::Initialize(int resolution, float worldSize, float heightScale) {
     m_WorldDepth = worldSize;
     m_HeightScale = heightScale;
 
-    // Apply iconic Unreal Engine 5 Dev Grid material by default
-    ApplyDefaultGridPreset();
+    // Load realistic multi-layer PBR textures by default so layer painting works immediately
+    ApplyWildernessPreset();
 
     BuildShaders();
 
@@ -628,6 +628,13 @@ bool Terrain::PaintMaterialAt(float worldX, float worldZ, int layer, float radiu
     const float halfD = m_WorldDepth * 0.5f;
     if (worldX < -halfW || worldX > halfW || worldZ < -halfD || worldZ > halfD) return false;
 
+    if (m_UseDevGrid) {
+        m_UseDevGrid = false;
+    }
+    if (!m_Layers[0].HasCustomTexture) {
+        ApplyWildernessPreset();
+    }
+
     if (m_PaintedLayerWeights.size() != m_Vertices.size()) {
         m_PaintedLayerWeights.assign(m_Vertices.size(), Vec4(0.0f, 0.0f, 0.0f, 0.0f));
         m_PaintCoverage.assign(m_Vertices.size(), 0.0f);
@@ -686,6 +693,12 @@ bool Terrain::PaintMaterialAt(float worldX, float worldZ, int layer, float radiu
 void Terrain::ClearMaterialPaint() {
     m_PaintedLayerWeights.clear();
     m_PaintCoverage.clear();
+    if (!m_Vertices.empty()) ApplyPaintedWeights(0, m_GridResolution - 1, 0, m_GridResolution - 1);
+}
+
+void Terrain::SetPaintedWeights(std::vector<Vec4> weights, std::vector<float> coverage) {
+    m_PaintedLayerWeights = std::move(weights);
+    m_PaintCoverage = std::move(coverage);
     if (!m_Vertices.empty()) ApplyPaintedWeights(0, m_GridResolution - 1, 0, m_GridResolution - 1);
 }
 
@@ -1066,17 +1079,18 @@ void Terrain::BuildShaders() {
         float CalculateShadow(vec4 fragPosLightSpace, sampler2D shadowMap, vec3 normal, vec3 lightDir) {
             vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
             projCoords = projCoords * 0.5 + 0.5;
-            if (projCoords.z > 1.0) return 0.0;
+            if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) return 0.0;
 
             float currentDepth = projCoords.z;
-            float bias = max(0.003 * (1.0 - dot(normal, lightDir)), 0.0008);
+            float bias = max(0.0018 * (1.0 - dot(normal, lightDir)), 0.00035);
 
             float shadow = 0.0;
             vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
             for (int x = -1; x <= 1; ++x) {
                 for (int y = -1; y <= 1; ++y) {
                     float pcfDepth = texture(shadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
-                    shadow += currentDepth - bias > pcfDepth ? 1.0 : 0.0;
+                    float depthDiff = (currentDepth - bias) - pcfDepth;
+                    shadow += clamp(depthDiff * 3000.0, 0.0, 1.0);
                 }
             }
             return shadow / 9.0;

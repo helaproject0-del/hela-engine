@@ -603,7 +603,7 @@ bool BattleRoyaleSystem::CheckBulletHit(const Vec3& rayOrigin, const Vec3& rayDi
     if (target.Health <= 0.0f) {
         target.Alive = false;
         m_PlayerKills++;
-        AddKillFeed("YOU (RISIDU)", target.Name, weaponIndex, true, false, bestHeadshot);
+        AddKillFeed("YOU", target.Name, weaponIndex, true, false, bestHeadshot);
 
         m_EliminationBannerText = "ELIMINATED  " + target.Name + (bestHeadshot ? "  [HEADSHOT!]" : "") +
                                   "   //   KILLS: " + std::to_string(m_PlayerKills);
@@ -928,7 +928,7 @@ void BattleRoyaleSystem::Update(float deltaTime, Camera3D& camera, CombatSystem*
                         Vec3 kb = (playerPos - op.Position).Normalized() * 0.3f;
                         combat->DamagePlayer(remainingHpDmg, kb, camera);
                         if (combat->IsPlayerDead()) {
-                            AddKillFeed(op.Name, "YOU (RISIDU)", op.WeaponIndex, false, true, false);
+                            AddKillFeed(op.Name, "YOU", op.WeaponIndex, false, true, false);
                         }
                     } else {
                         camera.AddTrauma(0.10f);

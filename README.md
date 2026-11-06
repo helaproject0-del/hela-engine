@@ -110,10 +110,7 @@ Nanite and hardware ray tracing are intentionally exposed as ON/OFF switches und
 
 ## Licensing & packaging
 
-- The engine is source-available; the author retains rights. See `NOTICE.md` for the third-party
-  components bundled with it and their licenses, and the provenance of the motion-capture assets
-  (the `assets/animations/mocap_ue5/` and `assets/motion/motorica.emp` provenance **must** be
-  resolved before any redistribution).
+- The engine is source-available under the **HELA Engine Source-Available License**; the author (Risindu Sanuthaka) retains all proprietary rights. See [`LICENSE`](LICENSE) for terms of use, and [`NOTICE.md`](NOTICE.md) for the third-party components bundled with it and their licenses. The provenance of the motion-capture assets (the `assets/animations/mocap_ue5/` and `assets/motion/motorica.emp` provenance **must** be resolved before any redistribution).
 - Package a game into a self-contained folder with `tools/package_game.py` — see
   `docs/PACKAGING_A_GAME.md`. For moving a build to another PC, the exact files to copy and the
   GPU/OpenGL requirements are in `docs/RUN_ON_ANOTHER_PC.md`.

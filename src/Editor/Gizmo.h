@@ -82,6 +82,7 @@ public:
 
     [[nodiscard]] bool IsInteracting() const noexcept { return m_IsDragging || (m_HoveredAxis != GizmoAxis::None); }
     [[nodiscard]] bool IsDragging() const noexcept { return m_IsDragging; }
+    [[nodiscard]] bool IsHovered() const noexcept { return m_HoveredAxis != GizmoAxis::None; }
 
     // Renders the interactive 3D Gizmo and processes drag manipulation on the selected entity (supports Alt+Drag duplication)
     void UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Camera3D& camera, float vpX, float vpY, float vpW, float vpH);

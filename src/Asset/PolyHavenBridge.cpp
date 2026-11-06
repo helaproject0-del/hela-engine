@@ -645,27 +645,36 @@ Entity PolyHavenBridge::ImportCustomModel(const std::string& sourceFilePath, Sce
 
     std::filesystem::path src(sourceFilePath);
     std::string modelName = src.stem().string();
-    std::string destDir = "assets/models/imported/" + modelName;
-    std::filesystem::create_directories(destDir);
-
-    std::string destPath = destDir + "/" + src.filename().string();
-    std::filesystem::copy_file(src, destPath, std::filesystem::copy_options::overwrite_existing);
-
-    // Copy associated textures in the same folder if any
-    std::filesystem::path srcDir = src.parent_path();
-    if (std::filesystem::exists(srcDir)) {
-        for (const auto& entry : std::filesystem::directory_iterator(srcDir)) {
-            if (!entry.is_regular_file()) continue;
-            std::string ext = entry.path().extension().string();
-            std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-            if (ext == ".jpg" || ext == ".png" || ext == ".jpeg" || ext == ".bin" || ext == ".tga" || ext == ".bmp") {
-                std::filesystem::path target = destDir / entry.path().filename();
-                std::filesystem::copy_file(entry.path(), target, std::filesystem::copy_options::overwrite_existing);
-            }
+    std::filesystem::path baseImportDir = "assets/models/imported";
+    if (const char* userProf = std::getenv("USERPROFILE")) {
+        if (userProf[0] != '\0') {
+            baseImportDir = std::filesystem::path(userProf) / "Documents" / "HelaProjects" / "ImportedModels";
         }
-        std::filesystem::path srcTexDir = srcDir / "textures";
-        if (std::filesystem::exists(srcTexDir) && std::filesystem::is_directory(srcTexDir)) {
-            std::filesystem::copy(srcTexDir, std::filesystem::path(destDir) / "textures", std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
+    }
+    std::error_code ec;
+    std::filesystem::path destDirPath = baseImportDir / modelName;
+    std::filesystem::create_directories(destDirPath, ec);
+
+    std::string destPath = (destDirPath / src.filename()).string();
+    if (!std::filesystem::copy_file(src, destPath, std::filesystem::copy_options::overwrite_existing, ec)) {
+        destPath = sourceFilePath;
+    } else {
+        std::filesystem::path srcDir = src.parent_path();
+        if (std::filesystem::exists(srcDir, ec)) {
+            for (const auto& entry : std::filesystem::directory_iterator(srcDir, ec)) {
+                if (!entry.is_regular_file(ec)) continue;
+                std::string ext = entry.path().extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+                if (ext == ".jpg" || ext == ".png" || ext == ".jpeg" || ext == ".bin" || ext == ".tga" || ext == ".bmp") {
+                    std::filesystem::copy_file(entry.path(), destDirPath / entry.path().filename(),
+                                               std::filesystem::copy_options::overwrite_existing, ec);
+                }
+            }
+            std::filesystem::path srcTexDir = srcDir / "textures";
+            if (std::filesystem::exists(srcTexDir, ec) && std::filesystem::is_directory(srcTexDir, ec)) {
+                std::filesystem::copy(srcTexDir, destDirPath / "textures",
+                                      std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
+            }
         }
     }
 

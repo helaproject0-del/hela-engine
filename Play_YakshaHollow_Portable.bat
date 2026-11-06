@@ -8,7 +8,7 @@ REM   For the dev tree use Play_YakshaHollow.bat instead.
 REM =========================================================
 cd /d "%~dp0"
 
-if not defined HELA_QUALITY set HELA_QUALITY=low
+if not defined HELA_QUALITY set HELA_QUALITY=medium
 
 set "EXE=HelaEngine.exe"
 set "SCENE=assets\scenes\yaksha_hollow.hela"

@@ -8,6 +8,7 @@
 #include "Scripting/ScriptEngine.h"
 #include "Renderer/Camera.h"
 #include "Animation/MotionMatching.h"
+#include "Scripting/VisualFlow.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -577,6 +578,24 @@ static void TestSceneTemplate() {
     CHECK(!loadedTerrain.Heights.empty() && std::abs(loadedTerrain.Heights[0] + 0.5f) < 1e-2f);
     CHECK(loadedTerrain.Heights.size() > 1 && std::abs(loadedTerrain.Heights.back() - 7.25f) < 1e-2f);
     std::filesystem::remove(path);
+
+    // Test First Person Starter Template with Manny
+    Hela::Scene fpsScene;
+    fpsScene.CreateFirstPersonStarterTemplate();
+    CHECK(fpsScene.GetEntities().size() >= 15);
+    int fpsPlayers = 0;
+    for (const auto& e : fpsScene.GetEntities()) {
+        if (Hela::IsPlayerEntity(e)) ++fpsPlayers;
+    }
+    CHECK(fpsPlayers == 1);
+    CHECK(fpsScene.AreWeaponsEnabled());
+    CHECK(fpsScene.IsFirstPerson());
+    const std::string fpsPath = "assets/scenes/first_person_starter.hela";
+    Hela::SceneSerializer::Save(fpsPath, fpsScene);
+
+    Hela::Scene loadedFps;
+    Hela::SceneSerializer::Load(fpsPath, loadedFps);
+    CHECK(loadedFps.IsFirstPerson());
 }
 
 static void TestMultiTerrain() {
@@ -766,6 +785,64 @@ static void TestTLOUDemoScene() {
     eng.Stop();
 }
 
+static void TestVisualFlow() {
+    using namespace Hela;
+    Scene s;
+    Entity coin = s.CreateEntity("GoldCoin");
+    coin.GetTransform().Position = {0.0f, 1.0f, 5.0f};
+
+    VisualFlowComponent vf;
+    vf.SetupCoinPickup(15, "assets/audio/coin.wav");
+    CHECK(vf.Rules.size() == 2);
+    CHECK(vf.Rules[0].EventType == FlowEventType::OnPlayerProximityEnter);
+    CHECK(vf.Rules[0].TriggerDistance > 1.0f);
+    CHECK(vf.Rules[0].Actions.size() >= 4);
+    CHECK(vf.Rules[1].EventType == FlowEventType::OnUpdate);
+
+    coin.AddVisualFlow(vf);
+    CHECK(coin.HasVisualFlow());
+
+    // Test Lua code generation
+    std::string luaCode = vf.GenerateLuaScript();
+    CHECK(!luaCode.empty());
+    CHECK(luaCode.find("hela.play_sound") != std::string::npos);
+    CHECK(luaCode.find("OnStart") != std::string::npos);
+    CHECK(luaCode.find("OnUpdate") != std::string::npos);
+
+    // Test Serialization
+    const std::string testFile = "hela_t_visualflow.hela";
+    CHECK(SceneSerializer::Save(testFile, s));
+
+    Scene loaded;
+    CHECK(SceneSerializer::Load(testFile, loaded));
+    auto findCoin = [](Scene& sc) -> Entity {
+        for (const auto& e : sc.GetEntities()) {
+            if (e.Tag.Tag == "GoldCoin") return Entity(e.ID, &sc);
+        }
+        return Entity();
+    };
+    Entity loadedCoin = findCoin(loaded);
+    CHECK(loadedCoin.IsValid());
+    CHECK(loadedCoin.HasVisualFlow());
+    CHECK(loadedCoin.GetVisualFlow().Rules.size() == 2);
+    CHECK(loadedCoin.GetVisualFlow().Rules[0].EventType == FlowEventType::OnPlayerProximityEnter);
+    std::filesystem::remove(testFile);
+
+    // Test Runtime Execution
+    loaded.SetState(SceneState::Play);
+    VisualFlowSystem::OnStart(loaded);
+
+    Camera3D cam({0.0f, 1.0f, 10.0f}, 0.0f, 0.0f); // 5m away
+    VisualFlowSystem::OnUpdate(loaded, 0.016f, cam, nullptr, nullptr);
+    CHECK(findCoin(loaded).IsValid());
+
+    // Move camera directly to coin position {0.0f, 1.0f, 5.0f}
+    cam.SetPlayerFeetPosition({0.0f, 1.0f, 5.0f});
+    VisualFlowSystem::OnUpdate(loaded, 0.016f, cam, nullptr, nullptr);
+    // DestroyActor executed in proximity, entity deleted
+    CHECK(!findCoin(loaded).IsValid());
+}
+
 static void TestYakshaHollowScene() {
     // The generated YAKSHA HOLLOW game scene must load and every one of its Lua scripts must start & run.
     Hela::Scene s;
@@ -823,6 +900,7 @@ int main(int argc, char** argv) {
     run("budget", TestScriptBudget);
     run("tlou", TestTLOUDemoScene);
     run("yaksha", TestYakshaHollowScene);
+    run("visualflow", TestVisualFlow);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

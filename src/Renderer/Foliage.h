@@ -82,6 +82,10 @@ public:
     [[nodiscard]] int GetInstanceCount() const noexcept { return static_cast<int>(m_Instances.size()); }
     [[nodiscard]] int GetVertexCount() const noexcept { return m_VertexCount; }
     [[nodiscard]] const std::vector<FoliageInstance>& GetInstances() const noexcept { return m_Instances; }
+    void SetInstances(std::vector<FoliageInstance> instances) {
+        m_Instances = std::move(instances);
+        RebuildMesh();
+    }
 };
 
 } // namespace Hela

@@ -14,31 +14,31 @@ enum class TonemapperType {
 };
 
 struct PostProcessSettings {
-    bool EnableBloom = true;
-    float BloomIntensity = 0.08f;
+    bool EnableBloom = false;
+    float BloomIntensity = 0.0f;
     float BloomThreshold = 1.20f;
     float BloomSoftKnee = 0.50f;
 
-    TonemapperType Tonemapper = TonemapperType::ACESFilm;
-    float Exposure = 0.95f;
-    float Gamma = 2.2f;
+    TonemapperType Tonemapper = TonemapperType::Linear;
+    float Exposure = 1.0f;
+    float Gamma = 1.0f;
 
-    bool EnableVignette = true;
-    float VignetteStrength = 0.15f;
+    bool EnableVignette = false;
+    float VignetteStrength = 0.0f;
 
-    bool EnableChromaticAberration = true;
-    float ChromaticAberration = 0.0015f; // Dynamically amplified by camera trauma!
+    bool EnableChromaticAberration = false;
+    float ChromaticAberration = 0.0f;
 
     // Screen-Space Ambient Occlusion (SSAO)
-    bool EnableSSAO = true;
+    bool EnableSSAO = false;
     float SSAORadius = 0.55f;
     float SSAOBias = 0.025f;
     float SSAOIntensity = 1.35f;
     float SSAOPower = 1.8f;
 
     // Screen-Space Reflections (SSR) - Unreal Engine Real-Time Reflections
-    bool EnableSSR = true;
-    float SSRIntensity = 0.85f;
+    bool EnableSSR = false;
+    float SSRIntensity = 0.0f;
     int SSRMaxSteps = 48;
     int SSRBinarySteps = 5;
     float SSRRayStep = 0.14f;
@@ -46,20 +46,20 @@ struct PostProcessSettings {
 
     // Cinematic Film Grain & Unreal Color Grading (Disabled by default for 100% crystal-clear visuals)
     bool EnableFilmGrain = false;
-    float FilmGrainIntensity = 0.020f;
+    float FilmGrainIntensity = 0.0f;
 
     bool EnableColorGrade = false;
-    float ShadowTealTint = 0.10f;
-    float HighlightWarmTint = 0.08f;
-    float Saturation = 1.05f;
-    float Contrast = 1.05f;
+    float ShadowTealTint = 0.0f;
+    float HighlightWarmTint = 0.0f;
+    float Saturation = 1.0f;
+    float Contrast = 1.0f;
 
     // Cinematic Optical Sun Glare & Camera Veiling Diffusion
     bool EnableLensFlare = false; // Disabled by default for pure natural photorealism
-    float LensFlareIntensity = 0.65f;
-    float AnamorphicStreakStrength = 0.50f;
-    float LensGhostIntensity = 0.40f;
-    float LensStarburstIntensity = 0.45f;
+    float LensFlareIntensity = 0.0f;
+    float AnamorphicStreakStrength = 0.0f;
+    float LensGhostIntensity = 0.0f;
+    float LensStarburstIntensity = 0.0f;
 };
 
 struct BloomMip {

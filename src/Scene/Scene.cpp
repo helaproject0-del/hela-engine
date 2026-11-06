@@ -419,6 +419,36 @@ void Entity::RemoveUICanvas() {
     }
 }
 
+bool Entity::HasVisualFlow() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec ? rec->HasVisualFlow : false;
+}
+
+VisualFlowComponent& Entity::GetVisualFlow() {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->VisualFlow;
+}
+
+const VisualFlowComponent& Entity::GetVisualFlow() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->VisualFlow;
+}
+
+void Entity::AddVisualFlow(const VisualFlowComponent& flow) {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    if (rec) {
+        rec->VisualFlow = flow;
+        rec->HasVisualFlow = true;
+    }
+}
+
+void Entity::RemoveVisualFlow() {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    if (rec) {
+        rec->HasVisualFlow = false;
+    }
+}
+
 std::vector<AABB> Scene::GetActiveColliders() const {
     std::vector<AABB> colliders;
     colliders.reserve(m_Entities.size() * 2);
@@ -707,6 +737,7 @@ void Scene::SavePlaySnapshot() {
     m_PlaySnapshotEntities = m_Entities;
     m_PlaySnapshotNextID = m_NextEntityID;
     m_PlaySnapshotWeaponsEnabled = m_WeaponsEnabled;
+    m_PlaySnapshotIsFirstPerson = m_IsFirstPerson;
     m_PlaySnapshotTimeOfDay = m_TimeOfDay;
     m_PlaySnapshotFogDensity = m_FogDensity;
     m_PlaySnapshotSunIntensity = m_SunIntensity;
@@ -719,6 +750,7 @@ void Scene::RestorePlaySnapshot() {
     m_PlaySnapshotEntities.clear();
     m_NextEntityID = m_PlaySnapshotNextID;
     m_WeaponsEnabled = m_PlaySnapshotWeaponsEnabled;
+    m_IsFirstPerson = m_PlaySnapshotIsFirstPerson;
     m_TimeOfDay = m_PlaySnapshotTimeOfDay;
     m_FogDensity = m_PlaySnapshotFogDensity;
     m_SunIntensity = m_PlaySnapshotSunIntensity;
@@ -743,6 +775,21 @@ void Scene::PushUndoState() {
     snap.FogDensity = m_FogDensity;
     snap.SunIntensity = m_SunIntensity;
     snap.WeaponsEnabled = m_WeaponsEnabled;
+    snap.IsFirstPerson = m_IsFirstPerson;
+    snap.TerrainSnap = m_TerrainSnapshot;
+    if (m_TerrainView && m_TerrainView->IsInitialized()) {
+        snap.TerrainSnap.Heights = m_TerrainView->GetHeightSamples();
+        snap.TerrainSnap.Resolution = m_TerrainView->GetResolution();
+        snap.TerrainSnap.WorldSize = m_TerrainView->GetWorldWidth();
+        snap.TerrainSnap.HeightScale = m_TerrainView->GetHeightScale();
+        snap.TerrainSnap.UseDevGrid = m_TerrainView->GetUseDevGrid();
+        snap.TerrainSnap.PaintedWeights = m_TerrainView->GetPaintedLayerWeights();
+        snap.TerrainSnap.PaintCoverage = m_TerrainView->GetPaintCoverage();
+    }
+    if (m_FoliageView) {
+        snap.HasFoliage = true;
+        snap.FoliageInstances = m_FoliageView->GetInstances();
+    }
     if (m_UndoStack.size() >= MAX_UNDO_STEPS) {
         m_UndoStack.erase(m_UndoStack.begin());
     }
@@ -759,6 +806,21 @@ bool Scene::Undo() {
     cur.FogDensity = m_FogDensity;
     cur.SunIntensity = m_SunIntensity;
     cur.WeaponsEnabled = m_WeaponsEnabled;
+    cur.IsFirstPerson = m_IsFirstPerson;
+    cur.TerrainSnap = m_TerrainSnapshot;
+    if (m_TerrainView && m_TerrainView->IsInitialized()) {
+        cur.TerrainSnap.Heights = m_TerrainView->GetHeightSamples();
+        cur.TerrainSnap.Resolution = m_TerrainView->GetResolution();
+        cur.TerrainSnap.WorldSize = m_TerrainView->GetWorldWidth();
+        cur.TerrainSnap.HeightScale = m_TerrainView->GetHeightScale();
+        cur.TerrainSnap.UseDevGrid = m_TerrainView->GetUseDevGrid();
+        cur.TerrainSnap.PaintedWeights = m_TerrainView->GetPaintedLayerWeights();
+        cur.TerrainSnap.PaintCoverage = m_TerrainView->GetPaintCoverage();
+    }
+    if (m_FoliageView) {
+        cur.HasFoliage = true;
+        cur.FoliageInstances = m_FoliageView->GetInstances();
+    }
     m_RedoStack.push_back(std::move(cur));
 
     UndoSnapshot prev = std::move(m_UndoStack.back());
@@ -769,6 +831,17 @@ bool Scene::Undo() {
     m_FogDensity = prev.FogDensity;
     m_SunIntensity = prev.SunIntensity;
     m_WeaponsEnabled = prev.WeaponsEnabled;
+    m_IsFirstPerson = prev.IsFirstPerson;
+    m_TerrainSnapshot = prev.TerrainSnap;
+    if (m_TerrainView && m_TerrainView->IsInitialized() && !m_TerrainSnapshot.Heights.empty()) {
+        m_TerrainView->SetHeightSamples(m_TerrainSnapshot.Heights, m_TerrainSnapshot.Resolution,
+                                        m_TerrainSnapshot.WorldSize, m_TerrainSnapshot.HeightScale);
+        m_TerrainView->SetUseDevGrid(m_TerrainSnapshot.UseDevGrid);
+        m_TerrainView->SetPaintedWeights(m_TerrainSnapshot.PaintedWeights, m_TerrainSnapshot.PaintCoverage);
+    }
+    if (m_FoliageView && prev.HasFoliage) {
+        m_FoliageView->SetInstances(std::move(prev.FoliageInstances));
+    }
     m_AtmosphereDirty = true;
     ++m_Generation;
     return true;
@@ -783,6 +856,21 @@ bool Scene::Redo() {
     cur.FogDensity = m_FogDensity;
     cur.SunIntensity = m_SunIntensity;
     cur.WeaponsEnabled = m_WeaponsEnabled;
+    cur.IsFirstPerson = m_IsFirstPerson;
+    cur.TerrainSnap = m_TerrainSnapshot;
+    if (m_TerrainView && m_TerrainView->IsInitialized()) {
+        cur.TerrainSnap.Heights = m_TerrainView->GetHeightSamples();
+        cur.TerrainSnap.Resolution = m_TerrainView->GetResolution();
+        cur.TerrainSnap.WorldSize = m_TerrainView->GetWorldWidth();
+        cur.TerrainSnap.HeightScale = m_TerrainView->GetHeightScale();
+        cur.TerrainSnap.UseDevGrid = m_TerrainView->GetUseDevGrid();
+        cur.TerrainSnap.PaintedWeights = m_TerrainView->GetPaintedLayerWeights();
+        cur.TerrainSnap.PaintCoverage = m_TerrainView->GetPaintCoverage();
+    }
+    if (m_FoliageView) {
+        cur.HasFoliage = true;
+        cur.FoliageInstances = m_FoliageView->GetInstances();
+    }
     m_UndoStack.push_back(std::move(cur));
 
     UndoSnapshot next = std::move(m_RedoStack.back());
@@ -793,6 +881,17 @@ bool Scene::Redo() {
     m_FogDensity = next.FogDensity;
     m_SunIntensity = next.SunIntensity;
     m_WeaponsEnabled = next.WeaponsEnabled;
+    m_IsFirstPerson = next.IsFirstPerson;
+    m_TerrainSnapshot = next.TerrainSnap;
+    if (m_TerrainView && m_TerrainView->IsInitialized() && !m_TerrainSnapshot.Heights.empty()) {
+        m_TerrainView->SetHeightSamples(m_TerrainSnapshot.Heights, m_TerrainSnapshot.Resolution,
+                                        m_TerrainSnapshot.WorldSize, m_TerrainSnapshot.HeightScale);
+        m_TerrainView->SetUseDevGrid(m_TerrainSnapshot.UseDevGrid);
+        m_TerrainView->SetPaintedWeights(m_TerrainSnapshot.PaintedWeights, m_TerrainSnapshot.PaintCoverage);
+    }
+    if (m_FoliageView && next.HasFoliage) {
+        m_FoliageView->SetInstances(std::move(next.FoliageInstances));
+    }
     m_AtmosphereDirty = true;
     ++m_Generation;
     return true;
@@ -811,6 +910,7 @@ void Scene::Clear() {
     m_ArenaGateLocked = false;
     m_ExcaliburEmpowered = false;
     m_WeaponsEnabled = true;
+    m_IsFirstPerson = false;
     m_CursorVisibleRequest = false;
     m_UICommands.clear();
     m_ClickedUIButtons.clear();
@@ -1267,39 +1367,242 @@ void Scene::CreateEmptySandboxScene() {
 void Scene::CreateFirstPersonStarterTemplate() {
     Clear();
     m_CurrentScenePath = "assets/scenes/first_person_starter.hela";
+    m_IsFirstPerson = true;
+    m_WeaponsEnabled = true; // Tactical FPS Arsenal Enabled: AR-7, SG-12, Pistol, Sniper
+    m_TimeOfDay = 14.5f;      // Crisp, vibrant daylight
+    m_FogDensity = 0.08f;     // Clear atmospheric visibility
+    m_SunIntensity = 1.25f;   // Direct sunlight casting sharp cascaded shadows
 
-    Entity floor = CreateEntity("Starter Courtyard Ground");
-    floor.GetTransform().Position = {0.0f, -0.35f, 0.0f};
-    floor.GetTransform().Scale = {30.0f, 0.3f, 30.0f};
-    floor.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 0.65f));
-
-    const Vec3 wallPositions[] = {{0, 1.4f, -14.2f}, {0, 1.4f, 14.2f}, {-14.2f, 1.4f, 0}, {14.2f, 1.4f, 0}};
-    for (int i = 0; i < 4; ++i) {
-        Entity wall = CreateEntity("Starter Courtyard Boundary " + std::to_string(i + 1));
-        wall.GetTransform().Position = wallPositions[i];
-        wall.GetTransform().Scale = i < 2 ? Vec3(15.0f, 2.0f, 0.6f) : Vec3(0.6f, 2.0f, 15.0f);
-        wall.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 0.75f));
+    // 0. First-Person Player Character with Manny Mannequin
+    {
+        Entity player = CreateEntity("FirstPersonPlayer");
+        if (auto* playerRec = FindRecord(player.GetID())) playerRec->IsPlayer = true;
+        player.GetTransform().Position = {0.0f, 0.0f, 12.0f};
+        player.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        player.AddMesh(MeshComponent("assets/models/player/ue5_manny/manny.emm", PBRMaterialType::PillarMarble));
     }
 
-    const Vec3 coverPositions[] = {{-4.0f, 0.4f, -3.0f}, {4.0f, 0.4f, -6.0f}, {-5.0f, 0.4f, -9.0f}};
-    for (int i = 0; i < 3; ++i) {
-        Entity cover = CreateEntity("Practice Cover Block " + std::to_string(i + 1));
-        cover.GetTransform().Position = coverPositions[i];
-        cover.GetTransform().Scale = {1.7f, 0.8f, 1.2f};
-        cover.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 0.8f));
+    // 1. Broad Tactical Shooting Range Floor (48m x 52m, solid walkable surface)
+    {
+        Entity floor = CreateEntity("Shooting Range Arena Floor");
+        floor.GetTransform().Position = {0.0f, -0.2f, 0.0f};
+        floor.GetTransform().Scale = {48.0f, 0.4f, 52.0f};
+        floor.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 2.5f));
+        floor.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
     }
 
-    for (int i = 0; i < 3; ++i) {
-        Entity target = CreateEntity("First Person Practice Target " + std::to_string(i + 1));
-        target.GetTransform().Position = {-5.0f + i * 5.0f, 0.0f, -10.0f};
-        target.GetTransform().Scale = {0.85f, 0.85f, 0.85f};
-        target.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
-        target.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, i, true, 1000.0f));
+    // 2. Tactical Bunkers & Sandbag/Wood Cover Obstacles
+    {
+        // Low cover barricade (West)
+        Entity cLeft = CreateEntity("Tactical Barricade (West)");
+        cLeft.GetTransform().Position = {-5.0f, 0.5f, 6.0f};
+        cLeft.GetTransform().Scale = {3.6f, 1.0f, 0.8f};
+        cLeft.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 1.2f));
+        cLeft.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        // Low cover barricade (East)
+        Entity cRight = CreateEntity("Tactical Barricade (East)");
+        cRight.GetTransform().Position = {5.0f, 0.5f, 6.0f};
+        cRight.GetTransform().Scale = {3.6f, 1.0f, 0.8f};
+        cRight.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 1.2f));
+        cRight.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        // Central Fortified Bunker Wall
+        Entity bunker = CreateEntity("Central Fortified Bunker");
+        bunker.GetTransform().Position = {0.0f, 0.6f, 0.0f};
+        bunker.GetTransform().Scale = {4.8f, 1.2f, 1.2f};
+        bunker.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 1.0f));
+        bunker.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
     }
 
-    Entity sunlight = CreateEntity("Starter Warm Fill Light");
-    sunlight.GetTransform().Position = {4.0f, 9.0f, 5.0f};
-    sunlight.AddPointLight(PointLightComponent({1.0f, 0.91f, 0.76f}, 3.0f, 38.0f, false));
+    // 3. Stepped Elevated Sniper Nest & Observation Lookout (West Wing)
+    {
+        // Tier 1 Stair Access Platform (Height 0.7m)
+        Entity s1 = CreateEntity("Sniper Platform Stair (Tier 1)");
+        s1.GetTransform().Position = {-14.0f, 0.35f, 4.0f};
+        s1.GetTransform().Scale = {5.0f, 0.7f, 5.0f};
+        s1.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 1.0f));
+        s1.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        // Tier 2 Mid-Deck (Height 1.5m)
+        Entity s2 = CreateEntity("Sniper Mid-Deck (Tier 2)");
+        s2.GetTransform().Position = {-14.0f, 0.75f, -2.0f};
+        s2.GetTransform().Scale = {5.0f, 1.5f, 5.0f};
+        s2.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 1.0f));
+        s2.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        // Tier 3 Elevated Sniper Tower (Height 2.4m)
+        Entity tower = CreateEntity("Elevated Sniper Tower (Tier 3)");
+        tower.GetTransform().Position = {-14.0f, 1.2f, -8.0f};
+        tower.GetTransform().Scale = {6.0f, 2.4f, 6.0f};
+        tower.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::FloorCobblestone, true, 1.5f));
+        tower.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+    }
+
+    // 4. East Wing Parkour Obstacles & Jumping Hurdles
+    {
+        Entity h1 = CreateEntity("Tactical Vault Hurdle (Low)");
+        h1.GetTransform().Position = {12.0f, 0.35f, 4.0f};
+        h1.GetTransform().Scale = {4.0f, 0.7f, 1.0f};
+        h1.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 1.0f));
+        h1.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        Entity h2 = CreateEntity("Tactical Vault Hurdle (Mid)");
+        h2.GetTransform().Position = {12.0f, 0.6f, -1.0f};
+        h2.GetTransform().Scale = {4.0f, 1.2f, 1.0f};
+        h2.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::TeakWood, true, 1.0f));
+        h2.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        Entity h3 = CreateEntity("Tactical Vault Platform (High)");
+        h3.GetTransform().Position = {12.0f, 0.95f, -6.0f};
+        h3.GetTransform().Scale = {5.0f, 1.9f, 4.0f};
+        h3.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 1.0f));
+        h3.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+    }
+
+    // 5. Interactive Practice Target Dummies (Short, Mid & Long Range)
+    {
+        // Close range target dummies (6m)
+        Entity t1 = CreateEntity("Close Range Target Dummy (West)");
+        t1.GetTransform().Position = {-3.5f, 0.0f, 2.0f};
+        t1.GetTransform().Scale = {0.8f, 1.8f, 0.8f};
+        t1.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+        t1.AddCollider(ColliderComponent(ColliderType::Box, {0.8f, 1.8f, 0.8f}, false, true));
+        t1.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 0, "PRACTICE TARGET (CLOSE 6M)"));
+
+        Entity t2 = CreateEntity("Close Range Target Dummy (East)");
+        t2.GetTransform().Position = {3.5f, 0.0f, 2.0f};
+        t2.GetTransform().Scale = {0.8f, 1.8f, 0.8f};
+        t2.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+        t2.AddCollider(ColliderComponent(ColliderType::Box, {0.8f, 1.8f, 0.8f}, false, true));
+        t2.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 1, "PRACTICE TARGET (CLOSE 6M)"));
+
+        // Mid range target dummies (14m)
+        Entity t3 = CreateEntity("Mid Range Target Dummy (Center)");
+        t3.GetTransform().Position = {0.0f, 0.0f, -8.0f};
+        t3.GetTransform().Scale = {0.8f, 1.8f, 0.8f};
+        t3.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::RelicCyberGold));
+        t3.AddCollider(ColliderComponent(ColliderType::Box, {0.8f, 1.8f, 0.8f}, false, true));
+        t3.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 2, "PRACTICE TARGET (MID 14M)"));
+
+        Entity t4 = CreateEntity("Mid Range Target Dummy (West)");
+        t4.GetTransform().Position = {-6.0f, 0.0f, -10.0f};
+        t4.GetTransform().Scale = {0.8f, 1.8f, 0.8f};
+        t4.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+        t4.AddCollider(ColliderComponent(ColliderType::Box, {0.8f, 1.8f, 0.8f}, false, true));
+        t4.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 3, "PRACTICE TARGET (MID 16M)"));
+
+        // Long range sniper target dummy (22m back wall)
+        Entity t5 = CreateEntity("Long Range Sniper Target Dummy");
+        t5.GetTransform().Position = {0.0f, 0.5f, -20.0f};
+        t5.GetTransform().Scale = {0.9f, 1.9f, 0.9f};
+        t5.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::RelicCyberGold));
+        t5.AddCollider(ColliderComponent(ColliderType::Box, {0.9f, 1.9f, 0.9f}, false, true));
+        t5.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 4, "SNIPER TARGET (LONG 22M)"));
+
+        // Sniper dummy placed atop the tower
+        Entity t6 = CreateEntity("Sniper Tower Target Dummy");
+        t6.GetTransform().Position = {-14.0f, 2.4f, -8.0f};
+        t6.GetTransform().Scale = {0.85f, 1.85f, 0.85f};
+        t6.AddMesh(MeshComponent("assets/models/target_dummy.obj", PBRMaterialType::TeakWood));
+        t6.AddCollider(ColliderComponent(ColliderType::Box, {0.85f, 1.85f, 0.85f}, false, true));
+        t6.AddInteractive(InteractiveComponent(InteractiveType::TargetDummy, 5, "ELEVATED TOWER TARGET"));
+    }
+
+    // 6. Ancient Relic Urns on Stone Pedestals (Destructible Props)
+    {
+        Entity ped1 = CreateEntity("Urn Pedestal (West)");
+        ped1.GetTransform().Position = {-8.0f, 0.0f, 0.0f};
+        ped1.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        ped1.AddMesh(MeshComponent("assets/models/statue_pedestal.obj", PBRMaterialType::PillarMarble));
+        ped1.AddCollider(ColliderComponent(ColliderType::Box, {0.9f, 1.0f, 0.9f}, false, true));
+
+        Entity urn1 = CreateEntity("Ancient Destructible Urn (West)");
+        urn1.GetTransform().Position = {-8.0f, 1.0f, 0.0f};
+        urn1.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
+        urn1.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+        urn1.AddCollider(ColliderComponent(ColliderType::Box, {0.7f, 1.0f, 0.7f}, false, true));
+
+        Entity ped2 = CreateEntity("Urn Pedestal (East)");
+        ped2.GetTransform().Position = {8.0f, 0.0f, 0.0f};
+        ped2.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
+        ped2.AddMesh(MeshComponent("assets/models/statue_pedestal.obj", PBRMaterialType::PillarMarble));
+        ped2.AddCollider(ColliderComponent(ColliderType::Box, {0.9f, 1.0f, 0.9f}, false, true));
+
+        Entity urn2 = CreateEntity("Ancient Destructible Urn (East)");
+        urn2.GetTransform().Position = {8.0f, 1.0f, 0.0f};
+        urn2.GetTransform().Scale = {0.9f, 0.9f, 0.9f};
+        urn2.AddMesh(MeshComponent("assets/models/ancient_urn.obj", PBRMaterialType::RelicCyberGold));
+        urn2.AddCollider(ColliderComponent(ColliderType::Box, {0.7f, 1.0f, 0.7f}, false, true));
+    }
+
+    // 7. Architectural Roman Archway & Classical Greek Pillars
+    {
+        Entity arch = CreateEntity("Spawn Grand Archway");
+        arch.GetTransform().Position = {0.0f, 0.0f, 18.0f};
+        arch.GetTransform().Scale = {1.2f, 1.2f, 1.2f};
+        arch.AddMesh(MeshComponent("assets/models/roman_archway.obj", PBRMaterialType::PillarMarble));
+        arch.AddCollider(ColliderComponent(ColliderType::Box, {4.0f, 5.0f, 1.5f}, false, true));
+
+        const Vec3 pillarPositions[] = {
+            {-20.0f, 0.0f, -22.0f},
+            { 20.0f, 0.0f, -22.0f},
+            {-20.0f, 0.0f,  20.0f},
+            { 20.0f, 0.0f,  20.0f}
+        };
+        const char* pillarNames[] = {
+            "Corner Pillar (NW)", "Corner Pillar (NE)",
+            "Corner Pillar (SW)", "Corner Pillar (SE)"
+        };
+        for (int i = 0; i < 4; ++i) {
+            Entity p = CreateEntity(pillarNames[i]);
+            p.GetTransform().Position = pillarPositions[i];
+            p.GetTransform().Scale = {1.1f, 1.1f, 1.1f};
+            p.AddMesh(MeshComponent("assets/models/greek_pillar.obj", PBRMaterialType::PillarMarble));
+            p.AddCollider(ColliderComponent(ColliderType::Box, {1.4f, 5.5f, 1.4f}, false, true));
+        }
+    }
+
+    // 8. Perimeter Boundary Walls
+    {
+        Entity wallN = CreateEntity("Boundary Wall (North)");
+        wallN.GetTransform().Position = {0.0f, 2.0f, -24.5f};
+        wallN.GetTransform().Scale = {46.0f, 4.4f, 1.0f};
+        wallN.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 2.0f));
+        wallN.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        Entity wallS = CreateEntity("Boundary Wall (South)");
+        wallS.GetTransform().Position = {0.0f, 2.0f, 24.5f};
+        wallS.GetTransform().Scale = {46.0f, 4.4f, 1.0f};
+        wallS.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 2.0f));
+        wallS.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        Entity wallW = CreateEntity("Boundary Wall (West)");
+        wallW.GetTransform().Position = {-23.5f, 2.0f, 0.0f};
+        wallW.GetTransform().Scale = {1.0f, 4.4f, 49.0f};
+        wallW.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 2.0f));
+        wallW.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+
+        Entity wallE = CreateEntity("Boundary Wall (East)");
+        wallE.GetTransform().Position = {23.5f, 2.0f, 0.0f};
+        wallE.GetTransform().Scale = {1.0f, 4.4f, 49.0f};
+        wallE.AddMesh(MeshComponent(MeshShape::Cube, PBRMaterialType::PillarMarble, true, 2.0f));
+        wallE.AddCollider(ColliderComponent(ColliderType::Box, {1.0f, 1.0f, 1.0f}, true));
+    }
+
+    // 9. Lighting
+    {
+        Entity light1 = CreateEntity("Shooting Range Warm Key Light");
+        light1.GetTransform().Position = {6.0f, 10.0f, 8.0f};
+        light1.AddPointLight(PointLightComponent({1.0f, 0.95f, 0.82f}, 4.5f, 45.0f, false));
+
+        Entity light2 = CreateEntity("Target Range Accent Light");
+        light2.GetTransform().Position = {0.0f, 6.0f, -12.0f};
+        light2.AddPointLight(PointLightComponent({0.70f, 0.85f, 1.0f}, 3.0f, 35.0f, false));
+    }
+
+    std::cout << "[HELA TEMPLATE] First Person Shooter Training Arena generated with Manny ("
+              << GetEntities().size() << " actors, PBR physics shooting range)." << std::endl;
 }
 
 void Scene::CreateStudioShowcaseRoomLevel() {

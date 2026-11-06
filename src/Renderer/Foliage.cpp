@@ -76,6 +76,14 @@ void main() {
     }
 
     vec3 animatedPos = aPos + windOffset;
+
+    // High-performance distance clipping: discard distant foliage beyond 180m directly in vertex shader
+    float distToCam = length(animatedPos.xz - uPlayerPos.xz);
+    if (distToCam > 180.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // Outside NDC clip volume -> hardware clipper discards!
+        return;
+    }
+
     FragPos = animatedPos;
     Normal = aNormal;
     Color = aColor;
@@ -121,14 +129,19 @@ float CalculateFoliageShadow(vec4 fragPosLightSpace) {
 void main() {
     float type = TexCoord.z;
     vec3 baseColor = Color;
+    float edgeAlpha = 1.0;
+    float distToCam = length(uViewPos - FragPos);
+    if (distToCam > 180.0) discard;
 
     if (type < 0.5) {
         // -------------------------------------------------------------
-        // 0: GRASS BLADE SILHOUETTE & GRADIENT
+        // 0: GRASS BLADE SILHOUETTE & GRADIENT (Sub-pixel Anti-Aliased)
         // -------------------------------------------------------------
         float bladeHalfWidth = 0.48 * (1.0 - TexCoord.y * 0.88);
         float distFromCenter = abs(TexCoord.x - 0.5);
-        if (distFromCenter > bladeHalfWidth) discard;
+        float edgeDelta = distFromCenter - bladeHalfWidth;
+        if (edgeDelta > 0.035) discard;
+        edgeAlpha = 1.0 - smoothstep(0.0, 0.035, edgeDelta);
 
         float contactAO = clamp(TexCoord.y * 1.5 + 0.18, 0.18, 1.0);
         vec3 rootColor = Color * vec3(0.32, 0.50, 0.22);
@@ -144,7 +157,9 @@ void main() {
 
         // 3-lobed classic English Ivy leaf polar equation
         float lobe = 0.78 + 0.28 * sin(theta * 3.0 + 1.57) - 0.18 * cos(theta * 6.0) - 0.35 * p.y;
-        if (r > lobe || p.y < -0.85) discard;
+        float edgeDelta = r - lobe;
+        if (edgeDelta > 0.04 || p.y < -0.85) discard;
+        edgeAlpha = 1.0 - smoothstep(0.0, 0.04, edgeDelta);
 
         // Leaf venation (central rib and lateral veins)
         float centerVein = 1.0 - smoothstep(0.0, 0.06, abs(p.x));
@@ -199,27 +214,29 @@ void main() {
         baseColor = mix(darkBark, lightBark, 0.5 + grain) * ao;
     } else if (type < 5.5) {
         // -------------------------------------------------------------
-        // 5: CONIFER & PINE NEEDLE BOUGHS (Dense Pine Foliage Sprays)
+        // 5: CONIFER & PINE NEEDLE BOUGHS (Dense Pine Foliage Sprays - Sub-pixel Smoothed)
         // -------------------------------------------------------------
-        // Feathery conifer branchlet silhouette (dense central branch with radiating needle fringes)
         float uDist = abs(TexCoord.x - 0.5);
         float branchWidth = 0.46 * (1.0 - TexCoord.y * 0.55);
         float needleFringe = sin(TexCoord.y * 24.0 + uDist * 14.0) * 0.06;
-        if (uDist > (branchWidth + needleFringe)) discard;
+        float edgeDelta = uDist - (branchWidth + needleFringe);
+        if (edgeDelta > 0.04) discard;
+        edgeAlpha = 1.0 - smoothstep(0.0, 0.04, edgeDelta);
 
         vec3 deepPine   = Color * vec3(0.48, 0.78, 0.42);
         vec3 brightPine = Color * vec3(1.15, 1.35, 0.88);
         baseColor = mix(deepPine, brightPine, TexCoord.y * 0.8 + uDist * 0.4);
     } else {
         // -------------------------------------------------------------
-        // 6: LUSH BROADLEAF CANOPY CLUSTERS (Oak / Beech / Deciduous Foliage)
+        // 6: LUSH BROADLEAF CANOPY CLUSTERS (Oak / Beech Deciduous - Sub-pixel Smoothed)
         // -------------------------------------------------------------
         vec2 p = (TexCoord.xy - vec2(0.5, 0.5)) * 2.0;
         float r = length(p);
         float theta = atan(p.y, p.x);
-        // Multi-lobed scalloped canopy cluster outline
         float leafCluster = 0.82 + 0.14 * sin(theta * 6.0) - 0.08 * cos(theta * 12.0);
-        if (r > leafCluster) discard;
+        float edgeDelta = r - leafCluster;
+        if (edgeDelta > 0.04) discard;
+        edgeAlpha = 1.0 - smoothstep(0.0, 0.04, edgeDelta);
 
         vec3 innerLeaf = Color * vec3(0.60, 0.82, 0.45);
         vec3 outerLeaf = Color * vec3(1.22, 1.38, 0.80);
@@ -237,13 +254,19 @@ void main() {
     float backLight = pow(max(dot(-L, V), 0.0), 3.0) * 0.65;
     vec3 subsurfaceColor = vec3(0.60, 0.92, 0.25) * uLightColor * backLight;
 
-    float shadow = CalculateFoliageShadow(FragPosLightSpace);
+    // Dynamic Shadow LOD: skip expensive 9-tap PCF for distant foliage beyond 45m!
+    float shadow = 0.0;
+    if (distToCam < 45.0) {
+        shadow = CalculateFoliageShadow(FragPosLightSpace);
+        shadow *= 1.0 - smoothstep(32.0, 45.0, distToCam);
+    }
+
     vec3 direct = baseColor * uLightColor * NdotL * (1.0 - shadow);
     vec3 ambient = uAmbientColor * baseColor * 1.40;
 
     vec3 finalColor = ambient + direct + subsurfaceColor * (1.0 - shadow * 0.80);
 
-    FragColor = vec4(finalColor, 1.0);
+    FragColor = vec4(finalColor, edgeAlpha);
     FragNormal = vec4(N * 0.5 + 0.5, 1.0);
 }
 )";
@@ -701,6 +724,8 @@ void FoliageSystem::Render(const Camera3D& camera, const Mat4& view, const Mat4&
     if (m_VertexCount == 0) return;
 
     glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     glUseProgram(m_ShaderProgram);
     glUniformMatrix4fv(m_LocView, 1, GL_FALSE, view.Data());
@@ -724,6 +749,7 @@ void FoliageSystem::Render(const Camera3D& camera, const Mat4& view, const Mat4&
     glDrawArrays(GL_TRIANGLES, 0, m_VertexCount);
     glBindVertexArray(0);
 
+    glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
 }
 
@@ -1013,9 +1039,18 @@ void FoliageSystem::PaintFoliageClump(const Vec3& center, float radius, int coun
         }
 
         m_Instances.push_back(inst);
+        AppendInstanceMesh(m_Vertices, inst);
     }
 
-    RebuildMesh();
+    m_VertexCount = static_cast<int>(m_Vertices.size());
+    if (m_VAO == 0) {
+        RebuildMesh();
+    } else {
+        glBindVertexArray(m_VAO);
+        glBindBuffer(GL_ARRAY_BUFFER, m_VBO);
+        glBufferData(GL_ARRAY_BUFFER, m_Vertices.size() * sizeof(FoliageVertex), m_Vertices.data(), GL_DYNAMIC_DRAW);
+        glBindVertexArray(0);
+    }
 }
 
 void FoliageSystem::RemoveFoliageInRadius(const Vec3& center, float radius) {

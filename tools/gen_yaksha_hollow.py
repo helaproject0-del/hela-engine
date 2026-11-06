@@ -185,13 +185,32 @@ def prop(mid, x, z, rot=0.0, scale=1.0, y=0.0, tag=None, collide=True, script=No
            mesh=dict(shape=4, model=path, tri=0), collider=col, script=script, interactive=interactive)
 
 HALF = 54.0
-# ----------------------------------------------------------------- terrain base
-block('Forest Floor', 0, -0.25, 0, 112, 0.5, 112, 'forest_ground_04', 0.16, walk=True)
-block('Processional Path', 0, 0.04, -2, 5.2, 0.08, 92, 'cracked_concrete', 0.30, walk=True)
+# ----------------------------------------------------------------- terrain base & realistic organic ground
+block('Forest Floor Base', 0, -0.35, 0, 114, 0.7, 114, 'forest_ground_04', 0.16, walk=True)
+
+# Sacred Ancient Processional Path (Overgrown mossy stone pavers)
+block('Processional Path', 0, 0.04, -2, 5.4, 0.08, 92, 'overgrown_concrete_pavers', 0.24, walk=True)
+# Weathered stone curbs framing the sacred path on East and West
+block('Processional Curb W', -2.8, 0.08, -2, 0.35, 0.16, 92, 'mossy_brick', 0.38, walk=True)
+block('Processional Curb E',  2.8, 0.08, -2, 0.35, 0.16, 92, 'mossy_brick', 0.38, walk=True)
+
+# Entrance Arrival Pad & Courtyard Plaza (Overgrown ancient paving)
 block('Path South Pad', 0, 0.04, 40, 12, 0.08, 10, 'brown_mud_leaves_01', 0.28, walk=True)
-block('Courtyard Floor', 0, 0.045, -6, 26, 0.09, 20, 'cracked_concrete', 0.30, walk=True)
+block('Courtyard Floor', 0, 0.05, -6, 26, 0.10, 20, 'overgrown_concrete_pavers', 0.24, walk=True)
+block('Courtyard Curb N', 0, 0.10, -16.2, 26.4, 0.20, 0.45, 'concrete_moss', 0.4, walk=True)
+block('Courtyard Curb S', 0, 0.10, 4.2, 26.4, 0.20, 0.45, 'concrete_moss', 0.4, walk=True)
+
+# Winding Muddy Trails to the Ruins
 block('West Path to Library', -19, 0.04, 12, 11, 0.08, 4.2, 'brown_mud_leaves_01', 0.28, walk=True)
 block('East Path to Armory', 19, 0.04, 0, 11, 0.08, 4.2, 'brown_mud_leaves_01', 0.28, walk=True)
+
+# Natural Earthen Terraces & Valley Mounds (Creating realistic ground elevations!)
+block('West Valley Terrace A', -34, 0.35, 14, 22, 0.7, 32, 'forest_ground_04', 0.18, walk=True)
+block('West Valley Terrace B', -38, 0.75, -12, 18, 1.1, 26, 'forest_ground_04', 0.18, walk=True)
+block('East Valley Terrace A', 34, 0.35, -4, 22, 0.7, 32, 'forest_ground_04', 0.18, walk=True)
+block('East Valley Terrace B', 38, 0.75, 20, 18, 1.1, 26, 'forest_ground_04', 0.18, walk=True)
+block('North Temple Flank Mound W', -24, 0.55, -28, 16, 0.9, 22, 'forest_ground_04', 0.18, walk=True)
+block('North Temple Flank Mound E',  24, 0.55, -28, 16, 0.9, 22, 'forest_ground_04', 0.18, walk=True)
 
 # invisible world boundary
 for name, cx, cz, sx, sz in (('Boundary N', 0, -HALF, 112, 2), ('Boundary S', 0, HALF, 112, 2),
@@ -232,6 +251,15 @@ entity('Sun Brazier Anura', (5.4, 0.9, 33.6), rot=(0, 0, 0), scale=(1.1, 1.1, 1.
        script='assets/scripts/yaksha_brazier.lua', interactive='[E] Kindle the Sun Brazier')
 entity('Sun Brazier Anura Ember', (5.4, 2.25, 33.6), light=((1.0, 0.5, 0.12), 2.6, 11.0, True))
 prop('wooden_barrels_01', -8.2, 36.5, 0, 1.0, tag='Entrance Barrel Stack')
+
+# Ancient Guardian Stone Statues at the Sacred Entrance
+prop('concrete_cat_statue', -2.9, 36.5, rot=25, scale=1.35, y=0.04, tag='Guardian Lion W', collide=True)
+prop('concrete_cat_statue',  2.9, 36.5, rot=-25, scale=1.35, y=0.04, tag='Guardian Lion E', collide=True)
+
+# Sacred Path Torches lining the Processional Road
+for pz, px in ((26, -3.4), (12, 3.4), (-16, -3.4), (-32, 3.4)):
+    prop('Lantern_01', px, pz, rot=0, scale=1.0, y=0.04, tag=f'Way Lantern {pz}', collide=False)
+    entity(f'Way Torch {pz}', (px, 1.6, pz), light=((1.0, 0.65, 0.28), 1.8, 10.0, True))
 
 # ============================================================= CENTRAL: Old Courtyard
 # broken pillar ring (12 pillars, uneven heights)
@@ -403,7 +431,7 @@ while placed < 34 and tries < 400:
     x, z = random.uniform(-HALF + 4, HALF - 4), random.uniform(-HALF + 4, HALF - 4)
     if not clear_of_keep_out(x, z):
         continue
-    mid = random.choice(['island_tree_01', 'pine_tree_01', 'fir_tree_01', 'fir_sapling'])
+    mid = random.choice(['island_tree_01', 'tree_small_02', 'fir_sapling'])
     prop(mid, x, z, random.uniform(0, 360), random.uniform(0.85, 1.3), tag=f'Grove Tree {placed + 1}')
     placed += 1
 placed = 0
@@ -431,13 +459,25 @@ prop('dead_tree_trunk_02', -4.6, 22.0, 75, 1.15, tag='Fallen Trunk')
 prop('bark_debris_01', 4.2, 16.0, 30, 1.0, y=0.1, tag='Path Debris 1', collide=False)
 prop('bark_debris_01', -3.8, -14.5, 210, 1.0, y=0.1, tag='Path Debris 2', collide=False)
 
-# ambient fill lights for a moonlit night
-entity('Moon Fill North', (0, 9.0, -20), light=((0.62, 0.68, 0.95), 1.15, 42.0, False))
-entity('Moon Fill South', (0, 9.0, 26), light=((0.62, 0.68, 0.95), 0.95, 42.0, False))
+# Wild tropical flora & ancient ruin flowers
+placed_fl = 0
+tries_fl = 0
+while placed_fl < 24 and tries_fl < 300:
+    tries_fl += 1
+    x, z = random.uniform(-HALF + 4, HALF - 4), random.uniform(-HALF + 4, HALF - 4)
+    if not clear_of_keep_out(x, z):
+        continue
+    fmid = random.choice(['flower_gazania', 'anthurium_botany_01', 'calathea_orbifolia_01', 'didelta_spinosa'])
+    prop(fmid, x, z, random.uniform(0, 360), random.uniform(0.7, 1.2), tag=f'Jungle Flora {placed_fl + 1}', collide=False)
+    placed_fl += 1
+
+# Warm Golden Hour Sunset Atmosphere
+entity('Sunset Golden Fill North', (0, 8.0, -20), light=((1.0, 0.68, 0.32), 1.35, 48.0, False))
+entity('Sunset Ambient South', (0, 8.0, 26), light=((0.95, 0.58, 0.26), 1.20, 48.0, False))
 
 header = ['# HELA Engine Scene File v2.0',
           '# YAKSHA HOLLOW - a Lankan-mythology third-person action game, generated by tools/gen_yaksha_hollow.py',
-          'SCENE_VERSION 2', 'WEAPONS_ENABLED 1', 'TIME_OF_DAY 21.3000', 'FOG_DENSITY 0.6000', 'SUN_INTENSITY 0.5500',
+          'SCENE_VERSION 2', 'WEAPONS_ENABLED 1', 'TIME_OF_DAY 17.8500', 'FOG_DENSITY 0.2800', 'SUN_INTENSITY 1.3500',
           f'NUM_ENTITIES {len(ents)}', '']
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 open(OUT, 'w', newline='\n').write('\n'.join(header) + '\n' + '\n'.join(ents) + '\n')

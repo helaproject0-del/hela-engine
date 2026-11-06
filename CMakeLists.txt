@@ -89,6 +89,7 @@ add_library(HelaCore STATIC
     src/Scene/Scene.cpp
     src/Scene/SceneSerializer.cpp
     src/Scripting/ScriptEngine.cpp
+    src/Scripting/VisualFlow.cpp
     src/Asset/PolyHavenBridge.cpp
     src/Asset/MaterialAsset.cpp
     src/UI/Canvas.cpp

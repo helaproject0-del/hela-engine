@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include "Components.h"
 #include "Entity.h"
+#include "../Renderer/Foliage.h"
 
 namespace Hela {
 
@@ -74,6 +75,8 @@ struct EntityRecord {
     UICanvasComponent UICanvasComp;
     bool HasTerrainComponent = false;
     TerrainComponent TerrainData;
+    bool HasVisualFlow = false;
+    VisualFlowComponent VisualFlow;
 };
 
 // Heightmap terrain is owned by the renderer, but the data has to travel with the
@@ -84,6 +87,8 @@ struct TerrainSnapshot {
     float WorldSize = 160.0f;
     float HeightScale = 18.0f;
     std::vector<float> Heights;
+    std::vector<Vec4> PaintedWeights;
+    std::vector<float> PaintCoverage;
     bool UseDevGrid = true;
     std::string LayerAlbedo[4];
     std::string LayerNormal[4];
@@ -105,6 +110,7 @@ private:
     std::vector<EntityRecord> m_Entities;
     SceneState m_State = SceneState::Edit;
     Terrain* m_TerrainView = nullptr;      // renderer-owned terrain, bound at startup
+    FoliageSystem* m_FoliageView = nullptr; // renderer-owned foliage system, bound at startup
     TerrainSnapshot m_TerrainSnapshot;     // serialized heightmap data for this level
 
     // Interaction & Animation timers
@@ -132,6 +138,7 @@ private:
     bool m_ExcaliburEmpowered = false;
     bool m_WeaponsEnabled = false;
     bool m_CursorVisibleRequest = false;
+    bool m_IsFirstPerson = false;
     float m_TimeOfDay = 17.2f;
     float m_FogDensity = 0.85f;
     float m_SunIntensity = 1.0f;
@@ -148,6 +155,7 @@ private:
     float m_PlaySnapshotTimeOfDay = 17.2f;
     float m_PlaySnapshotFogDensity = 0.85f;
     float m_PlaySnapshotSunIntensity = 1.0f;
+    bool m_PlaySnapshotIsFirstPerson = false;
     bool m_HasPlaySnapshot = false;
     std::string m_PendingSceneLoadPath;
 
@@ -159,6 +167,10 @@ private:
         float FogDensity = 0.85f;
         float SunIntensity = 1.0f;
         bool WeaponsEnabled = false;
+        bool IsFirstPerson = false;
+        TerrainSnapshot TerrainSnap;
+        bool HasFoliage = false;
+        std::vector<FoliageInstance> FoliageInstances;
     };
     std::vector<UndoSnapshot> m_UndoStack;
     std::vector<UndoSnapshot> m_RedoStack;
@@ -180,6 +192,8 @@ public:
 
     void BindTerrain(Terrain* terrain) noexcept { m_TerrainView = terrain; }
     [[nodiscard]] Terrain* GetTerrain() const noexcept { return m_TerrainView; }
+    void BindFoliage(FoliageSystem* foliage) noexcept { m_FoliageView = foliage; }
+    [[nodiscard]] FoliageSystem* GetFoliage() const noexcept { return m_FoliageView; }
     void SetTerrainSnapshot(TerrainSnapshot snapshot) { m_TerrainSnapshot = std::move(snapshot); }
     [[nodiscard]] const TerrainSnapshot& GetTerrainSnapshot() const noexcept { return m_TerrainSnapshot; }
 
@@ -209,6 +223,8 @@ public:
 
     [[nodiscard]] bool AreWeaponsEnabled() const noexcept { return m_WeaponsEnabled; }
     void SetWeaponsEnabled(bool enabled) noexcept { m_WeaponsEnabled = enabled; }
+    [[nodiscard]] bool IsFirstPerson() const noexcept { return m_IsFirstPerson; }
+    void SetFirstPerson(bool fp) noexcept { m_IsFirstPerson = fp; }
 
     [[nodiscard]] bool IsCursorVisible() const noexcept { return m_CursorVisibleRequest; }
     void SetCursorVisible(bool visible) noexcept { m_CursorVisibleRequest = visible; }

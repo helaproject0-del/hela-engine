@@ -184,11 +184,12 @@ private:
     bool m_ShowPackageGameDialog = false;
     int m_PackagePlatform = 0; // 0: Windows x64, 1: Android
     char m_PackageGameName[64] = "MyHelaGame";
-    char m_PackageAuthor[64] = "Risidu Dev";
+    char m_PackageAuthor[64] = "Hela Studio Developer";
 
     // Material Asset & In-Game UI Canvas System
     bool m_ShowMaterialEditor = false;
     bool m_ShowUICanvasEditor = false;
+    bool m_ShowBlueprintCanvas = false;
     std::shared_ptr<MaterialAsset> m_ActiveEditingMaterial = nullptr;
     char m_MaterialPathBuf[256] = "assets/materials/NewMaterial.hela_mat";
     int m_SelectedUIElementIndex = -1;
@@ -203,14 +204,18 @@ private:
 
     // Dedicated Unreal/Godot-Style Project Manager Hub
     bool m_ShowProjectManager = false;
+    bool m_ProjectManagerStartupMode = false;
     bool m_ShowProjectPreferences = false;
     int m_RebindingActionIndex = -1;
     int m_ProjectManagerTab = 1; // 0: Recent Projects, 1: New Project & Templates, 2: Engine Settings
     bool m_RuntimeLoading = false;
     std::string m_RuntimeLoadingLabel;
-    char m_NewProjectNameBuf[64] = "FirstPersonGame";
+    char m_NewProjectNameBuf[64] = "ThirdPersonGame";
     char m_NewProjectPathBuf[512] = "";
-    int m_SelectedTemplateIndex = 0; // 0: First Person, 1: Third Person, 2: Blank
+    std::string m_HubSelectedPath;
+    std::string m_HubSelectedTitle;
+    int m_HubSelectedFocus = 1;
+    int m_SelectedTemplateIndex = 0; // 0: Third Person (Default), 1: First Person, 2: Blank
 
     // Modern High-DPI Fonts (Godot & Unreal Studio Standard)
     ImFont* m_FontRegular = nullptr;
@@ -317,6 +322,7 @@ private:
     void DrawViewportDropTarget(float vx, float vy, float vw, float vh, const Camera3D& camera, Scene* scene);
     void DrawMaterialEditorTab(Scene* scene);
     void DrawUICanvasEditorTab(Scene* scene);
+    void DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
     void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
     void DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
@@ -408,8 +414,8 @@ public:
     }
     [[nodiscard]] bool IsStandaloneMode() const noexcept { return m_StandaloneGameMode; }
 
-    void OpenProjectManager() noexcept { m_ShowProjectManager = true; m_Visible = true; }
-    void CloseProjectManager() noexcept { m_ShowProjectManager = false; }
+    void OpenProjectManager(bool startupMode = false);
+    void CloseProjectManager();
     [[nodiscard]] bool IsProjectManagerOpen() const noexcept { return m_ShowProjectManager; }
     void OpenProjectPreferences() noexcept { m_ShowProjectPreferences = true; }
     void CloseProjectPreferences() noexcept { m_ShowProjectPreferences = false; }

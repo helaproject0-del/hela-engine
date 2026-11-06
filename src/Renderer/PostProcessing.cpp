@@ -292,6 +292,7 @@ void main() {
 
     vec2 hitUV = vec2(0.0);
     bool hitFound = false;
+    float finalDiff = 0.0;
 
     for (int i = 0; i < u_MaxSteps; ++i) {
         vec4 projPos = u_Projection * vec4(currentPos, 1.0);
@@ -328,6 +329,7 @@ void main() {
                         endPos = midPos;
                         hitUV = midUV;
                         hitFound = true;
+                        finalDiff = diff;
                     } else {
                         startPos = midPos;
                     }
@@ -345,6 +347,16 @@ void main() {
         return;
     }
 
+    // Hit surface normal validation: Reject back-facing and grazing edge hits (prevents edge sparkling/fireflies)
+    vec3 hitNormalWorld = texture(u_NormalTexture, hitUV).rgb * 2.0 - 1.0;
+    vec3 hitNormalView = normalize(mat3(u_View) * hitNormalWorld);
+    float hitFacing = clamp(-dot(reflectDir, hitNormalView), 0.0, 1.0);
+    float edgeHitFade = smoothstep(0.02, 0.22, hitFacing);
+
+    // Smooth thickness falloff: smoothly fade reflection as ray approaches the back thickness limit
+    // This eliminates abrupt on/off popping and firefly shimmering on thin objects
+    float thicknessFade = 1.0 - smoothstep(u_Thickness * 0.30, u_Thickness, finalDiff);
+
     // Screen border falloff
     vec2 borderFactor = smoothstep(vec2(0.0), vec2(0.12), hitUV) * (1.0 - smoothstep(vec2(0.88), vec2(1.0), hitUV));
     float screenFade = clamp(borderFactor.x * borderFactor.y, 0.0, 1.0);
@@ -358,7 +370,7 @@ void main() {
 
     vec3 reflectedColor = texture(u_SceneTexture, hitUV).rgb;
     float smoothness = 1.0 - roughness;
-    float weight = screenFade * cameraFacingFade * smoothness * u_Intensity;
+    float weight = screenFade * cameraFacingFade * edgeHitFade * thicknessFade * smoothness * u_Intensity;
 
     FragColor = vec4(reflectedColor * fresnel, weight);
 }
@@ -403,10 +415,10 @@ void main() {
             float spatialWeight = exp(-spatialDistSq * 0.35);
 
             float depthDiff = abs(centerDepth - sampleDepth);
-            float depthWeight = exp(-depthDiff * 450.0);
+            float depthWeight = exp(-depthDiff * 160.0);
 
             float normalWeight = clamp(dot(centerNormal, sampleNormal), 0.0, 1.0);
-            normalWeight = pow(normalWeight, 16.0);
+            normalWeight = pow(normalWeight, 4.0);
 
             float weight = spatialWeight * depthWeight * normalWeight;
             totalSSR += sampleSSR * weight;
@@ -498,10 +510,63 @@ float LensDonut(vec2 p, float rad, float thick) {
     return smoothstep(thick, 0.0, abs(length(p) - rad));
 }
 
+// -----------------------------------------------------------------------------
+// NVIDIA FXAA 3.11 Sub-Pixel Anti-Aliasing & Edge Smoothing
+// High-performance screen-space anti-aliasing to smooth harsh geometric edges
+// -----------------------------------------------------------------------------
+vec3 ApplyFXAA(sampler2D tex, vec2 uv, vec2 texelSize) {
+    vec3 rgbM  = texture(tex, uv).rgb;
+    vec3 rgbNW = texture(tex, uv + vec2(-1.0,  1.0) * texelSize).rgb;
+    vec3 rgbNE = texture(tex, uv + vec2( 1.0,  1.0) * texelSize).rgb;
+    vec3 rgbSW = texture(tex, uv + vec2(-1.0, -1.0) * texelSize).rgb;
+    vec3 rgbSE = texture(tex, uv + vec2( 1.0, -1.0) * texelSize).rgb;
+
+    const vec3 lumaWeight = vec3(0.299, 0.587, 0.114);
+    float lumaM  = dot(rgbM,  lumaWeight);
+    float lumaNW = dot(rgbNW, lumaWeight);
+    float lumaNE = dot(rgbNE, lumaWeight);
+    float lumaSW = dot(rgbSW, lumaWeight);
+    float lumaSE = dot(rgbSE, lumaWeight);
+
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+    float lumaRange = lumaMax - lumaMin;
+
+    // Fast-path: early exit on non-edge flat regions with 0 extra samples
+    if (lumaRange < max(0.03125, lumaMax * 0.125)) {
+        return rgbM;
+    }
+
+    // Directional Sobel-like edge gradient
+    vec2 dir;
+    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * (0.25 * 0.125), 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = min(vec2(8.0), max(vec2(-8.0), dir * rcpDirMin)) * texelSize;
+
+    // Sub-pixel edge filtering
+    vec3 rgbA = 0.5 * (
+        texture(tex, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
+        texture(tex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+        texture(tex, uv + dir * -0.5).rgb +
+        texture(tex, uv + dir *  0.5).rgb);
+
+    float lumaB = dot(rgbB, lumaWeight);
+    if ((lumaB < lumaMin) || (lumaB > lumaMax)) {
+        return rgbA;
+    }
+    return rgbB;
+}
+
 void main() {
     vec2 uv = TexCoords;
+    vec2 texelSize = 1.0 / vec2(textureSize(u_SceneTexture, 0));
 
-    // 1. Chromatic Aberration with dynamic shockwave amplification
+    // 1. Anti-Aliasing (FXAA Edge Smoothing) + Chromatic Aberration
     vec3 sceneColor;
     if (u_ChromaticAberration > 0.0001) {
         vec2 dir = uv - vec2(0.5);
@@ -509,11 +574,11 @@ void main() {
         vec2 offset = dir * distSq * u_ChromaticAberration * 2.2;
 
         float r = texture(u_SceneTexture, uv - offset).r;
-        float g = texture(u_SceneTexture, uv).g;
+        float g = ApplyFXAA(u_SceneTexture, uv, texelSize).g;
         float b = texture(u_SceneTexture, uv + offset).b;
         sceneColor = vec3(r, g, b);
     } else {
-        sceneColor = texture(u_SceneTexture, uv).rgb;
+        sceneColor = ApplyFXAA(u_SceneTexture, uv, texelSize);
     }
 
     // 2. Screen-Space Ambient Occlusion (SSAO) Bilateral Crevice Shadows
@@ -1406,6 +1471,18 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     glBindTexture(GL_TEXTURE_2D, (!m_BloomMips.empty() && m_Settings.EnableBloom) ? m_BloomMips[0].Texture : 0);
     glUniform1i(m_LocCompBloomTexture, 1);
 
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, m_SSAOBlurTexture);
+    glUniform1i(m_LocCompSSAOTexture, 2);
+
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, m_SSRBlurTexture);
+    glUniform1i(m_LocCompSSRTexture, 3);
+
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, m_HDRDepthTexture);
+    glUniform1i(m_LocCompDepthTexture, 4);
+
     // ---- Apply TLOU custom preset overrides (if active) ----
     bool tloUPresetActive = m_UsingCustomPreset;
     float expos = tloUPresetActive ? m_CustomPreset.Exposure : m_Settings.Exposure;
@@ -1420,6 +1497,7 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     float ssrStep = tloUPresetActive ? m_CustomPreset.SSRRayStep : m_Settings.SSRRayStep;
     float ssrThk = tloUPresetActive ? m_CustomPreset.SSRThickness : m_Settings.SSRThickness;
     bool ssrEn = tloUPresetActive ? m_CustomPreset.EnableSSR : m_Settings.EnableSSR;
+    bool filmGrainEn = tloUPresetActive ? m_CustomPreset.EnableFilmGrain : m_Settings.EnableFilmGrain;
     float filmGrain = tloUPresetActive ? m_CustomPreset.FilmGrainIntensity : m_Settings.FilmGrainIntensity;
     float shadowTeal = tloUPresetActive ? m_CustomPreset.ShadowTealTint : m_Settings.ShadowTealTint;
     float highlightWarm = tloUPresetActive ? m_CustomPreset.HighlightWarmTint : m_Settings.HighlightWarmTint;
@@ -1439,8 +1517,10 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     float lensGhost = tloUPresetActive ? m_CustomPreset.LensGhostIntensity : m_Settings.LensGhostIntensity;
     float lensStar = tloUPresetActive ? m_CustomPreset.LensStarburstIntensity : m_Settings.LensStarburstIntensity;
     bool colorGrdEn = tloUPresetActive ? m_CustomPreset.EnableColorGrade : m_Settings.EnableColorGrade;
+    TonemapperType tonemapper = tloUPresetActive ? m_CustomPreset.Tonemapper : m_Settings.Tonemapper;
     // ---- End TLOU custom preset overrides ----
 
+    glUniform1i(m_LocCompTonemapper, static_cast<int>(tonemapper));
     glUniform1f(m_LocCompExposure, expos);
 
     glUniform1i(m_LocCompSSAOEnabled, ssaoEn ? 1 : 0);
@@ -1468,13 +1548,13 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     glUniform1f(m_LocCompGamma, m_Settings.Gamma);
 
     // Upload Film Grain & Color Grading Uniforms
-    glUniform1i(m_LocCompFilmGrainEnabled, filmGrain > 0.0f ? 1 : 0);
-    glUniform1f(m_LocCompFilmGrainIntensity, m_Settings.FilmGrainIntensity);
-    glUniform1i(m_LocCompColorGradeEnabled, m_Settings.EnableColorGrade ? 1 : 0);
-    glUniform1f(m_LocCompShadowTeal, m_Settings.ShadowTealTint);
-    glUniform1f(m_LocCompHighlightWarm, m_Settings.HighlightWarmTint);
-    glUniform1f(m_LocCompSaturation, m_Settings.Saturation);
-    glUniform1f(m_LocCompContrast, m_Settings.Contrast);
+    glUniform1i(m_LocCompFilmGrainEnabled, (filmGrainEn && filmGrain > 0.0f) ? 1 : 0);
+    glUniform1f(m_LocCompFilmGrainIntensity, filmGrain);
+    glUniform1i(m_LocCompColorGradeEnabled, colorGrdEn ? 1 : 0);
+    glUniform1f(m_LocCompShadowTeal, shadowTeal);
+    glUniform1f(m_LocCompHighlightWarm, highlightWarm);
+    glUniform1f(m_LocCompSaturation, sat);
+    glUniform1f(m_LocCompContrast, cont);
 
     glDrawArrays(GL_TRIANGLES, 0, 3);
 

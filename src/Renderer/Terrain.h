@@ -157,6 +157,9 @@ public:
     [[nodiscard]] Vec3 GetWorldPosition() const noexcept { return m_WorldPosition; }
 
     void SetHeightSamples(std::vector<float> heights, int resolution, float worldSize, float heightScale);
+    [[nodiscard]] const std::vector<Vec4>& GetPaintedLayerWeights() const noexcept { return m_PaintedLayerWeights; }
+    [[nodiscard]] const std::vector<float>& GetPaintCoverage() const noexcept { return m_PaintCoverage; }
+    void SetPaintedWeights(std::vector<Vec4> weights, std::vector<float> coverage);
     [[nodiscard]] const std::vector<TerrainVertex>& GetMeshVertices() const noexcept { return m_Vertices; }
     [[nodiscard]] const std::vector<unsigned int>& GetMeshIndices() const noexcept { return m_Indices; }
     [[nodiscard]] uint64_t GetMeshRevision() const noexcept { return m_MeshRevision; }

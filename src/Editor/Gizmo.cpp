@@ -1,4 +1,5 @@
 #include "Gizmo.h"
+#include "../Renderer/Model.h"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -57,19 +58,24 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
 
     Mat4 view = camera.GetViewMatrix();
     float aspect = vpW / vpH;
-    Mat4 proj = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
+    Mat4 proj = Mat4::Perspective(ToRadians(camera.GetRenderFovDeg()), aspect, 0.1f, 350.0f);
     Mat4 invVP = (proj * view).Inverse();
 
     Ray ray = ScreenToWorldRay(mouseX, mouseY, invVP, camera.GetPosition(), vpW, vpH, vpX, vpY);
 
-    float closestDist = 1e9f;
-    uint32_t closestID = 0;
+    float closestPropDist = 1e9f;
+    uint32_t closestPropID = 0;
+    float closestFloorDist = 1e9f;
+    uint32_t closestFloorID = 0;
 
     for (const auto& entity : scene->GetEntities()) {
         if (!entity.Tag.Active) continue;
 
+        const Vec3& scl = entity.Transform.Scale;
+        const bool isFloorSlab = (scl.x >= 18.0f && scl.z >= 18.0f && scl.y <= 2.5f);
+
         // High-precision Oriented Bounding Box (OBB) testing via Entity Local Coordinates
-        Mat4 world = entity.Transform.GetTransform();
+        Mat4 world = scene->GetWorldTransform(entity.ID);
         Mat4 invWorld = world.Inverse();
 
         Vec3 localOrigin = invWorld.TransformPoint(ray.Origin);
@@ -80,14 +86,35 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
         Ray localRay(localOrigin, localDir);
 
         // Compute local bounding box extents
-        Vec3 bMin = -Vec3(0.55f, 0.55f, 0.55f);
-        Vec3 bMax =  Vec3(0.55f, 0.55f, 0.55f);
+        Vec3 bMin = isFloorSlab ? Vec3(-0.50f, -0.50f, -0.50f) : Vec3(-0.55f, -0.55f, -0.55f);
+        Vec3 bMax = isFloorSlab ? Vec3( 0.50f,  0.50f,  0.50f) : Vec3( 0.55f,  0.55f,  0.55f);
 
-        if (entity.HasMesh) {
+        const bool isCharacterEntity = entity.IsPlayer || entity.HasSkeletalMesh ||
+            (entity.HasMesh && (entity.Mesh.ModelPath.find("manny") != std::string::npos ||
+                                entity.Mesh.ModelPath.find("mannequin") != std::string::npos));
+
+        if (isCharacterEntity) {
+            bMin = Vec3(-0.65f, -0.10f, -0.65f);
+            bMax = Vec3( 0.65f,  1.95f,  0.65f);
+        } else if (entity.HasMesh) {
             if (entity.Mesh.Shape == MeshShape::CustomModel) {
-                // Generous vertical bounding to reliably capture character mannequins, props, and statues
-                bMin = Vec3(-0.95f, -0.15f, -0.95f);
-                bMax = Vec3( 0.95f,  2.20f,  0.95f);
+                bMin = Vec3(-0.85f, -0.15f, -0.85f);
+                bMax = Vec3( 0.85f,  2.00f,  0.85f);
+                if (!entity.Mesh.ModelPath.empty()) {
+                    if (auto model = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath)) {
+                        if (model->IsLoaded()) {
+                            const AABB& mb = model->GetBounds();
+                            if (mb.max.x > mb.min.x && mb.max.y > mb.min.y && mb.max.z > mb.min.z) {
+                                bMin = Vec3(std::min(mb.min.x - 0.12f, -0.35f),
+                                            std::min(mb.min.y - 0.08f, -0.10f),
+                                            std::min(mb.min.z - 0.12f, -0.35f));
+                                bMax = Vec3(std::max(mb.max.x + 0.12f,  0.35f),
+                                            std::max(mb.max.y + 0.12f,  0.65f),
+                                            std::max(mb.max.z + 0.12f,  0.35f));
+                            }
+                        }
+                    }
+                }
             } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
                 bMin = Vec3(-0.65f, -1.05f, -0.65f);
                 bMax = Vec3( 0.65f,  1.05f,  0.65f);
@@ -96,8 +123,8 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
                 bMax = Vec3( 0.60f,  0.60f,  0.60f);
             }
         } else if (entity.HasPointLight) {
-            bMin = Vec3(-0.6f, -0.6f, -0.6f);
-            bMax = Vec3( 0.6f,  0.6f,  0.6f);
+            bMin = Vec3(-0.65f, -0.65f, -0.65f);
+            bMax = Vec3( 0.65f,  0.65f,  0.65f);
         }
 
         float localHitDist = 0.0f;
@@ -107,14 +134,21 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
             Vec3 worldHitPos = world.TransformPoint(localHitPos);
             float worldHitDist = (worldHitPos - ray.Origin).Length();
 
-            if (worldHitDist < closestDist) {
-                closestDist = worldHitDist;
-                closestID = entity.ID;
+            if (isFloorSlab) {
+                if (worldHitDist < closestFloorDist) {
+                    closestFloorDist = worldHitDist;
+                    closestFloorID = entity.ID;
+                }
+            } else {
+                if (worldHitDist < closestPropDist) {
+                    closestPropDist = worldHitDist;
+                    closestPropID = entity.ID;
+                }
             }
         }
     }
 
-    return closestID;
+    return (closestPropID != 0) ? closestPropID : closestFloorID;
 }
 
 void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewProj, float vpX, float vpY, float vpW, float vpH) {
@@ -122,22 +156,45 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
     ImDrawList* drawList = ImGui::GetBackgroundDrawList();
     drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), true);
 
-    Vec3 scale = entity.Transform.Scale;
-    Vec3 half = {scale.x * 0.5f, scale.y * 0.5f, scale.z * 0.5f};
-    if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) {
-        half = Vec3(std::max(scale.x * 0.65f, 0.35f), std::max(scale.y * 0.85f, 0.55f), std::max(scale.z * 0.65f, 0.35f));
+    Vec3 bMin = {-0.5f, -0.5f, -0.5f};
+    Vec3 bMax = { 0.5f,  0.5f,  0.5f};
+
+    const bool isCharacterEntity = entity.IsPlayer || entity.HasSkeletalMesh ||
+        (entity.HasMesh && (entity.Mesh.ModelPath.find("manny") != std::string::npos ||
+                            entity.Mesh.ModelPath.find("mannequin") != std::string::npos));
+
+    if (isCharacterEntity) {
+        bMin = Vec3(-0.45f, 0.0f, -0.45f);
+        bMax = Vec3( 0.45f, 1.85f, 0.45f);
+    } else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) {
+        bMin = Vec3(-0.65f, 0.0f, -0.65f);
+        bMax = Vec3( 0.65f, 1.60f, 0.65f);
+        if (!entity.Mesh.ModelPath.empty()) {
+            if (auto model = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath)) {
+                if (model->IsLoaded()) {
+                    const AABB& mb = model->GetBounds();
+                    if (mb.max.x > mb.min.x && mb.max.y > mb.min.y && mb.max.z > mb.min.z) {
+                        bMin = mb.min;
+                        bMax = mb.max;
+                    }
+                }
+            }
+        }
+    } else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) {
+        bMin = Vec3(-0.55f, -1.0f, -0.55f);
+        bMax = Vec3( 0.55f,  1.0f,  0.55f);
     }
 
     // 8 local corners
     Vec3 localCorners[8] = {
-        {-half.x, -half.y, -half.z},
-        { half.x, -half.y, -half.z},
-        { half.x, -half.y,  half.z},
-        {-half.x, -half.y,  half.z},
-        {-half.x,  half.y, -half.z},
-        { half.x,  half.y, -half.z},
-        { half.x,  half.y,  half.z},
-        {-half.x,  half.y,  half.z}
+        {bMin.x, bMin.y, bMin.z},
+        {bMax.x, bMin.y, bMin.z},
+        {bMax.x, bMin.y, bMax.z},
+        {bMin.x, bMin.y, bMax.z},
+        {bMin.x, bMax.y, bMin.z},
+        {bMax.x, bMax.y, bMin.z},
+        {bMax.x, bMax.y, bMax.z},
+        {bMin.x, bMax.y, bMax.z}
     };
 
     Mat4 transform = entity.Transform.GetTransform();
@@ -156,12 +213,12 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
         {0, 4}, {1, 5}, {2, 6}, {3, 7}  // Vertical pillars
     };
 
-    ImU32 boxCol = IM_COL32(0, 220, 255, 140);
+    ImU32 boxCol = IM_COL32(0, 220, 255, 165);
     for (int i = 0; i < 12; ++i) {
         int i0 = edges[i][0];
         int i1 = edges[i][1];
         if (visible[i0] && visible[i1]) {
-            drawList->AddLine(screenCorners[i0], screenCorners[i1], boxCol, 1.2f);
+            drawList->AddLine(screenCorners[i0], screenCorners[i1], boxCol, 1.4f);
         }
     }
     drawList->PopClipRect();
@@ -190,7 +247,7 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
 
     Mat4 view = camera.GetViewMatrix();
     float aspect = vpW / vpH;
-    Mat4 proj = Mat4::Perspective(ToRadians(55.0f), aspect, 0.1f, 150.0f);
+    Mat4 proj = Mat4::Perspective(ToRadians(camera.GetRenderFovDeg()), aspect, 0.1f, 350.0f);
     Mat4 viewProj = proj * view;
 
     // Draw the subtle electric cyan bounding box around the selected actor
@@ -198,6 +255,13 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
 
     // Compute pivot and axis directions
     Vec3 pivot3D = selected->Transform.Position;
+    const bool isFloorSlab = (selected->Transform.Scale.x >= 18.0f &&
+                              selected->Transform.Scale.z >= 18.0f &&
+                              selected->Transform.Scale.y <= 2.5f);
+    if (isFloorSlab && pivot3D.y < 0.0f) {
+        pivot3D.y += selected->Transform.Scale.y * 0.5f + 0.05f;
+    }
+
     ImVec2 screenPivot;
     if (!WorldToScreen(pivot3D, viewProj, vpW, vpH, screenPivot, vpX, vpY)) {
         m_HoveredAxis = GizmoAxis::None;
@@ -239,15 +303,16 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
     ImGuiIO& io = ImGui::GetIO();
     ImVec2 mouse = io.MousePos;
 
-    // Ignore gizmo hover when mouse is outside the 3D viewport or hovering over UI windows
+    // Ignore gizmo hover when mouse is outside the 3D viewport or hovering over UI windows,
+    // but ALWAYS continue to render the Gizmo visuals below!
     bool mouseInViewport = (mouse.x >= vpX && mouse.x <= vpX + vpW && mouse.y >= vpY && mouse.y <= vpY + vpH);
-    if (!m_IsDragging && (!mouseInViewport || io.WantCaptureMouse)) {
+    bool allowGizmoInput = m_IsDragging || (mouseInViewport && !io.WantCaptureMouse);
+    if (!allowGizmoInput) {
         m_HoveredAxis = GizmoAxis::None;
-        return;
     }
 
     // Detect Hover when not currently dragging
-    if (!m_IsDragging) {
+    if (allowGizmoInput && !m_IsDragging) {
         m_HoveredAxis = GizmoAxis::None;
 
         float distCenter = std::sqrt((mouse.x - screenPivot.x) * (mouse.x - screenPivot.x) +
@@ -255,6 +320,35 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
 
         if (m_Operation == GizmoOperation::Scale && distCenter < 12.0f) {
             m_HoveredAxis = GizmoAxis::XYZ; // Uniform scale
+        } else if (m_Operation == GizmoOperation::Rotate) {
+            // Check distance to the 3 circular rotation rings (X = YZ ring, Y = XZ ring, Z = XY ring)
+            const int numSegs = 36;
+            float ringRad = axisLenWorld * 0.85f;
+            auto distToRing = [&](const Vec3& uAxis, const Vec3& vAxis) -> float {
+                float bestD = 1e9f;
+                ImVec2 prevScr;
+                bool prevVis = false;
+                for (int i = 0; i <= numSegs; ++i) {
+                    float theta = (static_cast<float>(i) / static_cast<float>(numSegs)) * 2.0f * PI;
+                    Vec3 pt3D = pivot3D + (uAxis * std::cos(theta) + vAxis * std::sin(theta)) * ringRad;
+                    ImVec2 ptScr;
+                    bool vis = WorldToScreen(pt3D, viewProj, vpW, vpH, ptScr, vpX, vpY);
+                    if (i > 0 && prevVis && vis) {
+                        float d = DistanceToLineSegment(mouse, prevScr, ptScr);
+                        if (d < bestD) bestD = d;
+                    }
+                    prevScr = ptScr;
+                    prevVis = vis;
+                }
+                return bestD;
+            };
+            float dRingX = distToRing(axisY, axisZ);
+            float dRingY = distToRing(axisX, axisZ);
+            float dRingZ = distToRing(axisX, axisY);
+            float minDist = 11.0f;
+            if (dRingX < minDist) { minDist = dRingX; m_HoveredAxis = GizmoAxis::X; }
+            if (dRingY < minDist) { minDist = dRingY; m_HoveredAxis = GizmoAxis::Y; }
+            if (dRingZ < minDist) { minDist = dRingZ; m_HoveredAxis = GizmoAxis::Z; }
         } else {
             float dX = DistanceToLineSegment(mouse, screenPivot, screenX);
             float dY = DistanceToLineSegment(mouse, screenPivot, screenY);
@@ -292,7 +386,7 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
     }
 
     // Drag interaction
-    if (io.MouseDown[0]) {
+    if (allowGizmoInput && io.MouseDown[0]) {
         if (!m_IsDragging) {
             if (m_HoveredAxis != GizmoAxis::None) {
                 if (scene) scene->PushUndoState();
@@ -305,8 +399,16 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
                     clone.GetTransform().Rotation = selected->Transform.Rotation;
                     clone.GetTransform().Scale = selected->Transform.Scale;
                     if (selected->HasMesh) clone.AddMesh(selected->Mesh);
+                    if (selected->HasSkeletalMesh) clone.AddSkeletalMesh(selected->SkeletalMesh);
                     if (selected->HasPointLight) clone.AddPointLight(selected->PointLight);
                     if (selected->HasInteractive) clone.AddInteractive(selected->Interactive);
+                    if (selected->HasTriggerVolume) clone.AddTriggerVolume(selected->TriggerVolume);
+                    if (selected->HasRigidBody) clone.AddRigidBody(selected->RigidBody);
+                    if (selected->HasCollider) clone.AddCollider(selected->Collider);
+                    if (selected->HasScript) clone.AddScript(selected->Script);
+                    if (selected->HasAudioSource) clone.AddAudioSource(selected->AudioSource);
+                    if (selected->HasCamera) clone.AddCamera(selected->Camera);
+                    if (selected->HasUICanvas) clone.AddUICanvas(selected->UICanvasComp);
 
                     selectedEntityID = clone.GetID();
                     selected = nullptr;
@@ -420,7 +522,7 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
                 }
             }
         }
-    } else {
+    } else if (!io.MouseDown[0]) {
         m_IsDragging = false;
         m_IsAltDuplicating = false;
         m_ActiveAxis = GizmoAxis::None;

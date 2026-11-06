@@ -2031,7 +2031,12 @@ void CharacterModel::RenderEquippedWeapon(unsigned int shaderProgram, int locMod
 void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                             int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera) {
     if (!camera.IsThirdPerson() && !camera.IsFlyMode()) {
-        return; // First-person view
+        // In first-person view: still render Manny during shadow map generation
+        // so the player casts realistic dynamic shadows in front of them!
+        const bool isShadowPass = (locMetallic < 0 && locRoughness < 0);
+        if (!isShadowPass) {
+            return;
+        }
     }
 
     {
