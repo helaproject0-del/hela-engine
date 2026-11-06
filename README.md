@@ -115,7 +115,8 @@ Nanite and hardware ray tracing are intentionally exposed as ON/OFF switches und
   (the `assets/animations/mocap_ue5/` and `assets/motion/motorica.emp` provenance **must** be
   resolved before any redistribution).
 - Package a game into a self-contained folder with `tools/package_game.py` — see
-  `docs/PACKAGING_A_GAME.md`.
+  `docs/PACKAGING_A_GAME.md`. For moving a build to another PC, the exact files to copy and the
+  GPU/OpenGL requirements are in `docs/RUN_ON_ANOTHER_PC.md`.
 - Player save data is written to `saves/*.dat` (atomic writes with `.bak` fallback) and
   `%LOCALAPPDATA%/HelaEngine/` (crashes and credentials).
 

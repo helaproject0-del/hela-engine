@@ -15,14 +15,23 @@ import argparse, json, os, re, shutil, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNTIME_CRITICAL = [
+    # Motion-matching dataset + player mesh (Character::Init loads these directly)
     'assets/motion/motorica.emp',
     'assets/models/player/ue5_manny/manny.emm',
     'assets/models/player/ue5_manny/textures',
+    'assets/models/manny.emm',            # legacy fallback used when ue5_manny/manny.emm is absent
+    'assets/textures/manny',              # PBR maps for the UE4 mannequin body parts
+    # Hardcoded startup models (Character::Init / BattleRoyaleSystem)
+    'assets/models/ue4_mannequin',
+    'assets/models/weapons',
+    # MotionMatching scans this directory at init; the empty-dir guard is intentional
     'assets/animations/mocap_ue5',
-    'assets/animations/quaternius',
+    'assets/animations/quaternius',       # FBX fallback player + NPC animation source
+    # UI / audio / input configuration
     'assets/audio',
     'assets/fonts',
     'assets/branding',
+    'assets/config/third_person.cfg',
 ]
 
 def parse_scene_deps(scene_path):
