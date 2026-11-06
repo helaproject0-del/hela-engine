@@ -981,35 +981,83 @@ std::string UnescapeSaveValue(const std::string& value) {
     return out;
 }
 
+static bool IsValidSaveKey(const std::string& key) {
+    if (key.empty() || key.size() > 128) return false;
+    for (char c : key) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        const bool ok = (uc >= 'a' && uc <= 'z') || (uc >= 'A' && uc <= 'Z') ||
+                        (uc >= '0' && uc <= '9') || c == '_' || c == '-' || c == '.' || c == ' ';
+        if (!ok) return false;
+    }
+    return true;
+}
+
 bool ReadSaveFile(const std::string& path, std::map<std::string, std::string>& data) {
-    std::ifstream in(path);
+    std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) return false;
     std::string line;
+    bool anyValid = false;
     while (std::getline(in, line)) {
         auto eq = line.find('=');
         if (eq != std::string::npos && eq > 0) {
-            data[line.substr(0, eq)] = UnescapeSaveValue(line.substr(eq + 1));
+            const std::string key = line.substr(0, eq);
+            if (!IsValidSaveKey(key)) continue;     // skip corrupt lines instead of accepting them
+            data[key] = UnescapeSaveValue(line.substr(eq + 1));
+            anyValid = true;
         }
+    }
+    if (!anyValid) {
+        // File exists but contained no parseable entries - treat as corrupt.
+        in.clear();
+        std::error_code ec;
+        const bool nonEmpty = std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 0;
+        if (nonEmpty) return false;
     }
     return true;
 }
 
 std::map<std::string, std::string> ReadSaveDataMap() {
     std::map<std::string, std::string> data;
-    if (!ReadSaveFile(CurrentSavePath(), data)) {
-        ReadSaveFile(kLegacySaveFilePath, data); // read-only migration fallback
+    const std::string primary = CurrentSavePath();
+    if (!ReadSaveFile(primary, data)) {
+        data.clear();
+        if (!ReadSaveFile(primary + ".bak", data)) {   // crash-safe backup of the last good save
+            data.clear();
+            ReadSaveFile(kLegacySaveFilePath, data);     // read-only migration fallback
+        }
     }
     return data;
 }
 
 bool WriteSaveDataMap(const std::map<std::string, std::string>& data) {
     const std::string path = CurrentSavePath();
-    std::ofstream out(path, std::ios::trunc);
-    if (!out.is_open()) return false;
-    for (const auto& [k, v] : data) {
-        out << k << "=" << EscapeSaveValue(v) << "\n";
+    std::error_code ec;
+
+    // 1) write to a temp file first (never truncate the live save in place)
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return false;
+        for (const auto& [k, v] : data) {
+            if (!IsValidSaveKey(k)) return false;        // refuse to persist an unusable entry
+            out << k << "=" << EscapeSaveValue(v) << "\n";
+        }
+        out.flush();
+        if (!out.good()) return false;
     }
-    return out.good();
+
+    // 2) keep the last known-good save as a .bak
+    if (std::filesystem::exists(path, ec)) {
+        std::filesystem::copy_file(path, path + ".bak", std::filesystem::copy_options::overwrite_existing, ec);
+    }
+
+    // 3) atomically rename temp -> live save (same volume rename)
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    return true;
 }
 
 // In-memory blackboard shared by every script of the running scene (reset on ScriptEngine::Start).

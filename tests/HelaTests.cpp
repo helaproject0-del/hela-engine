@@ -662,6 +662,7 @@ static void TestSaveData() {
            "end\n"; }
 
     Hela::Scene s;
+    s.SetCurrentScenePath("hela_t_savetest.hela");   // deterministic save file: saves/hela_t_savetest.dat
     Hela::Entity e = s.CreateEntity("Saver");
     s.FindRecord(e.GetID())->HasScript = true;
     s.FindRecord(e.GetID())->Script = Hela::ScriptComponent("hela_t_save.lua");
@@ -675,7 +676,37 @@ static void TestSaveData() {
 
     std::error_code ec;
     std::filesystem::remove("hela_t_save.lua", ec);
+    std::filesystem::remove("saves/hela_t_savetest.dat", ec);
+    std::filesystem::remove("saves/hela_t_savetest.dat.bak", ec);
+
+    // A corrupt save file must not crash the engine and must load defaults instead.
+    { std::ofstream bad("saves/hela_t_savetest.dat", std::ios::binary | std::ios::trunc);
+      bad << "(*corrupt*!\n=nothing valid here\n" + std::string(4096, 'x') + "\n"; }
+    { std::ofstream f("hela_t_save2.lua");
+      f << "function OnStart(self)\n"
+           "  local v = hela.load_data(\"weird\", \"fallback\")\n"
+           "  if v == \"fallback\" then self:set_name(\"CorruptFallbackOK\")\n"
+           "  else self:set_name(\"CorruptFallbackFAIL\") end\n"
+           "end\n"; }
+    {
+        Hela::Scene s2;
+        s2.SetCurrentScenePath("hela_t_savetest.hela");   // same deterministic save file
+        Hela::Entity e2 = s2.CreateEntity("Saver2");
+        s2.FindRecord(e2.GetID())->HasScript = true;
+        s2.FindRecord(e2.GetID())->Script = Hela::ScriptComponent("hela_t_save2.lua");
+        Hela::ScriptEngine eng2;
+        eng2.SetLogCallback([](const std::string&) {});
+        CHECK(eng2.Start(&s2) == 1);
+        CHECK(s2.FindRecord(e2.GetID())->Tag.Tag == "CorruptFallbackOK");
+        eng2.Stop();
+    }
+    std::filesystem::remove("hela_t_save2.lua", ec);
+    std::filesystem::remove("saves/hela_t_savetest.dat", ec);
+    std::filesystem::remove("saves/hela_t_savetest.dat.bak", ec);
+    std::filesystem::remove("saves/third_person_starter.dat", ec);
+    std::filesystem::remove("saves/third_person_starter.dat.bak", ec);
     std::filesystem::remove("saves/sandbox.dat", ec);
+    std::filesystem::remove("saves/sandbox.dat.bak", ec);
 }
 
 static void TestScriptBudget() {

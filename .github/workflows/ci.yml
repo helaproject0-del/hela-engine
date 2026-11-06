@@ -13,11 +13,22 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
+    - name: Install MinGW (gcc/g++) and Ninja
+      run: choco install mingw ninja --no-progress -y
+
+    - name: Cache FetchContent dependencies
+      uses: actions/cache@v4
+      with:
+        path: build/_deps
+        key: ${{ runner.os }}-hela-deps-v1
+        restore-keys: |
+          ${{ runner.os }}-hela-deps-
+
     - name: Configure CMake
-      run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      run: cmake -B build -DCMAKE_BUILD_TYPE=Release -G Ninja
 
     - name: Build Engine & Tests
-      run: cmake --build build --config Release --parallel 4
+      run: cmake --build build --parallel 8
 
     - name: Run Unit Tests
-      run: ctest --test-dir build --output-on-failure -C Release
+      run: ctest --test-dir build --output-on-failure

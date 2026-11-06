@@ -82,7 +82,7 @@ Nanite and hardware ray tracing are intentionally exposed as ON/OFF switches und
 - `src/Animation/` — animation clips, motion matching, Motorica runtime
 - `src/Scripting/` — Lua host, bindings, save data
 - `src/Editor/` — editor panels, gizmos, asset browser
-- `tests/` — CTest suites (arena, entity, serializer, scripting, physics, math, templates, save data, script budget)
+- `tests/` — CTest suites (arena, entity, serializer, scripting, physics, math, templates, save data, script budget, TLOU & YAKSHA HOLLOW scene smoke tests)
 
 ---
 
@@ -101,9 +101,23 @@ Nanite and hardware ray tracing are intentionally exposed as ON/OFF switches und
   skeletal-character pipeline and is therefore the default. DX12 is opt-in via `HELA_FORCE_DX12=1`.
 - Nanite and hardware ray tracing are quality flags that nudge the existing GI/SSR settings;
   they are not virtualized-geometry or hardware-RT pipelines.
-- `assets/` is roughly 2 GB and is versioned directly; Git LFS is not configured.
-- No CI pipeline is checked in.
+- `assets/` is roughly 3.4 GB and is versioned with Git LFS (except the API key/secret files, which
+  are excluded via `.gitignore`); `git lfs install && git lfs pull` after cloning.
+- CI runs a Windows build + `ctest` on push/PR (`.github/workflows/ci.yml`).
 - The editor is one large translation unit (`src/Editor/EditorLayer.cpp`), which slows iteration.
+
+---
+
+## Licensing & packaging
+
+- The engine is source-available; the author retains rights. See `NOTICE.md` for the third-party
+  components bundled with it and their licenses, and the provenance of the motion-capture assets
+  (the `assets/animations/mocap_ue5/` and `assets/motion/motorica.emp` provenance **must** be
+  resolved before any redistribution).
+- Package a game into a self-contained folder with `tools/package_game.py` — see
+  `docs/PACKAGING_A_GAME.md`.
+- Player save data is written to `saves/*.dat` (atomic writes with `.bak` fallback) and
+  `%LOCALAPPDATA%/HelaEngine/` (crashes and credentials).
 
 ---
 
@@ -111,3 +125,5 @@ Nanite and hardware ray tracing are intentionally exposed as ON/OFF switches und
 
 - [GLFW](https://www.glfw.org/), [GLAD](https://github.com/Dav1dde/glad), [Jolt Physics](https://github.com/jrouwe/JoltPhysics), [Lua](https://www.lua.org/), [Dear ImGui](https://github.com/ocornut/imgui), [miniaudio](https://github.com/mackron/miniaudio), [ufbx](https://github.com/ufbx/ufbx)
 - [Poly Haven](https://polyhaven.com/) for CC0 photogrammetry assets
+- [Quaternius](https://quaternius.itch.io/) Universal Animation Library packs (CC0)
+- [Font Awesome](https://fontawesome.com/) Free (CC BY 4.0 / SIL OFL 1.1)

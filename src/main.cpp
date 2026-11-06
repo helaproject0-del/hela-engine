@@ -1,3 +1,4 @@
+#include "CrashHandler.h"
 #include <iostream>
 #include <memory>
 #include <string>
@@ -141,6 +142,18 @@ namespace Hela {
             }
 
             m_Window = glfwCreateWindow(m_Width, m_Height, m_Title.c_str(), nullptr, nullptr);
+            if (!m_Window) {
+                glfwWindowHint(GLFW_SAMPLES, 4);
+                m_Window = glfwCreateWindow(m_Width, m_Height, m_Title.c_str(), nullptr, nullptr);
+            }
+            if (!m_Window) {
+                glfwWindowHint(GLFW_SAMPLES, 0);
+                m_Window = glfwCreateWindow(m_Width, m_Height, m_Title.c_str(), nullptr, nullptr);
+            }
+            if (!m_Window) {
+                glfwDefaultWindowHints();
+                m_Window = glfwCreateWindow(m_Width, m_Height, m_Title.c_str(), nullptr, nullptr);
+            }
             if (!m_Window) {
                 Logger::Log(LogLevel::Error, "Failed to create GLFW Window!");
                 glfwTerminate();
@@ -1586,20 +1599,25 @@ namespace Hela {
                 m_Scene->SetCurrentScenePath(defaultScene);
 
                 m_Editor->SetVisible(true);
-                m_Editor->CloseSplashScreen();
-                m_Editor->CloseProjectManager();
-
-                // Directly engage Third-Person Gameplay Mode with Manny in full view!
-                m_Scene->SetState(SceneState::Play);
-                g_Camera.SetFlyMode(false);
-                g_Camera.SetThirdPerson(true);
-                g_Camera.SetPlayerFeetPosition({0.0f, 0.0f, 0.0f});
-                g_Camera.SetPosition({0.0f, 1.8f, 4.2f});
-                g_Camera.SetRotation(-90.0f, -12.0f);
-                g_CursorCaptured = true;
-                glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                m_Scene->SetState(SceneState::Edit);
+                g_Camera.SetFlyMode(true);
+                g_Camera.SetThirdPerson(false);
+                g_Camera.SetPosition({0.0f, 2.8f, 9.0f});
+                g_Camera.SetRotation(-90.0f, -14.0f);
+                g_CursorCaptured = false;
+                glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                 g_FirstMouse = true;
-                Logger::Log(LogLevel::Success, "HELA Studio operational! Third-Person Starter Arena with UE5 Manny active.");
+
+                if (customScenePath.empty()) {
+                    // Unreal-style startup: cinematic splash -> project browser -> editor.
+                    m_Editor->OpenProjectManager();
+                    m_Editor->OpenSplashScreen();
+                    Logger::Log(LogLevel::Success, "HELA Studio started - Project Browser ready.");
+                } else {
+                    m_Editor->CloseSplashScreen();
+                    m_Editor->CloseProjectManager();
+                    Logger::Log(LogLevel::Success, "HELA Studio started with project: " + customScenePath);
+                }
             }
 
             m_Running = true;
@@ -1812,17 +1830,33 @@ namespace Hela {
                     if (m_Scene->IsPlaying() && !m_Scripts.IsRunning()) {
                         if (!m_Scene->HasPlaySnapshot()) {
                             m_Scene->SavePlaySnapshot();
-                            Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
-                            for (const auto& ent : m_Scene->GetEntities()) {
-                                if (IsPlayerEntity(ent)) {
-                                    spawnFeet = ent.Transform.Position;
-                                    break;
-                                }
+                        }
+                        Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
+                        bool hasPlayer = false;
+                        for (const auto& ent : m_Scene->GetEntities()) {
+                            if (IsPlayerEntity(ent)) {
+                                spawnFeet = ent.Transform.Position;
+                                hasPlayer = true;
+                                break;
                             }
-                            g_Camera.SetPlayerFeetPosition(spawnFeet);
-                            g_Camera.SetFlyMode(false);
-                            g_Camera.SetThirdPerson(true);
-                            g_Camera.UpdateCameraFeel(0.016f, 0.0f);
+                        }
+                        const bool isFP = (m_Scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
+                                           m_Scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
+                                           m_Scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                        g_Camera.SetPlayerFeetPosition(spawnFeet);
+                        g_Camera.SetFlyMode(false);
+                        g_Camera.SetThirdPerson(hasPlayer || !isFP);
+                        g_Camera.UpdateCameraFeel(0.016f, 0.0f);
+                        if (m_Renderer && m_Renderer->GetMotionMatching()) {
+                            m_Renderer->GetMotionMatching()->SetEnabled(true);
+                            m_Renderer->GetMotionMatching()->TeleportMotorica(spawnFeet);
+                        }
+                        if (m_Renderer && m_Renderer->GetPhysicsEngine()) {
+                            if (!m_Renderer->GetPhysicsEngine()->HasCharacterVirtual()) {
+                                m_Renderer->GetPhysicsEngine()->InitCharacterVirtual(spawnFeet);
+                            } else {
+                                m_Renderer->GetPhysicsEngine()->SetCharacterVirtualFeetPosition(spawnFeet);
+                            }
                         }
                         m_Scripts.Start(m_Scene.get());
                     } else if (m_Scene->IsEditing() && (m_Scripts.IsRunning() || m_Scene->HasPlaySnapshot())) {
@@ -1968,7 +2002,7 @@ namespace Hela {
 
                 // Synchronize mouse cursor capture with scene state & editor visibility
                 if (m_Editor && m_Scene) {
-                    const bool wantsUnlockedCursor = m_Scene->IsCursorVisible() || m_Editor->IsPauseMenuOpen();
+                    const bool wantsUnlockedCursor = m_Scene->IsCursorVisible() || m_Editor->IsPauseMenuOpen() || m_Editor->IsProjectManagerOpen() || m_Editor->IsSplashScreenActive();
                     if (m_Scene->IsPlaying() && !wantsUnlockedCursor && !g_CursorCaptured) {
                         g_CursorCaptured = true;
                         glfwSetInputMode(m_Window->GetNativeWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -2028,6 +2062,7 @@ namespace Hela {
 } // namespace Hela
 
 int main(int argc, char* argv[]) {
+    Hela::InstallCrashHandler(); // capture any crash into a .dmp before anything else runs
 #if defined(_WIN32)
     // Detach and close the CMD terminal window unless explicitly asked for via --console
     bool keepConsole = false;

@@ -115,7 +115,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(src/Vendor/ufbx.c PROPERTIES COMPILE_OPTIONS "-O3")
 endif()
 
-target_link_libraries(HelaCore PUBLIC glfw glad Jolt lua_core wininet ws2_32 comdlg32 d3d12 dxgi dxguid)
+target_link_libraries(HelaCore PUBLIC glfw glad Jolt lua_core wininet ws2_32 comdlg32 shell32 ole32 d3d12 dxgi dxguid dbghelp)
 target_include_directories(HelaCore PUBLIC
     src
     src/Vendor/imgui
@@ -127,7 +127,7 @@ target_include_directories(HelaCore PUBLIC
 
 add_executable(HelaEngine WIN32 src/main.cpp)
 target_link_libraries(HelaEngine PRIVATE HelaCore)
-if(WIN32)
+if(MINGW)
     target_link_options(HelaEngine PRIVATE "-mwindows" "-Wl,--subsystem,windows")
 endif()
 
