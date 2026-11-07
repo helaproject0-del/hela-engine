@@ -154,6 +154,65 @@ void EditorLayer::ApplyGodotStudioTheme() {
     style.AntiAliasedFill   = true;
 }
 
+void EditorLayer::ToggleFullscreen() {
+    if (!m_Window) return;
+    GLFWmonitor* currentMonitor = glfwGetWindowMonitor(m_Window);
+    if (currentMonitor != nullptr) {
+        // Exit Fullscreen -> Return to Windowed Mode
+        int targetW = m_SavedWindowW > 200 ? m_SavedWindowW : 1280;
+        int targetH = m_SavedWindowH > 200 ? m_SavedWindowH : 720;
+        int targetX = m_SavedWindowX >= 0 ? m_SavedWindowX : 50;
+        int targetY = m_SavedWindowY >= 0 ? m_SavedWindowY : 50;
+        glfwSetWindowMonitor(m_Window, nullptr, targetX, targetY, targetW, targetH, 0);
+        if (m_SavedWindowMaximized) {
+            glfwMaximizeWindow(m_Window);
+        }
+        ShowStatusMessage("Restored Windowed Mode (F11)");
+        AddLog("INFO", "Windowed mode restored (F11)", ImVec4(0.4f, 0.8f, 1.0f, 1.0f));
+    } else {
+        // Enter Fullscreen
+        m_SavedWindowMaximized = (glfwGetWindowAttrib(m_Window, GLFW_MAXIMIZED) == GLFW_TRUE);
+        glfwGetWindowPos(m_Window, &m_SavedWindowX, &m_SavedWindowY);
+        glfwGetWindowSize(m_Window, &m_SavedWindowW, &m_SavedWindowH);
+
+        // Find active monitor containing center of the window
+        int wx = m_SavedWindowX + m_SavedWindowW / 2;
+        int wy = m_SavedWindowY + m_SavedWindowH / 2;
+
+        int monitorCount = 0;
+        GLFWmonitor** monitors = glfwGetMonitors(&monitorCount);
+        GLFWmonitor* targetMonitor = glfwGetPrimaryMonitor();
+
+        if (monitors && monitorCount > 0) {
+            for (int i = 0; i < monitorCount; ++i) {
+                int mx = 0, my = 0;
+                glfwGetMonitorPos(monitors[i], &mx, &my);
+                const GLFWvidmode* vmode = glfwGetVideoMode(monitors[i]);
+                if (vmode) {
+                    if (wx >= mx && wx < mx + vmode->width &&
+                        wy >= my && wy < my + vmode->height) {
+                        targetMonitor = monitors[i];
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (targetMonitor) {
+            const GLFWvidmode* mode = glfwGetVideoMode(targetMonitor);
+            if (mode) {
+                glfwSetWindowMonitor(m_Window, targetMonitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+                ShowStatusMessage("Fullscreen Mode Active (F11 to Exit)");
+                AddLog("INFO", "Switched to Fullscreen Mode (F11)", ImVec4(0.3f, 0.95f, 0.5f, 1.0f));
+            }
+        }
+    }
+}
+
+bool EditorLayer::IsFullscreen() const noexcept {
+    return m_Window && glfwGetWindowMonitor(m_Window) != nullptr;
+}
+
 bool EditorLayer::Initialize(GLFWwindow* window) {
     m_Window = window;
     IMGUI_CHECKVERSION();
@@ -774,25 +833,8 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     }
                 }
                 ImGui::Separator();
-                if (ImGui::MenuItem("Toggle Fullscreen / Borderless", "F11")) {
-                    if (m_Window) {
-                        static bool s_Fullscreen = false;
-                        static int s_SavedX = 50, s_SavedY = 50, s_SavedW = 1280, s_SavedH = 720;
-                        if (!s_Fullscreen) {
-                            glfwGetWindowPos(m_Window, &s_SavedX, &s_SavedY);
-                            glfwGetWindowSize(m_Window, &s_SavedW, &s_SavedH);
-                            GLFWmonitor* mon = glfwGetPrimaryMonitor();
-                            if (mon) {
-                                const GLFWvidmode* mode = glfwGetVideoMode(mon);
-                                glfwSetWindowMonitor(m_Window, mon, 0, 0, mode->width, mode->height, mode->refreshRate);
-                            }
-                            s_Fullscreen = true;
-                        } else {
-                            glfwSetWindowMonitor(m_Window, nullptr, s_SavedX, s_SavedY, s_SavedW, s_SavedH, 0);
-                            glfwMaximizeWindow(m_Window);
-                            s_Fullscreen = false;
-                        }
-                    }
+                if (ImGui::MenuItem("Toggle Fullscreen / Borderless", "F11", IsFullscreen())) {
+                    ToggleFullscreen();
                 }
                 if (ImGui::MenuItem("Maximize Window")) {
                     if (m_Window) glfwMaximizeWindow(m_Window);
@@ -8886,12 +8928,15 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Viewport Hotkeys for Gizmo modes & Scene Management (strictly disabled in Play Mode)
     if (!io.WantTextInput && editingAllowed) {
         bool rmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
-        if (!rmbDown) {
+        if (!rmbDown && m_SelectedEntityID != 0) {
             if (ImGui::IsKeyPressed(ImGuiKey_W)) { m_Gizmo.SetOperation(GizmoOperation::Translate); ShowStatusMessage("Gizmo Mode: Translate / Move (W)"); }
             if (ImGui::IsKeyPressed(ImGuiKey_E)) { m_Gizmo.SetOperation(GizmoOperation::Rotate);    ShowStatusMessage("Gizmo Mode: Rotate (E)"); }
             if (ImGui::IsKeyPressed(ImGuiKey_R)) { m_Gizmo.SetOperation(GizmoOperation::Scale);     ShowStatusMessage("Gizmo Mode: Scale / Resize (R)"); }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_F)) FocusOnEntity(scene, camera);
+        if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
+            ToggleFullscreen();
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) {
             m_ShowBlueprintCanvas = !m_ShowBlueprintCanvas;
             ShowStatusMessage(m_ShowBlueprintCanvas ? "Opened Blueprint Node Canvas (F7)" : "Closed Blueprint Node Canvas.");
@@ -8953,8 +8998,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
         float ribbonH = 32.0f;
         bool overCanvas = (mouse.x >= viewportX && mouse.x <= (viewportX + viewportW) &&
                            mouse.y >= (viewportY + ribbonH) && mouse.y <= (viewportY + viewportH));
-        bool noModalOpen = !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
-        if (overCanvas && noModalOpen) {
+        if (overCanvas) {
             ImGui::ClearActiveID();
             ImGui::SetWindowFocus(nullptr);
             if (!m_Gizmo.IsInteracting() && !m_TerrainPaintMode && !m_FoliagePaintMode) {
@@ -8974,10 +9018,19 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
         }
     }
 
-    if (editingAllowed && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+    if (editingAllowed && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))) {
         if (m_ViewportHovered) {
             ImGui::ClearActiveID();
             ImGui::SetWindowFocus(nullptr);
+        }
+    }
+
+    if (editingAllowed && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::ClearActiveID();
+        ImGui::SetWindowFocus(nullptr);
+        if (m_SelectedEntityID != 0) {
+            m_SelectedEntityID = 0;
+            ShowStatusMessage("Deselected Actor (ESC)");
         }
     }
 

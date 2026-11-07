@@ -288,6 +288,11 @@ private:
         std::vector<RuntimeFrame> Execution;
     };
     GLFWwindow* m_Window = nullptr;
+    int m_SavedWindowX = 50;
+    int m_SavedWindowY = 50;
+    int m_SavedWindowW = 1280;
+    int m_SavedWindowH = 720;
+    bool m_SavedWindowMaximized = true;
     bool m_ShowBlockCoding = false;
     bool m_BlockSelectTabNext = false;
     bool m_BlockWasPlaying = false;
@@ -357,6 +362,8 @@ public:
     void AddLog(const std::string& level, const std::string& text, const ImVec4& color = ImVec4(0.9f, 0.95f, 1.0f, 1.0f));
 
     void ToggleVisibility() noexcept { m_Visible = !m_Visible; }
+    void ToggleFullscreen();
+    [[nodiscard]] bool IsFullscreen() const noexcept;
     void UpdateViewportBounds(float windowWidth, float windowHeight) noexcept {
         if (!m_Visible) {
             m_ViewportX = 0.0f;

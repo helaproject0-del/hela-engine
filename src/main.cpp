@@ -308,6 +308,30 @@ namespace Hela {
             }
         }
 
+        void ToggleFullscreen(EditorLayer* editor = nullptr) {
+            if (editor) {
+                editor->ToggleFullscreen();
+                return;
+            }
+            if (!m_Window) return;
+            GLFWmonitor* curMon = glfwGetWindowMonitor(m_Window);
+            static int s_SavedX = 50, s_SavedY = 50, s_SavedW = 1280, s_SavedH = 720;
+            static bool s_SavedMaximized = true;
+            if (curMon != nullptr) {
+                glfwSetWindowMonitor(m_Window, nullptr, s_SavedX, s_SavedY, s_SavedW, s_SavedH, 0);
+                if (s_SavedMaximized) glfwMaximizeWindow(m_Window);
+            } else {
+                s_SavedMaximized = (glfwGetWindowAttrib(m_Window, GLFW_MAXIMIZED) == GLFW_TRUE);
+                glfwGetWindowPos(m_Window, &s_SavedX, &s_SavedY);
+                glfwGetWindowSize(m_Window, &s_SavedW, &s_SavedH);
+                GLFWmonitor* mon = glfwGetPrimaryMonitor();
+                if (mon) {
+                    const GLFWvidmode* mode = glfwGetVideoMode(mon);
+                    if (mode) glfwSetWindowMonitor(m_Window, mon, 0, 0, mode->width, mode->height, mode->refreshRate);
+                }
+            }
+        }
+
         static void ProcessGameplayCombatInput(GLFWwindow* window, float deltaTime, Renderer3D* renderer, AudioEngine* audio, Scene* scene) {
             if (!window || !scene || !scene->AreWeaponsEnabled()) return;
             // Realistic Ballistic Weapon Selection & Arsenal System [1: AR-7, 2: SG-12, 3: M9 Pistol, 4: 7.62 Sniper]
@@ -616,7 +640,9 @@ namespace Hela {
                             g_FirstMouse = true;
                         }
                     } else if (editor && editor->IsVisible()) {
-                        // In Editor Mode: ESC closes Preferences or deselects the active Actor (never exits engine!)
+                        // In Editor Mode: ESC drops any stale input focus, closes Preferences, or deselects the active Actor
+                        ImGui::ClearActiveID();
+                        ImGui::SetWindowFocus(nullptr);
                         if (editor->IsProjectPreferencesOpen()) {
                             editor->CloseProjectPreferences();
                         } else if (editor->GetSelectedEntityID() != 0) {
@@ -724,21 +750,10 @@ namespace Hela {
             static bool f11WasPressed = false;
             if (glfwGetKey(m_Window, GLFW_KEY_F11) == GLFW_PRESS) {
                 if (!f11WasPressed) {
-                    static bool s_IsFullscreen = false;
-                    static int s_SavedX = 50, s_SavedY = 50, s_SavedW = 1280, s_SavedH = 720;
-                    if (!s_IsFullscreen) {
-                        glfwGetWindowPos(m_Window, &s_SavedX, &s_SavedY);
-                        glfwGetWindowSize(m_Window, &s_SavedW, &s_SavedH);
-                        GLFWmonitor* mon = glfwGetPrimaryMonitor();
-                        if (mon) {
-                            const GLFWvidmode* mode = glfwGetVideoMode(mon);
-                            glfwSetWindowMonitor(m_Window, mon, 0, 0, mode->width, mode->height, mode->refreshRate);
-                        }
-                        s_IsFullscreen = true;
+                    if (editor) {
+                        editor->ToggleFullscreen();
                     } else {
-                        glfwSetWindowMonitor(m_Window, nullptr, s_SavedX, s_SavedY, s_SavedW, s_SavedH, 0);
-                        glfwMaximizeWindow(m_Window);
-                        s_IsFullscreen = false;
+                        ToggleFullscreen();
                     }
                     f11WasPressed = true;
                 }
@@ -824,12 +839,20 @@ namespace Hela {
 
                 bool inViewport = editor ? editor->IsViewportHovered() : true;
 
+                // Whenever any mouse button is clicked inside the 3D viewport canvas, immediately release any stale text focus!
+                if (inViewport && (rmbPressed || lmbPressed || mmbPressed)) {
+                    ImGui::ClearActiveID();
+                    ImGui::SetWindowFocus(nullptr);
+                }
+
                 // --- 1. RMB Flight Mode (Unreal Engine 5 Navigation Standard) ---
                 if (rmbPressed && (inViewport || g_RightMouseDown)) {
                     if (!g_RightMouseDown) {
                         g_RightMouseDown = true;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                         g_FirstMouse = true;
+                        ImGui::ClearActiveID();
+                        ImGui::SetWindowFocus(nullptr);
                     }
                 } else if (!rmbPressed && g_RightMouseDown) {
                     g_RightMouseDown = false;
@@ -962,12 +985,25 @@ namespace Hela {
             }
 
             // Determine if the user is actively typing in an ImGui text field (do not cancel entire ProcessInput with return)
-            bool isTypingInField = (!scene || !scene->IsPlaying()) && !g_RightMouseDown && !g_CursorCaptured && (editor && editor->IsVisible() && io.WantTextInput);
+            bool inViewport = editor ? editor->IsViewportHovered() : true;
+            bool isTypingInField = (!scene || !scene->IsPlaying()) && !g_RightMouseDown && !g_CursorCaptured &&
+                                   !inViewport && (editor && editor->IsVisible() && io.WantTextInput);
 
-            // Recapture cursor on mouse click inside the 3D viewport canvas in Play Mode
+            // Recapture cursor on mouse click or movement key inside the 3D viewport canvas in Play Mode
             if (scene && scene->IsPlaying() && (!editor || !editor->IsPauseMenuOpen()) && !g_CursorCaptured) {
                 bool overViewport = editor ? editor->IsViewportHovered() : true;
-                if (overViewport && (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS || glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS)) {
+                bool lmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+                bool rmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
+                bool mmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS);
+                bool moveKeyPressed = (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS ||
+                                       glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS ||
+                                       glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS ||
+                                       glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS ||
+                                       glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS ||
+                                       glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS ||
+                                       glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS ||
+                                       glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS);
+                if (overViewport && (lmb || rmb || mmb || moveKeyPressed)) {
                     g_CursorCaptured = true;
                     glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                     g_FirstMouse = true;
@@ -1523,24 +1559,28 @@ namespace Hela {
                 // Holding RMB engages free-flight mode (WASD + Q/E + Mouse Look)
                 // In Edit Mode, WASD and Arrow keys fly the camera freely whenever viewport is active or RMB is held!
                 ImGuiIO& io = ImGui::GetIO();
-                bool canFly = g_RightMouseDown || !isTypingInField;
+                bool canFly = g_RightMouseDown || (inViewport && !isTypingInField);
 
                 if (canFly) {
-                    if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
-                    if (g_RightMouseDown || (editor && editor->GetSelectedEntityID() == 0)) {
+                    bool actorSelected = (editor && editor->GetSelectedEntityID() != 0);
+                    bool allowWasdFly = g_RightMouseDown || !actorSelected;
+                    if (allowWasdFly) {
+                        if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
+                        if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
+                        if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
+                        if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+                    }
+                    if (g_RightMouseDown || !actorSelected) {
                         if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) flyUp = true;
                         if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) flyDown = true;
                     }
-                    // Arrow Keys and PageUp/PageDown always fly camera when viewport is active
+                    // Arrow Keys and PageUp/PageDown always fly camera when viewport is active (regardless of actor selection!)
                     if (glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
                     if (glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
                     if (glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;
                     if (glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) rightInput -= 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_UP) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS) flyUp = true;
-                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_DOWN) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS) flyDown = true;
+                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_UP) == GLFW_PRESS || (g_RightMouseDown && glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS)) flyUp = true;
+                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_DOWN) == GLFW_PRESS || (g_RightMouseDown && glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS)) flyDown = true;
 
                     float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
                     g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed, isSlowDown);
