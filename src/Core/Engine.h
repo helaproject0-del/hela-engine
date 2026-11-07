@@ -2,33 +2,71 @@
 
 #include <memory>
 #include <string>
+#include <future>
+#include <atomic>
+#include "Core/MemoryArena.h"
+#include "Scripting/ScriptEngine.h"
+#include "Renderer/Camera.h"
 
 namespace Hela {
 
-class Engine
-{
+class Window;
+class Renderer3D;
+class EditorLayer;
+class AudioEngine;
+class Scene;
+
+class Engine {
 public:
     static Engine& Get();
 
     Engine();
     ~Engine();
 
-    bool Initialize(const std::string& projectPath = "");
+    void Initialize(bool isGameMode = false, bool isDemoMode = false, bool isRecordDemo = false,
+                    bool isStoryMode = false, bool isRecordStory = false, bool isTLOUStory = false,
+                    const std::string& customScenePath = "");
+    void Run();
     void Shutdown();
-    void Update(float deltaTime);
-    void Render();
 
-    bool IsInitialized() const { return m_Initialized; }
-    const std::string& GetProjectPath() const { return m_ProjectPath; }
-    const std::string& GetEnginePath() const { return m_EnginePath; }
+    Window* GetWindow() const { return m_Window.get(); }
+    Renderer3D* GetRenderer() const { return m_Renderer.get(); }
+    EditorLayer* GetEditor() const { return m_Editor.get(); }
+    AudioEngine* GetAudio() const { return m_Audio.get(); }
+    std::shared_ptr<Scene> GetScene() const { return m_Scene; }
+    Camera3D& GetCamera() { return m_Camera; }
+    const Camera3D& GetCamera() const { return m_Camera; }
 
-    void SetProjectPath(const std::string& path) { m_ProjectPath = path; }
+    bool IsRunning() const { return m_Running; }
+    void Stop() { m_Running = false; }
 
 private:
+    bool InitializeRuntime();
+
     static Engine* s_Instance;
-    bool m_Initialized = false;
-    std::string m_ProjectPath = ".";
-    std::string m_EnginePath = ".";
+    std::string m_WindowTitle = "Hela Engine";
+    Camera3D m_Camera;
+    std::unique_ptr<Window> m_Window;
+    std::unique_ptr<Renderer3D> m_Renderer;
+    std::unique_ptr<EditorLayer> m_Editor;
+    std::unique_ptr<AudioEngine> m_Audio;
+    std::shared_ptr<Scene> m_Scene;
+    ScriptEngine m_Scripts;
+    LinearArena m_FrameArena;
+
+    bool m_Running = false;
+    bool m_AutoExitOnDemoFinish = false;
+    std::atomic_bool m_RuntimeInitialized = false;
+    bool m_RuntimeInitInProgress = false;
+    std::future<bool> m_RuntimeInitTask;
+    std::string m_RuntimeInitScenePath;
+    bool m_DemoStartPending = false;
+    bool m_DemoRecordPending = false;
+    bool m_StoryStartPending = false;
+    bool m_StoryRecordPending = false;
+    bool m_BossEncounterStarted = false;
+    bool m_BossVictoryAnnounced = false;
+    std::string m_RuntimeInitFailedPath;
 };
 
 } // namespace Hela

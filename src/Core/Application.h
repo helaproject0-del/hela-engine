@@ -1,16 +1,13 @@
 #pragma once
 
-namespace Agni {
+namespace Hela {
 
 class Application {
 public:
     Application();
     virtual ~Application();
 
-    void Run();
+    virtual void Run() {}
 };
 
-// To be defined in Client/Sandbox
-Application* CreateApplication();
-
-} // namespace Agni
+} // namespace Hela

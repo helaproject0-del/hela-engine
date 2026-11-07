@@ -1,22 +1,15 @@
 #pragma once
+
+#include <string>
 #include <iostream>
-#include <memory>
 
-namespace Agni {
+namespace Hela {
 
-class Log {
+enum class LogLevel { Info, Warning, Error, Success };
+
+class Logger {
 public:
-    template<typename... Args>
-    static void Info(Args&&... args) {
-        std::cout << "[AGNI INFO]: ";
-        (std::cout << ... << args) << std::endl;
-    }
-
-    template<typename... Args>
-    static void Error(Args&&... args) {
-        std::cerr << "[AGNI ERROR]: ";
-        (std::cerr << ... << args) << std::endl;
-    }
+    static void Log(LogLevel level, const std::string& message);
 };
 
-} // namespace Agni
+} // namespace Hela

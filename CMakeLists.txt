@@ -64,8 +64,10 @@ target_include_directories(lua_core PUBLIC ${lua_SOURCE_DIR})
 set_target_properties(lua_core PROPERTIES LINKER_LANGUAGE C)
 
 add_library(HelaCore STATIC
+    src/Core/Log.cpp
     src/Core/MemoryArena.cpp
     src/Core/Engine.cpp
+    src/Core/Window.cpp
     src/Core/Input.cpp
     src/Core/KeyBindings.cpp
     src/Renderer/Renderer.cpp
