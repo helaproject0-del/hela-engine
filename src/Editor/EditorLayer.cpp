@@ -1492,6 +1492,55 @@ void EditorLayer::DrawOutlinerContent(Scene* scene, Camera3D& camera, float delt
                             ShowStatusMessage("Spawned Destructible Urn");
                         }
                     }
+                    ImGui::Separator();
+                    ImGui::TextDisabled("Gameplay & Interactables:");
+                    if (ImGui::MenuItem("Door Actor (Interactable)")) {
+                        if (scene) {
+                            Entity e = scene->CreateEntity("DoorActor_" + std::to_string(scene->GetEntities().size() + 1));
+                            e.GetTransform().Position = spawnPos;
+                            e.GetTransform().Scale = {1.2f, 2.4f, 0.15f};
+                            MeshComponent mc(MeshShape::Cube, PBRMaterialType::TeakWood);
+                            e.AddMesh(mc);
+                            InteractiveComponent ic(InteractiveType::Door, "[E] Open Door");
+                            ic.ClosedYaw = e.GetTransform().Rotation.y;
+                            e.AddInteractive(ic);
+                            e.FitColliderToMesh();
+                            m_SelectedEntityID = e.GetID();
+                            ShowStatusMessage("Spawned Interactive Door Actor");
+                        }
+                    }
+                    if (ImGui::MenuItem("Treasure Chest (Interactable)")) {
+                        if (scene) {
+                            Entity e = scene->CreateEntity("TreasureChest_" + std::to_string(scene->GetEntities().size() + 1));
+                            e.GetTransform().Position = spawnPos;
+                            e.GetTransform().Scale = {0.9f, 0.6f, 0.7f};
+                            MeshComponent mc(MeshShape::Cube, PBRMaterialType::RelicCyberGold);
+                            e.AddMesh(mc);
+                            InteractiveComponent ic(InteractiveType::Chest, "[E] Search Chest");
+                            ic.ItemReward = "Golden Key";
+                            ic.ItemCount = 1;
+                            e.AddInteractive(ic);
+                            e.FitColliderToMesh();
+                            m_SelectedEntityID = e.GetID();
+                            ShowStatusMessage("Spawned Treasure Chest Actor");
+                        }
+                    }
+                    if (ImGui::MenuItem("Health Potion Pickup (Interactable)")) {
+                        if (scene) {
+                            Entity e = scene->CreateEntity("HealthPotionPickup_" + std::to_string(scene->GetEntities().size() + 1));
+                            e.GetTransform().Position = spawnPos;
+                            e.GetTransform().Scale = {0.3f, 0.45f, 0.3f};
+                            MeshComponent mc(MeshShape::Cylinder, PBRMaterialType::RelicCyberGold);
+                            e.AddMesh(mc);
+                            InteractiveComponent ic(InteractiveType::PickupItem, "[E] Take Health Potion");
+                            ic.ItemReward = "Health Potion";
+                            ic.ItemCount = 1;
+                            e.AddInteractive(ic);
+                            e.FitColliderToMesh();
+                            m_SelectedEntityID = e.GetID();
+                            ShowStatusMessage("Spawned Health Potion Pickup");
+                        }
+                    }
                     ImGui::EndPopup();
                 }
                 ImGui::SameLine();
@@ -6314,6 +6363,17 @@ bool EditorLayer::ExecutePackageWindows(Scene* scene) {
         if (scene && !scene->GetCurrentScenePath().empty()) {
             startupScene = scene->GetCurrentScenePath();
         }
+
+        std::ofstream manifest(outDir + "/game.manifest");
+        if (manifest.is_open()) {
+            manifest << "GameTitle=" << m_PackageGameName << "\n";
+            manifest << "Author=" << m_PackageAuthor << "\n";
+            manifest << "StartupScene=" << startupScene << "\n";
+            manifest << "Fullscreen=" << (m_PackageFullscreen ? "1" : "0") << "\n";
+            manifest << "PlayIntro=" << (m_PackagePlayIntro ? "1" : "0") << "\n";
+            manifest.close();
+        }
+
         std::ofstream cfg(outDir + "/game.cfg");
         if (cfg.is_open()) {
             cfg << "[Game]\n";

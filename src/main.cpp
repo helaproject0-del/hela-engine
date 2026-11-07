@@ -1690,9 +1690,10 @@ namespace Hela {
             std::string manifestStartupScene = "";
             bool manifestPlayIntro = true;
             bool manifestFullscreen = true;
-            bool hasManifest = std::filesystem::exists("game.manifest");
+            bool hasManifest = std::filesystem::exists("game.manifest") || std::filesystem::exists("game.cfg");
             if (hasManifest) {
-                std::ifstream manifest("game.manifest");
+                std::string manifestPath = std::filesystem::exists("game.manifest") ? "game.manifest" : "game.cfg";
+                std::ifstream manifest(manifestPath);
                 if (manifest.is_open()) {
                     std::string line;
                     while (std::getline(manifest, line)) {
@@ -1703,7 +1704,7 @@ namespace Hela {
                             k.erase(k.find_last_not_of(" \r\n\t") + 1);
                             v.erase(0, v.find_first_not_of(" \r\n\t"));
                             v.erase(v.find_last_not_of(" \r\n\t") + 1);
-                            if (k == "GameTitle") manifestGameTitle = v;
+                            if (k == "GameTitle" || k == "Title") manifestGameTitle = v;
                             else if (k == "StartupScene") manifestStartupScene = v;
                             else if (k == "PlayIntro") manifestPlayIntro = (v == "true" || v == "1");
                             else if (k == "Fullscreen") manifestFullscreen = (v == "true" || v == "1");
@@ -2460,7 +2461,7 @@ int main(int argc, char* argv[]) {
     bool isRecordStory = false;
     bool m_TLOUMode = false;
     std::string customScenePath = "";
-    bool isPackagedGame = std::filesystem::exists("game.manifest");
+    bool isPackagedGame = std::filesystem::exists("game.manifest") || std::filesystem::exists("game.cfg");
     if (isPackagedGame) {
         isGameMode = true;
     }
