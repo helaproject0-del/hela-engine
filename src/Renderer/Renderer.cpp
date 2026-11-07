@@ -184,6 +184,12 @@ uniform float uLumenWallBleed;
 uniform float uShadowSoftness;
 uniform float uVolumetricRayIntensity;
 uniform float uAtmosphericFogDensity;
+uniform float uFogHeightFalloff;
+uniform float uFogBaseHeight;
+uniform float uGodRayMieG;
+uniform float uGodRayMaxDistance;
+uniform vec3 uFogCustomTint;
+uniform float uUseCustomFogTint;
 
 uniform float uMetallic;
 uniform float uRoughness;
@@ -548,51 +554,89 @@ void main() {
     // 6. Total HDR Radiance
     vec3 color = iblDiffuse + iblSpecular + directSun + localLights + emissive;
 
-    // 7. Unreal Engine Cinematic Volumetric God Rays (Light Shafts through Mid Cascade Shadow Map)
-    vec3 rayVector = FragPos - uViewPos;
-    float rayDist = length(rayVector);
-    vec3 rayDir = rayVector / max(rayDist, 0.0001);
+    // 7. Ghost of Tsushima / UE5 Cinematic Volumetric God Rays & Henyey-Greenstein Light Scattering
+    if (uVolumetricRayIntensity > 0.0001) {
+        vec3 rayVector = FragPos - uViewPos;
+        float rayDist = length(rayVector);
+        vec3 rayDir = rayVector / max(rayDist, 0.0001);
 
-    float marchDist = min(rayDist, 26.0);
-    float stepSize = marchDist / 20.0;
-    float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        float maxMarch = max(uGodRayMaxDistance, 10.0);
+        float marchDist = min(rayDist, maxMarch);
+        const int NUM_STEPS = 28;
+        float stepSize = marchDist / float(NUM_STEPS);
 
-    float cosTheta = dot(rayDir, uLightDir);
-    float g = 0.72; // Forward Mie scattering for blinding cinematic sun shafts
-    float phase = (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5));
+        // Jimenez Interleaved Gradient Noise (suppresses banding artifact seamlessly)
+        float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float currentDist = stepSize * (ign * 0.90 + 0.05);
 
-    vec3 volumetricLight = vec3(0.0);
-    float currentDist = stepSize * dither;
+        // Dual-Lobe Henyey-Greenstein Phase Function (Forward Mie golden shaft + subtle Back-scatter silver rim)
+        float cosTheta = dot(rayDir, uLightDir);
+        float g1 = clamp(uGodRayMieG, 0.30, 0.96);
+        float g1_2 = g1 * g1;
+        float phaseForward = (1.0 - g1_2) / (4.0 * PI * pow(max(1.0 + g1_2 - 2.0 * g1 * cosTheta, 0.0001), 1.5));
+        float g2 = -0.22;
+        float g2_2 = g2 * g2;
+        float phaseBack = (1.0 - g2_2) / (4.0 * PI * pow(max(1.0 + g2_2 - 2.0 * g2 * cosTheta, 0.0001), 1.5));
+        float phase = mix(phaseBack, phaseForward, 0.82);
 
-    for (int s = 0; s < 20; ++s) {
-        vec3 samplePos = uViewPos + rayDir * currentDist;
-        vec4 sampleLightSpace = uLightSpaceMatrixMid * vec4(samplePos, 1.0);
-        vec3 projCoords = sampleLightSpace.xyz / sampleLightSpace.w * 0.5 + 0.5;
+        vec3 volumetricLight = vec3(0.0);
+        float opticalTransmittance = 1.0;
 
-        if (projCoords.x >= 0.01 && projCoords.x <= 0.99 &&
-            projCoords.y >= 0.01 && projCoords.y <= 0.99 &&
-            projCoords.z <= 1.0) {
-            
-            float shadowDepth = texture(uShadowMapMid, projCoords.xy).r;
-            if (projCoords.z - 0.003 < shadowDepth) {
-                float heightDens = exp(-max(samplePos.y + 0.5, 0.0) * 0.18);
-                volumetricLight += uLightColor * (phase * heightDens * stepSize);
+        for (int s = 0; s < NUM_STEPS; ++s) {
+            vec3 samplePos = uViewPos + rayDir * currentDist;
+
+            // Dual Cascade Shadow Occlusion: Near Cascade for foreground arches/statues, Mid Cascade for midground
+            vec4 sampleNear = uLightSpaceMatrixNear * vec4(samplePos, 1.0);
+            vec3 projNear = sampleNear.xyz / sampleNear.w * 0.5 + 0.5;
+
+            float shadowDepth = 1.0;
+            float sampleZ = 0.0;
+            bool validSample = false;
+
+            if (projNear.x >= 0.02 && projNear.x <= 0.98 &&
+                projNear.y >= 0.02 && projNear.y <= 0.98 &&
+                projNear.z <= 1.0 && projNear.z >= 0.0) {
+                shadowDepth = texture(uShadowMapNear, projNear.xy).r;
+                sampleZ = projNear.z - 0.0020;
+                validSample = true;
+            } else {
+                vec4 sampleMid = uLightSpaceMatrixMid * vec4(samplePos, 1.0);
+                vec3 projMid = sampleMid.xyz / sampleMid.w * 0.5 + 0.5;
+                if (projMid.x >= 0.01 && projMid.x <= 0.99 &&
+                    projMid.y >= 0.01 && projMid.y <= 0.99 &&
+                    projMid.z <= 1.0 && projMid.z >= 0.0) {
+                    shadowDepth = texture(uShadowMapMid, projMid.xy).r;
+                    sampleZ = projMid.z - 0.0035;
+                    validSample = true;
+                }
             }
-        }
-        currentDist += stepSize;
-    }
 
-    color += clamp(volumetricLight, vec3(0.0), vec3(1.2)) * uVolumetricRayIntensity;
+            if (validSample && sampleZ < shadowDepth) {
+                // Height-based exponential attenuation & Beer-Lambert transmittance extinction
+                float heightDens = exp(-max(samplePos.y - uFogBaseHeight, 0.0) * uFogHeightFalloff);
+                float stepExtinction = heightDens * max(uAtmosphericFogDensity, 0.2) * 0.035;
+                float stepTransmittance = exp(-stepExtinction * stepSize);
+
+                volumetricLight += uLightColor * (phase * stepExtinction * stepSize) * opticalTransmittance;
+                opticalTransmittance *= stepTransmittance;
+            }
+
+            currentDist += stepSize;
+        }
+
+        color += clamp(volumetricLight, vec3(0.0), vec3(2.5)) * (uVolumetricRayIntensity * 12.0);
+    }
 
     // 8. Unreal Engine 5 Exponential Atmospheric Height Fog & Solar Depth Haze
     float camDist = length(uViewPos - FragPos);
-    float fogStart = 7.5; // Hero & immediate foreground stay 100% crystal clear!
+    float fogStart = 3.5; // Immediate hero foreground stays crisp
     float effectiveDist = max(camDist - fogStart, 0.0);
 
     // Exponential height falloff (denser at ground level, clearing towards the sky)
-    float heightDensity = exp(-max(FragPos.y + 0.6, 0.0) * 0.18);
-    float fogDensity = 0.016 * heightDensity * uAtmosphericFogDensity;
-    float fogFactor = clamp(1.0 - exp(-effectiveDist * fogDensity), 0.0, 0.38);
+    float heightDensity = exp(-max(FragPos.y - uFogBaseHeight, 0.0) * uFogHeightFalloff);
+    float fogDensity = 0.014 * heightDensity * uAtmosphericFogDensity;
+    float maxFogOpacity = clamp(0.35 + uAtmosphericFogDensity * 0.35, 0.0, 0.95);
+    float fogFactor = clamp(1.0 - exp(-effectiveDist * fogDensity), 0.0, maxFogOpacity);
 
     // Dual-Lobe Solar Forward Scattering (Warm golden solar halo when looking towards the sun)
     float cosSunView = max(dot(-V, L), 0.0);
@@ -600,11 +644,12 @@ void main() {
     float rayleighLobe = pow(cosSunView, 2.0) * 0.25; // Broad warm atmospheric wash
     float sunScattering = mieLobe + rayleighLobe;
 
-    vec3 fogSunTone = mix(uLightColor * 1.10, vec3(1.0, 0.88, 0.68), 0.40);
-    vec3 fogSkyTone = mix(uAmbientColor * 1.25, vec3(0.55, 0.68, 0.82), 0.35);
-    vec3 fogColor = mix(fogSkyTone, fogSunTone, sunScattering);
+    vec3 fogSunTone = mix(uLightColor * 1.15, vec3(1.0, 0.88, 0.68), 0.40);
+    vec3 fogSkyTone = mix(uAmbientColor * 1.30, vec3(0.55, 0.68, 0.82), 0.35);
+    vec3 naturalFogColor = mix(fogSkyTone, fogSunTone, sunScattering);
+    vec3 finalFogColor = mix(naturalFogColor, uFogCustomTint, clamp(uUseCustomFogTint, 0.0, 1.0));
 
-    color = mix(color, fogColor, fogFactor);
+    color = mix(color, finalFogColor, fogFactor);
 
     // 9. Output Linear High-Dynamic Range (HDR) Color and World Normal + Roughness for SSAO & SSR
     FragColor = vec4(color, 1.0);
@@ -815,6 +860,12 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocShadowSoftness       = glGetUniformLocation(m_ShaderProgram, "uShadowSoftness");
         m_LocVolumetricRayIntensity = glGetUniformLocation(m_ShaderProgram, "uVolumetricRayIntensity");
         m_LocAtmosphericFogDensity = glGetUniformLocation(m_ShaderProgram, "uAtmosphericFogDensity");
+        m_LocFogHeightFalloff     = glGetUniformLocation(m_ShaderProgram, "uFogHeightFalloff");
+        m_LocFogBaseHeight        = glGetUniformLocation(m_ShaderProgram, "uFogBaseHeight");
+        m_LocGodRayMieG           = glGetUniformLocation(m_ShaderProgram, "uGodRayMieG");
+        m_LocGodRayMaxDistance    = glGetUniformLocation(m_ShaderProgram, "uGodRayMaxDistance");
+        m_LocFogCustomTint        = glGetUniformLocation(m_ShaderProgram, "uFogCustomTint");
+        m_LocUseCustomFogTint     = glGetUniformLocation(m_ShaderProgram, "uUseCustomFogTint");
 
         for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
             std::string base = "uPointLights[" + std::to_string(i) + "].";
@@ -2187,7 +2238,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     Vec3 camPos = camera.GetPosition();
 
     if (m_Skybox) {
-        m_Skybox->Render(view, projection, sunDir, m_TimeOfDay, lightSpaceMatrixFar, m_ShadowMapFar, lightColor, camPos);
+        m_Skybox->Render(view, projection, sunDir, m_TimeOfDay, lightSpaceMatrixFar, m_ShadowMapFar, lightColor, camPos,
+                         m_VolumetricRayIntensity, m_AtmosphericFogDensity, m_GodRayMieG,
+                         m_FogBaseHeight, m_FogHeightFalloff, m_FogCustomTint, m_UseCustomFogTint);
     }
 
     glUseProgram(m_ShaderProgram);
@@ -2239,11 +2292,18 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     glUniform1f(m_LocShadowSoftness,       m_ShadowSoftness);
     glUniform1f(m_LocVolumetricRayIntensity, m_VolumetricRayIntensity);
     glUniform1f(m_LocAtmosphericFogDensity, m_AtmosphericFogDensity);
+    glUniform1f(m_LocFogHeightFalloff,     m_FogHeightFalloff);
+    glUniform1f(m_LocFogBaseHeight,        m_FogBaseHeight);
+    glUniform1f(m_LocGodRayMieG,           m_GodRayMieG);
+    glUniform1f(m_LocGodRayMaxDistance,    m_GodRayMaxDistance);
+    glUniform3f(m_LocFogCustomTint,        m_FogCustomTint.x, m_FogCustomTint.y, m_FogCustomTint.z);
+    glUniform1f(m_LocUseCustomFogTint,     m_UseCustomFogTint ? 1.0f : 0.0f);
     glUniform1i(m_LocShadowMap, 3); // legacy compat
 
     if (sceneHasTerrain) {
         auto renderTerrainLayer = [&](Terrain* terrainLayer) {
             if (!terrainLayer || !terrainLayer->IsInitialized()) return;
+            terrainLayer->SetAtmosphereFog(m_AtmosphericFogDensity, m_FogHeightFalloff, m_FogBaseHeight, m_FogCustomTint, m_UseCustomFogTint);
             terrainLayer->Render(camera, projection, lightSpaceMatrixNear, lightSpaceMatrixMid,
                                  lightSpaceMatrixFar, m_ShadowMapNear, m_ShadowMapMid, m_ShadowMapFar,
                                  lightDir, lightColor, ambientColor);

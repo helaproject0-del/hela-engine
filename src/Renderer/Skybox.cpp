@@ -77,6 +77,14 @@ uniform sampler2D uShadowMap;
 uniform vec3 uLightColor;
 uniform vec3 uViewPos;
 
+uniform float uVolumetricRayIntensity;
+uniform float uAtmosphericFogDensity;
+uniform float uMieG;
+uniform float uFogBaseHeight;
+uniform float uFogHeightFalloff;
+uniform vec3 uFogCustomTint;
+uniform float uUseCustomFogTint;
+
 const float PI = 3.14159265359;
 
 // High quality pseudo-random hash for stars
@@ -157,36 +165,55 @@ void main() {
     }
 
     // 4. Volumetric Sky God Rays (Light In-Scattering through shadow map)
-    vec3 activeLightDir = (sunHeight > -0.15) ? sunDir : moonDir;
-    float cosTheta = dot(dir, activeLightDir);
-    float g = 0.58;
-    float phase = (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * cosTheta, 1.5));
+    if (uVolumetricRayIntensity > 0.0001) {
+        vec3 activeLightDir = (sunHeight > -0.15) ? sunDir : moonDir;
+        float cosTheta = dot(dir, activeLightDir);
+        float g1 = clamp(uMieG, 0.30, 0.96);
+        float g1_2 = g1 * g1;
+        float phaseForward = (1.0 - g1_2) / (4.0 * PI * pow(max(1.0 + g1_2 - 2.0 * g1 * cosTheta, 0.0001), 1.5));
+        float g2 = -0.22;
+        float g2_2 = g2 * g2;
+        float phaseBack = (1.0 - g2_2) / (4.0 * PI * pow(max(1.0 + g2_2 - 2.0 * g2 * cosTheta, 0.0001), 1.5));
+        float phase = mix(phaseBack, phaseForward, 0.82);
 
-    vec3 volumetricSkyRays = vec3(0.0);
-    float marchDist = 28.0;
-    float stepSize = marchDist / 16.0;
-    float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-    float currentDist = stepSize * dither;
+        vec3 volumetricSkyRays = vec3(0.0);
+        float marchDist = 36.0;
+        float stepSize = marchDist / 20.0;
+        // Jimenez Interleaved Gradient Noise
+        float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float currentDist = stepSize * (ign * 0.90 + 0.05);
+        float skyTransmittance = 1.0;
 
-    for (int s = 0; s < 16; ++s) {
-        vec3 samplePos = uViewPos + dir * currentDist;
-        vec4 sampleLightSpace = uLightSpaceMatrix * vec4(samplePos, 1.0);
-        vec3 projCoords = sampleLightSpace.xyz / sampleLightSpace.w * 0.5 + 0.5;
+        for (int s = 0; s < 20; ++s) {
+            vec3 samplePos = uViewPos + dir * currentDist;
+            vec4 sampleLightSpace = uLightSpaceMatrix * vec4(samplePos, 1.0);
+            vec3 projCoords = sampleLightSpace.xyz / sampleLightSpace.w * 0.5 + 0.5;
 
-        if (projCoords.x >= 0.01 && projCoords.x <= 0.99 &&
-            projCoords.y >= 0.01 && projCoords.y <= 0.99 &&
-            projCoords.z <= 1.0) {
-            
-            float shadowDepth = texture(uShadowMap, projCoords.xy).r;
-            if (projCoords.z - 0.0025 < shadowDepth) {
-                float heightDensity = exp(-max(samplePos.y + 0.5, 0.0) * 0.22);
-                volumetricSkyRays += uLightColor * (phase * heightDensity * stepSize);
+            if (projCoords.x >= 0.01 && projCoords.x <= 0.99 &&
+                projCoords.y >= 0.01 && projCoords.y <= 0.99 &&
+                projCoords.z <= 1.0 && projCoords.z >= 0.0) {
+                
+                float shadowDepth = texture(uShadowMap, projCoords.xy).r;
+                if (projCoords.z - 0.0030 < shadowDepth) {
+                    float heightDensity = exp(-max(samplePos.y - uFogBaseHeight, 0.0) * uFogHeightFalloff);
+                    float stepExt = heightDensity * max(uAtmosphericFogDensity, 0.2) * 0.035;
+                    float stepT = exp(-stepExt * stepSize);
+                    volumetricSkyRays += uLightColor * (phase * stepExt * stepSize) * skyTransmittance;
+                    skyTransmittance *= stepT;
+                }
             }
+            currentDist += stepSize;
         }
-        currentDist += stepSize;
+
+        skyColor += clamp(volumetricSkyRays, vec3(0.0), vec3(2.5)) * (uVolumetricRayIntensity * 14.0);
     }
 
-    skyColor += volumetricSkyRays * 0.035;
+    // Horizon atmospheric fog wash
+    if (elevation < 0.25) {
+        float horizonFogFactor = clamp((0.25 - elevation) / 0.25, 0.0, 1.0) * clamp(uAtmosphericFogDensity * 0.45, 0.0, 0.85);
+        vec3 horizonFogColor = mix(baseHorizon, uFogCustomTint, clamp(uUseCustomFogTint, 0.0, 1.0));
+        skyColor = mix(skyColor, horizonFogColor, horizonFogFactor);
+    }
 
     FragColor = vec4(skyColor, 1.0);
 }
@@ -239,13 +266,23 @@ bool Skybox::Initialize() {
     m_LocShadowMap = glGetUniformLocation(m_ShaderProgram, "uShadowMap");
     m_LocLightColor = glGetUniformLocation(m_ShaderProgram, "uLightColor");
     m_LocViewPos = glGetUniformLocation(m_ShaderProgram, "uViewPos");
+    m_LocVolumetricRayIntensity = glGetUniformLocation(m_ShaderProgram, "uVolumetricRayIntensity");
+    m_LocAtmosphericFogDensity = glGetUniformLocation(m_ShaderProgram, "uAtmosphericFogDensity");
+    m_LocMieG = glGetUniformLocation(m_ShaderProgram, "uMieG");
+    m_LocFogBaseHeight = glGetUniformLocation(m_ShaderProgram, "uFogBaseHeight");
+    m_LocFogHeightFalloff = glGetUniformLocation(m_ShaderProgram, "uFogHeightFalloff");
+    m_LocFogCustomTint = glGetUniformLocation(m_ShaderProgram, "uFogCustomTint");
+    m_LocUseCustomFogTint = glGetUniformLocation(m_ShaderProgram, "uUseCustomFogTint");
 
     std::cout << "[HELA OK] Atmospheric Sky Dome, Horizon God Rays & Celestial Day-Night Shader Initialized!" << std::endl;
     return true;
 }
 
 void Skybox::Render(const Mat4& view, const Mat4& projection, const Vec3& sunDir, float timeOfDay,
-                    const Mat4& lightSpaceMatrix, unsigned int shadowMap, const Vec3& lightColor, const Vec3& viewPos) {
+                    const Mat4& lightSpaceMatrix, unsigned int shadowMap, const Vec3& lightColor, const Vec3& viewPos,
+                    float volumetricIntensity, float fogDensity, float mieG,
+                    float fogBaseHeight, float fogHeightFalloff,
+                    const Vec3& customFogTint, bool useCustomFogTint) {
     // Strip camera translation so the sky dome stays at infinite distance
     Mat4 skyView = view.StripTranslation();
 
@@ -261,6 +298,14 @@ void Skybox::Render(const Mat4& view, const Mat4& projection, const Vec3& sunDir
     glUniformMatrix4fv(m_LocLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrix.Data());
     glUniform3f(m_LocLightColor, lightColor.x, lightColor.y, lightColor.z);
     glUniform3f(m_LocViewPos, viewPos.x, viewPos.y, viewPos.z);
+
+    glUniform1f(m_LocVolumetricRayIntensity, volumetricIntensity);
+    glUniform1f(m_LocAtmosphericFogDensity, fogDensity);
+    glUniform1f(m_LocMieG, mieG);
+    glUniform1f(m_LocFogBaseHeight, fogBaseHeight);
+    glUniform1f(m_LocFogHeightFalloff, fogHeightFalloff);
+    glUniform3f(m_LocFogCustomTint, customFogTint.x, customFogTint.y, customFogTint.z);
+    glUniform1f(m_LocUseCustomFogTint, useCustomFogTint ? 1.0f : 0.0f);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, shadowMap);

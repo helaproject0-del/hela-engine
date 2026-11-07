@@ -91,6 +91,19 @@ private:
     int m_LocLayerRoughness[4] = {-1, -1, -1, -1};
     int m_LocLayerTint[4] = {-1, -1, -1, -1};
 
+    // Atmosphere & Volumetric Exponential Fog
+    float m_AtmosphericFogDensity = 1.0f;
+    float m_FogHeightFalloff = 0.18f;
+    float m_FogBaseHeight = -0.5f;
+    Vec3 m_FogCustomTint = {0.68f, 0.74f, 0.85f};
+    bool m_UseCustomFogTint = false;
+
+    int m_LocFogDensity = -1;
+    int m_LocFogHeightFalloff = -1;
+    int m_LocFogBaseHeight = -1;
+    int m_LocFogCustomTint = -1;
+    int m_LocUseCustomFogTint = -1;
+
     bool m_Initialized = false;
 
     void BuildShaders();
@@ -126,6 +139,14 @@ public:
     bool LoadMaterialPaint(const std::string& path);
 
     // Real-Time Rendering
+    void SetAtmosphereFog(float density, float heightFalloff, float baseHeight, const Vec3& customTint, bool useCustomTint) noexcept {
+        m_AtmosphericFogDensity = density;
+        m_FogHeightFalloff = heightFalloff;
+        m_FogBaseHeight = baseHeight;
+        m_FogCustomTint = customTint;
+        m_UseCustomFogTint = useCustomTint;
+    }
+
     void Render(const Camera3D& camera, const Mat4& projection,
                 const Mat4& lightNear, const Mat4& lightMid, const Mat4& lightFar,
                 unsigned int shadowNear, unsigned int shadowMid, unsigned int shadowFar,

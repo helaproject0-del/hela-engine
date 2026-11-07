@@ -19,6 +19,13 @@ private:
     int m_LocShadowMap = -1;
     int m_LocLightColor = -1;
     int m_LocViewPos = -1;
+    int m_LocVolumetricRayIntensity = -1;
+    int m_LocAtmosphericFogDensity = -1;
+    int m_LocMieG = -1;
+    int m_LocFogBaseHeight = -1;
+    int m_LocFogHeightFalloff = -1;
+    int m_LocFogCustomTint = -1;
+    int m_LocUseCustomFogTint = -1;
 
 public:
     Skybox() = default;
@@ -29,7 +36,10 @@ public:
 
     bool Initialize();
     void Render(const Mat4& view, const Mat4& projection, const Vec3& sunDir, float timeOfDay,
-                const Mat4& lightSpaceMatrix, unsigned int shadowMap, const Vec3& lightColor, const Vec3& viewPos);
+                const Mat4& lightSpaceMatrix, unsigned int shadowMap, const Vec3& lightColor, const Vec3& viewPos,
+                float volumetricIntensity = 0.065f, float fogDensity = 1.0f, float mieG = 0.76f,
+                float fogBaseHeight = -0.5f, float fogHeightFalloff = 0.18f,
+                const Vec3& customFogTint = Vec3(0.68f, 0.74f, 0.85f), bool useCustomFogTint = false);
 };
 
 } // namespace Hela

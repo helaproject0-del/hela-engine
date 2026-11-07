@@ -1076,6 +1076,12 @@ void Terrain::BuildShaders() {
         uniform float u_LayerRoughness[4];
         uniform vec3  u_LayerTint[4];
 
+        uniform float u_AtmosphericFogDensity;
+        uniform float u_FogHeightFalloff;
+        uniform float u_FogBaseHeight;
+        uniform vec3  u_FogCustomTint;
+        uniform float u_UseCustomFogTint;
+
         float CalculateShadow(vec4 fragPosLightSpace, sampler2D shadowMap, vec3 normal, vec3 lightDir) {
             vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
             projCoords = projCoords * 0.5 + 0.5;
@@ -1196,10 +1202,22 @@ void Terrain::BuildShaders() {
 
             vec3 finalColor = directDiff + directSpec + ambient;
 
-            // Atmospheric Distance Fog
-            float fogFactor = clamp((dist - 48.0) / 110.0, 0.0, 0.55);
-            vec3 fogColor = mix(u_AmbientColor * 1.35, vec3(0.55, 0.68, 0.82), 0.45);
-            finalColor = mix(finalColor, fogColor, fogFactor);
+            // Unreal Engine 5 Exponential Atmospheric Height Fog & Solar Forward Scattering
+            float heightDensity = exp(-max(vFragPos.y - u_FogBaseHeight, 0.0) * u_FogHeightFalloff);
+            float fogDensity = 0.014 * heightDensity * u_AtmosphericFogDensity;
+            float maxFog = clamp(0.35 + u_AtmosphericFogDensity * 0.35, 0.0, 0.95);
+            float fogFactor = clamp(1.0 - exp(-max(dist - 5.0, 0.0) * fogDensity), 0.0, maxFog);
+
+            float cosSunView = max(dot(-V, L), 0.0);
+            float mieLobe = pow(cosSunView, 8.0) * 0.65;
+            float rayleighLobe = pow(cosSunView, 2.0) * 0.25;
+            float sunScattering = mieLobe + rayleighLobe;
+
+            vec3 fogSunTone = mix(u_LightColor * 1.15, vec3(1.0, 0.88, 0.68), 0.40);
+            vec3 fogSkyTone = mix(u_AmbientColor * 1.30, vec3(0.55, 0.68, 0.82), 0.35);
+            vec3 naturalFog = mix(fogSkyTone, fogSunTone, sunScattering);
+            vec3 finalFog = mix(naturalFog, u_FogCustomTint, clamp(u_UseCustomFogTint, 0.0, 1.0));
+            finalColor = mix(finalColor, finalFog, fogFactor);
 
             FragColor = vec4(finalColor, 1.0);
             FragNormal = vec4(N * 0.5 + 0.5, roughness);
@@ -1265,6 +1283,12 @@ void Terrain::BuildShaders() {
     m_LocLayerTint[1]       = glGetUniformLocation(m_ShaderProgram, "u_LayerTint[1]");
     m_LocLayerTint[2]       = glGetUniformLocation(m_ShaderProgram, "u_LayerTint[2]");
     m_LocLayerTint[3]       = glGetUniformLocation(m_ShaderProgram, "u_LayerTint[3]");
+
+    m_LocFogDensity         = glGetUniformLocation(m_ShaderProgram, "u_AtmosphericFogDensity");
+    m_LocFogHeightFalloff   = glGetUniformLocation(m_ShaderProgram, "u_FogHeightFalloff");
+    m_LocFogBaseHeight      = glGetUniformLocation(m_ShaderProgram, "u_FogBaseHeight");
+    m_LocFogCustomTint      = glGetUniformLocation(m_ShaderProgram, "u_FogCustomTint");
+    m_LocUseCustomFogTint   = glGetUniformLocation(m_ShaderProgram, "u_UseCustomFogTint");
 }
 
 void Terrain::Render(const Camera3D& camera, const Mat4& projection,
@@ -1305,6 +1329,13 @@ void Terrain::Render(const Camera3D& camera, const Mat4& projection,
 
     // Upload Dev Grid Toggle
     glUniform1i(m_LocUseDevGrid, m_UseDevGrid ? 1 : 0);
+
+    // Upload Atmosphere & Volumetric Exponential Fog
+    glUniform1f(m_LocFogDensity, m_AtmosphericFogDensity);
+    glUniform1f(m_LocFogHeightFalloff, m_FogHeightFalloff);
+    glUniform1f(m_LocFogBaseHeight, m_FogBaseHeight);
+    glUniform3f(m_LocFogCustomTint, m_FogCustomTint.x, m_FogCustomTint.y, m_FogCustomTint.z);
+    glUniform1f(m_LocUseCustomFogTint, m_UseCustomFogTint ? 1.0f : 0.0f);
 
     // Bind Layer 0..3 Albedo Textures (Units 5..8) and Normal Textures (Units 9..12)
     auto defaultWhite = Texture2D::GetDefaultWhite();

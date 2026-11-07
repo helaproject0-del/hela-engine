@@ -148,6 +148,12 @@ private:
     int m_LocShadowSoftness = -1;
     int m_LocVolumetricRayIntensity = -1;
     int m_LocAtmosphericFogDensity = -1;
+    int m_LocFogHeightFalloff = -1;
+    int m_LocFogBaseHeight = -1;
+    int m_LocGodRayMieG = -1;
+    int m_LocGodRayMaxDistance = -1;
+    int m_LocFogCustomTint = -1;
+    int m_LocUseCustomFogTint = -1;
 
     float m_LumenBounceIntensity = 0.65f;
     float m_LumenGroundBounce = 0.50f;
@@ -156,6 +162,12 @@ private:
     float m_SunIntensityMultiplier = 1.0f;
     float m_VolumetricRayIntensity = 0.065f;
     float m_AtmosphericFogDensity = 1.0f;
+    float m_FogHeightFalloff = 0.18f;
+    float m_FogBaseHeight = -0.5f;
+    float m_GodRayMieG = 0.76f;
+    float m_GodRayMaxDistance = 38.0f;
+    Vec3 m_FogCustomTint = {0.68f, 0.74f, 0.85f};
+    bool m_UseCustomFogTint = false;
 
     // Next-Gen Technologies: Nanite (virtualized meshes) & Hardware Ray Tracing toggles
     bool m_EnableNanite = false;
@@ -288,6 +300,24 @@ public:
 
     [[nodiscard]] float GetAtmosphericFogDensity() const noexcept { return m_AtmosphericFogDensity; }
     void SetAtmosphericFogDensity(float v) noexcept { m_AtmosphericFogDensity = v; }
+
+    [[nodiscard]] float GetFogHeightFalloff() const noexcept { return m_FogHeightFalloff; }
+    void SetFogHeightFalloff(float v) noexcept { m_FogHeightFalloff = v; }
+
+    [[nodiscard]] float GetFogBaseHeight() const noexcept { return m_FogBaseHeight; }
+    void SetFogBaseHeight(float v) noexcept { m_FogBaseHeight = v; }
+
+    [[nodiscard]] float GetGodRayMieG() const noexcept { return m_GodRayMieG; }
+    void SetGodRayMieG(float v) noexcept { m_GodRayMieG = v; }
+
+    [[nodiscard]] float GetGodRayMaxDistance() const noexcept { return m_GodRayMaxDistance; }
+    void SetGodRayMaxDistance(float v) noexcept { m_GodRayMaxDistance = v; }
+
+    [[nodiscard]] Vec3 GetFogCustomTint() const noexcept { return m_FogCustomTint; }
+    void SetFogCustomTint(const Vec3& tint) noexcept { m_FogCustomTint = tint; }
+
+    [[nodiscard]] bool GetUseCustomFogTint() const noexcept { return m_UseCustomFogTint; }
+    void SetUseCustomFogTint(bool use) noexcept { m_UseCustomFogTint = use; }
 
     // Next-Gen Technologies: Nanite & Hardware Ray Tracing accessors
     [[nodiscard]] bool GetEnableNanite() const noexcept { return m_EnableNanite; }

@@ -1335,9 +1335,14 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             ImGui::TextDisabled("ATMOSPHERE & LIGHTING");
 
             float fog = renderer.GetAtmosphericFogDensity();
-            if (ImGui::SliderFloat("Volumetric Fog", &fog, 0.0f, 3.0f, "%.2fx")) {
+            if (ImGui::SliderFloat("Volumetric Fog", &fog, 0.0f, 3.5f, "%.2fx")) {
                 renderer.SetAtmosphericFogDensity(fog);
                 Hela::RHI::RHIManager::Get().SetFogDensity(fog);
+            }
+
+            float godRays = renderer.GetVolumetricRayIntensity();
+            if (ImGui::SliderFloat("God Rays (Shafts)", &godRays, 0.0f, 0.40f, "%.3f")) {
+                renderer.SetVolumetricRayIntensity(godRays);
             }
 
             float sunMult = renderer.GetSunIntensityMultiplier();
@@ -2822,25 +2827,126 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     Hela::RHI::RHIManager::Get().SetSunIntensityMultiplier(sunIntensity);
                 }
 
-                float fogDensity = renderer.GetAtmosphericFogDensity();
-                if (ImGui::SliderFloat("Volumetric Fog Density", &fogDensity, 0.0f, 3.0f, "%.2fx")) {
-                    renderer.SetAtmosphericFogDensity(fogDensity);
-                    Hela::RHI::RHIManager::Get().SetFogDensity(fogDensity);
-                }
+                // 2. Cinematic Volumetric Atmosphere & Henyey-Greenstein God Rays
+                if (ImGui::CollapsingHeader("Atmospheric Volumetric Fog & God Rays", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    ImGui::TextDisabled("CINEMATIC ATMOSPHERE PRESETS:");
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.5f));
+                    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 4.0f));
 
-                Vec3 fogCol = Hela::RHI::RHIManager::Get().GetFogColor();
-                if (ImGui::ColorEdit3("Volumetric Fog Tint", &fogCol.x)) {
-                    Hela::RHI::RHIManager::Get().SetFogColor(fogCol);
-                }
+                    if (ImGui::SmallButton(" Ghost of Tsushima ")) {
+                        renderer.SetAtmosphericFogDensity(0.85f);
+                        renderer.SetVolumetricRayIntensity(0.12f);
+                        renderer.SetGodRayMieG(0.82f);
+                        renderer.SetFogHeightFalloff(0.14f);
+                        renderer.SetFogBaseHeight(-0.5f);
+                        renderer.SetGodRayMaxDistance(45.0f);
+                        renderer.SetUseCustomFogTint(true);
+                        renderer.SetFogCustomTint(Vec3(0.92f, 0.78f, 0.55f));
+                        Hela::RHI::RHIManager::Get().SetFogDensity(0.85f);
+                        Hela::RHI::RHIManager::Get().SetFogColor(Vec3(0.92f, 0.78f, 0.55f));
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(" Red Dead 2 Dawn ")) {
+                        renderer.SetAtmosphericFogDensity(1.35f);
+                        renderer.SetVolumetricRayIntensity(0.16f);
+                        renderer.SetGodRayMieG(0.78f);
+                        renderer.SetFogHeightFalloff(0.22f);
+                        renderer.SetFogBaseHeight(-1.0f);
+                        renderer.SetGodRayMaxDistance(40.0f);
+                        renderer.SetUseCustomFogTint(true);
+                        renderer.SetFogCustomTint(Vec3(0.88f, 0.72f, 0.65f));
+                        Hela::RHI::RHIManager::Get().SetFogDensity(1.35f);
+                        Hela::RHI::RHIManager::Get().SetFogColor(Vec3(0.88f, 0.72f, 0.65f));
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(" Velen Bog Mist ")) {
+                        renderer.SetAtmosphericFogDensity(2.20f);
+                        renderer.SetVolumetricRayIntensity(0.07f);
+                        renderer.SetGodRayMieG(0.64f);
+                        renderer.SetFogHeightFalloff(0.35f);
+                        renderer.SetFogBaseHeight(0.2f);
+                        renderer.SetGodRayMaxDistance(32.0f);
+                        renderer.SetUseCustomFogTint(true);
+                        renderer.SetFogCustomTint(Vec3(0.52f, 0.65f, 0.62f));
+                        Hela::RHI::RHIManager::Get().SetFogDensity(2.20f);
+                        Hela::RHI::RHIManager::Get().SetFogColor(Vec3(0.52f, 0.65f, 0.62f));
+                    }
+                    if (ImGui::SmallButton(" Crystal Clear ")) {
+                        renderer.SetAtmosphericFogDensity(0.05f);
+                        renderer.SetVolumetricRayIntensity(0.0f);
+                        renderer.SetGodRayMieG(0.76f);
+                        renderer.SetFogHeightFalloff(0.18f);
+                        renderer.SetFogBaseHeight(-0.5f);
+                        renderer.SetUseCustomFogTint(false);
+                        Hela::RHI::RHIManager::Get().SetFogDensity(0.05f);
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(" Overcast Storm ")) {
+                        renderer.SetAtmosphericFogDensity(2.60f);
+                        renderer.SetVolumetricRayIntensity(0.04f);
+                        renderer.SetGodRayMieG(0.55f);
+                        renderer.SetFogHeightFalloff(0.10f);
+                        renderer.SetFogBaseHeight(-2.0f);
+                        renderer.SetGodRayMaxDistance(50.0f);
+                        renderer.SetUseCustomFogTint(true);
+                        renderer.SetFogCustomTint(Vec3(0.42f, 0.48f, 0.58f));
+                        Hela::RHI::RHIManager::Get().SetFogDensity(2.60f);
+                        Hela::RHI::RHIManager::Get().SetFogColor(Vec3(0.42f, 0.48f, 0.58f));
+                    }
+                    ImGui::PopStyleVar(3);
+                    ImGui::Spacing();
 
-                ImGui::SliderFloat("Wind Strength", &m_CustomWindStrength, 0.0f, 3.0f);
-                float godRays = renderer.GetVolumetricRayIntensity();
-                if (ImGui::SliderFloat("Volumetric God Rays", &godRays, 0.0f, 0.25f, "%.3f")) {
-                    renderer.SetVolumetricRayIntensity(godRays);
+                    float fogDensity = renderer.GetAtmosphericFogDensity();
+                    if (ImGui::SliderFloat("Volumetric Fog Density", &fogDensity, 0.0f, 3.5f, "%.2fx")) {
+                        renderer.SetAtmosphericFogDensity(fogDensity);
+                        Hela::RHI::RHIManager::Get().SetFogDensity(fogDensity);
+                    }
+
+                    float godRays = renderer.GetVolumetricRayIntensity();
+                    if (ImGui::SliderFloat("God Ray Shaft Intensity", &godRays, 0.0f, 0.40f, "%.3f")) {
+                        renderer.SetVolumetricRayIntensity(godRays);
+                    }
+
+                    float mieG = renderer.GetGodRayMieG();
+                    if (ImGui::SliderFloat("Mie Scattering Anisotropy (g)", &mieG, 0.30f, 0.96f, "%.2f")) {
+                        renderer.SetGodRayMieG(mieG);
+                    }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Henyey-Greenstein forward phase factor (higher = sharper, blinding solar shafts)");
+
+                    float heightFalloff = renderer.GetFogHeightFalloff();
+                    if (ImGui::SliderFloat("Fog Height Falloff", &heightFalloff, 0.02f, 0.60f, "%.3f")) {
+                        renderer.SetFogHeightFalloff(heightFalloff);
+                    }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Exponential vertical decay rate (lower = climbs mountains, higher = hugs valley floor)");
+
+                    float baseHeight = renderer.GetFogBaseHeight();
+                    if (ImGui::SliderFloat("Fog Ground Altitude (m)", &baseHeight, -10.0f, 15.0f, "%.1f m")) {
+                        renderer.SetFogBaseHeight(baseHeight);
+                    }
+
+                    float maxRayDist = renderer.GetGodRayMaxDistance();
+                    if (ImGui::SliderFloat("Raymarch Max Distance", &maxRayDist, 10.0f, 70.0f, "%.0f m")) {
+                        renderer.SetGodRayMaxDistance(maxRayDist);
+                    }
+
+                    bool useCustomTint = renderer.GetUseCustomFogTint();
+                    if (ImGui::Checkbox("Override Atmosphere Fog Tint", &useCustomTint)) {
+                        renderer.SetUseCustomFogTint(useCustomTint);
+                    }
+                    if (useCustomTint) {
+                        Vec3 fogCol = renderer.GetFogCustomTint();
+                        if (ImGui::ColorEdit3("Atmospheric Fog Tint", &fogCol.x)) {
+                            renderer.SetFogCustomTint(fogCol);
+                            Hela::RHI::RHIManager::Get().SetFogColor(fogCol);
+                        }
+                    }
+
+                    ImGui::SliderFloat("Wind Strength", &m_CustomWindStrength, 0.0f, 3.0f);
                 }
                 ImGui::Separator();
 
-                // 2. Unreal Engine 5 Lumen GI & 3-Cascade PCSS Shadows
+                // 3. Unreal Engine 5 Lumen GI & 3-Cascade PCSS Shadows
                 if (ImGui::CollapsingHeader("UE5 Lumen GI & 3-Cascade Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
                     float lumenBounce = renderer.GetLumenBounceIntensity();
                     if (ImGui::SliderFloat("Lumen Indirect GI", &lumenBounce, 0.0f, 3.0f, "%.2f")) {
