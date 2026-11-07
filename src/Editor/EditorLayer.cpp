@@ -1164,28 +1164,35 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         float rightPadding = 570.0f;
         ImGui::SetCursorPosX(ImGui::GetWindowWidth() - rightPadding);
 
-        // Real-Time Celestial Time & Volumetric Fog Quick Pill
+        // Real-Time Celestial Time & Dynamic Weather Quick Pill
         float tod = renderer.GetTimeOfDay();
         int hrs = static_cast<int>(tod);
         int mins = static_cast<int>((tod - hrs) * 60.0f);
-        char timeBuf[32];
+        WeatherType curWeather = renderer.GetWeather();
+        const char* weatherIcon = (curWeather == WeatherType::Clear) ? ((tod >= 6.0f && tod < 18.0f) ? "☀️" : "🌌")
+                                : (curWeather == WeatherType::Overcast) ? "⛅"
+                                : (curWeather == WeatherType::Rain) ? "🌧️"
+                                : (curWeather == WeatherType::Storm) ? "⛈️" : "❄️";
         const char* timeDesc = (tod >= 5.5f && tod < 10.0f) ? "Dawn" : (tod >= 10.0f && tod < 16.5f) ? "Noon" : (tod >= 16.5f && tod < 20.0f) ? "Sunset" : "Night";
-        snprintf(timeBuf, sizeof(timeBuf), " %02d:%02d (%s) ", hrs, mins, timeDesc);
+        char timeBuf[48];
+        snprintf(timeBuf, sizeof(timeBuf), " %s %02d:%02d (%s) ", weatherIcon, hrs, mins, timeDesc);
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_Text, (tod >= 16.5f && tod < 20.0f) ? ImVec4(0.95f, 0.72f, 0.35f, 1.0f) : ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, (curWeather == WeatherType::Rain || curWeather == WeatherType::Storm) ? ImVec4(0.4f, 0.85f, 1.0f, 1.0f)
+                                           : (tod >= 16.5f && tod < 20.0f) ? ImVec4(0.95f, 0.72f, 0.35f, 1.0f) : ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
         if (ImGui::SmallButton(timeBuf)) {
             ImGui::OpenPopup("QuickAtmospherePopup");
         }
         ImGui::PopStyleColor(3);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Quick Celestial Time & Volumetric Fog Controls");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Dynamic Atmosphere, Weather & Celestial Cycle Controls");
 
         if (ImGui::BeginPopup("QuickAtmospherePopup")) {
-            ImGui::TextDisabled("CELESTIAL TIME & VOLUMETRIC FOG");
+            ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "DYNAMIC ATMOSPHERE & WEATHER");
             ImGui::Separator();
             ImGui::Spacing();
 
+            // 1. Celestial Time of Day Slider
             float curTod = renderer.GetTimeOfDay();
             if (ImGui::SliderFloat("Time of Day", &curTod, 0.0f, 24.0f, "%.2f Hours")) {
                 renderer.SetTimeOfDay(curTod);
@@ -1193,31 +1200,99 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             }
 
             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 3.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 3.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
 
-            if (ImGui::SmallButton("Dawn  06:45")) {
+            if (ImGui::SmallButton("Dawn 06:45")) {
                 renderer.SetTimeOfDay(6.75f);
                 Hela::RHI::RHIManager::Get().SetTimeOfDay(6.75f);
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Noon  12:00")) {
+            if (ImGui::SmallButton("Noon 12:00")) {
                 renderer.SetTimeOfDay(12.0f);
                 Hela::RHI::RHIManager::Get().SetTimeOfDay(12.0f);
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Sunset  17:30")) {
+            if (ImGui::SmallButton("Sunset 17:30")) {
                 renderer.SetTimeOfDay(17.5f);
                 Hela::RHI::RHIManager::Get().SetTimeOfDay(17.5f);
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton("Night  23:00")) {
-                renderer.SetTimeOfDay(23.0f);
-                Hela::RHI::RHIManager::Get().SetTimeOfDay(23.0f);
+            if (ImGui::SmallButton("Midnight 00:00")) {
+                renderer.SetTimeOfDay(0.0f);
+                Hela::RHI::RHIManager::Get().SetTimeOfDay(0.0f);
             }
             ImGui::PopStyleVar(3);
 
+            // Day / Night Cycle Auto Progression
             ImGui::Spacing();
+            bool cycling = renderer.IsTimeCycling();
+            if (ImGui::Checkbox("Auto Day / Night Cycle", &cycling)) {
+                renderer.SetTimeCycle(cycling);
+            }
+            if (cycling) {
+                ImGui::SameLine();
+                float tSpeed = renderer.GetTimeSpeed();
+                ImGui::SetNextItemWidth(100.0f);
+                if (ImGui::SliderFloat("Speed", &tSpeed, 0.05f, 3.0f, "%.2fx")) {
+                    renderer.SetTimeSpeed(tSpeed);
+                }
+            }
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.45f, 1.0f), "WEATHER SIMULATION");
+            ImGui::Spacing();
+
+            // Weather Preset Selectors
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 3.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 0.0f));
+
+            auto weatherBtn = [&](WeatherType wt, const char* label) {
+                bool active = (curWeather == wt);
+                if (active) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.85f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.65f, 0.95f, 1.0f));
+                }
+                if (ImGui::SmallButton(label)) {
+                    renderer.SetWeather(wt);
+                }
+                if (active) {
+                    ImGui::PopStyleColor(2);
+                }
+            };
+
+            weatherBtn(WeatherType::Clear, "Clear");
+            ImGui::SameLine();
+            weatherBtn(WeatherType::Overcast, "Overcast");
+            ImGui::SameLine();
+            weatherBtn(WeatherType::Rain, "Rain");
+            ImGui::SameLine();
+            weatherBtn(WeatherType::Storm, "Storm");
+            ImGui::SameLine();
+            weatherBtn(WeatherType::Snow, "Snow");
+
+            ImGui::PopStyleVar(3);
+
+            ImGui::Spacing();
+            float wIntensity = renderer.GetWeatherIntensity();
+            if (ImGui::SliderFloat("Weather Intensity", &wIntensity, 0.0f, 1.0f, "%.2f")) {
+                renderer.SetWeatherIntensity(wIntensity);
+            }
+
+            float wetness = renderer.GetWetness();
+            ImGui::ProgressBar(wetness, ImVec2(-1.0f, 14.0f), (std::string("Surface Wetness: ") + std::to_string((int)(wetness * 100)) + "%").c_str());
+
+            float wind = renderer.GetWindSpeed();
+            if (ImGui::SliderFloat("Wind Velocity", &wind, 0.0f, 4.0f, "%.1fx")) {
+                renderer.SetWindSpeed(wind);
+            }
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::TextDisabled("ATMOSPHERE & LIGHTING");
+
             float fog = renderer.GetAtmosphericFogDensity();
             if (ImGui::SliderFloat("Volumetric Fog", &fog, 0.0f, 3.0f, "%.2fx")) {
                 renderer.SetAtmosphericFogDensity(fog);

@@ -332,6 +332,19 @@ void ParticleSystem::Update(float deltaTime, const bool braziersLit[4]) {
             p.Position += p.Velocity * deltaTime;
             float t = lifeFrac;
             p.Color = {1.0f, 0.4f + 0.5f * t, 0.05f + 0.6f * t, t * t};
+        } else if (p.Type == ParticleType::RainDrop) {
+            p.Position += p.Velocity * deltaTime;
+            if (p.Position.y <= -0.45f) {
+                p.Life = 0.0f;
+            }
+        } else if (p.Type == ParticleType::SnowFlake) {
+            float sway = std::sin(m_GlobalTimer * 2.0f + p.Seed) * 0.45f;
+            p.Position.x += (p.Velocity.x + sway) * deltaTime;
+            p.Position.y += p.Velocity.y * deltaTime;
+            p.Position.z += p.Velocity.z * deltaTime;
+            if (p.Position.y <= -0.45f) {
+                p.Life = 0.0f;
+            }
         }
     }
 }
@@ -490,9 +503,16 @@ void ParticleSystem::Render(const Camera3D& camera, const Mat4& view, const Mat4
     for (const auto& p : m_Particles) {
         if (p.Life <= 0.0f || p.Color.w <= 0.01f) continue;
 
-        float hSize = p.Size * 0.5f;
-        Vec3 r = camRight * hSize;
-        Vec3 u = camUp * hSize;
+        Vec3 r, u;
+        if (p.Type == ParticleType::RainDrop) {
+            float hSize = p.Size * 0.4f;
+            r = camRight * hSize;
+            u = Vec3(0.0f, 1.0f, 0.0f) * (p.Size * 3.8f);
+        } else {
+            float hSize = p.Size * 0.5f;
+            r = camRight * hSize;
+            u = camUp * hSize;
+        }
 
         // Quad 4 corners
         Vec3 p0 = p.Position - r - u; // Bottom-Left
@@ -616,6 +636,48 @@ void ParticleSystem::SpawnBulletImpact(const Vec3& hitPoint, const Vec3& hitNorm
         p.BaseColor = {0.7f, 0.68f, 0.65f, 0.45f};
         p.Size = RandomFloat(0.08f, 0.16f);
         p.MaxLife = RandomFloat(0.35f, 0.55f);
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
+    }
+}
+
+void ParticleSystem::SpawnRain(const Vec3& centerPos, int count, float windX, float windZ) {
+    for (int i = 0; i < count; ++i) {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+
+        p.Type = ParticleType::RainDrop;
+        p.Position = {
+            centerPos.x + RandomFloat(-18.0f, 18.0f),
+            centerPos.y + RandomFloat(6.0f, 16.0f),
+            centerPos.z + RandomFloat(-18.0f, 18.0f)
+        };
+        p.Velocity = {windX * 5.0f, -24.0f, windZ * 5.0f};
+        p.Color = {0.72f, 0.85f, 1.0f, 0.45f};
+        p.BaseColor = p.Color;
+        p.Size = RandomFloat(0.08f, 0.14f);
+        p.MaxLife = 1.0f;
+        p.Life = p.MaxLife;
+        p.Seed = RandomFloat(0.0f, 100.0f);
+    }
+}
+
+void ParticleSystem::SpawnSnow(const Vec3& centerPos, int count, float windX, float windZ) {
+    for (int i = 0; i < count; ++i) {
+        Particle& p = m_Particles[m_NextDynamicIndex];
+        m_NextDynamicIndex = NUM_FIRE_EMBERS + NUM_DUST_MOTES + ((m_NextDynamicIndex - (NUM_FIRE_EMBERS + NUM_DUST_MOTES) + 1) % NUM_DYNAMIC_PARTICLES);
+
+        p.Type = ParticleType::SnowFlake;
+        p.Position = {
+            centerPos.x + RandomFloat(-16.0f, 16.0f),
+            centerPos.y + RandomFloat(4.0f, 14.0f),
+            centerPos.z + RandomFloat(-16.0f, 16.0f)
+        };
+        p.Velocity = {windX * 0.8f, RandomFloat(-1.2f, -1.8f), windZ * 0.8f};
+        p.Color = {0.95f, 0.98f, 1.0f, 0.85f};
+        p.BaseColor = p.Color;
+        p.Size = RandomFloat(0.04f, 0.07f);
+        p.MaxLife = 8.0f;
         p.Life = p.MaxLife;
         p.Seed = RandomFloat(0.0f, 100.0f);
     }

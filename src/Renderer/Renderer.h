@@ -57,6 +57,14 @@ enum class InteractionTarget {
     SceneEntity
 };
 
+enum class WeatherType {
+    Clear = 0,
+    Overcast = 1,
+    Rain = 2,
+    Storm = 3,
+    Snow = 4
+};
+
 struct InteractionInfo {
     bool CanInteract = false;
     InteractionTarget Target = InteractionTarget::None;
@@ -163,6 +171,14 @@ private:
     float m_TimeOfDay = 17.2f; // Starts at scenic Golden Hour Sunset with rich atmospheric lighting
     bool m_CycleTime = false;
     float m_TimeSpeed = 0.35f;
+
+    // Dynamic Weather State
+    WeatherType m_Weather = WeatherType::Clear;
+    float m_WeatherIntensity = 1.0f;
+    float m_Wetness = 0.0f;
+    float m_LightningTimer = 0.0f;
+    float m_LightningFlash = 0.0f;
+    float m_WindSpeed = 1.0f;
 
     std::unique_ptr<Skybox> m_Skybox;
     std::unique_ptr<ParticleSystem> m_ParticleSystem;
@@ -313,6 +329,24 @@ public:
     [[nodiscard]] float GetTimeOfDay() const { return m_TimeOfDay; }
     [[nodiscard]] bool IsTimePaused() const { return !m_CycleTime; }
     [[nodiscard]] std::string GetTimeString() const;
+
+    // Dynamic Weather Accessors
+    [[nodiscard]] WeatherType GetWeather() const noexcept { return m_Weather; }
+    void SetWeather(WeatherType type, float intensity = 1.0f) noexcept {
+        m_Weather = type;
+        m_WeatherIntensity = intensity;
+        if (type == WeatherType::Storm) m_LightningTimer = 3.0f;
+    }
+    [[nodiscard]] float GetWeatherIntensity() const noexcept { return m_WeatherIntensity; }
+    void SetWeatherIntensity(float val) noexcept { m_WeatherIntensity = std::clamp(val, 0.0f, 1.0f); }
+    [[nodiscard]] float GetWetness() const noexcept { return m_Wetness; }
+    void SetWetness(float val) noexcept { m_Wetness = std::clamp(val, 0.0f, 1.0f); }
+    [[nodiscard]] float GetWindSpeed() const noexcept { return m_WindSpeed; }
+    void SetWindSpeed(float val) noexcept { m_WindSpeed = val; }
+    [[nodiscard]] bool IsTimeCycling() const noexcept { return m_CycleTime; }
+    void SetTimeCycle(bool enabled) noexcept { m_CycleTime = enabled; }
+    [[nodiscard]] float GetTimeSpeed() const noexcept { return m_TimeSpeed; }
+    void SetTimeSpeed(float speed) noexcept { m_TimeSpeed = speed; }
 
     // Realistic Weapon & Hitmarker Accessors
     [[nodiscard]] float GetHitmarkerTimer() const noexcept { return m_HitmarkerTimer; }

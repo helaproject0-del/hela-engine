@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "../Audio/AudioEngine.h"
 #include <cstdlib>
 #include <cmath>
 #include <unordered_set>
@@ -1112,7 +1113,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         mat.NormalMap->Bind(1);
         glUniform2f(m_LocUVScale, uvX, uvY);
         glUniform1f(m_LocMetallic, mat.Metallic);
-        glUniform1f(m_LocRoughness, mat.Roughness);
+        glUniform1f(m_LocRoughness, mat.Roughness * (1.0f - m_Wetness * 0.65f));
         glUniform1f(m_LocAO, mat.AO);
         glUniform1f(m_LocEmissive, emissive);
         glUniform1f(m_LocUseTriplanar, useTriplanar);
@@ -1230,7 +1231,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
                         glUniform2f(m_LocUVScale, entity.Mesh.UVScale.x, entity.Mesh.UVScale.y);
                         glUniform1f(m_LocMetallic, entity.Mesh.Metallic);
-                        glUniform1f(m_LocRoughness, entity.Mesh.Roughness);
+                        glUniform1f(m_LocRoughness, entity.Mesh.Roughness * (1.0f - m_Wetness * 0.65f));
                         glUniform1f(m_LocAO, entity.Mesh.AO);
                         glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
                         glUniform1f(m_LocUseTriplanar, entity.Mesh.UseTriplanar ? 1.0f : 0.0f);
@@ -1851,6 +1852,39 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         if (m_TimeOfDay < 0.0f)   m_TimeOfDay += 24.0f;
     }
 
+    // Dynamic Weather State Updates & Simulation
+    if (m_Weather == WeatherType::Rain || m_Weather == WeatherType::Storm) {
+        m_Wetness = std::min(m_Wetness + deltaTime * 0.15f * m_WeatherIntensity, 1.0f);
+        if (m_ParticleSystem) {
+            int dropCount = (m_Weather == WeatherType::Storm) ? 45 : 22;
+            dropCount = static_cast<int>(dropCount * m_WeatherIntensity);
+            m_ParticleSystem->SpawnRain(camera.GetPosition(), dropCount, m_WindSpeed * 0.6f, m_WindSpeed * 0.25f);
+        }
+        if (m_Weather == WeatherType::Storm) {
+            m_LightningTimer -= deltaTime;
+            if (m_LightningTimer <= 0.0f) {
+                m_LightningTimer = 4.0f + static_cast<float>(rand() % 9);
+                m_LightningFlash = 1.0f;
+                if (audio) {
+                    audio->PlaySoundFile("assets/audio/thunder.wav");
+                }
+            }
+        }
+    } else if (m_Weather == WeatherType::Snow) {
+        m_Wetness = std::max(m_Wetness - deltaTime * 0.03f, 0.0f);
+        if (m_ParticleSystem) {
+            int flakeCount = static_cast<int>(12 * m_WeatherIntensity);
+            m_ParticleSystem->SpawnSnow(camera.GetPosition(), flakeCount, m_WindSpeed * 0.3f, m_WindSpeed * 0.15f);
+        }
+    } else {
+        m_Wetness = std::max(m_Wetness - deltaTime * 0.04f, 0.0f);
+    }
+
+    if (m_LightningFlash > 0.0f) {
+        m_LightningFlash -= deltaTime * 4.0f;
+        if (m_LightningFlash < 0.0f) m_LightningFlash = 0.0f;
+    }
+
     float sunAngle = ((m_TimeOfDay - 6.0f) / 24.0f) * 2.0f * PI;
     Vec3 sunDir = Vec3(std::cos(sunAngle), std::sin(sunAngle), 0.35f).Normalized();
     float sunHeight = sunDir.y;
@@ -1873,6 +1907,23 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         lightDir = (sunDir * -1.0f).Normalized();
         lightColor = Vec3(0.22f, 0.32f, 0.52f) * (0.70f * m_SunIntensityMultiplier);
         ambientColor = Vec3(0.04f, 0.06f, 0.10f);
+    }
+
+    // Weather Atmospheric Light Modulation
+    if (m_Weather == WeatherType::Overcast) {
+        lightColor = lightColor * 0.55f;
+        ambientColor = ambientColor * 1.35f;
+    } else if (m_Weather == WeatherType::Rain) {
+        lightColor = lightColor * 0.40f;
+        ambientColor = ambientColor * 1.25f;
+    } else if (m_Weather == WeatherType::Storm) {
+        lightColor = lightColor * 0.20f;
+        ambientColor = Vec3(0.08f, 0.10f, 0.16f);
+    }
+
+    if (m_LightningFlash > 0.0f) {
+        lightColor += Vec3(2.8f, 3.2f, 4.0f) * m_LightningFlash;
+        ambientColor += Vec3(0.45f, 0.55f, 0.75f) * m_LightningFlash;
     }
 
     float relicPulse = std::sin(ToRadians(m_GlobalRotation * 2.5f)) * 0.6f + (m_RelicCarried ? 3.4f : 2.4f);

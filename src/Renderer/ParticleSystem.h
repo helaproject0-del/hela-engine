@@ -13,7 +13,9 @@ enum class ParticleType {
     SpellTrail,
     SpellSpark,
     Shockwave,
-    FootstepDust
+    FootstepDust,
+    RainDrop,
+    SnowFlake
 };
 
 struct Particle {
@@ -38,8 +40,8 @@ class ParticleSystem {
 private:
     static constexpr size_t NUM_DUST_MOTES = 450;
     static constexpr size_t NUM_FIRE_EMBERS = 450;
-    static constexpr size_t NUM_DYNAMIC_PARTICLES = 1600;
-    static constexpr size_t MAX_PARTICLES = NUM_DUST_MOTES + NUM_FIRE_EMBERS + NUM_DYNAMIC_PARTICLES; // 2500 total
+    static constexpr size_t NUM_DYNAMIC_PARTICLES = 3600;
+    static constexpr size_t MAX_PARTICLES = NUM_DUST_MOTES + NUM_FIRE_EMBERS + NUM_DYNAMIC_PARTICLES; // 4500 total
 
     std::vector<Particle> m_Particles;
     std::vector<ParticleVertex> m_VertexBuffer;
@@ -79,6 +81,10 @@ public:
     void SpawnMuzzleFlash(const Vec3& pos, const Vec3& dir, float scale = 1.0f);
     void SpawnBulletTracer(const Vec3& start, const Vec3& end, const Vec4& color = Vec4(1.0f, 0.88f, 0.45f, 1.0f));
     void SpawnBulletImpact(const Vec3& hitPoint, const Vec3& hitNormal, bool isMetal = false);
+
+    // Dynamic Weather VFX Spawners (Atmospheric Rain streaks & Soft Flurries)
+    void SpawnRain(const Vec3& centerPos, int count, float windX = 0.5f, float windZ = 0.2f);
+    void SpawnSnow(const Vec3& centerPos, int count, float windX = 0.2f, float windZ = 0.1f);
 };
 
 } // namespace Hela
