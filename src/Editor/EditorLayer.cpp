@@ -5749,8 +5749,8 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                     ImGui::BeginChild("AmbientCGScrollDrawer", ImVec2(0, 0), false);
                     float availW = ImGui::GetContentRegionAvail().x;
-                    float cardW = 200.0f;
-                    float cardH = 150.0f;
+                    float cardW = 205.0f;
+                    float cardH = 250.0f;
                     float spacingX = ImGui::GetStyle().ItemSpacing.x;
                     float spacingY = ImGui::GetStyle().ItemSpacing.y;
                     int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
@@ -5758,6 +5758,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     int totalRows = (totalItems + numCols - 1) / numCols;
                     float rowHeight = cardH + spacingY;
 
+                    int imagesLoadedThisFrame = 0;
                     ImGuiListClipper clipper;
                     clipper.Begin(totalRows, rowHeight);
                     while (clipper.Step()) {
@@ -5774,8 +5775,82 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                 ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
                                 ImGui::BeginChild("matcard", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
 
-                                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.50f, 1.0f), "%s", mat->Name.c_str());
-                                ImGui::TextDisabled("%s | %s", mat->Category.c_str(), mat->IsDownloaded ? "Ready" : "CC0 Cloud");
+                                // 1. Texture Thumbnail Swatch (Aspect-Preserved Center-Crop, Zero Distortion)
+                                if (!mat->ThumbnailTexture && !mat->LocalAlbedo.empty() && imagesLoadedThisFrame < 3) {
+                                    if (std::filesystem::exists(mat->LocalAlbedo)) {
+                                        mat->ThumbnailTexture = Texture2D::GetOrLoad(mat->LocalAlbedo);
+                                        if (mat->ThumbnailTexture) imagesLoadedThisFrame++;
+                                    }
+                                }
+
+                                float boxW = cardW - 16.0f;
+                                float boxH = 108.0f;
+                                ImVec2 p0 = ImGui::GetCursorScreenPos();
+                                ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
+                                ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                                drawList->AddRectFilled(p0, p1, IM_COL32(16, 18, 23, 255), 6.0f);
+
+                                if (mat->ThumbnailTexture && mat->ThumbnailTexture->GetRendererID() != 0) {
+                                    int tw = mat->ThumbnailTexture->GetWidth();
+                                    int th = mat->ThumbnailTexture->GetHeight();
+                                    if (tw <= 0) tw = 1;
+                                    if (th <= 0) th = 1;
+
+                                    float boxAspect = boxW / boxH;
+                                    float texAspect = static_cast<float>(tw) / static_cast<float>(th);
+                                    ImVec2 uv0(0.0f, 0.0f);
+                                    ImVec2 uv1(1.0f, 1.0f);
+                                    if (texAspect > boxAspect) {
+                                        float crop = (1.0f - (boxAspect / texAspect)) * 0.5f;
+                                        uv0.x = crop;
+                                        uv1.x = 1.0f - crop;
+                                    } else {
+                                        float crop = (1.0f - (texAspect / boxAspect)) * 0.5f;
+                                        uv0.y = crop;
+                                        uv1.y = 1.0f - crop;
+                                    }
+
+                                    drawList->PushClipRect(p0, p1, true);
+                                    drawList->AddImage(
+                                        (ImTextureID)mat->ThumbnailTexture->GetImGuiTextureHandle(),
+                                        p0, p1, uv0, uv1
+                                    );
+
+                                    // Unreal/Substance style PBR gloss overlay
+                                    drawList->AddRectFilledMultiColor(p0, p1,
+                                        IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 30),
+                                        IM_COL32(0, 0, 0, 95), IM_COL32(0, 0, 0, 50));
+
+                                    // Specular curvature highlight orb
+                                    ImVec2 orbCenter(p0.x + boxW * 0.72f, p0.y + boxH * 0.30f);
+                                    float orbRad = std::min(boxW, boxH) * 0.38f;
+                                    int sheenAlpha = static_cast<int>((1.0f - mat->DefaultRoughness) * 140.0f + mat->DefaultMetallic * 60.0f);
+                                    if (sheenAlpha > 200) sheenAlpha = 200;
+                                    if (sheenAlpha < 25) sheenAlpha = 25;
+                                    drawList->AddCircleFilled(orbCenter, orbRad * 0.5f, IM_COL32(255, 255, 255, sheenAlpha / 2));
+                                    drawList->AddCircleFilled(ImVec2(orbCenter.x - 2.0f, orbCenter.y - 2.0f), orbRad * 0.22f, IM_COL32(255, 255, 255, sheenAlpha));
+                                    drawList->PopClipRect();
+                                } else {
+                                    float midX = p0.x + boxW * 0.5f;
+                                    float midY = p0.y + boxH * 0.5f;
+                                    drawList->AddCircleFilled(ImVec2(midX, midY), 26.0f, IM_COL32(40, 50, 70, 200));
+                                    drawList->AddText(ImVec2(midX - 16.0f, midY - 8.0f), IM_COL32(220, 230, 255, 230), "PBR 2K");
+                                }
+
+                                drawList->AddRect(p0, p1, IM_COL32(45, 52, 65, 220), 6.0f, 0, 1.2f);
+                                ImVec2 tagP0(p0.x + 6.0f, p0.y + 6.0f);
+                                ImVec2 tagP1(tagP0.x + 54.0f, tagP0.y + 16.0f);
+                                drawList->AddRectFilled(tagP0, tagP1, IM_COL32(12, 14, 18, 220), 3.0f);
+                                drawList->AddText(ImVec2(tagP0.x + 4.0f, tagP0.y + 1.0f), IM_COL32(255, 210, 130, 240), mat->Category.c_str());
+
+                                ImGui::Dummy(ImVec2(boxW, boxH));
+
+                                ImGui::Spacing();
+                                std::string shortName = mat->Name;
+                                if (shortName.length() > 22) shortName = shortName.substr(0, 20) + "..";
+                                ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.55f, 1.0f), "%s", shortName.c_str());
+                                ImGui::TextDisabled("Rough: %.2f | Metal: %.2f", mat->DefaultRoughness, mat->DefaultMetallic);
 
                                 ImGui::Spacing();
                                 if (hasSelected) {
@@ -5874,8 +5949,8 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                     ImGui::BeginChild("KenneyScrollDrawer", ImVec2(0, 0), false);
                     float availW = ImGui::GetContentRegionAvail().x;
-                    float cardW = 200.0f;
-                    float cardH = 140.0f;
+                    float cardW = 205.0f;
+                    float cardH = 250.0f;
                     float spacingX = ImGui::GetStyle().ItemSpacing.x;
                     float spacingY = ImGui::GetStyle().ItemSpacing.y;
                     int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
@@ -5883,6 +5958,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     int totalRows = (totalItems + numCols - 1) / numCols;
                     float rowHeight = cardH + spacingY;
 
+                    int imagesLoadedThisFrame = 0;
                     ImGuiListClipper clipper;
                     clipper.Begin(totalRows, rowHeight);
                     while (clipper.Step()) {
@@ -5899,8 +5975,74 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                 ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
                                 ImGui::BeginChild("kenneycard", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
 
-                                ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.70f, 1.0f), "%s", k->Name.c_str());
-                                ImGui::TextDisabled("%s | %s", k->Kit.c_str(), k->SubCategory.c_str());
+                                // 1. 3D Model Thumbnail (Strict Aspect-Fit, Zero Distortion)
+                                if (!k->ThumbnailTexture && !k->ThumbnailPath.empty() && imagesLoadedThisFrame < 3) {
+                                    if (std::filesystem::exists(k->ThumbnailPath)) {
+                                        k->ThumbnailTexture = Texture2D::GetOrLoad(k->ThumbnailPath);
+                                        if (k->ThumbnailTexture) imagesLoadedThisFrame++;
+                                    }
+                                }
+
+                                float boxW = cardW - 16.0f;
+                                float boxH = 108.0f;
+                                ImVec2 p0 = ImGui::GetCursorScreenPos();
+                                ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
+                                ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                                drawList->AddRectFilled(p0, p1, IM_COL32(16, 18, 23, 255), 6.0f);
+
+                                // Checkered turntable studio backdrop
+                                for (int cy = 0; cy < static_cast<int>(boxH); cy += 14) {
+                                    for (int cx = 0; cx < static_cast<int>(boxW); cx += 14) {
+                                        if (((cx / 14) + (cy / 14)) % 2 == 1) {
+                                            float xA = p0.x + static_cast<float>(cx);
+                                            float yA = p0.y + static_cast<float>(cy);
+                                            float xB = std::min(p0.x + boxW, xA + 14.0f);
+                                            float yB = std::min(p0.y + boxH, yA + 14.0f);
+                                            drawList->AddRectFilled(ImVec2(xA, yA), ImVec2(xB, yB), IM_COL32(22, 25, 32, 160));
+                                        }
+                                    }
+                                }
+
+                                if (k->ThumbnailTexture && k->ThumbnailTexture->GetRendererID() != 0) {
+                                    int tw = k->ThumbnailTexture->GetWidth();
+                                    int th = k->ThumbnailTexture->GetHeight();
+                                    if (tw <= 0) tw = 1;
+                                    if (th <= 0) th = 1;
+
+                                    float scale = std::min((boxW - 8.0f) / static_cast<float>(tw), (boxH - 8.0f) / static_cast<float>(th));
+                                    float drawW = std::round(tw * scale);
+                                    float drawH = std::round(th * scale);
+                                    float padX = std::round((boxW - drawW) * 0.5f);
+                                    float padY = std::round((boxH - drawH) * 0.5f);
+
+                                    drawList->PushClipRect(p0, p1, true);
+                                    drawList->AddImage(
+                                        (ImTextureID)k->ThumbnailTexture->GetImGuiTextureHandle(),
+                                        ImVec2(p0.x + padX, p0.y + padY),
+                                        ImVec2(p0.x + padX + drawW, p0.y + padY + drawH)
+                                    );
+                                    drawList->PopClipRect();
+                                } else {
+                                    float midX = p0.x + boxW * 0.5f;
+                                    float midY = p0.y + boxH * 0.5f;
+                                    drawList->AddCircle(ImVec2(midX, midY), 26.0f, IM_COL32(50, 70, 95, 180), 16, 1.5f);
+                                    drawList->AddText(ImVec2(midX - 10.0f, midY - 10.0f), IM_COL32(140, 200, 255, 220), k->Icon.c_str());
+                                }
+
+                                drawList->AddRect(p0, p1, IM_COL32(45, 52, 65, 220), 6.0f, 0, 1.2f);
+                                ImVec2 tagP0(p0.x + 6.0f, p0.y + 6.0f);
+                                ImVec2 tagP1(tagP0.x + 70.0f, tagP0.y + 16.0f);
+                                drawList->AddRectFilled(tagP0, tagP1, IM_COL32(12, 14, 18, 220), 3.0f);
+                                drawList->AddText(ImVec2(tagP0.x + 4.0f, tagP0.y + 1.0f), IM_COL32(100, 230, 170, 240), k->Kit.c_str());
+
+                                ImGui::Dummy(ImVec2(boxW, boxH));
+
+                                ImGui::Spacing();
+                                std::string shortName = k->Name;
+                                if (shortName.length() > 22) shortName = shortName.substr(0, 20) + "..";
+                                ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.70f, 1.0f), "%s", shortName.c_str());
+                                ImGui::TextDisabled("Box [%.1f, %.1f] | %s", k->ColliderSize.x, k->ColliderSize.y, k->IsWalkable ? "Walkable" : "Solid");
 
                                 ImGui::Spacing();
                                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.52f, 0.32f, 1.0f));
@@ -5999,13 +6141,50 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.26f, 0.32f, 0.85f));
                         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
-                        ImGui::BeginChild("sfxrow", ImVec2(0, 36.0f), true, ImGuiWindowFlags_NoScrollbar);
+                        ImGui::BeginChild("sfxrow", ImVec2(0, 52.0f), true, ImGuiWindowFlags_NoScrollbar);
 
+                        // Dynamic Audio Waveform Equalizer Visualizer
+                        ImVec2 w0 = ImGui::GetCursorScreenPos();
+                        float waveW = 130.0f;
+                        float waveH = 36.0f;
+                        ImVec2 w1 = ImVec2(w0.x + waveW, w0.y + waveH);
+                        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                        drawList->AddRectFilled(w0, w1, IM_COL32(14, 16, 21, 255), 4.0f);
+                        drawList->AddRect(w0, w1, IM_COL32(35, 42, 54, 200), 4.0f);
+
+                        bool isPlayingThis = (m_AssetHub->GetCurrentlyPlayingAudioID() == sfx->ID);
+                        int numBars = 18;
+                        float barSpacing = 2.0f;
+                        float barW = (waveW - 12.0f - (numBars - 1) * barSpacing) / numBars;
+                        float timeVal = static_cast<float>(ImGui::GetTime());
+
+                        for (int b = 0; b < numBars; ++b) {
+                            float normB = static_cast<float>(b) / static_cast<float>(numBars);
+                            float baseH = std::sin(normB * 3.14159f) * 0.65f + 0.12f;
+                            if (isPlayingThis) {
+                                float anim = std::sin(timeVal * 14.0f + b * 0.7f) * 0.30f + std::cos(timeVal * 9.0f - b * 1.1f) * 0.20f;
+                                baseH = std::clamp(baseH + anim, 0.15f, 1.0f);
+                            }
+                            float barH = baseH * (waveH - 8.0f);
+                            float bx = w0.x + 6.0f + b * (barW + barSpacing);
+                            float by = w1.y - 4.0f - barH;
+
+                            ImU32 barCol = isPlayingThis 
+                                ? IM_COL32(50 + b * 10, 220, 255, 255)
+                                : IM_COL32(75, 95, 135, 170);
+
+                            drawList->AddRectFilled(ImVec2(bx, by), ImVec2(bx + barW, w1.y - 4.0f), barCol, 1.0f);
+                        }
+                        ImGui::Dummy(ImVec2(waveW, waveH));
+                        ImGui::SameLine();
+
+                        ImGui::BeginGroup();
                         ImGui::TextColored(ImVec4(0.75f, 0.85f, 1.0f, 1.0f), "[%s]", sfx->Category.c_str());
                         ImGui::SameLine();
-                        ImGui::Text("%s", sfx->Name.c_str());
-                        ImGui::SameLine();
-                        ImGui::TextDisabled("(%.2fs)", sfx->DurationSec);
+                        ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", sfx->Name.c_str());
+                        ImGui::TextDisabled("%.2fs | Vol: %.0f%% %s", sfx->DurationSec, sfx->DefaultVolume * 100.0f, isPlayingThis ? "▶ PLAYING" : "");
+                        ImGui::EndGroup();
 
                         ImGui::SameLine(ImGui::GetWindowWidth() - 320.0f);
                         if (ImGui::SmallButton(" ▶ Play ")) {
@@ -10894,8 +11073,8 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
 
         ImGui::BeginChild("AmbientCGHubScroll", ImVec2(0, 0), false);
         float availW = ImGui::GetContentRegionAvail().x;
-        float cardW = 240.0f;
-        float cardH = 175.0f;
+        float cardW = 215.0f;
+        float cardH = 265.0f;
         float spacingX = ImGui::GetStyle().ItemSpacing.x;
         float spacingY = ImGui::GetStyle().ItemSpacing.y;
         int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
@@ -10903,6 +11082,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
         int totalRows = (totalItems + numCols - 1) / numCols;
         float rowHeight = cardH + spacingY;
 
+        int imagesLoadedThisFrame = 0;
         ImGuiListClipper clipper;
         clipper.Begin(totalRows, rowHeight);
         while (clipper.Step()) {
@@ -10919,20 +11099,88 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
                     ImGui::BeginChild("matcard_hub", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
 
-                    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.50f, 1.0f), "%s", mat->Name.c_str());
-                    ImGui::TextDisabled("%s | Rough: %.2f | Metal: %.2f", mat->Category.c_str(), mat->DefaultRoughness, mat->DefaultMetallic);
-
-                    if (mat->IsDownloaded) {
-                        ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.55f, 1.0f), "● Ready in Project (2K PBR)");
-                    } else {
-                        ImGui::TextColored(ImVec4(0.40f, 0.70f, 0.95f, 1.0f), "○ CC0 Cloud Material (2K)");
+                    // 1. Texture Thumbnail Swatch (Aspect-Preserved Center-Crop, Zero Distortion)
+                    if (!mat->ThumbnailTexture && !mat->LocalAlbedo.empty() && imagesLoadedThisFrame < 3) {
+                        if (std::filesystem::exists(mat->LocalAlbedo)) {
+                            mat->ThumbnailTexture = Texture2D::GetOrLoad(mat->LocalAlbedo);
+                            if (mat->ThumbnailTexture) imagesLoadedThisFrame++;
+                        }
                     }
+
+                    float boxW = cardW - 16.0f;
+                    float boxH = 115.0f;
+                    ImVec2 p0 = ImGui::GetCursorScreenPos();
+                    ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
+                    ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                    drawList->AddRectFilled(p0, p1, IM_COL32(16, 18, 23, 255), 6.0f);
+
+                    if (mat->ThumbnailTexture && mat->ThumbnailTexture->GetRendererID() != 0) {
+                        int tw = mat->ThumbnailTexture->GetWidth();
+                        int th = mat->ThumbnailTexture->GetHeight();
+                        if (tw <= 0) tw = 1;
+                        if (th <= 0) th = 1;
+
+                        float boxAspect = boxW / boxH;
+                        float texAspect = static_cast<float>(tw) / static_cast<float>(th);
+                        ImVec2 uv0(0.0f, 0.0f);
+                        ImVec2 uv1(1.0f, 1.0f);
+                        if (texAspect > boxAspect) {
+                            float crop = (1.0f - (boxAspect / texAspect)) * 0.5f;
+                            uv0.x = crop;
+                            uv1.x = 1.0f - crop;
+                        } else {
+                            float crop = (1.0f - (texAspect / boxAspect)) * 0.5f;
+                            uv0.y = crop;
+                            uv1.y = 1.0f - crop;
+                        }
+
+                        drawList->PushClipRect(p0, p1, true);
+                        drawList->AddImage(
+                            (ImTextureID)mat->ThumbnailTexture->GetImGuiTextureHandle(),
+                            p0, p1, uv0, uv1
+                        );
+
+                        // Unreal/Substance style PBR gloss overlay
+                        drawList->AddRectFilledMultiColor(p0, p1,
+                            IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 30),
+                            IM_COL32(0, 0, 0, 95), IM_COL32(0, 0, 0, 50));
+
+                        // Specular curvature highlight orb
+                        ImVec2 orbCenter(p0.x + boxW * 0.72f, p0.y + boxH * 0.30f);
+                        float orbRad = std::min(boxW, boxH) * 0.38f;
+                        int sheenAlpha = static_cast<int>((1.0f - mat->DefaultRoughness) * 140.0f + mat->DefaultMetallic * 60.0f);
+                        if (sheenAlpha > 200) sheenAlpha = 200;
+                        if (sheenAlpha < 25) sheenAlpha = 25;
+                        drawList->AddCircleFilled(orbCenter, orbRad * 0.5f, IM_COL32(255, 255, 255, sheenAlpha / 2));
+                        drawList->AddCircleFilled(ImVec2(orbCenter.x - 2.0f, orbCenter.y - 2.0f), orbRad * 0.22f, IM_COL32(255, 255, 255, sheenAlpha));
+                        drawList->PopClipRect();
+                    } else {
+                        float midX = p0.x + boxW * 0.5f;
+                        float midY = p0.y + boxH * 0.5f;
+                        drawList->AddCircleFilled(ImVec2(midX, midY), 28.0f, IM_COL32(40, 50, 70, 200));
+                        drawList->AddText(ImVec2(midX - 16.0f, midY - 8.0f), IM_COL32(220, 230, 255, 230), "PBR 2K");
+                    }
+
+                    drawList->AddRect(p0, p1, IM_COL32(45, 52, 65, 220), 6.0f, 0, 1.2f);
+                    ImVec2 tagP0(p0.x + 6.0f, p0.y + 6.0f);
+                    ImVec2 tagP1(tagP0.x + 54.0f, tagP0.y + 16.0f);
+                    drawList->AddRectFilled(tagP0, tagP1, IM_COL32(12, 14, 18, 220), 3.0f);
+                    drawList->AddText(ImVec2(tagP0.x + 4.0f, tagP0.y + 1.0f), IM_COL32(255, 210, 130, 240), mat->Category.c_str());
+
+                    ImGui::Dummy(ImVec2(boxW, boxH));
+
+                    ImGui::Spacing();
+                    std::string shortName = mat->Name;
+                    if (shortName.length() > 22) shortName = shortName.substr(0, 20) + "..";
+                    ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.55f, 1.0f), "%s", shortName.c_str());
+                    ImGui::TextDisabled("Rough: %.2f | Metal: %.2f", mat->DefaultRoughness, mat->DefaultMetallic);
 
                     ImGui::Spacing();
                     if (hasSelected) {
                         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.35f, 0.10f, 1.0f));
                         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.45f, 0.15f, 1.0f));
-                        if (ImGui::Button(" 🖌 Apply to Selected Actor ", ImVec2(-1, 26.0f))) {
+                        if (ImGui::Button(" 🖌 Apply to Actor ", ImVec2(-1, 24.0f))) {
                             m_AssetHub->ApplyMaterialToEntity(*mat, selectedEnt);
                             ShowStatusMessage("Applied '" + mat->Name + "' to " + selectedEnt.GetTag().Tag);
                             AddLog("OK", "Applied AmbientCG material '" + mat->Name + "' to " + selectedEnt.GetTag().Tag, ImVec4(0.35f, 0.95f, 0.5f, 1.0f));
@@ -10940,12 +11188,11 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                         ImGui::PopStyleColor(2);
                     } else {
                         ImGui::BeginDisabled();
-                        ImGui::Button(" Select Actor to Apply ", ImVec2(-1, 26.0f));
+                        ImGui::Button(" Select Actor First ", ImVec2(-1, 24.0f));
                         ImGui::EndDisabled();
                     }
 
-                    ImGui::Spacing();
-                    ImGui::TextDisabled("Terrain Layer:");
+                    ImGui::TextDisabled("Terrain Splatmap:");
                     ImGui::SameLine();
                     for (int l = 0; l < 4; ++l) {
                         std::string lBtn = "L" + std::to_string(l) + "##hub_" + mat->ID;
@@ -11007,8 +11254,8 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
 
         ImGui::BeginChild("KenneyHubScroll", ImVec2(0, 0), false);
         float availW = ImGui::GetContentRegionAvail().x;
-        float cardW = 240.0f;
-        float cardH = 160.0f;
+        float cardW = 215.0f;
+        float cardH = 265.0f;
         float spacingX = ImGui::GetStyle().ItemSpacing.x;
         float spacingY = ImGui::GetStyle().ItemSpacing.y;
         int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
@@ -11016,6 +11263,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
         int totalRows = (totalItems + numCols - 1) / numCols;
         float rowHeight = cardH + spacingY;
 
+        int imagesLoadedThisFrame = 0;
         ImGuiListClipper clipper;
         clipper.Begin(totalRows, rowHeight);
         while (clipper.Step()) {
@@ -11032,14 +11280,79 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
                     ImGui::BeginChild("kenneycard_hub", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
 
-                    ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.70f, 1.0f), "%s", k->Name.c_str());
-                    ImGui::TextDisabled("%s | %s", k->Kit.c_str(), k->SubCategory.c_str());
-                    ImGui::TextDisabled("Col: Box [%.1f, %.1f, %.1f] | %s", k->ColliderSize.x, k->ColliderSize.y, k->ColliderSize.z, k->IsWalkable ? "Walkable" : "Solid");
+                    // 1. 3D Model Thumbnail (Strict Aspect-Fit, Zero Distortion)
+                    if (!k->ThumbnailTexture && !k->ThumbnailPath.empty() && imagesLoadedThisFrame < 3) {
+                        if (std::filesystem::exists(k->ThumbnailPath)) {
+                            k->ThumbnailTexture = Texture2D::GetOrLoad(k->ThumbnailPath);
+                            if (k->ThumbnailTexture) imagesLoadedThisFrame++;
+                        }
+                    }
+
+                    float boxW = cardW - 16.0f;
+                    float boxH = 115.0f;
+                    ImVec2 p0 = ImGui::GetCursorScreenPos();
+                    ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
+                    ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                    drawList->AddRectFilled(p0, p1, IM_COL32(16, 18, 23, 255), 6.0f);
+
+                    // Checkered studio turntable backdrop
+                    for (int cy = 0; cy < static_cast<int>(boxH); cy += 14) {
+                        for (int cx = 0; cx < static_cast<int>(boxW); cx += 14) {
+                            if (((cx / 14) + (cy / 14)) % 2 == 1) {
+                                float xA = p0.x + static_cast<float>(cx);
+                                float yA = p0.y + static_cast<float>(cy);
+                                float xB = std::min(p0.x + boxW, xA + 14.0f);
+                                float yB = std::min(p0.y + boxH, yA + 14.0f);
+                                drawList->AddRectFilled(ImVec2(xA, yA), ImVec2(xB, yB), IM_COL32(22, 25, 32, 160));
+                            }
+                        }
+                    }
+
+                    if (k->ThumbnailTexture && k->ThumbnailTexture->GetRendererID() != 0) {
+                        int tw = k->ThumbnailTexture->GetWidth();
+                        int th = k->ThumbnailTexture->GetHeight();
+                        if (tw <= 0) tw = 1;
+                        if (th <= 0) th = 1;
+
+                        float scale = std::min((boxW - 8.0f) / static_cast<float>(tw), (boxH - 8.0f) / static_cast<float>(th));
+                        float drawW = std::round(tw * scale);
+                        float drawH = std::round(th * scale);
+                        float padX = std::round((boxW - drawW) * 0.5f);
+                        float padY = std::round((boxH - drawH) * 0.5f);
+
+                        drawList->PushClipRect(p0, p1, true);
+                        drawList->AddImage(
+                            (ImTextureID)k->ThumbnailTexture->GetImGuiTextureHandle(),
+                            ImVec2(p0.x + padX, p0.y + padY),
+                            ImVec2(p0.x + padX + drawW, p0.y + padY + drawH)
+                        );
+                        drawList->PopClipRect();
+                    } else {
+                        float midX = p0.x + boxW * 0.5f;
+                        float midY = p0.y + boxH * 0.5f;
+                        drawList->AddCircle(ImVec2(midX, midY), 26.0f, IM_COL32(50, 70, 95, 180), 16, 1.5f);
+                        drawList->AddText(ImVec2(midX - 10.0f, midY - 10.0f), IM_COL32(140, 200, 255, 220), k->Icon.c_str());
+                    }
+
+                    drawList->AddRect(p0, p1, IM_COL32(45, 52, 65, 220), 6.0f, 0, 1.2f);
+                    ImVec2 tagP0(p0.x + 6.0f, p0.y + 6.0f);
+                    ImVec2 tagP1(tagP0.x + 70.0f, tagP0.y + 16.0f);
+                    drawList->AddRectFilled(tagP0, tagP1, IM_COL32(12, 14, 18, 220), 3.0f);
+                    drawList->AddText(ImVec2(tagP0.x + 4.0f, tagP0.y + 1.0f), IM_COL32(100, 230, 170, 240), k->Kit.c_str());
+
+                    ImGui::Dummy(ImVec2(boxW, boxH));
+
+                    ImGui::Spacing();
+                    std::string shortName = k->Name;
+                    if (shortName.length() > 22) shortName = shortName.substr(0, 20) + "..";
+                    ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.70f, 1.0f), "%s", shortName.c_str());
+                    ImGui::TextDisabled("Box [%.1f, %.1f] | %s", k->ColliderSize.x, k->ColliderSize.y, k->IsWalkable ? "Walkable" : "Solid");
 
                     ImGui::Spacing();
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.52f, 0.32f, 1.0f));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.62f, 0.38f, 1.0f));
-                    if (ImGui::Button(" ➕ Spawn in Scene ", ImVec2(-1, 26.0f))) {
+                    if (ImGui::Button(" ➕ Spawn in Scene ", ImVec2(-1, 24.0f))) {
                         if (scene) {
                             Entity spawned = m_AssetHub->SpawnKenneyPiece(*k, *scene, spawnPos);
                             m_SelectedEntityID = spawned.GetID();
@@ -11111,13 +11424,50 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
             ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.26f, 0.32f, 0.85f));
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
-            ImGui::BeginChild("sfxrow_hub", ImVec2(0, 42.0f), true, ImGuiWindowFlags_NoScrollbar);
+            ImGui::BeginChild("sfxrow_hub", ImVec2(0, 52.0f), true, ImGuiWindowFlags_NoScrollbar);
 
+            // Dynamic Audio Waveform Equalizer Visualizer
+            ImVec2 w0 = ImGui::GetCursorScreenPos();
+            float waveW = 150.0f;
+            float waveH = 36.0f;
+            ImVec2 w1 = ImVec2(w0.x + waveW, w0.y + waveH);
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+            drawList->AddRectFilled(w0, w1, IM_COL32(14, 16, 21, 255), 4.0f);
+            drawList->AddRect(w0, w1, IM_COL32(35, 42, 54, 200), 4.0f);
+
+            bool isPlayingThis = (m_AssetHub->GetCurrentlyPlayingAudioID() == sfx->ID);
+            int numBars = 20;
+            float barSpacing = 2.0f;
+            float barW = (waveW - 12.0f - (numBars - 1) * barSpacing) / numBars;
+            float timeVal = static_cast<float>(ImGui::GetTime());
+
+            for (int b = 0; b < numBars; ++b) {
+                float normB = static_cast<float>(b) / static_cast<float>(numBars);
+                float baseH = std::sin(normB * 3.14159f) * 0.65f + 0.12f;
+                if (isPlayingThis) {
+                    float anim = std::sin(timeVal * 14.0f + b * 0.7f) * 0.30f + std::cos(timeVal * 9.0f - b * 1.1f) * 0.20f;
+                    baseH = std::clamp(baseH + anim, 0.15f, 1.0f);
+                }
+                float barH = baseH * (waveH - 8.0f);
+                float bx = w0.x + 6.0f + b * (barW + barSpacing);
+                float by = w1.y - 4.0f - barH;
+
+                ImU32 barCol = isPlayingThis 
+                    ? IM_COL32(50 + b * 10, 220, 255, 255)
+                    : IM_COL32(75, 95, 135, 170);
+
+                drawList->AddRectFilled(ImVec2(bx, by), ImVec2(bx + barW, w1.y - 4.0f), barCol, 1.0f);
+            }
+            ImGui::Dummy(ImVec2(waveW, waveH));
+            ImGui::SameLine();
+
+            ImGui::BeginGroup();
             ImGui::TextColored(ImVec4(0.75f, 0.85f, 1.0f, 1.0f), "[%s]", sfx->Category.c_str());
             ImGui::SameLine();
             ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", sfx->Name.c_str());
-            ImGui::SameLine();
-            ImGui::TextDisabled("(%.2fs | Vol: %.0f%%)", sfx->DurationSec, sfx->DefaultVolume * 100.0f);
+            ImGui::TextDisabled("%.2fs | Vol: %.0f%% %s", sfx->DurationSec, sfx->DefaultVolume * 100.0f, isPlayingThis ? "▶ PLAYING" : "");
+            ImGui::EndGroup();
 
             ImGui::SameLine(ImGui::GetWindowWidth() - 360.0f);
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.50f, 0.75f, 1.0f));

@@ -258,7 +258,8 @@ void AssetHub::PopulateKenneyCatalog() {
 
     auto addKenney = [this](const std::string& id, const std::string& name, const std::string& kit,
                             const std::string& sub, MeshShape shape, PBRMaterialType mat,
-                            const Vec3& scale, const Vec3& colSize, bool walkable, const std::string& model = "") {
+                            const Vec3& scale, const Vec3& colSize, bool walkable,
+                            const std::string& model = "", const std::string& thumb = "") {
         KenneyKitAsset k;
         k.ID = id;
         k.Name = name;
@@ -270,86 +271,97 @@ void AssetHub::PopulateKenneyCatalog() {
         k.ColliderSize = colSize;
         k.IsWalkable = walkable;
         k.ModelPath = model;
+        k.ThumbnailPath = thumb;
         m_KenneyAssets.push_back(k);
     };
 
     // --- 1. Modular Dungeon Kit ---
     addKenney("dungeon_wall_straight", "Dungeon Ruined Stone Wall", "Dungeon Kit", "Structure",
               MeshShape::Cube, PBRMaterialType::FloorCobblestone, {4.0f, 3.5f, 0.5f}, {4.0f, 3.5f, 0.5f}, false,
-              "assets/models/ruined_wall.obj");
+              "assets/models/ruined_wall.obj", "assets/models/polyhaven/thumbs/rock_face_01.png");
     addKenney("dungeon_archway", "Roman Grand Vaulted Arch Doorway", "Dungeon Kit", "Structure",
               MeshShape::Cube, PBRMaterialType::FloorCobblestone, {2.4f, 3.8f, 0.6f}, {2.4f, 3.8f, 0.6f}, false,
-              "assets/models/roman_archway.obj");
+              "assets/models/roman_archway.obj", "assets/models/polyhaven/thumbs/sand_rocks_small_01.png");
     addKenney("dungeon_pillar", "Ancient Greek Corinthian Pillar", "Dungeon Kit", "Structure",
               MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {0.8f, 4.0f, 0.8f}, {0.8f, 4.0f, 0.8f}, false,
-              "assets/models/greek_pillar.obj");
+              "assets/models/greek_pillar.obj", "assets/models/polyhaven/thumbs/antique_ceramic_vase_01.png");
     addKenney("dungeon_broken_pillar", "Shattered Ancient Marble Pillar", "Dungeon Kit", "Structure",
               MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {0.8f, 2.2f, 0.8f}, {0.8f, 2.2f, 0.8f}, false,
-              "assets/models/broken_pillar.obj");
+              "assets/models/broken_pillar.obj", "assets/models/polyhaven/thumbs/boulder_01.png");
     addKenney("dungeon_floor_tile", "Dungeon Cobblestone Floor Slab (4x4)", "Dungeon Kit", "Structure",
-              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {4.0f, 0.2f, 4.0f}, {4.0f, 0.2f, 4.0f}, true);
+              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {4.0f, 0.2f, 4.0f}, {4.0f, 0.2f, 4.0f}, true,
+              "", "assets/textures/polyhaven/overgrown_concrete_pavers/overgrown_concrete_pavers_diff.jpg");
     addKenney("dungeon_stairs", "Dungeon Stone Stepped Platform", "Dungeon Kit", "Structure",
-              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {2.5f, 1.2f, 3.0f}, {2.5f, 1.2f, 3.0f}, true);
+              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {2.5f, 1.2f, 3.0f}, {2.5f, 1.2f, 3.0f}, true,
+              "", "assets/models/polyhaven/thumbs/wooden_ladder.png");
     addKenney("dungeon_torch_lantern", "Iron Dungeon Hanging Lantern", "Dungeon Kit", "Lighting",
               MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {0.3f, 0.6f, 0.3f}, {0.3f, 0.6f, 0.3f}, false,
-              "assets/models/polyhaven/Lantern_01/Lantern_01_1k.gltf");
+              "assets/models/polyhaven/Lantern_01/Lantern_01_1k.gltf", "assets/models/polyhaven/thumbs/Lantern_01.png");
     addKenney("dungeon_wooden_crate", "Heavy Stored Wooden Cargo Crate", "Dungeon Kit", "Props",
               MeshShape::Cube, PBRMaterialType::TeakWood, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, false,
-              "assets/models/polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf");
+              "assets/models/polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf", "assets/models/polyhaven/thumbs/wooden_crate_01.png");
 
     // --- 2. Medieval Castle & Citadel Kit ---
     addKenney("castle_temple_altar", "Sacred Citadel Temple Altar", "Castle Kit", "Props",
               MeshShape::Cube, PBRMaterialType::FloorCobblestone, {1.8f, 1.2f, 1.2f}, {1.8f, 1.2f, 1.2f}, false,
-              "assets/models/temple_altar.obj");
+              "assets/models/temple_altar.obj", "assets/models/polyhaven/thumbs/antique_ceramic_vase_01.png");
     addKenney("castle_statue_pedestal", "Royal Hero Statue Pedestal", "Castle Kit", "Props",
               MeshShape::Cube, PBRMaterialType::FloorCobblestone, {1.2f, 1.5f, 1.2f}, {1.2f, 1.5f, 1.2f}, false,
-              "assets/models/statue_pedestal.obj");
+              "assets/models/statue_pedestal.obj", "assets/models/polyhaven/thumbs/concrete_cat_statue.png");
     addKenney("castle_crystal_obelisk", "Floating Mystical Crystal Obelisk", "Castle Kit", "Props",
               MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {0.8f, 3.5f, 0.8f}, {0.8f, 3.5f, 0.8f}, false,
-              "assets/models/crystal_obelisk.obj");
+              "assets/models/crystal_obelisk.obj", "assets/models/polyhaven/thumbs/boulder_01.png");
     addKenney("castle_ancient_urn", "Ceremonial Grecian Urn", "Castle Kit", "Props",
               MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {0.6f, 1.1f, 0.6f}, {0.6f, 1.1f, 0.6f}, false,
-              "assets/models/ancient_urn.obj");
+              "assets/models/ancient_urn.obj", "assets/models/polyhaven/thumbs/antique_ceramic_vase_01.png");
     addKenney("castle_tower_round", "Castle Fortress Round Tower", "Castle Kit", "Structure",
-              MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {4.0f, 8.0f, 4.0f}, {4.0f, 8.0f, 4.0f}, false);
+              MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {4.0f, 8.0f, 4.0f}, {4.0f, 8.0f, 4.0f}, false,
+              "", "assets/models/polyhaven/thumbs/sand_rocks_small_01.png");
     addKenney("castle_battlement_wall", "Citadel Crenelated Wall", "Castle Kit", "Structure",
-              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {6.0f, 4.5f, 1.0f}, {6.0f, 4.5f, 1.0f}, false);
+              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {6.0f, 4.5f, 1.0f}, {6.0f, 4.5f, 1.0f}, false,
+              "", "assets/models/polyhaven/thumbs/rock_face_02.png");
     addKenney("castle_stone_bridge", "Citadel Arched Stone Bridge", "Castle Kit", "Structure",
-              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {3.5f, 1.0f, 8.0f}, {3.5f, 1.0f, 8.0f}, true);
+              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {3.5f, 1.0f, 8.0f}, {3.5f, 1.0f, 8.0f}, true,
+              "", "assets/models/polyhaven/thumbs/painted_wooden_table.png");
 
     // --- 3. Nature & Wild Flora Kit ---
     addKenney("nature_ancient_oak", "Ancient Meadow Island Oak Tree", "Nature Kit", "Flora",
               MeshShape::Cube, PBRMaterialType::TeakWood, {1.2f, 5.5f, 1.2f}, {1.0f, 5.5f, 1.0f}, false,
-              "assets/models/polyhaven/island_tree_01/island_tree_01_1k.gltf");
+              "assets/models/polyhaven/island_tree_01/island_tree_01_1k.gltf", "assets/models/polyhaven/thumbs/island_tree_01.png");
     addKenney("nature_pine_tree", "Northern Mountain Pine Conifer", "Nature Kit", "Flora",
               MeshShape::Cube, PBRMaterialType::TeakWood, {1.0f, 6.0f, 1.0f}, {0.8f, 6.0f, 0.8f}, false,
-              "assets/models/polyhaven/pine_tree_01/pine_tree_01_1k.gltf");
+              "assets/models/polyhaven/pine_tree_01/pine_tree_01_1k.gltf", "assets/models/polyhaven/thumbs/pine_tree_01.png");
     addKenney("nature_river_boulder", "Mossy River Granite Boulder", "Nature Kit", "Props",
               MeshShape::Sphere, PBRMaterialType::FloorCobblestone, {2.2f, 1.6f, 2.0f}, {2.2f, 1.6f, 2.0f}, false,
-              "assets/models/polyhaven/boulder_01/boulder_01_1k.gltf");
+              "assets/models/polyhaven/boulder_01/boulder_01_1k.gltf", "assets/models/polyhaven/thumbs/boulder_01.png");
     addKenney("nature_fallen_log", "Hollow Fallen Forest Dead Trunk", "Nature Kit", "Props",
               MeshShape::Cylinder, PBRMaterialType::TeakWood, {0.8f, 0.8f, 4.0f}, {0.8f, 0.8f, 4.0f}, true,
-              "assets/models/polyhaven/dead_tree_trunk_02/dead_tree_trunk_02_1k.gltf");
+              "assets/models/polyhaven/dead_tree_trunk_02/dead_tree_trunk_02_1k.gltf", "assets/models/polyhaven/thumbs/dead_tree_trunk_02.png");
 
     // --- 4. Weapons & Combat Training ---
     addKenney("weapon_arcane_blade", "Arcane Knight Steel Greatsword", "Weapons", "Items",
               MeshShape::Cube, PBRMaterialType::FloorCobblestone, {0.25f, 1.6f, 0.08f}, {0.25f, 1.6f, 0.08f}, false,
-              "assets/models/arcane_blade.obj");
+              "assets/models/arcane_blade.obj", "assets/models/polyhaven/thumbs/antique_katana_01.png");
     addKenney("combat_target_dummy", "Spartan Combat Training Target Dummy", "Weapons", "Props",
               MeshShape::Cube, PBRMaterialType::TeakWood, {0.8f, 2.0f, 0.8f}, {0.8f, 2.0f, 0.8f}, false,
-              "assets/models/target_dummy.obj");
+              "assets/models/target_dummy.obj", "assets/models/polyhaven/thumbs/dartboard.png");
     addKenney("weapon_wooden_shield", "Heavy Iron Bound Wooden Buckler", "Weapons", "Items",
-              MeshShape::Cube, PBRMaterialType::TeakWood, {0.7f, 0.9f, 0.12f}, {0.7f, 0.9f, 0.12f}, false);
+              MeshShape::Cube, PBRMaterialType::TeakWood, {0.7f, 0.9f, 0.12f}, {0.7f, 0.9f, 0.12f}, false,
+              "", "assets/models/polyhaven/thumbs/vintage_suitcase.png");
 
     // --- 5. Sci-Fi Space Station Kit ---
     addKenney("scifi_corridor_tile", "Station Metal Floor Grid (4x4)", "Sci-Fi Kit", "Structure",
-              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {4.0f, 0.15f, 4.0f}, {4.0f, 0.15f, 4.0f}, true);
+              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {4.0f, 0.15f, 4.0f}, {4.0f, 0.15f, 4.0f}, true,
+              "", "assets/models/polyhaven/thumbs/circuit_board.png");
     addKenney("scifi_blast_door", "Heavy Hydraulic Blast Doorway", "Sci-Fi Kit", "Structure",
-              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {3.0f, 3.6f, 0.4f}, {3.0f, 3.6f, 0.4f}, false);
+              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {3.0f, 3.6f, 0.4f}, {3.0f, 3.6f, 0.4f}, false,
+              "", "assets/models/polyhaven/thumbs/rollershutter_door.png");
     addKenney("scifi_terminal_console", "Interactive Hologram Console", "Sci-Fi Kit", "Props",
-              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {1.2f, 1.4f, 0.8f}, {1.2f, 1.4f, 0.8f}, false);
+              MeshShape::Cube, PBRMaterialType::FloorCobblestone, {1.2f, 1.4f, 0.8f}, {1.2f, 1.4f, 0.8f}, false,
+              "", "assets/models/polyhaven/thumbs/ClassicConsole_01.png");
     addKenney("scifi_plasma_core", "Plasma Reactor Power Cylinder", "Sci-Fi Kit", "Props",
-              MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {1.5f, 3.5f, 1.5f}, {1.5f, 3.5f, 1.5f}, false);
+              MeshShape::Cylinder, PBRMaterialType::FloorCobblestone, {1.5f, 3.5f, 1.5f}, {1.5f, 3.5f, 1.5f}, false,
+              "", "assets/models/polyhaven/thumbs/portable_generator.png");
 }
 
 // =============================================================================

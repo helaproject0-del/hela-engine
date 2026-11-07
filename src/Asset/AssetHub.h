@@ -51,6 +51,8 @@ struct KenneyKitAsset {
     bool IsWalkable = true;
     bool CastsShadow = true;
     std::string Icon = "🏰";
+    std::string ThumbnailPath = "";
+    std::shared_ptr<Texture2D> ThumbnailTexture;
 };
 
 // =============================================================================
@@ -135,6 +137,8 @@ public:
 
     [[nodiscard]] const std::string& GetStatusMessage() const noexcept { return m_StatusMessage; }
     void SetStatus(const std::string& msg, float time = 3.5f) { m_StatusMessage = msg; m_StatusTimer = time; }
+
+    [[nodiscard]] const std::string& GetCurrentlyPlayingAudioID() const noexcept { return m_CurrentlyPlayingAudioID; }
 
 private:
     void PopulateAmbientCGCatalog();
