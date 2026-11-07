@@ -1148,6 +1148,25 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             }
             ImGui::SameLine();
 
+            // --- Unreal Engine 5 Style Blueprint Node Graph Editor (F7) ---
+            bool bpActive = m_ShowBlueprintCanvas;
+            if (bpActive) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.45f, 0.70f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.55f, 0.82f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 0.92f, 1.0f, 1.0f));
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+            }
+            if (ImGui::SmallButton(" " ICON_FA_BOLT " Blueprints (F7) ")) {
+                m_ShowBlueprintCanvas = !m_ShowBlueprintCanvas;
+                ShowStatusMessage(m_ShowBlueprintCanvas ? "Opened Blueprint Node Canvas (F7)" : "Closed Blueprint Node Canvas.");
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Style Visual Blueprint Node Graph Canvas (F7)");
+            ImGui::SameLine();
+
             // --- Live simulation state ---
             if (isPlaying) {
                 ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.52f, 1.0f), "PIE Running");
@@ -8592,6 +8611,12 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
     static ImVec2 s_DragMouseStart(0, 0);
     static bool s_ShowLuaModal = false;
 
+    // Interactive Node Editing State
+    static int s_EditingRuleIdx = -1;
+    static int s_EditingNodeType = -1; // 0 = Event, 1 = Filter, 2 = Action
+    static int s_EditingActionIdx = -1;
+    static bool s_OpenEditModal = false;
+
     EntityRecord* selected = (scene && m_SelectedEntityID != 0) ? scene->FindRecord(m_SelectedEntityID) : nullptr;
 
     ImGui::SetNextWindowSize(ImVec2(1060, 640), ImGuiCond_FirstUseEver);
@@ -8629,12 +8654,18 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             if (ImGui::SmallButton("Portal")) selected->VisualFlow.SetupLevelPortal();
             ImGui::SameLine();
             if (ImGui::SmallButton("Spinner")) selected->VisualFlow.SetupSpinner();
+            ImGui::SameLine();
+            if (ImGui::SmallButton("HorrorLight")) selected->VisualFlow.SetupHorrorLight();
 
             ImGui::Separator();
             if (ImGui::SmallButton("+ Add Rule")) {
                 FlowRule newRule;
                 newRule.Name = "Rule " + std::to_string(selected->VisualFlow.Rules.size() + 1);
                 newRule.CanvasPos = Vec2(80.0f, 80.0f + static_cast<float>(selected->VisualFlow.Rules.size()) * 180.0f);
+                FlowAction defaultAct;
+                defaultAct.Type = FlowActionType::PlaySound;
+                defaultAct.StringParam = "assets/audio/coin.wav";
+                newRule.Actions.push_back(defaultAct);
                 selected->VisualFlow.Rules.push_back(newRule);
             }
             ImGui::SameLine();
@@ -8672,6 +8703,14 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             ImVec2 mouseCanvas = ImVec2(io.MousePos.x - canvasOrigin.x, io.MousePos.y - canvasOrigin.y);
             s_CanvasScrolling.x = mouseCanvas.x - (mouseCanvas.x - s_CanvasScrolling.x) * (s_CanvasZoom / prevZoom);
             s_CanvasScrolling.y = mouseCanvas.y - (mouseCanvas.y - s_CanvasScrolling.y) * (s_CanvasZoom / prevZoom);
+        }
+
+        // Right-Click Context Menu on canvas (click without substantial drag)
+        if (selected && selected->HasVisualFlow && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+            ImVec2 dragDelta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
+            if (dragDelta.x * dragDelta.x + dragDelta.y * dragDelta.y < 30.0f) {
+                ImGui::OpenPopup("BlueprintCanvasContextMenu");
+            }
         }
     }
 
@@ -8918,6 +8957,7 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
     size_t totalWires = 0;
     int ruleToDelete = -1;
     int ruleToAddAction = -1;
+    std::pair<int, int> actionToDelete = { -1, -1 };
 
     for (size_t rIdx = 0; rIdx < vf.Rules.size(); ++rIdx) {
         auto& rule = vf.Rules[rIdx];
@@ -8956,9 +8996,12 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
         }
 
         char evtDesc[128] = "Instant";
-        if (rule.EventType == FlowEventType::OnPlayerProximityEnter) snprintf(evtDesc, sizeof(evtDesc), "Radius: %.1fm", rule.TriggerDistance);
-        else if (rule.EventType == FlowEventType::OnTimer) snprintf(evtDesc, sizeof(evtDesc), "Period: %.2fs", rule.TimerInterval);
-        else if (rule.EventType == FlowEventType::OnKeyPress) snprintf(evtDesc, sizeof(evtDesc), "Key: [%s]", rule.KeyCode.c_str());
+        if (rule.EventType == FlowEventType::OnPlayerProximityEnter || rule.EventType == FlowEventType::OnPlayerProximityExit)
+            snprintf(evtDesc, sizeof(evtDesc), "Radius: %.1fm", rule.TriggerDistance);
+        else if (rule.EventType == FlowEventType::OnTimer)
+            snprintf(evtDesc, sizeof(evtDesc), "Period: %.2fs", rule.TimerInterval);
+        else if (rule.EventType == FlowEventType::OnKeyPress)
+            snprintf(evtDesc, sizeof(evtDesc), "Key: [%s]", rule.KeyCode.c_str());
 
         char oneShotDesc[64];
         snprintf(oneShotDesc, sizeof(oneShotDesc), "%s", rule.TriggerOnce ? "One-Shot" : "Repeating");
@@ -8981,6 +9024,18 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             ruleToDelete = static_cast<int>(rIdx);
         }
 
+        // Click on Event Node body to edit properties!
+        bool n1BodyHovered = ImGui::IsMouseHoveringRect(n1Min, n1Max) && !headerHovered && !delHovered;
+        if (n1BodyHovered) {
+            ImGui::SetTooltip("Click to Edit Event Trigger Parameters");
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                s_EditingRuleIdx = static_cast<int>(rIdx);
+                s_EditingNodeType = 0; // Event
+                s_EditingActionIdx = -1;
+                s_OpenEditModal = true;
+            }
+        }
+
         // Event Output Pin (UE5 Chevron Arrow ▶)
         ImVec2 n1OutPin = ImVec2(n1Max.x, n1Min.y + headerH * 0.5f);
         DrawExecPin(n1OutPin, pinSize, IM_COL32(255, 80, 95, 255));
@@ -9001,12 +9056,23 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             snprintf(condDesc, sizeof(condDesc), "Value: %.1f", rule.ConditionValue);
         }
 
+        bool n2Hovered = ImGui::IsMouseHoveringRect(n2Min, n2Max);
         DrawNodeCard(n2Min, n2Max,
                      IM_COL32(195, 130, 15, 255), IM_COL32(255, 200, 60, 255),
                      "FILTER", FlowConditionToString(rule.ConditionType),
                      "Condition:", (rule.ConditionType == FlowConditionType::None ? "No Filter" : "Check Target"), IM_COL32(255, 205, 75, 255),
                      "Threshold:", condDesc, IM_COL32(170, 180, 195, 255),
-                     false, isDragging);
+                     n2Hovered, isDragging);
+
+        if (n2Hovered) {
+            ImGui::SetTooltip("Click to Edit Condition & Filter Parameters");
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                s_EditingRuleIdx = static_cast<int>(rIdx);
+                s_EditingNodeType = 1; // Filter
+                s_EditingActionIdx = -1;
+                s_OpenEditModal = true;
+            }
+        }
 
         // Condition Output Pin
         ImVec2 n2OutPin = ImVec2(n2Max.x, n2Min.y + headerH * 0.5f);
@@ -9014,7 +9080,6 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
 
         // ---- NODES 3+: ACTIONS (THEN...) ----
         ImVec2 prevOutPin = n2OutPin;
-        ImU32 prevWireColor = IM_COL32(255, 200, 50, 255);
 
         for (size_t aIdx = 0; aIdx < rule.Actions.size(); ++aIdx) {
             auto& act = rule.Actions[aIdx];
@@ -9027,7 +9092,8 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             ImU32 actAccent = IM_COL32(65, 230, 135, 255);
             const char* actBadge = "ACTION";
 
-            if (act.Type == FlowActionType::MoveToPosition || act.Type == FlowActionType::PushPlayer || act.Type == FlowActionType::RotateContinuous) {
+            if (act.Type == FlowActionType::MoveToPosition || act.Type == FlowActionType::TranslateOffset ||
+                act.Type == FlowActionType::PushPlayer || act.Type == FlowActionType::RotateContinuous || act.Type == FlowActionType::LookAtPlayer) {
                 actHeader = IM_COL32(18, 115, 205, 255);
                 actAccent = IM_COL32(75, 190, 255, 255);
                 actBadge = "MOTION";
@@ -9046,7 +9112,7 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             // Action parameter description
             char actVal1[128] = "";
             char actVal2[128] = "";
-            if (act.Type == FlowActionType::PlaySound) {
+            if (act.Type == FlowActionType::PlaySound || act.Type == FlowActionType::PlayMusic) {
                 snprintf(actVal1, sizeof(actVal1), "%s", act.StringParam.empty() ? "(none)" : act.StringParam.c_str());
                 snprintf(actVal2, sizeof(actVal2), "Vol: %.1f", act.FloatParam);
             } else if (act.Type == FlowActionType::AddScore) {
@@ -9055,7 +9121,7 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             } else if (act.Type == FlowActionType::ShowBanner) {
                 snprintf(actVal1, sizeof(actVal1), "%s", act.StringParam.c_str());
                 snprintf(actVal2, sizeof(actVal2), "Dur: %.1fs", act.FloatParam);
-            } else if (act.Type == FlowActionType::MoveToPosition) {
+            } else if (act.Type == FlowActionType::MoveToPosition || act.Type == FlowActionType::TranslateOffset) {
                 snprintf(actVal1, sizeof(actVal1), "Offset Y: +%.1fm", act.VecParam.y);
                 snprintf(actVal2, sizeof(actVal2), "Time: %.1fs", act.FloatParam);
             } else if (act.Type == FlowActionType::PushPlayer) {
@@ -9072,19 +9138,41 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
                 snprintf(actVal2, sizeof(actVal2), "Default");
             }
 
+            bool nAHovered = ImGui::IsMouseHoveringRect(nAMin, nAMax);
             DrawNodeCard(nAMin, nAMax,
                          actHeader, actAccent,
                          actBadge, FlowActionToString(act.Type),
                          "Target:", actVal1, actAccent,
                          "Setting:", actVal2, IM_COL32(170, 180, 195, 255),
-                         false, isDragging);
+                         nAHovered, isDragging);
+
+            // Action delete [x] button in top-right of header
+            float actDelSize = std::max(8.0f, 15.0f * s_CanvasZoom);
+            ImVec2 actDelMin = ImVec2(nAMax.x - actDelSize - 4.0f * s_CanvasZoom, nAMin.y + (headerH - actDelSize) * 0.5f);
+            ImVec2 actDelMax = ImVec2(actDelMin.x + actDelSize, actDelMin.y + actDelSize);
+            bool actDelHovered = ImGui::IsMouseHoveringRect(actDelMin, actDelMax);
+            drawList->AddRectFilled(actDelMin, actDelMax, actDelHovered ? IM_COL32(220, 45, 55, 255) : IM_COL32(0, 0, 0, 80), 3.0f * s_CanvasZoom);
+            DrawZoomText(ImVec2(actDelMin.x + 3.0f * s_CanvasZoom, actDelMin.y + 1.0f * s_CanvasZoom), IM_COL32(255, 255, 255, 230), "x", 10.0f);
+            if (actDelHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                actionToDelete = { static_cast<int>(rIdx), static_cast<int>(aIdx) };
+            }
+
+            // Click action card to edit
+            if (nAHovered && !actDelHovered) {
+                ImGui::SetTooltip("Click to Edit Action Properties & Parameters");
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                    s_EditingRuleIdx = static_cast<int>(rIdx);
+                    s_EditingNodeType = 2; // Action
+                    s_EditingActionIdx = static_cast<int>(aIdx);
+                    s_OpenEditModal = true;
+                }
+            }
 
             // Action Output Pin
             ImVec2 nAOutPin = ImVec2(nAMax.x, nAMin.y + headerH * 0.5f);
             DrawExecPin(nAOutPin, pinSize, actAccent);
 
             prevOutPin = nAOutPin;
-            prevWireColor = actAccent;
         }
 
         // Add Action quick button at end of rule chain (scaled with zoom)
@@ -9107,8 +9195,14 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
     if (ruleToAddAction >= 0 && ruleToAddAction < static_cast<int>(vf.Rules.size())) {
         FlowAction newAct;
         newAct.Type = FlowActionType::PlaySound;
-        newAct.StringParam = "assets/sounds/coin.wav";
+        newAct.StringParam = "assets/audio/coin.wav";
         vf.Rules[ruleToAddAction].Actions.push_back(newAct);
+    }
+    if (actionToDelete.first >= 0 && actionToDelete.first < static_cast<int>(vf.Rules.size())) {
+        auto& r = vf.Rules[actionToDelete.first];
+        if (actionToDelete.second >= 0 && actionToDelete.second < static_cast<int>(r.Actions.size())) {
+            r.Actions.erase(r.Actions.begin() + actionToDelete.second);
+        }
     }
     if (ruleToDelete >= 0 && ruleToDelete < static_cast<int>(vf.Rules.size())) {
         vf.Rules.erase(vf.Rules.begin() + ruleToDelete);
@@ -9130,7 +9224,7 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
              vf.Rules.size() * 3, totalWires, s_CanvasZoom * 100.0f);
     drawList->AddText(ImVec2(hudMin.x + 8.0f, hudMin.y + 6.0f), IM_COL32(165, 195, 235, 230), hudLeft);
 
-    const char* hudRight = "MMB/RMB: Pan Canvas  |  Wheel: Zoom  |  LMB: Drag Nodes  ";
+    const char* hudRight = "MMB/RMB Drag: Pan  |  Wheel: Zoom  |  LMB: Drag/Click Node  |  RMB: Menu  ";
     ImVec2 txtSz = ImGui::CalcTextSize(hudRight);
     drawList->AddText(ImVec2(hudMax.x - txtSz.x - 8.0f, hudMin.y + 6.0f), IM_COL32(130, 145, 170, 200), hudRight);
 
@@ -9139,7 +9233,306 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
 
     drawList->PopClipRect();
 
-    // 4. LUA CODE PREVIEW MODAL
+    // 4. RIGHT-CLICK CANVAS CONTEXT MENU
+    if (ImGui::BeginPopup("BlueprintCanvasContextMenu")) {
+        ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), ICON_FA_BOLT " BLUEPRINT CANVAS ACTIONS");
+        ImGui::Separator();
+
+        if (ImGui::MenuItem("➕ Add New Flow Rule")) {
+            FlowRule newRule;
+            newRule.Name = "Rule " + std::to_string(selected->VisualFlow.Rules.size() + 1);
+            ImVec2 mouseCanvas = ImVec2((io.MousePos.x - gridZero.x) / s_CanvasZoom,
+                                        (io.MousePos.y - gridZero.y) / s_CanvasZoom);
+            newRule.CanvasPos = Vec2(mouseCanvas.x, mouseCanvas.y);
+            FlowAction defaultAct;
+            defaultAct.Type = FlowActionType::PlaySound;
+            defaultAct.StringParam = "assets/audio/coin.wav";
+            newRule.Actions.push_back(defaultAct);
+            selected->VisualFlow.Rules.push_back(newRule);
+        }
+
+        if (ImGui::BeginMenu("🪄 Quick Blueprint Presets")) {
+            if (ImGui::MenuItem("💰 Coin Pickup (Spin + Sound + Score)")) {
+                selected->VisualFlow.SetupCoinPickup();
+            }
+            if (ImGui::MenuItem("🚪 Sliding Gate / Door (Proximity Open)")) {
+                selected->VisualFlow.SetupSlidingDoor();
+            }
+            if (ImGui::MenuItem("🚀 Jump Pad (Launch Player Impulse)")) {
+                selected->VisualFlow.SetupJumpPad();
+            }
+            if (ImGui::MenuItem("☠️ Damage Spike Trap (Harm On Touch)")) {
+                selected->VisualFlow.SetupDamageTrap();
+            }
+            if (ImGui::MenuItem("🌀 Level Portal (Load Scene On Proximity)")) {
+                selected->VisualFlow.SetupLevelPortal();
+            }
+            if (ImGui::MenuItem("🔄 Continuous Spinner (Continuous Yaw Rotation)")) {
+                selected->VisualFlow.SetupSpinner();
+            }
+            if (ImGui::MenuItem("💡 Flickering Horror Light")) {
+                selected->VisualFlow.SetupHorrorLight();
+            }
+            ImGui::EndMenu();
+        }
+
+        ImGui::Separator();
+        if (ImGui::MenuItem("📜 View Generated Lua Script")) {
+            s_ShowLuaModal = true;
+        }
+        if (ImGui::MenuItem("🎯 Reset View to Origin (0,0)")) {
+            s_CanvasScrolling = ImVec2(80.0f, 60.0f);
+            s_CanvasZoom = 1.0f;
+        }
+        if (ImGui::MenuItem("🧹 Clear All Rules")) {
+            selected->VisualFlow.Rules.clear();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    // 5. INTERACTIVE NODE PROPERTIES MODAL
+    if (s_OpenEditModal) {
+        ImGui::OpenPopup("Edit Node Properties###EditNodeModal");
+        s_OpenEditModal = false;
+    }
+    bool modalOpen = true;
+    if (ImGui::BeginPopupModal("Edit Node Properties###EditNodeModal", &modalOpen, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (!selected || !selected->HasVisualFlow || s_EditingRuleIdx < 0 || s_EditingRuleIdx >= static_cast<int>(selected->VisualFlow.Rules.size())) {
+            ImGui::TextDisabled("No node selected or entity removed.");
+            if (ImGui::Button("Close")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        } else {
+            auto& rule = selected->VisualFlow.Rules[s_EditingRuleIdx];
+
+            if (s_EditingNodeType == 0) {
+                // ---- EVENT NODE EDITOR ----
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.55f, 1.0f), ICON_FA_BOLT " Edit Event Node  [Rule: %s]", rule.Name.c_str());
+                ImGui::Separator();
+
+                // Rule Name
+                char nameBuf[64];
+                strncpy(nameBuf, rule.Name.c_str(), sizeof(nameBuf));
+                nameBuf[sizeof(nameBuf) - 1] = '\0';
+                if (ImGui::InputText("Rule Name", nameBuf, sizeof(nameBuf))) {
+                    rule.Name = nameBuf;
+                }
+
+                ImGui::Checkbox("Rule Enabled", &rule.Enabled);
+                ImGui::Checkbox("One-Shot Execution (Trigger only once per session)", &rule.TriggerOnce);
+
+                ImGui::Spacing();
+                ImGui::TextDisabled("EVENT TRIGGER:");
+
+                const char* eventNames[] = {
+                    "On Start (Play Mode Begin)",
+                    "On Update (Every Frame)",
+                    "On Player Proximity Enter",
+                    "On Player Proximity Exit",
+                    "On Interact [E]",
+                    "On Damage",
+                    "On Key Press",
+                    "On Timer"
+                };
+                int currentEvt = static_cast<int>(rule.EventType);
+                if (ImGui::Combo("Event Type", &currentEvt, eventNames, IM_ARRAYSIZE(eventNames))) {
+                    rule.EventType = static_cast<FlowEventType>(currentEvt);
+                }
+
+                if (rule.EventType == FlowEventType::OnPlayerProximityEnter || rule.EventType == FlowEventType::OnPlayerProximityExit) {
+                    ImGui::DragFloat("Trigger Distance (m)", &rule.TriggerDistance, 0.1f, 0.2f, 50.0f, "%.1f m");
+                } else if (rule.EventType == FlowEventType::OnKeyPress) {
+                    char keyBuf[32];
+                    strncpy(keyBuf, rule.KeyCode.c_str(), sizeof(keyBuf));
+                    keyBuf[sizeof(keyBuf) - 1] = '\0';
+                    if (ImGui::InputText("Trigger Key", keyBuf, sizeof(keyBuf))) {
+                        rule.KeyCode = keyBuf;
+                    }
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(E, F, Space, Shift, Q, R, 1, 2)");
+                } else if (rule.EventType == FlowEventType::OnTimer) {
+                    ImGui::DragFloat("Timer Interval (s)", &rule.TimerInterval, 0.05f, 0.05f, 60.0f, "%.2f s");
+                }
+
+            } else if (s_EditingNodeType == 1) {
+                // ---- FILTER / CONDITION NODE EDITOR ----
+                ImGui::TextColored(ImVec4(1.0f, 0.80f, 0.25f, 1.0f), ICON_FA_SLIDERS_H " Edit Condition / Filter Node  [Rule: %s]", rule.Name.c_str());
+                ImGui::Separator();
+
+                const char* condNames[] = {
+                    "None (Always Pass)",
+                    "If Player Closer Than",
+                    "If Player Further Than",
+                    "If Health Less Than",
+                    "If Variable Equals",
+                    "If Variable >=",
+                    "If Not Triggered Yet (One-Shot)"
+                };
+                int currentCond = static_cast<int>(rule.ConditionType);
+                if (ImGui::Combo("Condition Type", &currentCond, condNames, IM_ARRAYSIZE(condNames))) {
+                    rule.ConditionType = static_cast<FlowConditionType>(currentCond);
+                }
+
+                if (rule.ConditionType == FlowConditionType::IfPlayerCloserThan || rule.ConditionType == FlowConditionType::IfPlayerFurtherThan) {
+                    ImGui::DragFloat("Distance Threshold (m)", &rule.ConditionValue, 0.1f, 0.1f, 100.0f, "%.1f m");
+                } else if (rule.ConditionType == FlowConditionType::IfHealthLessThan) {
+                    ImGui::DragFloat("Health Threshold (HP)", &rule.ConditionValue, 1.0f, 0.0f, 1000.0f, "%.0f HP");
+                } else if (rule.ConditionType == FlowConditionType::IfGlobalVariableEquals || rule.ConditionType == FlowConditionType::IfGlobalVariableGreater) {
+                    char varBuf[64];
+                    strncpy(varBuf, rule.ConditionVar.c_str(), sizeof(varBuf));
+                    varBuf[sizeof(varBuf) - 1] = '\0';
+                    if (ImGui::InputText("Variable Name", varBuf, sizeof(varBuf))) {
+                        rule.ConditionVar = varBuf;
+                    }
+                    ImGui::DragFloat("Comparison Value", &rule.ConditionValue, 1.0f, -9999.0f, 9999.0f, "%.1f");
+                }
+
+            } else if (s_EditingNodeType == 2) {
+                // ---- ACTION NODE EDITOR ----
+                if (s_EditingActionIdx >= 0 && s_EditingActionIdx < static_cast<int>(rule.Actions.size())) {
+                    auto& act = rule.Actions[s_EditingActionIdx];
+                    ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.6f, 1.0f), ICON_FA_MAGIC " Edit Action Node #%d  [Rule: %s]", s_EditingActionIdx + 1, rule.Name.c_str());
+                    ImGui::Separator();
+
+                    const char* actionNames[] = {
+                        "Play Sound",
+                        "Play Music",
+                        "Stop Music",
+                        "Show Banner",
+                        "Show Notification",
+                        "Set Objective",
+                        "Add Score",
+                        "Move To Position",
+                        "Translate Offset",
+                        "Rotate Continuous",
+                        "Look At Player",
+                        "Push Player (Jump Pad)",
+                        "Teleport Player",
+                        "Damage Player",
+                        "Heal Player",
+                        "Set Actor Active",
+                        "Destroy Actor",
+                        "Toggle / Set Light",
+                        "Spawn Explosion VFX",
+                        "Spawn Sparks VFX",
+                        "Load Level / Scene",
+                        "Set Global Variable",
+                        "Camera Shake"
+                    };
+
+                    int currentAct = static_cast<int>(act.Type);
+                    if (ImGui::Combo("Action Type", &currentAct, actionNames, IM_ARRAYSIZE(actionNames))) {
+                        act.Type = static_cast<FlowActionType>(currentAct);
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("PARAMETERS:");
+
+                    if (act.Type == FlowActionType::PlaySound || act.Type == FlowActionType::PlayMusic) {
+                        char soundBuf[256];
+                        strncpy(soundBuf, act.StringParam.c_str(), sizeof(soundBuf));
+                        soundBuf[sizeof(soundBuf) - 1] = '\0';
+                        if (ImGui::InputText("Audio Path (.wav/.mp3)", soundBuf, sizeof(soundBuf))) {
+                            act.StringParam = soundBuf;
+                        }
+                        ImGui::SliderFloat("Volume", &act.FloatParam, 0.0f, 1.0f, "%.2f");
+
+                        ImGui::TextDisabled("Quick Audio Presets:");
+                        if (ImGui::SmallButton("coin.wav")) act.StringParam = "assets/audio/coin.wav";
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("door_open.wav")) act.StringParam = "assets/audio/door_open.wav";
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("jump_pad.wav")) act.StringParam = "assets/audio/jump_pad.wav";
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("hit.wav")) act.StringParam = "assets/audio/hit.wav";
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("explosion.wav")) act.StringParam = "assets/audio/explosion.wav";
+
+                    } else if (act.Type == FlowActionType::ShowBanner || act.Type == FlowActionType::ShowNotification || act.Type == FlowActionType::SetObjective) {
+                        char msgBuf[128];
+                        strncpy(msgBuf, act.StringParam.c_str(), sizeof(msgBuf));
+                        msgBuf[sizeof(msgBuf) - 1] = '\0';
+                        if (ImGui::InputText("Title / Message", msgBuf, sizeof(msgBuf))) {
+                            act.StringParam = msgBuf;
+                        }
+                        char subBuf[128];
+                        strncpy(subBuf, act.SubStringParam.c_str(), sizeof(subBuf));
+                        subBuf[sizeof(subBuf) - 1] = '\0';
+                        if (ImGui::InputText("Subtitle", subBuf, sizeof(subBuf))) {
+                            act.SubStringParam = subBuf;
+                        }
+                        ImGui::DragFloat("Display Duration (s)", &act.FloatParam, 0.1f, 0.5f, 15.0f, "%.1f s");
+
+                    } else if (act.Type == FlowActionType::AddScore) {
+                        ImGui::DragFloat("Score Points (+/-)", &act.FloatParam, 1.0f, -1000.0f, 10000.0f, "%.0f pts");
+
+                    } else if (act.Type == FlowActionType::MoveToPosition || act.Type == FlowActionType::TranslateOffset) {
+                        float v[3] = { act.VecParam.x, act.VecParam.y, act.VecParam.z };
+                        if (ImGui::DragFloat3("Movement Offset (X,Y,Z)", v, 0.1f)) {
+                            act.VecParam = { v[0], v[1], v[2] };
+                        }
+                        ImGui::DragFloat("Duration (s)", &act.FloatParam, 0.1f, 0.1f, 10.0f, "%.1f s");
+
+                    } else if (act.Type == FlowActionType::RotateContinuous) {
+                        ImGui::DragFloat("Rotation Speed (deg/s)", &act.FloatParam, 1.0f, -720.0f, 720.0f, "%.0f deg/s");
+
+                    } else if (act.Type == FlowActionType::PushPlayer) {
+                        float v[3] = { act.VecParam.x, act.VecParam.y, act.VecParam.z };
+                        if (ImGui::DragFloat3("Launch Velocity (X,Y,Z)", v, 0.5f, -50.0f, 50.0f)) {
+                            act.VecParam = { v[0], v[1], v[2] };
+                        }
+                        ImGui::TextDisabled("Tip: Set Y to 14.0 for standard vertical jump boost!");
+
+                    } else if (act.Type == FlowActionType::DamagePlayer || act.Type == FlowActionType::HealPlayer) {
+                        ImGui::DragFloat("Health Delta (HP)", &act.FloatParam, 1.0f, 1.0f, 500.0f, "%.0f HP");
+
+                    } else if (act.Type == FlowActionType::ToggleLight) {
+                        float col[3] = { act.VecParam.x, act.VecParam.y, act.VecParam.z };
+                        if (ImGui::ColorEdit3("Light Color", col)) {
+                            act.VecParam = { col[0], col[1], col[2] };
+                        }
+                        ImGui::DragFloat("Intensity", &act.FloatParam, 0.1f, 0.0f, 20.0f, "%.1f");
+
+                    } else if (act.Type == FlowActionType::LoadScene) {
+                        char sceneBuf[128];
+                        strncpy(sceneBuf, act.StringParam.c_str(), sizeof(sceneBuf));
+                        sceneBuf[sizeof(sceneBuf) - 1] = '\0';
+                        if (ImGui::InputText("Target Scene Path", sceneBuf, sizeof(sceneBuf))) {
+                            act.StringParam = sceneBuf;
+                        }
+
+                    } else if (act.Type == FlowActionType::CameraShake) {
+                        ImGui::DragFloat("Shake Intensity", &act.FloatParam, 0.05f, 0.05f, 2.0f, "%.2f");
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::Separator();
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.15f, 0.15f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.75f, 0.20f, 0.20f, 1.0f));
+                    if (ImGui::Button(" 🗑️ Delete This Action ")) {
+                        rule.Actions.erase(rule.Actions.begin() + s_EditingActionIdx);
+                        s_EditingActionIdx = -1;
+                        ImGui::PopStyleColor(2);
+                        ImGui::CloseCurrentPopup();
+                        ImGui::EndPopup();
+                        return;
+                    }
+                    ImGui::PopStyleColor(2);
+                } else {
+                    ImGui::TextDisabled("Action index out of range.");
+                }
+            }
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            if (ImGui::Button("Done / Save", ImVec2(120, 30)) || !modalOpen) {
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
+    }
+
+    // 6. LUA CODE PREVIEW MODAL
     if (s_ShowLuaModal) {
         ImGui::OpenPopup("HELA Engine - Live Lua Script Preview");
     }
