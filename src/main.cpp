@@ -839,8 +839,12 @@ namespace Hela {
 
                 bool inViewport = editor ? editor->IsViewportHovered() : true;
 
-                // Whenever any mouse button is clicked inside the 3D viewport canvas, immediately release any stale text focus!
-                if (inViewport && (rmbPressed || lmbPressed || mmbPressed)) {
+                // Whenever any mouse button or WASD is clicked/pressed inside the 3D viewport canvas, immediately release any stale text focus!
+                if (inViewport && (rmbPressed || lmbPressed || mmbPressed ||
+                                   glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS ||
+                                   glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS ||
+                                   glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS ||
+                                   glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS)) {
                     ImGui::ClearActiveID();
                     ImGui::SetWindowFocus(nullptr);
                 }
@@ -1562,19 +1566,17 @@ namespace Hela {
                 bool canFly = g_RightMouseDown || (inViewport && !isTypingInField);
 
                 if (canFly) {
-                    bool actorSelected = (editor && editor->GetSelectedEntityID() != 0);
-                    bool allowWasdFly = g_RightMouseDown || !actorSelected;
-                    if (allowWasdFly) {
-                        if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
-                        if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
-                        if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
-                        if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
-                    }
-                    if (g_RightMouseDown || !actorSelected) {
+                    if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+
+                    // Q/E flight vertically when holding RMB (Unreal Engine 5 standard)
+                    if (g_RightMouseDown) {
                         if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) flyUp = true;
                         if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) flyDown = true;
                     }
-                    // Arrow Keys and PageUp/PageDown always fly camera when viewport is active (regardless of actor selection!)
+                    // Arrow Keys and PageUp/PageDown always fly camera when viewport is active
                     if (glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
                     if (glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
                     if (glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;

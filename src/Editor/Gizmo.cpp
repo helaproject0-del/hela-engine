@@ -127,6 +127,12 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
             bMax = Vec3( 0.65f,  0.65f,  0.65f);
         }
 
+        if (entity.HasCollider && entity.Collider.Enabled) {
+            Vec3 halfBox = entity.Collider.BoxSize * 0.5f;
+            bMin = entity.Collider.CenterOffset - halfBox - Vec3(0.08f, 0.08f, 0.08f);
+            bMax = entity.Collider.CenterOffset + halfBox + Vec3(0.08f, 0.08f, 0.08f);
+        }
+
         float localHitDist = 0.0f;
         if (RayIntersectsAABB(localRay, bMin, bMax, localHitDist)) {
             // Transform hit point back to world space to compute true eye-to-hit distance
@@ -134,12 +140,7 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
             Vec3 worldHitPos = world.TransformPoint(localHitPos);
             float worldHitDist = (worldHitPos - ray.Origin).Length();
 
-            if (isFloorSlab) {
-                if (worldHitDist < closestFloorDist) {
-                    closestFloorDist = worldHitDist;
-                    closestFloorID = entity.ID;
-                }
-            } else {
+            if (!isFloorSlab) {
                 if (worldHitDist < closestPropDist) {
                     closestPropDist = worldHitDist;
                     closestPropID = entity.ID;
@@ -148,7 +149,7 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
         }
     }
 
-    return (closestPropID != 0) ? closestPropID : closestFloorID;
+    return closestPropID;
 }
 
 void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewProj, float vpX, float vpY, float vpW, float vpH) {
@@ -321,19 +322,26 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
         if (m_Operation == GizmoOperation::Scale && distCenter < 12.0f) {
             m_HoveredAxis = GizmoAxis::XYZ; // Uniform scale
         } else if (m_Operation == GizmoOperation::Rotate) {
-            // Check distance to the 3 circular rotation rings (X = YZ ring, Y = XZ ring, Z = XY ring)
-            const int numSegs = 36;
+            // Check distance to front-facing rotation arcs only (Unreal Engine standard)
+            const int numSegs = 48;
             float ringRad = axisLenWorld * 0.85f;
-            auto distToRing = [&](const Vec3& uAxis, const Vec3& vAxis) -> float {
+            Vec3 toCam = (camera.GetPosition() - pivot3D).Normalized();
+
+            auto distToArc = [&](const Vec3& uAxis, const Vec3& vAxis) -> float {
                 float bestD = 1e9f;
                 ImVec2 prevScr;
                 bool prevVis = false;
                 for (int i = 0; i <= numSegs; ++i) {
                     float theta = (static_cast<float>(i) / static_cast<float>(numSegs)) * 2.0f * PI;
-                    Vec3 pt3D = pivot3D + (uAxis * std::cos(theta) + vAxis * std::sin(theta)) * ringRad;
+                    Vec3 offset = (uAxis * std::cos(theta) + vAxis * std::sin(theta)) * ringRad;
+                    if (Vec3::Dot(offset.Normalized(), toCam) < -0.05f) {
+                        prevVis = false;
+                        continue;
+                    }
+                    Vec3 pt3D = pivot3D + offset;
                     ImVec2 ptScr;
                     bool vis = WorldToScreen(pt3D, viewProj, vpW, vpH, ptScr, vpX, vpY);
-                    if (i > 0 && prevVis && vis) {
+                    if (prevVis && vis) {
                         float d = DistanceToLineSegment(mouse, prevScr, ptScr);
                         if (d < bestD) bestD = d;
                     }
@@ -342,10 +350,10 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
                 }
                 return bestD;
             };
-            float dRingX = distToRing(axisY, axisZ);
-            float dRingY = distToRing(axisX, axisZ);
-            float dRingZ = distToRing(axisX, axisY);
-            float minDist = 11.0f;
+            float dRingX = distToArc(axisY, axisZ);
+            float dRingY = distToArc(axisX, axisZ);
+            float dRingZ = distToArc(axisX, axisY);
+            float minDist = 13.0f; // Friendly click tolerance
             if (dRingX < minDist) { minDist = dRingX; m_HoveredAxis = GizmoAxis::X; }
             if (dRingY < minDist) { minDist = dRingY; m_HoveredAxis = GizmoAxis::Y; }
             if (dRingZ < minDist) { minDist = dRingZ; m_HoveredAxis = GizmoAxis::Z; }
@@ -465,31 +473,33 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
                 }
             }
             else if (m_Operation == GizmoOperation::Rotate) {
-                // High-precision circular tangent rotation around screenPivot
-                float startAngle = std::atan2(m_DragStartMouse.y - screenPivot.y, m_DragStartMouse.x - screenPivot.x);
-                float curAngle = std::atan2(mouse.y - screenPivot.y, mouse.x - screenPivot.x);
-                float angleDiffRad = curAngle - startAngle;
-                while (angleDiffRad > 3.14159265f) angleDiffRad -= 6.2831853f;
-                while (angleDiffRad < -3.14159265f) angleDiffRad += 6.2831853f;
-                float deltaAngleDeg = angleDiffRad * 57.2957795f;
+                // Unreal Engine-Style Effortless Drag Rotation:
+                // Smooth linear mouse delta translates directly into predictable, natural degrees
+                float deltaAngleDeg = 0.0f;
+                float dMouseX = mouse.x - m_DragStartMouse.x;
+                float dMouseY = m_DragStartMouse.y - mouse.y; // Up is positive
 
-                Vec3 rotAxis = (m_ActiveAxis == GizmoAxis::X ? axisX : (m_ActiveAxis == GizmoAxis::Y ? axisY : axisZ));
-                Vec3 camToPivot = (pivot3D - camera.GetPosition()).Normalized();
-                float dotFacing = Vec3::Dot(rotAxis, camToPivot);
-                if (dotFacing > 0.0f) deltaAngleDeg = -deltaAngleDeg;
+                if (m_ActiveAxis == GizmoAxis::Y) {
+                    // Yaw (Heading): Dragging mouse right turns clockwise, left turns counter-clockwise
+                    deltaAngleDeg = dMouseX * 0.70f;
+                } else if (m_ActiveAxis == GizmoAxis::X) {
+                    // Pitch: Dragging mouse up tilts forward/up, down tilts backward
+                    deltaAngleDeg = dMouseY * 0.70f;
+                } else if (m_ActiveAxis == GizmoAxis::Z) {
+                    // Roll: Dragging mouse right rolls right, left rolls left
+                    deltaAngleDeg = dMouseX * 0.70f;
+                }
+
+                if (m_SnapEnabled) {
+                    deltaAngleDeg = std::round(deltaAngleDeg / m_RotateSnap) * m_RotateSnap;
+                }
 
                 if (m_ActiveAxis == GizmoAxis::X) {
-                    float newRot = m_InitialRotation.x + deltaAngleDeg;
-                    if (m_SnapEnabled) newRot = SnapValue(newRot, m_RotateSnap);
-                    selected->Transform.Rotation.x = newRot;
+                    selected->Transform.Rotation.x = m_InitialRotation.x + deltaAngleDeg;
                 } else if (m_ActiveAxis == GizmoAxis::Y) {
-                    float newRot = m_InitialRotation.y + deltaAngleDeg;
-                    if (m_SnapEnabled) newRot = SnapValue(newRot, m_RotateSnap);
-                    selected->Transform.Rotation.y = newRot;
+                    selected->Transform.Rotation.y = m_InitialRotation.y + deltaAngleDeg;
                 } else if (m_ActiveAxis == GizmoAxis::Z) {
-                    float newRot = m_InitialRotation.z + deltaAngleDeg;
-                    if (m_SnapEnabled) newRot = SnapValue(newRot, m_RotateSnap);
-                    selected->Transform.Rotation.z = newRot;
+                    selected->Transform.Rotation.z = m_InitialRotation.z + deltaAngleDeg;
                 }
             }
             else if (m_Operation == GizmoOperation::Scale) {
@@ -649,32 +659,87 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
         drawList->AddText(ImVec2(screenZ.x + 5.0f, screenZ.y - 6.0f), colZ, "Z");
     }
     else if (m_Operation == GizmoOperation::Rotate) {
-        // Circular Rings around X, Y, Z
-        const int numSegments = 36;
+        // Unreal Engine-Style Front-Facing Arcs (Clean, non-confusing semi-circular handles)
+        const int numSegments = 48;
         float ringRadius = axisLenWorld * 0.85f;
+        Vec3 toCam = (camera.GetPosition() - pivot3D).Normalized();
 
-        auto drawRing = [&](const Vec3& uAxis, const Vec3& vAxis, ImU32 col, float thick) {
+        auto drawArc = [&](const Vec3& uAxis, const Vec3& vAxis, ImU32 col, float thick, const char* label) {
             ImVec2 prevScreen;
             bool prevVis = false;
+            ImVec2 apexScreen;
+            bool hasApex = false;
+            float maxDot = -1e9f;
+
             for (int i = 0; i <= numSegments; ++i) {
                 float theta = (static_cast<float>(i) / static_cast<float>(numSegments)) * 2.0f * PI;
-                Vec3 pt3D = pivot3D + (uAxis * std::cos(theta) + vAxis * std::sin(theta)) * ringRadius;
+                Vec3 offset = (uAxis * std::cos(theta) + vAxis * std::sin(theta)) * ringRadius;
+                float dotFacing = Vec3::Dot(offset.Normalized(), toCam);
+
+                // Only draw the front-facing half of the ring facing the camera
+                if (dotFacing < -0.05f) {
+                    prevVis = false;
+                    continue;
+                }
+
+                Vec3 pt3D = pivot3D + offset;
                 ImVec2 ptScreen;
                 bool vis = WorldToScreen(pt3D, viewProj, vpW, vpH, ptScreen, vpX, vpY);
-                if (i > 0 && prevVis && vis) {
+                if (prevVis && vis) {
                     drawList->AddLine(prevScreen, ptScreen, col, thick);
                 }
+
+                if (dotFacing > maxDot && vis) {
+                    maxDot = dotFacing;
+                    apexScreen = ptScreen;
+                    hasApex = true;
+                }
+
                 prevScreen = ptScreen;
                 prevVis = vis;
             }
+
+            if (hasApex && !m_IsDragging) {
+                drawList->AddCircleFilled(apexScreen, 3.5f, col);
+                drawList->AddText(ImVec2(apexScreen.x + 6.0f, apexScreen.y - 7.0f), col, label);
+            }
         };
 
-        // Pitch ring (around X axis: in Y-Z plane)
-        drawRing(axisY, axisZ, colX, thickX);
-        // Yaw ring (around Y axis: in X-Z plane)
-        drawRing(axisX, axisZ, colY, thickY);
-        // Roll ring (around Z axis: in X-Y plane)
-        drawRing(axisX, axisY, colZ, thickZ);
+        if (m_IsDragging) {
+            // During drag: hide inactive arcs, only render the active axis brightly
+            ImU32 colActive = IM_COL32(255, 235, 60, 255);
+            if (m_ActiveAxis == GizmoAxis::X) {
+                drawArc(axisY, axisZ, colActive, 5.0f, "Pitch (X)");
+            } else if (m_ActiveAxis == GizmoAxis::Y) {
+                drawArc(axisX, axisZ, colActive, 5.0f, "Yaw (Y)");
+            } else if (m_ActiveAxis == GizmoAxis::Z) {
+                drawArc(axisX, axisY, colActive, 5.0f, "Roll (Z)");
+            }
+            // Dynamic drag line to cursor
+            drawList->AddLine(screenPivot, mouse, IM_COL32(255, 235, 60, 160), 1.8f);
+            drawList->AddCircleFilled(mouse, 4.5f, colActive);
+        } else {
+            // Idle / Hover: render front-facing arcs, dim inactive when one is hovered
+            ImU32 cX = colX, cY = colY, cZ = colZ;
+            float tX = thickX, tY = thickY, tZ = thickZ;
+            if (m_HoveredAxis == GizmoAxis::X) {
+                cY = (cY & 0x00FFFFFF) | 0x55000000;
+                cZ = (cZ & 0x00FFFFFF) | 0x55000000;
+            } else if (m_HoveredAxis == GizmoAxis::Y) {
+                cX = (cX & 0x00FFFFFF) | 0x55000000;
+                cZ = (cZ & 0x00FFFFFF) | 0x55000000;
+            } else if (m_HoveredAxis == GizmoAxis::Z) {
+                cX = (cX & 0x00FFFFFF) | 0x55000000;
+                cY = (cY & 0x00FFFFFF) | 0x55000000;
+            }
+
+            // Pitch arc (Red: around X)
+            drawArc(axisY, axisZ, cX, tX, "Pitch [X]");
+            // Yaw arc (Green: around Y)
+            drawArc(axisX, axisZ, cY, tY, "Yaw [Y]");
+            // Roll arc (Blue: around Z)
+            drawArc(axisX, axisY, cZ, tZ, "Roll [Z]");
+        }
 
         drawList->AddCircleFilled(screenPivot, 3.5f, colCenter);
     }
