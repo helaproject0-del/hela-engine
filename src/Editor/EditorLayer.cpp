@@ -4347,6 +4347,69 @@ void EditorLayer::DrawViewportActorBillboards(float vx, float vy, float vw, floa
     drawList->PopClipRect();
 }
 
+void EditorLayer::DrawViewportDropTarget(float vx, float vy, float vw, float vh, const Camera3D& camera, Scene* scene) {
+    if (!scene || !m_Visible || m_ShowProjectManager || m_ShowSplashScreen) return;
+    if (vw <= 10.0f || vh <= 10.0f) return;
+
+    // Only activate when a drag & drop payload is in transit inside ImGui
+    if (ImGui::GetDragDropPayload() == nullptr) return;
+
+    ImGui::SetNextWindowPos(ImVec2(vx, vy));
+    ImGui::SetNextWindowSize(ImVec2(vw, vh));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                             ImGuiWindowFlags_NoBringToFrontOnFocus;
+
+    if (ImGui::Begin("##ViewportDropTargetWindow", nullptr, flags)) {
+        ImGui::InvisibleButton("##ViewportDropTargetCanvas", ImVec2(vw, vh));
+
+        if (ImGui::BeginDragDropTarget()) {
+            ImDrawList* fg = ImGui::GetForegroundDrawList();
+            fg->AddRect(ImVec2(vx + 3.0f, vy + 3.0f), ImVec2(vx + vw - 3.0f, vy + vh - 3.0f),
+                        IM_COL32(14, 165, 233, 240), 4.0f, 0, 3.0f);
+            fg->AddRectFilled(ImVec2(vx + 3.0f, vy + 3.0f), ImVec2(vx + vw - 3.0f, vy + vh - 3.0f),
+                              IM_COL32(14, 165, 233, 28), 4.0f);
+
+            // Centered drop prompt
+            ImVec2 center(vx + vw * 0.5f, vy + vh * 0.5f);
+            const char* dropText = "+ DROP ASSET TO SPAWN IN 3D WORLD";
+            ImVec2 txtSz = ImGui::CalcTextSize(dropText);
+            float padX = 22.0f, padY = 10.0f;
+            fg->AddRectFilled(ImVec2(center.x - txtSz.x * 0.5f - padX, center.y - txtSz.y * 0.5f - padY),
+                              ImVec2(center.x + txtSz.x * 0.5f + padX, center.y + txtSz.y * 0.5f + padY),
+                              IM_COL32(14, 17, 24, 245), 6.0f);
+            fg->AddRect(ImVec2(center.x - txtSz.x * 0.5f - padX, center.y - txtSz.y * 0.5f - padY),
+                        ImVec2(center.x + txtSz.x * 0.5f + padX, center.y + txtSz.y * 0.5f + padY),
+                        IM_COL32(14, 165, 233, 255), 6.0f, 0, 1.5f);
+            fg->AddText(ImVec2(center.x - txtSz.x * 0.5f, center.y - txtSz.y * 0.5f),
+                        IM_COL32(255, 255, 255, 255), dropText);
+
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("FOLIAGE_MESH_PATH")) {
+                const char* droppedPath = static_cast<const char*>(payload->Data);
+                if (droppedPath && m_PolyHaven) {
+                    Vec3 rayOrigin = camera.GetPosition();
+                    Vec3 rayDir = camera.GetFront();
+                    Vec3 spawnPos = rayOrigin + rayDir * 4.0f;
+                    if (rayDir.y < -0.05f) {
+                        float tGround = (-rayOrigin.y) / rayDir.y;
+                        if (tGround > 0.0f && tGround < 50.0f) spawnPos = rayOrigin + rayDir * tGround;
+                    }
+                    if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+
+                    Entity e = m_PolyHaven->ImportCustomModel(droppedPath, *scene, spawnPos);
+                    if (e.IsValid()) {
+                        m_SelectedEntityID = e.GetID();
+                        ShowStatusMessage("Spawned: " + std::filesystem::path(droppedPath).filename().string());
+                        AddLog("OK", "Spawned Asset in Viewport: " + std::string(droppedPath), ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                    }
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
+    }
+    ImGui::End();
+}
+
 // =============================================================================
 // Unreal Engine 5 Next-Gen Content Browser
 // =============================================================================
@@ -8267,6 +8330,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     // 4. Draw 3D Dynamic Orientation Compass in Top-Right
     DrawViewportOrientationCompass(viewportX, viewportY, viewportW, viewportH, camera);
+    DrawViewportDropTarget(viewportX, viewportY, viewportW, viewportH, camera, scene);
 
     // Draw Unreal-Style Content Drawer
     if (m_ShowContentDrawer) {

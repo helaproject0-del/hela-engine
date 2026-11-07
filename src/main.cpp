@@ -2042,6 +2042,19 @@ namespace Hela {
                             std::filesystem::path p(rawPath);
                             std::string ext = p.extension().string();
                             std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+                            // Calculate smart spawn point in front of camera or ground intersection
+                            Vec3 rayOrigin = g_Camera.GetPosition();
+                            Vec3 rayDir = g_Camera.GetFront();
+                            Vec3 spawnPos = rayOrigin + rayDir * 4.0f;
+                            if (rayDir.y < -0.05f) {
+                                float tGround = (-rayOrigin.y) / rayDir.y;
+                                if (tGround > 0.0f && tGround < 50.0f) {
+                                    spawnPos = rayOrigin + rayDir * tGround;
+                                }
+                            }
+                            if (spawnPos.y < 0.0f) spawnPos.y = 0.0f;
+
                             if (ext == ".hela") {
                                 if (m_Scene) {
                                     if (SceneSerializer::Load(rawPath, *m_Scene)) {
@@ -2055,13 +2068,68 @@ namespace Hela {
                                 }
                             } else if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb") {
                                 if (m_Scene && m_Editor && m_Editor->GetPolyHaven()) {
-                                    Vec3 spawnPos = g_Camera.GetPosition() + g_Camera.GetFront() * 3.5f;
-                                    if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
                                     Entity e = m_Editor->GetPolyHaven()->ImportCustomModel(rawPath, *m_Scene, spawnPos);
                                     if (e.IsValid()) {
                                         m_Editor->SetSelectedEntityID(e.GetID());
                                         m_Editor->ShowStatusMessage("Imported 3D Model: " + p.filename().string());
                                         m_Editor->AddLog("OK", "Imported 3D Model via Drag & Drop: " + rawPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                                    }
+                                }
+                            } else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp") {
+                                if (m_Scene && m_Editor) {
+                                    int selectedID = m_Editor->GetSelectedEntityID();
+                                    bool applied = false;
+                                    if (selectedID > 0) {
+                                        for (auto& ent : m_Scene->GetEntities()) {
+                                            if (ent.ID == (uint32_t)selectedID && ent.HasMesh) {
+                                                ent.Mesh.AlbedoTexturePath = rawPath;
+                                                applied = true;
+                                                m_Editor->ShowStatusMessage("Applied Texture to " + ent.Tag.Tag + ": " + p.filename().string());
+                                                m_Editor->AddLog("OK", "Applied Texture via Drag & Drop: " + rawPath, ImVec4(0.2f, 0.85f, 1.0f, 1.0f));
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (!applied) {
+                                        Entity quad = m_Scene->CreateEntity(p.stem().string() + " [Texture]");
+                                        quad.GetTransform().Position = spawnPos + Vec3(0.0f, 1.0f, 0.0f);
+                                        quad.GetTransform().Scale = {2.0f, 2.0f, 0.05f};
+                                        MeshComponent mc("assets/models/primitives/cube.obj", PBRMaterialType::PillarMarble);
+                                        mc.AlbedoTexturePath = rawPath;
+                                        quad.AddMesh(mc);
+                                        quad.FitColliderToMesh();
+                                        m_Editor->SetSelectedEntityID(quad.GetID());
+                                        m_Editor->ShowStatusMessage("Created Textured Actor: " + p.filename().string());
+                                        m_Editor->AddLog("OK", "Imported Texture as Actor: " + rawPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                                    }
+                                }
+                            } else if (ext == ".wav" || ext == ".mp3" || ext == ".ogg") {
+                                if (m_Audio) {
+                                    m_Audio->PlaySoundFile(rawPath);
+                                }
+                                if (m_Editor) {
+                                    m_Editor->ShowStatusMessage("Audio Preview: " + p.filename().string());
+                                    m_Editor->AddLog("OK", "Played Audio File via Drag & Drop: " + rawPath, ImVec4(0.9f, 0.8f, 0.2f, 1.0f));
+                                }
+                            } else if (ext == ".lua") {
+                                if (m_Scene && m_Editor) {
+                                    int selectedID = m_Editor->GetSelectedEntityID();
+                                    bool attached = false;
+                                    if (selectedID > 0) {
+                                        for (auto& ent : m_Scene->GetEntities()) {
+                                            if (ent.ID == (uint32_t)selectedID) {
+                                                ent.HasScript = true;
+                                                ent.Script.Path = rawPath;
+                                                attached = true;
+                                                m_Editor->ShowStatusMessage("Attached Script to " + ent.Tag.Tag + ": " + p.filename().string());
+                                                m_Editor->AddLog("OK", "Attached Lua Script: " + rawPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (!attached) {
+                                        m_Editor->ShowStatusMessage("Loaded Script: " + p.filename().string());
+                                        m_Editor->AddLog("OK", "Script Available: " + rawPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
                                     }
                                 }
                             }
