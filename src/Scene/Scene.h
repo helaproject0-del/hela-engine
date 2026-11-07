@@ -77,6 +77,8 @@ struct EntityRecord {
     TerrainComponent TerrainData;
     bool HasVisualFlow = false;
     VisualFlowComponent VisualFlow;
+    bool HasInventory = false;
+    InventoryComponent Inventory;
 };
 
 // Heightmap terrain is owned by the renderer, but the data has to travel with the

@@ -5658,6 +5658,82 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
         }
     }
 
+    // 7.5. Dynamic Quick-Access Hotbar Inventory HUD (Bottom-Center)
+    if (scene && scene->GetState() == SceneState::Play) {
+        EntityRecord* playerRec = nullptr;
+        for (auto& ent : scene->GetEntities()) {
+            if (ent.IsPlayer || IsPlayerEntity(ent)) {
+                playerRec = &ent;
+                break;
+            }
+        }
+
+        if (playerRec) {
+            playerRec->HasInventory = true;
+            float slotW = 56.0f;
+            float slotH = 56.0f;
+            float slotSpacing = 8.0f;
+            float totalHotbarW = 5 * slotW + 4 * slotSpacing;
+            float hotbarX = (io.DisplaySize.x - totalHotbarW) * 0.5f;
+            float hotbarY = io.DisplaySize.y - slotH - 18.0f;
+
+            // Handle Number Keys 1..5 for item consumption
+            int triggeredSlot = -1;
+            if (ImGui::IsKeyPressed(ImGuiKey_1)) triggeredSlot = 0;
+            else if (ImGui::IsKeyPressed(ImGuiKey_2)) triggeredSlot = 1;
+            else if (ImGui::IsKeyPressed(ImGuiKey_3)) triggeredSlot = 2;
+            else if (ImGui::IsKeyPressed(ImGuiKey_4)) triggeredSlot = 3;
+            else if (ImGui::IsKeyPressed(ImGuiKey_5)) triggeredSlot = 4;
+
+            if (triggeredSlot >= 0 && triggeredSlot < 5) {
+                auto& slot = playerRec->Inventory.Slots[triggeredSlot];
+                if (slot.Count > 0 && slot.Usable) {
+                    if (slot.Effect == "Heal" && combat) {
+                        combat->HealPlayer(slot.EffectValue);
+                        slot.Count--;
+                        ShowStatusMessage("Used " + slot.Name + " (+" + std::to_string((int)slot.EffectValue) + " HP)");
+                    } else if (slot.Effect == "Mana") {
+                        slot.Count--;
+                        ShowStatusMessage("Used " + slot.Name + " (+Mana Restored)");
+                    } else if (slot.Effect == "Ammo") {
+                        slot.Count--;
+                        ShowStatusMessage("Used " + slot.Name + " (+Ammo Supplied)");
+                    }
+                }
+            }
+
+            for (int i = 0; i < 5; ++i) {
+                float sx = hotbarX + i * (slotW + slotSpacing);
+                float sy = hotbarY;
+                const auto& slot = playerRec->Inventory.Slots[i];
+
+                // Outer Slot Box
+                drawList->AddRectFilled(ImVec2(sx, sy), ImVec2(sx + slotW, sy + slotH),
+                                        IM_COL32(16, 18, 22, 225), 6.0f);
+                ImU32 borderCol = (slot.Count > 0) ? IM_COL32(85, 140, 210, 200) : IM_COL32(50, 55, 65, 140);
+                drawList->AddRect(ImVec2(sx, sy), ImVec2(sx + slotW, sy + slotH),
+                                  borderCol, 6.0f, 0, 1.2f);
+
+                // Slot Key Number [ 1 ]
+                char numBuf[8];
+                snprintf(numBuf, sizeof(numBuf), "%d", i + 1);
+                drawList->AddText(ImVec2(sx + 5.0f, sy + 3.0f), IM_COL32(180, 190, 205, 200), numBuf);
+
+                if (slot.Count > 0) {
+                    // Item Short Name
+                    std::string shortName = slot.Name.substr(0, 7);
+                    drawList->AddText(ImVec2(sx + 6.0f, sy + 18.0f), IM_COL32(245, 245, 250, 255), shortName.c_str());
+
+                    // Count Badge
+                    std::string countStr = "x" + std::to_string(slot.Count);
+                    ImVec2 cSize = ImGui::CalcTextSize(countStr.c_str());
+                    drawList->AddText(ImVec2(sx + slotW - cSize.x - 5.0f, sy + slotH - cSize.y - 3.0f),
+                                      IM_COL32(255, 215, 65, 255), countStr.c_str());
+                }
+            }
+        }
+    }
+
     // 8. Cinematic Boss Health Bar (Top-Center)
     RogueGuardian* guardian = renderer.GetRogueGuardian();
     if (guardian && guardian->IsEnabled() && guardian->GetState() != GuardianAIState::Dormant && guardian->GetState() != GuardianAIState::Dead) {

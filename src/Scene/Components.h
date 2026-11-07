@@ -147,12 +147,68 @@ struct InteractiveComponent {
     int Index = 0; // 0..3 for legacy demo braziers
     bool IsLit = true;
     bool IsCarried = false;
+    bool IsOpen = false;
+    float OpenProgress = 0.0f;
+    float ClosedYaw = 0.0f;
+    std::string ItemReward = "";
+    int ItemCount = 1;
 
     InteractiveComponent() = default;
     InteractiveComponent(InteractiveType type, int index = 0, bool lit = true, float hp = 100.0f)
         : Type(type), Index(index), IsLit(lit), Health(hp), MaxHealth(hp) {}
     InteractiveComponent(InteractiveType type, const std::string& prompt, float hp = 100.0f)
         : Type(type), PromptText(prompt), Health(hp), MaxHealth(hp) {}
+};
+
+struct InventoryItem {
+    std::string ID = "";
+    std::string Name = "";
+    std::string Icon = "📦";
+    int Count = 0;
+    int MaxStack = 99;
+    bool Usable = true;
+    std::string Effect = "Heal";
+    float EffectValue = 35.0f;
+};
+
+struct InventoryComponent {
+    static constexpr size_t MAX_SLOTS = 5;
+    InventoryItem Slots[MAX_SLOTS];
+    int SelectedSlot = 0;
+
+    InventoryComponent() {
+        Slots[0] = {"potion_hp", "Health Potion", "🧪", 3, 10, true, "Heal", 40.0f};
+        Slots[1] = {"potion_mana", "Mana Elixir", "✨", 2, 10, true, "Mana", 50.0f};
+        Slots[2] = {"key_dungeon", "Iron Key", "🗝️", 1, 5, false, "Key", 0.0f};
+        Slots[3] = {"bandage", "Sterile Bandage", "🩹", 2, 10, true, "Heal", 25.0f};
+        Slots[4] = {"ammo_pack", "Ammo Pack", "📦", 1, 10, true, "Ammo", 30.0f};
+    }
+
+    bool AddItem(const std::string& name, int count = 1, const std::string& icon = "📦") {
+        for (size_t i = 0; i < MAX_SLOTS; ++i) {
+            if (Slots[i].Count > 0 && Slots[i].Name == name && Slots[i].Count < Slots[i].MaxStack) {
+                Slots[i].Count += count;
+                return true;
+            }
+        }
+        for (size_t i = 0; i < MAX_SLOTS; ++i) {
+            if (Slots[i].Count <= 0) {
+                Slots[i].ID = name;
+                Slots[i].Name = name;
+                Slots[i].Icon = icon;
+                Slots[i].Count = count;
+                Slots[i].Usable = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool ConsumeItem(size_t index) {
+        if (index >= MAX_SLOTS || Slots[index].Count <= 0 || !Slots[index].Usable) return false;
+        Slots[index].Count--;
+        return true;
+    }
 };
 
 enum class PhysicsColliderType {

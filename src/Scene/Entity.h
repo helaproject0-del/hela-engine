@@ -108,6 +108,12 @@ public:
     const VisualFlowComponent& GetVisualFlow() const;
     void AddVisualFlow(const VisualFlowComponent& flow);
     void RemoveVisualFlow();
+
+    bool HasInventory() const;
+    InventoryComponent& GetInventory();
+    const InventoryComponent& GetInventory() const;
+    void AddInventory(const InventoryComponent& inv);
+    void RemoveInventory();
 };
 
 } // namespace Hela

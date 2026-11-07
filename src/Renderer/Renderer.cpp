@@ -1692,6 +1692,28 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get(), m_CombatSystem.get(), &camera);
     }
 
+    // Update Dynamic Scene Interactables (Smooth Door Yaw Swing & Chest Opening Pivot)
+    if (m_Scene) {
+        for (auto& ent : m_Scene->GetEntities()) {
+            if (!ent.Tag.Active || !ent.HasInteractive) continue;
+            if (ent.Interactive.Type == InteractiveType::Door) {
+                float target = ent.Interactive.IsOpen ? 1.0f : 0.0f;
+                float speed = 3.2f;
+                if (ent.Interactive.OpenProgress < target) {
+                    ent.Interactive.OpenProgress = std::min(ent.Interactive.OpenProgress + deltaTime * speed, target);
+                } else if (ent.Interactive.OpenProgress > target) {
+                    ent.Interactive.OpenProgress = std::max(ent.Interactive.OpenProgress - deltaTime * speed, target);
+                }
+                ent.Transform.Rotation.y = ent.Interactive.ClosedYaw + ent.Interactive.OpenProgress * 90.0f;
+            } else if (ent.Interactive.Type == InteractiveType::Chest) {
+                float target = ent.Interactive.IsOpen ? 1.0f : 0.0f;
+                if (ent.Interactive.OpenProgress < target) {
+                    ent.Interactive.OpenProgress = std::min(ent.Interactive.OpenProgress + deltaTime * 2.5f, target);
+                }
+            }
+        }
+    }
+
     // Connect Camera Elevation to Terrain & Battle Royale Mode
     if (m_Scene) SyncSceneTerrains(*m_Scene);
 
@@ -2381,8 +2403,16 @@ InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const 
             info.Target = InteractionTarget::SceneEntity;
             info.TargetIndex = -1;
 
-            if (bestEnt->HasInteractive && !bestEnt->Interactive.PromptText.empty()) {
+            if (bestEnt->HasInteractive && !bestEnt->Interactive.PromptText.empty() && bestEnt->Interactive.PromptText != "Interact") {
                 info.ActionPrompt = bestEnt->Interactive.PromptText;
+            } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::Door) {
+                info.ActionPrompt = bestEnt->Interactive.IsOpen ? "CLOSE DOOR" : "OPEN DOOR";
+            } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::Chest) {
+                info.ActionPrompt = bestEnt->Interactive.IsOpen ? "CHEST (SEARCHED)" : "SEARCH TREASURE CHEST";
+            } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::PickupItem) {
+                info.ActionPrompt = "TAKE " + (!bestEnt->Interactive.ItemReward.empty() ? bestEnt->Interactive.ItemReward : bestEnt->Tag.Tag);
+            } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::Switch) {
+                info.ActionPrompt = bestEnt->Interactive.IsOpen ? "TURN OFF SWITCH" : "TURN ON SWITCH";
             } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::Brazier) {
                 int idx = (bestEnt->Interactive.Index >= 0 && bestEnt->Interactive.Index < 4) ? bestEnt->Interactive.Index : 0;
                 static const InteractionTarget bTargets[4] = {
@@ -2491,7 +2521,35 @@ void Renderer3D::TriggerPlayerInteraction(const InteractionInfo& info) {
     if (m_Scene && info.EntityID != 0) {
         if (EntityRecord* rec = m_Scene->FindRecord(info.EntityID)) {
             if (rec->HasInteractive) {
-                rec->Interactive.IsLit = !rec->Interactive.IsLit;
+                if (rec->Interactive.Type == InteractiveType::Door) {
+                    rec->Interactive.IsOpen = !rec->Interactive.IsOpen;
+                } else if (rec->Interactive.Type == InteractiveType::Chest) {
+                    if (!rec->Interactive.IsOpen) {
+                        rec->Interactive.IsOpen = true;
+                        std::string reward = !rec->Interactive.ItemReward.empty() ? rec->Interactive.ItemReward : "Gold Coin";
+                        for (auto& player : m_Scene->GetEntities()) {
+                            if (player.IsPlayer || IsPlayerEntity(player)) {
+                                player.HasInventory = true;
+                                player.Inventory.AddItem(reward, rec->Interactive.ItemCount > 0 ? rec->Interactive.ItemCount : 1);
+                                break;
+                            }
+                        }
+                    }
+                } else if (rec->Interactive.Type == InteractiveType::PickupItem) {
+                    std::string reward = !rec->Interactive.ItemReward.empty() ? rec->Interactive.ItemReward : rec->Tag.Tag;
+                    for (auto& player : m_Scene->GetEntities()) {
+                        if (player.IsPlayer || IsPlayerEntity(player)) {
+                            player.HasInventory = true;
+                            player.Inventory.AddItem(reward, rec->Interactive.ItemCount > 0 ? rec->Interactive.ItemCount : 1);
+                            break;
+                        }
+                    }
+                    rec->Tag.Active = false;
+                } else if (rec->Interactive.Type == InteractiveType::Switch) {
+                    rec->Interactive.IsOpen = !rec->Interactive.IsOpen;
+                } else {
+                    rec->Interactive.IsLit = !rec->Interactive.IsLit;
+                }
             }
         }
     }

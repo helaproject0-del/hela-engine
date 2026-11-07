@@ -449,6 +449,36 @@ void Entity::RemoveVisualFlow() {
     }
 }
 
+bool Entity::HasInventory() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec ? rec->HasInventory : false;
+}
+
+InventoryComponent& Entity::GetInventory() {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->Inventory;
+}
+
+const InventoryComponent& Entity::GetInventory() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->Inventory;
+}
+
+void Entity::AddInventory(const InventoryComponent& inv) {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    if (rec) {
+        rec->Inventory = inv;
+        rec->HasInventory = true;
+    }
+}
+
+void Entity::RemoveInventory() {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    if (rec) {
+        rec->HasInventory = false;
+    }
+}
+
 std::vector<AABB> Scene::GetActiveColliders() const {
     std::vector<AABB> colliders;
     colliders.reserve(m_Entities.size() * 2);
