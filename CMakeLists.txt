@@ -65,6 +65,7 @@ set_target_properties(lua_core PROPERTIES LINKER_LANGUAGE C)
 
 add_library(HelaCore STATIC
     src/Core/Log.cpp
+    src/Core/UUID.cpp
     src/Core/MemoryArena.cpp
     src/Core/Engine.cpp
     src/Core/Window.cpp
@@ -94,6 +95,7 @@ add_library(HelaCore STATIC
     src/Scripting/VisualFlow.cpp
     src/Asset/PolyHavenBridge.cpp
     src/Asset/MaterialAsset.cpp
+    src/Asset/AssetRegistry.cpp
     src/Asset/AssetHub.cpp
     src/UI/Canvas.cpp
     src/AI/GeminiBlueprintSystem.cpp
@@ -154,6 +156,7 @@ add_test(NAME HelaMultiTerrain   COMMAND HelaTests multiterrain)
 add_test(NAME HelaLuaBudget  COMMAND HelaTests budget)
 add_test(NAME HelaTLOU       COMMAND HelaTests tlou)
 add_test(NAME HelaYaksha     COMMAND HelaTests yaksha)
+add_test(NAME HelaRegistry   COMMAND HelaTests registry)
 # These tests load scenes and the Lua scripts referenced inside them, so they
 # must run from the repository root (build/ is not a substitute).
 set_tests_properties(HelaTLOU HelaYaksha PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

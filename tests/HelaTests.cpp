@@ -9,6 +9,8 @@
 #include "Renderer/Camera.h"
 #include "Animation/MotionMatching.h"
 #include "Scripting/VisualFlow.h"
+#include "Core/UUID.h"
+#include "Asset/AssetRegistry.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -879,6 +881,34 @@ static void TestYakshaHollowScene() {
     eng.Stop();
 }
 
+static void TestAssetRegistry() {
+    using namespace Hela;
+    UUID id1;
+    UUID id2;
+    CHECK(id1.IsValid());
+    CHECK(id2.IsValid());
+    CHECK(id1 != id2);
+
+    std::string str1 = id1.ToString();
+    UUID parsed1 = UUID::FromString(str1);
+    CHECK(parsed1 == id1);
+
+    auto& reg = AssetRegistry::Get();
+    UUID texUUID = reg.RegisterAsset("assets/textures/test_albedo.png", AssetType::Texture);
+    CHECK(texUUID.IsValid());
+    CHECK(reg.HasAsset(texUUID));
+    CHECK(reg.HasAsset("assets/textures/test_albedo.png"));
+    CHECK(reg.GetPath(texUUID) == "assets/textures/test_albedo.png");
+    CHECK(reg.GetUUID("assets/textures/test_albedo.png") == texUUID);
+    const auto* meta = reg.GetMetadata(texUUID);
+    CHECK(meta != nullptr);
+    if (meta) {
+        CHECK(meta->Type == AssetType::Texture);
+    }
+    std::error_code ec;
+    std::filesystem::remove("assets/textures/test_albedo.png.meta", ec);
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -901,6 +931,7 @@ int main(int argc, char** argv) {
     run("tlou", TestTLOUDemoScene);
     run("yaksha", TestYakshaHollowScene);
     run("visualflow", TestVisualFlow);
+    run("registry", TestAssetRegistry);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;
