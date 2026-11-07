@@ -27,6 +27,7 @@
 #include "../Animation/AnimationSystem.h"
 #include "../Animation/MotionMatching.h"
 #include "../AI/Navigation.h"
+#include "../VR/VRSystem.h"
 
 namespace Hela {
 
@@ -203,6 +204,7 @@ private:
     std::unique_ptr<BattleRoyaleSystem> m_BattleRoyale;
     std::unique_ptr<TheLastOfUsSystem> m_SurvivalSystem;
     std::unique_ptr<PostProcessing> m_PostProcessing;
+    std::unique_ptr<VRSystem> m_VRSystem;
     std::unique_ptr<Terrain> m_Terrain;
     // One runtime Terrain per scene entity that owns a TerrainComponent (the first one aliases
     // m_Terrain so the editor, physics and camera keep their primary ground).
@@ -384,6 +386,9 @@ public:
     void UpdateHitmarker(float dt) noexcept { if (m_HitmarkerTimer > 0.0f) m_HitmarkerTimer -= dt; }
     [[nodiscard]] int GetEquippedWeapon() const noexcept { return m_EquippedWeapon; }
     void SetEquippedWeapon(int index) noexcept;
+
+    // VR / XR Stereoscopic Subsystem
+    [[nodiscard]] VRSystem* GetVRSystem() const noexcept { return m_VRSystem.get(); }
 };
 
 } // namespace Hela

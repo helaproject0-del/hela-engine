@@ -191,6 +191,7 @@ private:
     bool m_ShowUICanvasEditor = false;
     bool m_ShowBlueprintCanvas = false;
     bool m_ShowMotionMatchingStudio = false;
+    bool m_ShowVRStudio = false;
     std::shared_ptr<MaterialAsset> m_ActiveEditingMaterial = nullptr;
     char m_MaterialPathBuf[256] = "assets/materials/NewMaterial.hela_mat";
     int m_SelectedUIElementIndex = -1;
@@ -325,6 +326,7 @@ private:
     void DrawUICanvasEditorTab(Scene* scene);
     void DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
     void DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
+    void DrawVRStudio(Renderer3D& renderer, Camera3D& camera);
     void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
     void DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);

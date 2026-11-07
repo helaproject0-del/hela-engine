@@ -17,6 +17,7 @@ shot*.jpg
 saves/
 stdout*.txt
 stderr*.txt
+*.foliage
 
  
 __pycache__/

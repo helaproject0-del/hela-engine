@@ -1010,6 +1010,12 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
+    // Initialize VR/XR Stereoscopic Subsystem (OpenXR & 3D Dual-Eye Rig)
+    m_VRSystem = std::make_unique<VRSystem>();
+    if (!m_VRSystem->Initialize(1280, 720)) {
+        std::cerr << "[HELA WARN] VR/XR Subsystem initialized in fallback mode." << std::endl;
+    }
+
     // Graphics quality preset from the HELA_QUALITY env var (set by the launcher or --quality flag).
     if (const char* q = std::getenv("HELA_QUALITY")) {
         ApplyQualityPreset(q);
@@ -1958,6 +1964,11 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         if (m_LightningFlash < 0.0f) m_LightningFlash = 0.0f;
     }
 
+    // VR / XR Stereoscopic 6-DoF & Controller Simulation
+    if (m_VRSystem && m_VRSystem->IsVREnabled()) {
+        m_VRSystem->Update(deltaTime, camera);
+    }
+
     float sunAngle = ((m_TimeOfDay - 6.0f) / 24.0f) * 2.0f * PI;
     Vec3 sunDir = Vec3(std::cos(sunAngle), std::sin(sunAngle), 0.35f).Normalized();
     float sunHeight = sunDir.y;
@@ -2224,140 +2235,15 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     int renderW = std::max(static_cast<int>(vpW), 100);
     int renderH = std::max(static_cast<int>(vpH), 100);
 
-    if (m_PostProcessing) {
-        m_PostProcessing->Resize(renderW, renderH);
-        m_PostProcessing->BeginScene(0.0f, 0.0f, 0.0f, 1.0f);
-    } else {
-        glViewport(0, 0, renderW, renderH);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    }
+    bool vrActive = (m_VRSystem && m_VRSystem->IsVREnabled());
 
-    Mat4 view = camera.GetViewMatrix();
-    float aspect = (renderH > 0) ? (static_cast<float>(renderW) / static_cast<float>(renderH)) : 1.777f;
-    Mat4 projection = Mat4::Perspective(ToRadians(camera.GetRenderFovDeg()), aspect, 0.1f, 150.0f);
-    Vec3 camPos = camera.GetPosition();
-
-    if (m_Skybox) {
-        m_Skybox->Render(view, projection, sunDir, m_TimeOfDay, lightSpaceMatrixFar, m_ShadowMapFar, lightColor, camPos,
-                         m_VolumetricRayIntensity, m_AtmosphericFogDensity, m_GodRayMieG,
-                         m_FogBaseHeight, m_FogHeightFalloff, m_FogCustomTint, m_UseCustomFogTint);
-    }
-
-    glUseProgram(m_ShaderProgram);
-
-    glUniformMatrix4fv(m_LocView, 1, GL_FALSE, view.Data());
-    glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, projection.Data());
-    glUniformMatrix4fv(m_LocLightSpaceMatrixNear, 1, GL_FALSE, lightSpaceMatrixNear.Data());
-    glUniformMatrix4fv(m_LocLightSpaceMatrixMid,  1, GL_FALSE, lightSpaceMatrixMid.Data());
-    glUniformMatrix4fv(m_LocLightSpaceMatrixFar,  1, GL_FALSE, lightSpaceMatrixFar.Data());
-    glUniformMatrix4fv(m_LocLightSpaceMatrix,     1, GL_FALSE, lightSpaceMatrixFar.Data()); // legacy compat
-    glUniform3f(m_LocLightDir, lightDir.x, lightDir.y, lightDir.z);
-    glUniform3f(m_LocLightColor, lightColor.x, lightColor.y, lightColor.z);
-    glUniform3f(m_LocAmbientColor, ambientColor.x, ambientColor.y, ambientColor.z);
-    glUniform2f(m_LocResolution, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
-    glUniform3f(m_LocViewPos, camPos.x, camPos.y, camPos.z);
-
-    // Upload 8 Point Lights (Relic, 4 Braziers, 3 Dynamic Spell Projectile / Flash Lights)
-    for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
-        glUniform3f(m_LocPointLightPos[i], pointLights[i].Position.x, pointLights[i].Position.y, pointLights[i].Position.z);
-        glUniform3f(m_LocPointLightCol[i], pointLights[i].Color.x, pointLights[i].Color.y, pointLights[i].Color.z);
-        glUniform1f(m_LocPointLightInt[i], pointLights[i].Intensity);
-        glUniform1f(m_LocPointLightRad[i], pointLights[i].Radius);
-    }
-
-    glUniform1i(m_LocAlbedoMap, 0);
-    glUniform1i(m_LocNormalMap, 1);
-    glUniform1i(m_LocMetallicRoughnessMap, 5);
-
-    // Texture Unit 2: Near Cascade Shadow Map (Contact)
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, m_ShadowMapNear);
-    glUniform1i(m_LocShadowMapNear, 2);
-
-    // Texture Unit 3: Mid Cascade Shadow Map (Courtyard)
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_2D, m_ShadowMapMid);
-    glUniform1i(m_LocShadowMapMid, 3);
-
-    // Texture Unit 4: Far Cascade Shadow Map (Landscape)
-    glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, m_ShadowMapFar);
-    glUniform1i(m_LocShadowMapFar, 4);
-    glUniform1i(m_LocShadowMap, 4); // legacy compat
-
-    // Upload Dynamic Lumen Indirect Lighting & Soft Shadow Uniforms
-    glUniform1f(m_LocLumenBounceIntensity, m_LumenBounceIntensity);
-    glUniform1f(m_LocLumenGroundBounce,    m_LumenGroundBounce);
-    glUniform1f(m_LocLumenWallBleed,       m_LumenWallBleed);
-    glUniform1f(m_LocShadowSoftness,       m_ShadowSoftness);
-    glUniform1f(m_LocVolumetricRayIntensity, m_VolumetricRayIntensity);
-    glUniform1f(m_LocAtmosphericFogDensity, m_AtmosphericFogDensity);
-    glUniform1f(m_LocFogHeightFalloff,     m_FogHeightFalloff);
-    glUniform1f(m_LocFogBaseHeight,        m_FogBaseHeight);
-    glUniform1f(m_LocGodRayMieG,           m_GodRayMieG);
-    glUniform1f(m_LocGodRayMaxDistance,    m_GodRayMaxDistance);
-    glUniform3f(m_LocFogCustomTint,        m_FogCustomTint.x, m_FogCustomTint.y, m_FogCustomTint.z);
-    glUniform1f(m_LocUseCustomFogTint,     m_UseCustomFogTint ? 1.0f : 0.0f);
-    glUniform1i(m_LocShadowMap, 3); // legacy compat
-
-    if (sceneHasTerrain) {
-        auto renderTerrainLayer = [&](Terrain* terrainLayer) {
-            if (!terrainLayer || !terrainLayer->IsInitialized()) return;
-            terrainLayer->SetAtmosphereFog(m_AtmosphericFogDensity, m_FogHeightFalloff, m_FogBaseHeight, m_FogCustomTint, m_UseCustomFogTint);
-            terrainLayer->Render(camera, projection, lightSpaceMatrixNear, lightSpaceMatrixMid,
-                                 lightSpaceMatrixFar, m_ShadowMapNear, m_ShadowMapMid, m_ShadowMapFar,
-                                 lightDir, lightColor, ambientColor);
-        };
-        renderTerrainLayer(m_Terrain.get());
-        for (auto& terrainEntry : m_SceneTerrains) renderTerrainLayer(terrainEntry.second.get());
-        // Restore main PBR shader program after Terrain shader finishes!
-        glUseProgram(m_ShaderProgram);
-    }
-
-    const Mat4 viewProjMain = projection * view;
-    RenderSceneGeometry(m_ShaderProgram, false, &viewProjMain);
-
-    // Reset ORM map and UV/Triplanar state so characters and operators render with clean PBR colors
-    glUseProgram(m_ShaderProgram);
-    glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
-    glUniform2f(m_LocUVScale, 1.0f, 1.0f);
-    glUniform1f(m_LocUseTriplanar, 0.0f);
-
-    if (m_Character) {
-        m_Character->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera);
-    }
-    if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
-        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
-        m_RogueGuardian->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
-    }
-    if (m_BattleRoyale && m_BattleRoyale->IsEnabled()) {
-        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
-        m_BattleRoyale->Render3D(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
-    }
-    if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
-        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
-        m_SurvivalSystem->Render3D(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
-    }
-
-    // -------------------------------------------------------------------------
-    // The built-in courtyard foliage and reflecting pool are only for the legacy courtyard scene.
-    // -------------------------------------------------------------------------
+    // Single-frame simulation updates (run once per frame, shared across eyes)
     if (m_Foliage && m_Foliage->GetVertexCount() > 0) {
         m_Foliage->Update(deltaTime);
-        m_Foliage->Render(camera, view, projection, lightSpaceMatrixFar, m_ShadowMapFar, lightDir, lightColor, ambientColor);
     }
-
-    // -------------------------------------------------------------------------
-    // PASS 3b: Render Sacred Animated Courtyard Reflecting Pool (Water Shader)
-    // -------------------------------------------------------------------------
     if (m_Water && m_Water->IsEnabled() && !sceneHasTerrain) {
         m_Water->Update(deltaTime);
-        m_Water->Render(camera, view, projection, lightSpaceMatrixMid, m_ShadowMapMid, lightDir, lightColor, ambientColor);
     }
-
-    // -------------------------------------------------------------------------
-    // PASS 4: Render Luminous GPU Particles (Embers, Dust Motes, Spell Trails & Sparks)
-    // -------------------------------------------------------------------------
     if (m_ParticleSystem) {
         bool activeBraziers[4] = {false, false, false, false};
         if (!m_Scene) {
@@ -2373,21 +2259,193 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
             }
         }
         m_ParticleSystem->Update(deltaTime, activeBraziers);
-        m_ParticleSystem->Render(camera, view, projection);
     }
 
-    // -------------------------------------------------------------------------
-    // PASS 5: Render Glowing Arcane Plasma Spell Projectiles
-    // -------------------------------------------------------------------------
-    if (m_SpellSystem) {
-        m_SpellSystem->Render(camera, view, projection);
-    }
+    auto renderSceneEye = [&](const Mat4& eyeView, const Mat4& eyeProj, const Vec3& eyeCamPos) {
+        if (m_Skybox) {
+            m_Skybox->Render(eyeView, eyeProj, sunDir, m_TimeOfDay, lightSpaceMatrixFar, m_ShadowMapFar, lightColor, eyeCamPos,
+                             m_VolumetricRayIntensity, m_AtmosphericFogDensity, m_GodRayMieG,
+                             m_FogBaseHeight, m_FogHeightFalloff, m_FogCustomTint, m_UseCustomFogTint);
+        }
 
-    // -------------------------------------------------------------------------
-    // PASS 6: Post-Processing Composite (SSAO, Dual-Filter Bloom, ACES Tonemapping, Vignette & Chromatic Aberration)
-    // -------------------------------------------------------------------------
-    if (m_PostProcessing) {
-        m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view, windowWidth, windowHeight, vpX, vpY, vpW, vpH, sunDir, lightColor);
+        glUseProgram(m_ShaderProgram);
+        glUniformMatrix4fv(m_LocView, 1, GL_FALSE, eyeView.Data());
+        glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, eyeProj.Data());
+        glUniformMatrix4fv(m_LocLightSpaceMatrixNear, 1, GL_FALSE, lightSpaceMatrixNear.Data());
+        glUniformMatrix4fv(m_LocLightSpaceMatrixMid,  1, GL_FALSE, lightSpaceMatrixMid.Data());
+        glUniformMatrix4fv(m_LocLightSpaceMatrixFar,  1, GL_FALSE, lightSpaceMatrixFar.Data());
+        glUniformMatrix4fv(m_LocLightSpaceMatrix,     1, GL_FALSE, lightSpaceMatrixFar.Data()); // legacy compat
+        glUniform3f(m_LocLightDir, lightDir.x, lightDir.y, lightDir.z);
+        glUniform3f(m_LocLightColor, lightColor.x, lightColor.y, lightColor.z);
+        glUniform3f(m_LocAmbientColor, ambientColor.x, ambientColor.y, ambientColor.z);
+        glUniform2f(m_LocResolution, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
+        glUniform3f(m_LocViewPos, eyeCamPos.x, eyeCamPos.y, eyeCamPos.z);
+
+        // Upload 8 Point Lights (Relic, 4 Braziers, 3 Dynamic Spell Projectile / Flash Lights)
+        for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
+            glUniform3f(m_LocPointLightPos[i], pointLights[i].Position.x, pointLights[i].Position.y, pointLights[i].Position.z);
+            glUniform3f(m_LocPointLightCol[i], pointLights[i].Color.x, pointLights[i].Color.y, pointLights[i].Color.z);
+            glUniform1f(m_LocPointLightInt[i], pointLights[i].Intensity);
+            glUniform1f(m_LocPointLightRad[i], pointLights[i].Radius);
+        }
+
+        glUniform1i(m_LocAlbedoMap, 0);
+        glUniform1i(m_LocNormalMap, 1);
+        glUniform1i(m_LocMetallicRoughnessMap, 5);
+
+        // Texture Unit 2: Near Cascade Shadow Map (Contact)
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, m_ShadowMapNear);
+        glUniform1i(m_LocShadowMapNear, 2);
+
+        // Texture Unit 3: Mid Cascade Shadow Map (Courtyard)
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, m_ShadowMapMid);
+        glUniform1i(m_LocShadowMapMid, 3);
+
+        // Texture Unit 4: Far Cascade Shadow Map (Landscape)
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, m_ShadowMapFar);
+        glUniform1i(m_LocShadowMapFar, 4);
+        glUniform1i(m_LocShadowMap, 4); // legacy compat
+
+        // Upload Dynamic Lumen Indirect Lighting & Soft Shadow Uniforms
+        glUniform1f(m_LocLumenBounceIntensity, m_LumenBounceIntensity);
+        glUniform1f(m_LocLumenGroundBounce,    m_LumenGroundBounce);
+        glUniform1f(m_LocLumenWallBleed,       m_LumenWallBleed);
+        glUniform1f(m_LocShadowSoftness,       m_ShadowSoftness);
+        glUniform1f(m_LocVolumetricRayIntensity, m_VolumetricRayIntensity);
+        glUniform1f(m_LocAtmosphericFogDensity, m_AtmosphericFogDensity);
+        glUniform1f(m_LocFogHeightFalloff,     m_FogHeightFalloff);
+        glUniform1f(m_LocFogBaseHeight,        m_FogBaseHeight);
+        glUniform1f(m_LocGodRayMieG,           m_GodRayMieG);
+        glUniform1f(m_LocGodRayMaxDistance,    m_GodRayMaxDistance);
+        glUniform3f(m_LocFogCustomTint,        m_FogCustomTint.x, m_FogCustomTint.y, m_FogCustomTint.z);
+        glUniform1f(m_LocUseCustomFogTint,     m_UseCustomFogTint ? 1.0f : 0.0f);
+        glUniform1i(m_LocShadowMap, 3); // legacy compat
+
+        if (sceneHasTerrain) {
+            auto renderTerrainLayer = [&](Terrain* terrainLayer) {
+                if (!terrainLayer || !terrainLayer->IsInitialized()) return;
+                terrainLayer->SetAtmosphereFog(m_AtmosphericFogDensity, m_FogHeightFalloff, m_FogBaseHeight, m_FogCustomTint, m_UseCustomFogTint);
+                terrainLayer->Render(camera, eyeProj, lightSpaceMatrixNear, lightSpaceMatrixMid,
+                                     lightSpaceMatrixFar, m_ShadowMapNear, m_ShadowMapMid, m_ShadowMapFar,
+                                     lightDir, lightColor, ambientColor);
+            };
+            renderTerrainLayer(m_Terrain.get());
+            for (auto& terrainEntry : m_SceneTerrains) renderTerrainLayer(terrainEntry.second.get());
+            // Restore main PBR shader program after Terrain shader finishes!
+            glUseProgram(m_ShaderProgram);
+        }
+
+        const Mat4 viewProjEye = eyeProj * eyeView;
+        RenderSceneGeometry(m_ShaderProgram, false, &viewProjEye);
+
+        // Reset ORM map and UV/Triplanar state so characters and operators render with clean PBR colors
+        glUseProgram(m_ShaderProgram);
+        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+        glUniform2f(m_LocUVScale, 1.0f, 1.0f);
+        glUniform1f(m_LocUseTriplanar, 0.0f);
+
+        if (m_Character) {
+            m_Character->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera);
+        }
+        if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
+            glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+            m_RogueGuardian->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
+        }
+        if (m_BattleRoyale && m_BattleRoyale->IsEnabled()) {
+            glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+            m_BattleRoyale->Render3D(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
+        }
+        if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
+            glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+            m_SurvivalSystem->Render3D(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera, false);
+        }
+
+        // -------------------------------------------------------------------------
+        // Courtyard foliage and reflecting pool
+        // -------------------------------------------------------------------------
+        if (m_Foliage && m_Foliage->GetVertexCount() > 0) {
+            m_Foliage->Render(camera, eyeView, eyeProj, lightSpaceMatrixFar, m_ShadowMapFar, lightDir, lightColor, ambientColor);
+        }
+
+        if (m_Water && m_Water->IsEnabled() && !sceneHasTerrain) {
+            m_Water->Render(camera, eyeView, eyeProj, lightSpaceMatrixMid, m_ShadowMapMid, lightDir, lightColor, ambientColor);
+        }
+
+        if (m_ParticleSystem) {
+            m_ParticleSystem->Render(camera, eyeView, eyeProj);
+        }
+
+        if (m_SpellSystem) {
+            m_SpellSystem->Render(camera, eyeView, eyeProj);
+        }
+
+        // Render Virtual Hands & Laser Pointers in VR
+        if (m_VRSystem && m_VRSystem->IsVREnabled()) {
+            m_VRSystem->RenderVRControllers(eyeView, eyeProj);
+        }
+    };
+
+    Mat4 view = camera.GetViewMatrix();
+    float aspect = (renderH > 0) ? (static_cast<float>(renderW) / static_cast<float>(renderH)) : 1.777f;
+    Mat4 projection = Mat4::Perspective(ToRadians(camera.GetRenderFovDeg()), aspect, 0.1f, 150.0f);
+    Vec3 camPos = camera.GetPosition();
+
+    if (vrActive) {
+        m_VRSystem->Resize(renderW, renderH);
+
+        EyeCamera leftEye, rightEye;
+        float vrAspect = aspect;
+        if (m_VRSystem->GetConfig().Mode == VRMode::SideBySide) {
+            vrAspect = (renderH > 0) ? (static_cast<float>(renderW * 0.5f) / static_cast<float>(renderH)) : 0.888f;
+        }
+        m_VRSystem->CalculateEyeCameras(camera, vrAspect, leftEye, rightEye);
+
+        if (m_VRSystem->GetConfig().Mode == VRMode::SideBySide) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glEnable(GL_SCISSOR_TEST);
+
+            m_VRSystem->SetupEyeViewport(0, renderW, renderH);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            renderSceneEye(leftEye.ViewMatrix, leftEye.ProjectionMatrix, leftEye.Position);
+
+            m_VRSystem->SetupEyeViewport(1, renderW, renderH);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            renderSceneEye(rightEye.ViewMatrix, rightEye.ProjectionMatrix, rightEye.Position);
+
+            glDisable(GL_SCISSOR_TEST);
+            glViewport(0, 0, renderW, renderH);
+        } else {
+            // Anaglyph Red-Cyan or Lens Distortion Compositing
+            m_VRSystem->BindEyeFBO(0);
+            renderSceneEye(leftEye.ViewMatrix, leftEye.ProjectionMatrix, leftEye.Position);
+
+            m_VRSystem->BindEyeFBO(1);
+            renderSceneEye(rightEye.ViewMatrix, rightEye.ProjectionMatrix, rightEye.Position);
+
+            m_VRSystem->UnbindEyeFBO();
+            m_VRSystem->CompositeStereo(renderW, renderH);
+        }
+    } else {
+        // -------------------------------------------------------------------------
+        // Standard Monoscopic Render into HDR FBO
+        // -------------------------------------------------------------------------
+        if (m_PostProcessing) {
+            m_PostProcessing->Resize(renderW, renderH);
+            m_PostProcessing->BeginScene(0.0f, 0.0f, 0.0f, 1.0f);
+        } else {
+            glViewport(0, 0, renderW, renderH);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        }
+
+        renderSceneEye(view, projection, camPos);
+
+        // Post-Processing Composite (SSAO, Dual-Filter Bloom, ACES Tonemapping, Vignette & Chromatic Aberration)
+        if (m_PostProcessing) {
+            m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view, windowWidth, windowHeight, vpX, vpY, vpW, vpH, sunDir, lightColor);
+        }
     }
 
     // -------------------------------------------------------------------------

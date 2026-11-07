@@ -742,6 +742,9 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             if (ImGui::MenuItem("Motion Matching Studio", "F9", m_ShowMotionMatchingStudio)) {
                 m_ShowMotionMatchingStudio = !m_ShowMotionMatchingStudio;
             }
+            if (ImGui::MenuItem("VR / XR Stereoscopic Studio", "F10", m_ShowVRStudio)) {
+                m_ShowVRStudio = !m_ShowVRStudio;
+            }
             ImGui::Separator();
             if (ImGui::BeginMenu("Display & Monitors")) {
                 int monCount = 0;
@@ -1187,6 +1190,25 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             }
             ImGui::PopStyleColor(3);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Style Motion Matching Studio & Live Locomotion Debugger (F9)");
+            ImGui::SameLine();
+
+            // --- VR / XR Stereoscopic Studio (F10) ---
+            bool vrActive = m_ShowVRStudio || (renderer.GetVRSystem() && renderer.GetVRSystem()->IsVREnabled());
+            if (vrActive) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.20f, 0.65f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.25f, 0.78f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.68f, 1.0f, 1.0f));
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+            }
+            if (ImGui::SmallButton(" " ICON_FA_GAMEPAD " VR / XR (F10) ")) {
+                m_ShowVRStudio = !m_ShowVRStudio;
+                ShowStatusMessage(m_ShowVRStudio ? "Opened VR / XR Stereoscopic Studio (F10)" : "Closed VR / XR Studio.");
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open VR / XR Stereoscopic Studio, OpenXR Diagnostics & Dual-Eye Rig (F10)");
             ImGui::SameLine();
 
             // --- Live simulation state ---
@@ -8370,6 +8392,10 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
             m_ShowMotionMatchingStudio = !m_ShowMotionMatchingStudio;
             ShowStatusMessage(m_ShowMotionMatchingStudio ? "Opened Motion Matching Studio (F9)" : "Closed Motion Matching Studio.");
         }
+        if (ImGui::IsKeyPressed(ImGuiKey_F10, false)) {
+            m_ShowVRStudio = !m_ShowVRStudio;
+            ShowStatusMessage(m_ShowVRStudio ? "Opened VR / XR Stereoscopic Studio (F10)" : "Closed VR / XR Studio.");
+        }
 
         if (io.KeyCtrl) {
             if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
@@ -8719,6 +8745,11 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Draw Unreal Engine 5 style Motion Matching Studio & Locomotion Debugger
     if (m_ShowMotionMatchingStudio) {
         DrawMotionMatchingStudio(renderer, camera, scene);
+    }
+
+    // Draw VR / XR Stereoscopic Studio
+    if (m_ShowVRStudio) {
+        DrawVRStudio(renderer, camera);
     }
 
 }
@@ -9991,6 +10022,185 @@ void EditorLayer::DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& /*cam
             ImGui::PopStyleColor();
         }
     }
+
+    ImGui::End();
+}
+
+void EditorLayer::DrawVRStudio(Renderer3D& renderer, Camera3D& /*camera*/) {
+    if (!m_ShowVRStudio) return;
+
+    VRSystem* vr = renderer.GetVRSystem();
+    if (!vr) return;
+
+    ImGui::SetNextWindowSize(ImVec2(780, 640), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("VR & XR Stereoscopic Studio###VRStudio", &m_ShowVRStudio)) {
+        ImGui::End();
+        return;
+    }
+
+    VRConfig& cfg = vr->GetConfig();
+    const auto& info = vr->GetOpenXRInfo();
+
+    // 1. Top Header Banner
+    ImGui::TextColored(ImVec4(0.85f, 0.45f, 1.0f, 1.0f), ICON_FA_GAMEPAD " HELA-VR // OpenXR & Stereoscopic Dual-Eye Runtime");
+    ImGui::SameLine();
+    const char* modeBadge = "MONOSCOPIC (OFF)";
+    ImVec4 badgeCol = ImVec4(0.5f, 0.5f, 0.5f, 1.0f);
+    if (cfg.Mode == VRMode::SideBySide) { modeBadge = "SIDE-BY-SIDE (SBS)"; badgeCol = ImVec4(0.2f, 0.85f, 1.0f, 1.0f); }
+    else if (cfg.Mode == VRMode::AnaglyphRedCyan) { modeBadge = "3D ANAGLYPH (RED-CYAN)"; badgeCol = ImVec4(1.0f, 0.25f, 0.45f, 1.0f); }
+    else if (cfg.Mode == VRMode::OpenXR) { modeBadge = "OPENXR HEADSET"; badgeCol = ImVec4(0.25f, 0.95f, 0.45f, 1.0f); }
+    else if (cfg.Mode == VRMode::TopBottom) { modeBadge = "TOP-BOTTOM"; badgeCol = ImVec4(0.95f, 0.80f, 0.30f, 1.0f); }
+
+    ImGui::TextColored(badgeCol, "  [%s]", modeBadge);
+    ImGui::Separator();
+
+    // 2. Quick Primary Mode Switcher
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 4.0f));
+
+    if (ImGui::Button(" " ICON_FA_EYE " Toggle VR Mode ")) {
+        vr->ToggleVRMode();
+    }
+    ImGui::SameLine();
+
+    int modeInt = static_cast<int>(cfg.Mode);
+    const char* modeNames[] = {
+        "0: Disabled (Monoscopic 2D)",
+        "1: Side-by-Side (Meta Quest / 3D Display)",
+        "2: Anaglyph Red-Cyan (3D Glasses on Any Monitor)",
+        "3: Top-Bottom Stereo (3D TV)",
+        "4: OpenXR Hardware Headset Direct"
+    };
+    ImGui::SetNextItemWidth(340);
+    if (ImGui::Combo("Stereo Mode", &modeInt, modeNames, IM_ARRAYSIZE(modeNames))) {
+        cfg.Mode = static_cast<VRMode>(modeInt);
+    }
+    ImGui::PopStyleVar(2);
+
+    ImGui::Spacing();
+
+    // 3. OpenXR Hardware Diagnostics Card
+    if (ImGui::CollapsingHeader(ICON_FA_COG " OpenXR Hardware Runtime & Diagnostics", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::BeginChild("OpenXRCard", ImVec2(0, 95), true);
+        ImGui::Columns(2, "OpenXRCols", false);
+
+        ImGui::TextDisabled("ACTIVE RUNTIME:");
+        ImGui::TextColored(info.Available ? ImVec4(0.35f, 0.95f, 0.50f, 1.0f) : ImVec4(0.95f, 0.70f, 0.20f, 1.0f),
+                           "%s", info.RuntimeName.c_str());
+
+        ImGui::TextDisabled("DETECTED HEADSET:");
+        ImGui::Text("%s", info.SystemName.c_str());
+
+        ImGui::NextColumn();
+
+        ImGui::TextDisabled("TARGET REFRESH RATE:");
+        ImGui::TextColored(ImVec4(0.30f, 0.85f, 1.0f, 1.0f), "%.0f Hz (Low-Persistence)", info.TargetRefreshRate);
+
+        ImGui::TextDisabled("PER-EYE RENDER BUFFER:");
+        ImGui::Text("%u x %u pixels", info.TargetWidthPerEye, info.TargetHeightPerEye);
+
+        ImGui::Columns(1);
+        ImGui::EndChild();
+    }
+
+    ImGui::Spacing();
+
+    // 4. Human Binocular Vision & Stereo Geometry
+    if (ImGui::CollapsingHeader(ICON_FA_EYE " Binocular Optics & Interpupillary Distance (IPD)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        float ipdMM = cfg.IPD * 1000.0f;
+        if (ImGui::SliderFloat("IPD (Interpupillary Distance)", &ipdMM, 50.0f, 75.0f, "%.1f mm")) {
+            cfg.IPD = ipdMM * 0.001f;
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Distance between human pupils (Global adult mean: 63.5 mm)");
+
+        ImGui::SliderFloat("Focal Convergence Distance", &cfg.ConvergenceDist, 0.8f, 12.0f, "%.2f meters");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Zero-parallax focal plane where binocular lines of sight intersect");
+
+        ImGui::SliderFloat("Per-Eye Field of View (FOV)", &cfg.EyeFov, 70.0f, 115.0f, "%.1f deg");
+
+        ImGui::Checkbox("Barrel Lens Distortion (VR Fresnel/Pancake Curve)", &cfg.EnableDistortion);
+        if (cfg.EnableDistortion) {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(160);
+            ImGui::SliderFloat("k1 Coeff", &cfg.DistortionCoeff, 0.05f, 0.45f, "%.3f");
+        }
+    }
+
+    ImGui::Spacing();
+
+    // 5. 6-DoF Head Pose Simulation & Desktop Sandbox
+    if (ImGui::CollapsingHeader(ICON_FA_COMPASS " 6-DoF Head Tracking & Desktop Sandbox", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Checkbox("Enable 6-DoF Desktop Simulation", &cfg.EnableVRSandbox);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(" Recenter Head Pose ")) {
+            vr->RecenterHeadPose();
+        }
+
+        if (cfg.EnableVRSandbox) {
+            ImGui::DragFloat3("Head Neck Offset (X,Y,Z)", &cfg.HeadOffset.x, 0.02f, -1.0f, 1.0f, "%.2f m");
+            ImGui::DragFloat3("Head Tilt Rotation (P,Y,R)", &cfg.HeadRotation.x, 0.5f, -90.0f, 90.0f, "%.1f deg");
+        }
+    }
+
+    ImGui::Spacing();
+
+    // 6. Motion Controllers & Hand Tracking
+    if (ImGui::CollapsingHeader(ICON_FA_HAND_POINTER " Virtual Motion Controllers & Hand Telemetry", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Checkbox("Show 3D Virtual Hand Gizmos & Laser Pointers", &cfg.ShowControllers);
+
+        ImGui::Columns(2, "HandCols", true);
+
+        // Left Controller
+        ImGui::TextColored(ImVec4(0.2f, 0.85f, 1.0f, 1.0f), "LEFT CONTROLLER");
+        VRControllerState& left = vr->GetLeftController();
+        ImGui::Checkbox("Left Active", &left.Active);
+        ImGui::SliderFloat("L Trigger", &left.Trigger, 0.0f, 1.0f);
+        ImGui::SliderFloat("L Grip", &left.Grip, 0.0f, 1.0f);
+        ImGui::TextDisabled("Pos: (%.2f, %.2f, %.2f)", left.Position.x, left.Position.y, left.Position.z);
+
+        ImGui::NextColumn();
+
+        // Right Controller
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.15f, 1.0f), "RIGHT CONTROLLER");
+        VRControllerState& right = vr->GetRightController();
+        ImGui::Checkbox("Right Active", &right.Active);
+        ImGui::SliderFloat("R Trigger", &right.Trigger, 0.0f, 1.0f);
+        ImGui::SliderFloat("R Grip", &right.Grip, 0.0f, 1.0f);
+        ImGui::TextDisabled("Pos: (%.2f, %.2f, %.2f)", right.Position.x, right.Position.y, right.Position.z);
+
+        ImGui::Columns(1);
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+
+    // 7. Quick One-Click Hardware Presets
+    ImGui::TextDisabled("ONE-CLICK HARDWARE PRESETS:");
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+
+    if (ImGui::SmallButton(" Meta Quest 3 (SBS + 64mm IPD) ")) {
+        cfg.Mode = VRMode::SideBySide;
+        cfg.IPD = 0.064f;
+        cfg.EyeFov = 96.0f;
+        cfg.ConvergenceDist = 3.0f;
+        cfg.EnableDistortion = true;
+        cfg.DistortionCoeff = 0.18f;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(" 3D Anaglyph Glasses (Red-Cyan) ")) {
+        cfg.Mode = VRMode::AnaglyphRedCyan;
+        cfg.IPD = 0.0635f;
+        cfg.EyeFov = 85.0f;
+        cfg.ConvergenceDist = 3.5f;
+        cfg.EnableDistortion = false;
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton(" Reset to 2D Monoscopic ")) {
+        cfg.Mode = VRMode::Disabled;
+        cfg.EnableDistortion = false;
+        vr->RecenterHeadPose();
+    }
+    ImGui::PopStyleVar();
 
     ImGui::End();
 }
