@@ -1,4 +1,6 @@
 #include "AssetHub.h"
+#include "PolyHavenBridge.h"
+#include "../Renderer/Terrain.h"
 #include "../Network/HttpUtility.h"
 #include <iostream>
 #include <filesystem>
@@ -79,25 +81,58 @@ bool AssetHub::ApplyMaterialToTerrain(const AmbientCGMaterial& mat, Scene& scene
 Entity AssetHub::SpawnKenneyPiece(const KenneyKitAsset& asset, Scene& scene, const Vec3& spawnPos) {
     Entity ent = scene.CreateEntity(asset.Name);
     auto& trans = ent.GetTransform();
-    trans.Position = spawnPos;
+
+    Vec3 actualPos = spawnPos;
+    if (scene.GetTerrain()) {
+        float th = scene.GetTerrain()->GetHeightAt(actualPos.x, actualPos.z);
+        if (actualPos.y < th + 0.05f) {
+            actualPos.y = th + 0.05f;
+        }
+    }
+    trans.Position = actualPos;
     trans.Scale = asset.DefaultScale;
 
-    MeshComponent mesh;
-    mesh.Shape = asset.Shape;
-    mesh.MaterialType = asset.Material;
-    mesh.ModelPath = asset.ModelPath.empty() ? "none" : asset.ModelPath;
-    mesh.CastsShadow = asset.CastsShadow;
-    mesh.UseTriplanar = true;
-    mesh.TriplanarScale = 1.0f;
-    ent.AddMesh(mesh);
+    bool hasModel = !asset.ModelPath.empty() && std::filesystem::exists(asset.ModelPath);
 
-    if (asset.HasCollider) {
-        ColliderComponent col;
-        col.Enabled = true;
-        col.Type = ColliderType::Box;
-        col.BoxSize = asset.ColliderSize;
-        col.IsWalkable = asset.IsWalkable;
-        ent.AddCollider(col);
+    if (hasModel) {
+        MeshComponent mesh(asset.ModelPath, asset.Material);
+        mesh.CastsShadow = asset.CastsShadow;
+        mesh.Roughness = 0.70f;
+        mesh.Metallic = 0.10f;
+        mesh.UseTriplanar = false;
+
+        std::string diff, nor, arm;
+        PolyHavenBridge::AutoDetectTexturesForModel(asset.ModelPath, diff, nor, arm);
+        mesh.AlbedoTexturePath = diff;
+        mesh.NormalTexturePath = nor;
+        mesh.RoughnessTexturePath = arm;
+
+        ent.AddMesh(mesh);
+
+        // Warm light source for lanterns, chandeliers and street lamps
+        if (asset.SubCategory == "Lighting") {
+            ent.AddPointLight(PointLightComponent({1.0f, 0.75f, 0.40f}, 3.0f, 10.0f, true));
+        }
+
+        if (asset.HasCollider) {
+            ent.FitColliderToMesh();
+            if (ent.HasCollider()) {
+                ent.GetCollider().IsWalkable = asset.IsWalkable;
+            }
+        }
+    } else {
+        MeshComponent mesh(asset.Shape, asset.Material, true, 1.0f);
+        mesh.CastsShadow = asset.CastsShadow;
+        ent.AddMesh(mesh);
+
+        if (asset.HasCollider) {
+            ColliderComponent col;
+            col.Enabled = true;
+            col.Type = ColliderType::Box;
+            col.BoxSize = asset.ColliderSize;
+            col.IsWalkable = asset.IsWalkable;
+            ent.AddCollider(col);
+        }
     }
 
     SetStatus("Spawned Kenney modular asset: " + asset.Name);
@@ -267,9 +302,10 @@ void AssetHub::PopulateKenneyCatalog() {
         k.Name = name;
         k.Kit = kit;
         k.SubCategory = sub;
-        k.Shape = shape;
+        bool hasModel = !model.empty();
+        k.Shape = hasModel ? MeshShape::CustomModel : shape;
         k.Material = mat;
-        k.DefaultScale = scale;
+        k.DefaultScale = hasModel ? Vec3(1.0f, 1.0f, 1.0f) : scale;
         k.ColliderSize = colSize;
         k.IsWalkable = walkable;
         k.ModelPath = model;

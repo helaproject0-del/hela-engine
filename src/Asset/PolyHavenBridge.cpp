@@ -19,7 +19,7 @@ void PolyHavenBridge::Initialize() {
     RefreshFromApi();
 }
 
-static void AutoDetectTexturesForModel(const std::string& modelPath, std::string& outDiff, std::string& outNor, std::string& outArm) {
+void PolyHavenBridge::AutoDetectTexturesForModel(const std::string& modelPath, std::string& outDiff, std::string& outNor, std::string& outArm) {
     outDiff.clear();
     outNor.clear();
     outArm.clear();

@@ -91,6 +91,8 @@ public:
                                     std::function<void(bool success, Entity spawned)> onComplete = nullptr);
     void LoadThumbnailAsync(PolyHavenAsset& asset);
     Entity ImportCustomModel(const std::string& sourceFilePath, Scene& scene, const Vec3& spawnPosition);
+
+    static void AutoDetectTexturesForModel(const std::string& modelPath, std::string& outDiff, std::string& outNor, std::string& outArm);
 };
 
 } // namespace Hela
