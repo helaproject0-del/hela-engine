@@ -839,18 +839,24 @@ namespace Hela {
 
                 bool inViewport = editor ? editor->IsViewportHovered() : true;
 
-                // Whenever any mouse button or WASD is clicked/pressed inside the 3D viewport canvas, immediately release any stale text focus!
-                if (inViewport && (rmbPressed || lmbPressed || mmbPressed ||
-                                   glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS ||
-                                   glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS ||
-                                   glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS ||
-                                   glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS)) {
-                    ImGui::ClearActiveID();
-                    ImGui::SetWindowFocus(nullptr);
+                // Whenever RMB, LMB/MMB in viewport, or any movement key is pressed, clear stale text focus
+                bool isMoveKeyPressed = (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS ||
+                                         glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS ||
+                                         glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS ||
+                                         glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS ||
+                                         glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS ||
+                                         glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS ||
+                                         glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS ||
+                                         glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS);
+                if (rmbPressed || (inViewport && (lmbPressed || mmbPressed)) || isMoveKeyPressed) {
+                    if (!io.WantTextInput || !ImGui::IsAnyItemActive()) {
+                        ImGui::ClearActiveID();
+                        ImGui::SetWindowFocus(nullptr);
+                    }
                 }
 
                 // --- 1. RMB Flight Mode (Unreal Engine 5 Navigation Standard) ---
-                if (rmbPressed && (inViewport || g_RightMouseDown)) {
+                if (rmbPressed) {
                     if (!g_RightMouseDown) {
                         g_RightMouseDown = true;
                         glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -991,7 +997,7 @@ namespace Hela {
             // Determine if the user is actively typing in an ImGui text field (do not cancel entire ProcessInput with return)
             bool inViewport = editor ? editor->IsViewportHovered() : true;
             bool isTypingInField = (!scene || !scene->IsPlaying()) && !g_RightMouseDown && !g_CursorCaptured &&
-                                   !inViewport && (editor && editor->IsVisible() && io.WantTextInput);
+                                   (editor && editor->IsVisible() && io.WantTextInput && ImGui::IsAnyItemActive());
 
             // Recapture cursor on mouse click or movement key inside the 3D viewport canvas in Play Mode
             if (scene && scene->IsPlaying() && (!editor || !editor->IsPauseMenuOpen()) && !g_CursorCaptured) {
@@ -1561,9 +1567,9 @@ namespace Hela {
 
                 // Unreal Engine 5 Navigation Standard:
                 // Holding RMB engages free-flight mode (WASD + Q/E + Mouse Look)
-                // In Edit Mode, WASD and Arrow keys fly the camera freely whenever viewport is active or RMB is held!
+                // In Edit Mode, WASD and Arrow keys fly the camera freely whenever not actively typing in an input field!
                 ImGuiIO& io = ImGui::GetIO();
-                bool canFly = g_RightMouseDown || (inViewport && !isTypingInField);
+                bool canFly = g_RightMouseDown || !isTypingInField;
 
                 if (canFly) {
                     if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;

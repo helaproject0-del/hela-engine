@@ -94,8 +94,8 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
                                 entity.Mesh.ModelPath.find("mannequin") != std::string::npos));
 
         if (isCharacterEntity) {
-            bMin = Vec3(-0.65f, -0.10f, -0.65f);
-            bMax = Vec3( 0.65f,  1.95f,  0.65f);
+            bMin = Vec3(-0.55f, -0.05f, -0.55f);
+            bMax = Vec3( 0.55f,  1.95f,  0.55f);
         } else if (entity.HasMesh) {
             if (entity.Mesh.Shape == MeshShape::CustomModel) {
                 bMin = Vec3(-0.85f, -0.15f, -0.85f);
@@ -105,12 +105,8 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
                         if (model->IsLoaded()) {
                             const AABB& mb = model->GetBounds();
                             if (mb.max.x > mb.min.x && mb.max.y > mb.min.y && mb.max.z > mb.min.z) {
-                                bMin = Vec3(std::min(mb.min.x - 0.12f, -0.35f),
-                                            std::min(mb.min.y - 0.08f, -0.10f),
-                                            std::min(mb.min.z - 0.12f, -0.35f));
-                                bMax = Vec3(std::max(mb.max.x + 0.12f,  0.35f),
-                                            std::max(mb.max.y + 0.12f,  0.65f),
-                                            std::max(mb.max.z + 0.12f,  0.35f));
+                                bMin = mb.min - Vec3(0.10f, 0.10f, 0.10f);
+                                bMax = mb.max + Vec3(0.10f, 0.10f, 0.10f);
                             }
                         }
                     }
@@ -127,10 +123,16 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
             bMax = Vec3( 0.65f,  0.65f,  0.65f);
         }
 
-        if (entity.HasCollider && entity.Collider.Enabled) {
+        if (entity.HasCollider && entity.Collider.Enabled && !isCharacterEntity) {
             Vec3 halfBox = entity.Collider.BoxSize * 0.5f;
-            bMin = entity.Collider.CenterOffset - halfBox - Vec3(0.08f, 0.08f, 0.08f);
-            bMax = entity.Collider.CenterOffset + halfBox + Vec3(0.08f, 0.08f, 0.08f);
+            Vec3 cCenter = entity.Collider.CenterOffset;
+            if (entity.Collider.AlignBottom) {
+                cCenter.y += halfBox.y;
+            }
+            Vec3 cMin = cCenter - halfBox - Vec3(0.08f, 0.08f, 0.08f);
+            Vec3 cMax = cCenter + halfBox + Vec3(0.08f, 0.08f, 0.08f);
+            bMin = Vec3(std::min(bMin.x, cMin.x), std::min(bMin.y, cMin.y), std::min(bMin.z, cMin.z));
+            bMax = Vec3(std::max(bMax.x, cMax.x), std::max(bMax.y, cMax.y), std::max(bMax.z, cMax.z));
         }
 
         float localHitDist = 0.0f;

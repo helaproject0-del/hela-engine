@@ -8741,7 +8741,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     // Viewport Hotkeys for Gizmo modes & Scene Management (strictly disabled in Play Mode)
     if (!io.WantTextInput && editingAllowed) {
-        bool rmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+        bool rmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Right) || (m_Window && glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
         if (!rmbDown && m_SelectedEntityID != 0) {
             if (ImGui::IsKeyPressed(ImGuiKey_W)) { m_Gizmo.SetOperation(GizmoOperation::Translate); ShowStatusMessage("Gizmo Mode: Translate / Move (W)"); }
             if (ImGui::IsKeyPressed(ImGuiKey_E)) { m_Gizmo.SetOperation(GizmoOperation::Rotate);    ShowStatusMessage("Gizmo Mode: Rotate (E)"); }
@@ -8833,10 +8833,8 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     }
 
     if (editingAllowed && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))) {
-        if (m_ViewportHovered) {
-            ImGui::ClearActiveID();
-            ImGui::SetWindowFocus(nullptr);
-        }
+        ImGui::ClearActiveID();
+        ImGui::SetWindowFocus(nullptr);
     }
 
     if (editingAllowed && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
