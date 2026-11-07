@@ -738,6 +738,8 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             if (ImGui::MenuItem("Translate Gizmo Mode", "W")) m_Gizmo.SetOperation(GizmoOperation::Translate);
             if (ImGui::MenuItem("Rotate Gizmo Mode", "E")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
             if (ImGui::MenuItem("Scale Gizmo Mode", "R")) m_Gizmo.SetOperation(GizmoOperation::Scale);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Project & Engine Options...")) m_ShowOptionsMenu = true;
             ImGui::EndMenu();
         }
 
@@ -6429,14 +6431,22 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
         ImGuiWindowFlags pauseFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
         if (ImGui::Begin("##InGamePauseMenu", nullptr, pauseFlags)) {
             ImGui::Spacing();
+            std::string displayTitle = "HELA ENGINE";
+            if (scene && !scene->GetSettings().Title.empty()) {
+                displayTitle = scene->GetSettings().Title;
+            } else if (scene && !scene->GetCurrentScenePath().empty()) {
+                displayTitle = std::filesystem::path(scene->GetCurrentScenePath()).stem().string();
+            }
+
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.24f, 0.54f, 0.96f, 1.0f));
-            ImGui::SetCursorPosX((menuW - ImGui::CalcTextSize("HELA ARCANE COLOSSEUM").x) * 0.5f);
-            ImGui::Text("HELA ARCANE COLOSSEUM");
+            ImGui::SetCursorPosX((menuW - ImGui::CalcTextSize(displayTitle.c_str()).x) * 0.5f);
+            ImGui::Text("%s", displayTitle.c_str());
             ImGui::PopStyleColor();
 
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.65f, 0.75f, 1.0f));
-            ImGui::SetCursorPosX((menuW - ImGui::CalcTextSize("Directed by RISINDU SANUTHAKA  -  Game Paused").x) * 0.5f);
-            ImGui::Text("Game Paused");
+            const char* pauseSub = "Game Paused";
+            ImGui::SetCursorPosX((menuW - ImGui::CalcTextSize(pauseSub).x) * 0.5f);
+            ImGui::Text("%s", pauseSub);
             ImGui::PopStyleColor();
 
             ImGui::Spacing();
@@ -6449,6 +6459,12 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
             ImGui::SetCursorPosX(20.0f);
             if (ImGui::Button("RESUME GAME (ESC)", ImVec2(btnW, btnH))) {
                 m_ShowInGamePauseMenu = false;
+            }
+
+            ImGui::Spacing();
+            ImGui::SetCursorPosX(20.0f);
+            if (ImGui::Button("OPTIONS / SETTINGS", ImVec2(btnW, btnH))) {
+                m_ShowOptionsMenu = !m_ShowOptionsMenu;
             }
 
             ImGui::Spacing();
@@ -6490,6 +6506,94 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
         }
         ImGui::End();
     }
+}
+
+void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Camera3D& camera) {
+    if (!m_ShowOptionsMenu) return;
+
+    ImGuiIO& io = ImGui::GetIO();
+    float optW = 460.0f;
+    float optH = 440.0f;
+    ImGui::SetNextWindowSize(ImVec2(optW, optH), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - optW) * 0.5f, (io.DisplaySize.y - optH) * 0.5f), ImGuiCond_Appearing);
+
+    if (ImGui::Begin("Game & Engine Options", &m_ShowOptionsMenu, ImGuiWindowFlags_NoCollapse)) {
+        if (ImGui::BeginTabBar("OptionsTabs")) {
+            // TAB 1: Graphics & Display
+            if (ImGui::BeginTabItem("Graphics & Display")) {
+                ImGui::Spacing();
+                const char* presets[] = { "Low (Performance)", "Medium (Balanced)", "High (Cinematic PBR)" };
+                if (ImGui::Combo("Quality Preset", &m_GraphicsQualityIndex, presets, IM_ARRAYSIZE(presets))) {
+                    if (m_GraphicsQualityIndex == 0) renderer.ApplyQualityPreset("low");
+                    else if (m_GraphicsQualityIndex == 1) renderer.ApplyQualityPreset("medium");
+                    else renderer.ApplyQualityPreset("high");
+                }
+
+                if (ImGui::Checkbox("VSync (Vertical Sync)", &m_VSyncSetting)) {
+                    glfwSwapInterval(m_VSyncSetting ? 1 : 0);
+                }
+
+                if (ImGui::Button("Toggle Fullscreen (F11)", ImVec2(220.0f, 30.0f))) {
+                    ToggleFullscreen();
+                }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::TextDisabled("Render Statistics:");
+                ImGui::BulletText("Active Draw Calls: %zu", renderer.GetDrawCallCount());
+                ImGui::BulletText("Drawn Entities: %zu", renderer.GetDrawnEntityCount());
+                ImGui::BulletText("Frustum Culled: %zu", renderer.GetCulledEntityCount());
+                ImGui::EndTabItem();
+            }
+
+            // TAB 2: Audio & Sound
+            if (ImGui::BeginTabItem("Audio & Volume")) {
+                ImGui::Spacing();
+                if (ImGui::SliderFloat("Master Volume", &m_MasterVolumeSetting, 0.0f, 1.0f, "%.2f")) {
+                    if (audio) audio->SetMasterVolume(m_MasterVolumeSetting);
+                }
+                if (ImGui::SliderFloat("SFX Volume", &m_SFXVolumeSetting, 0.0f, 1.0f, "%.2f")) {
+                    if (audio) audio->SetSFXVolume(m_SFXVolumeSetting);
+                }
+                if (ImGui::SliderFloat("Ambiance / Music", &m_MusicVolumeSetting, 0.0f, 1.0f, "%.2f")) {
+                    if (audio) audio->SetAmbianceVolume(m_MusicVolumeSetting);
+                }
+                ImGui::EndTabItem();
+            }
+
+            // TAB 3: Controls & Keybindings
+            if (ImGui::BeginTabItem("Controls")) {
+                ImGui::Spacing();
+                if (ImGui::SliderFloat("Mouse Sensitivity", &m_MouseSensitivitySetting, 0.02f, 1.0f, "%.2f")) {
+                    camera.SetSensitivity(m_MouseSensitivitySetting);
+                }
+                if (ImGui::Checkbox("Invert Y Axis", &m_InvertYSetting)) {
+                    camera.SetInvertY(m_InvertYSetting);
+                }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(0.24f, 0.54f, 0.96f, 1.0f), "Default Keybindings:");
+                ImGui::BulletText("W / A / S / D - Move / Walk");
+                ImGui::BulletText("Shift - Sprint / Boost");
+                ImGui::BulletText("Space - Jump");
+                ImGui::BulletText("E - Interact / Pick Up");
+                ImGui::BulletText("F11 - Toggle Fullscreen");
+                ImGui::BulletText("ESC - In-Game Pause / Menu");
+                ImGui::BulletText("F10 - Toggle Studio Editor View");
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        if (ImGui::Button("CLOSE", ImVec2(120.0f, 32.0f))) {
+            m_ShowOptionsMenu = false;
+        }
+    }
+    ImGui::End();
 }
 
 void EditorLayer::DrawSceneDialog(Scene* scene) {
@@ -8711,6 +8815,10 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     DrawSplashScreen(deltaTime, audio);
     DrawProjectPreferencesDialog();
     DrawPackageGameDialog(scene);
+
+    if (m_ShowOptionsMenu) {
+        DrawOptionsMenu(renderer, audio, camera);
+    }
 
     if (!m_Visible) return;
 

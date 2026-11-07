@@ -576,9 +576,11 @@ public:
         }
     }
 
+    bool m_InvertY = false;
+
     void ProcessMouseMovement(float xoffset, float yoffset, bool constrainPitch = true) {
         xoffset *= m_Cfg.MouseSensitivity;
-        yoffset *= m_Cfg.MouseSensitivity;
+        yoffset *= (m_InvertY ? -m_Cfg.MouseSensitivity : m_Cfg.MouseSensitivity);
 
         m_Yaw += xoffset;
         m_Pitch += yoffset;
@@ -590,6 +592,11 @@ public:
 
         UpdateCameraVectors();
     }
+
+    [[nodiscard]] float GetSensitivity() const noexcept { return m_Cfg.MouseSensitivity; }
+    void SetSensitivity(float s) noexcept { m_Cfg.MouseSensitivity = s; }
+    [[nodiscard]] bool GetInvertY() const noexcept { return m_InvertY; }
+    void SetInvertY(bool inv) noexcept { m_InvertY = inv; }
 
     void ApplyRecoilKick(float pitchKick, float yawKick) noexcept {
         m_Pitch = std::clamp(m_Pitch + pitchKick, -89.0f, 89.0f);

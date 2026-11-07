@@ -46,6 +46,14 @@ class EditorLayer {
 private:
     bool m_Visible = true; // Starts in Pure Professional Game Engine Editor Canvas!
     bool m_ShowInGamePauseMenu = false; // Standalone In-Game Pause Menu [ESC]
+    bool m_ShowOptionsMenu = false;     // Generic Engine & Game Options Dialog
+    float m_MasterVolumeSetting = 0.85f;
+    float m_SFXVolumeSetting = 0.90f;
+    float m_MusicVolumeSetting = 0.70f;
+    float m_MouseSensitivitySetting = 0.12f;
+    bool m_InvertYSetting = false;
+    int m_GraphicsQualityIndex = 2;     // 0: Low, 1: Medium, 2: High
+    bool m_VSyncSetting = true;
     bool m_StandaloneGameMode = false;  // True when booted via game.manifest or --game
     std::string m_StandaloneGameTitle = "HELA STANDALONE GAME";
 
@@ -339,6 +347,7 @@ private:
     void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
     void DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
+    void DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Camera3D& camera);
     void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
     void DrawSplashScreen(float deltaTime, AudioEngine* audio = nullptr);
     void DrawAboutDialog();

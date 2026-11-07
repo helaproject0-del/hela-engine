@@ -247,11 +247,11 @@ private:
 
     void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj = nullptr);
 
+public:
     // Graphics quality preset: "low" | "medium" | "high" (default). Read from HELA_QUALITY env var
     // or --quality <preset> on the command line. Applied to the post-process pipeline + MSAA.
     void ApplyQualityPreset(const std::string& name);
 
-public:
     static inline const Vec3 BRAZIER_POSITIONS[4] = {
         {-3.6f, 0.45f, -3.6f}, // NW
         { 3.6f, 0.45f, -3.6f}, // NE

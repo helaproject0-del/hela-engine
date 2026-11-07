@@ -30,6 +30,7 @@ enum class GameplayMode : uint8_t {
 };
 
 struct SceneSettings {
+    std::string Title = "HELA Game Canvas";
     GameplayMode Mode = GameplayMode::Standard;
     bool WeaponsEnabled = false;
     bool FirstPerson = false;
