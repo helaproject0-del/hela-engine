@@ -92,6 +92,7 @@ add_library(HelaCore STATIC
     src/Scripting/VisualFlow.cpp
     src/Asset/PolyHavenBridge.cpp
     src/Asset/MaterialAsset.cpp
+    src/Asset/AssetHub.cpp
     src/UI/Canvas.cpp
     src/AI/GeminiBlueprintSystem.cpp
     src/AI/BehaviorTree.cpp

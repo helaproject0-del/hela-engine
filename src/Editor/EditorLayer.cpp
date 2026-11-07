@@ -280,6 +280,10 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     m_PolyHaven->Initialize();
     AddLog("OK", "Poly Haven 3D Asset Bridge (Fab Hub) active (CC0 Models).", ImVec4(0.2f, 0.85f, 1.0f, 1.0f));
 
+    m_AssetHub = std::make_unique<AssetHub>();
+    m_AssetHub->Initialize();
+    AddLog("OK", "HELA Unified Asset Hub active (AmbientCG, Kenney Kits & Freesound).", ImVec4(0.3f, 0.95f, 0.5f, 1.0f));
+
     m_GeminiAI = std::make_unique<GeminiBlueprintSystem>();
     m_GeminiAI->Initialize();
     if (m_GeminiAI->HasApiKey()) {
@@ -745,6 +749,9 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             if (ImGui::MenuItem("VR / XR Stereoscopic Studio", "F10", m_ShowVRStudio)) {
                 m_ShowVRStudio = !m_ShowVRStudio;
             }
+            if (ImGui::MenuItem("HELA Asset Hub & Marketplace", "F2", m_ShowAssetHubWindow)) {
+                m_ShowAssetHubWindow = !m_ShowAssetHubWindow;
+            }
             ImGui::Separator();
             if (ImGui::BeginMenu("Display & Monitors")) {
                 int monCount = 0;
@@ -1209,6 +1216,24 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             }
             ImGui::PopStyleColor(3);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open VR / XR Stereoscopic Studio, OpenXR Diagnostics & Dual-Eye Rig (F10)");
+            ImGui::SameLine();
+
+            // --- HELA Asset Hub & Marketplace (F2) ---
+            if (m_ShowAssetHubWindow) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.85f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.62f, 0.95f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+            }
+            if (ImGui::SmallButton(" " ICON_FA_STORE " Marketplace (F2) ")) {
+                m_ShowAssetHubWindow = !m_ShowAssetHubWindow;
+                ShowStatusMessage(m_ShowAssetHubWindow ? "Opened HELA Asset Hub & Marketplace (F2)" : "Closed Marketplace.");
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open HELA Multi-Provider Asset Marketplace (PolyHaven, AmbientCG, Kenney 3D, Freesound) (F2)");
             ImGui::SameLine();
 
             // --- Live simulation state ---
@@ -3909,6 +3934,13 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Google Gemini AI 3D Level & Blueprint Studio");
 
         ImGui::SameLine();
+        if (ImGui::SmallButton(ICON_FA_STORE " Marketplace (F2)")) {
+            m_ShowAssetHubWindow = !m_ShowAssetHubWindow;
+            ShowStatusMessage(m_ShowAssetHubWindow ? "Opened HELA Asset Hub & Marketplace (F2)" : "Closed Marketplace.");
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open HELA Unified Asset Marketplace (PolyHaven, AmbientCG, Kenney 3D, Freesound) (F2)");
+
+        ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
@@ -5114,7 +5146,7 @@ void EditorLayer::DrawContentBrowser(Scene* scene, const Camera3D& camera) {
                         m_ContentBrowserPath.c_str());
 }
 
-void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime) {
+void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime, AudioEngine* audio) {
     // Floating Content Browser Window (Multi-Monitor support)
     if (m_ContentBrowserFloating) {
         ImGui::SetNextWindowSize(ImVec2(920.0f, 520.0f), ImGuiCond_FirstUseEver);
@@ -5657,6 +5689,359 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                     ImGui::SetScrollHereY(1.0f);
                 }
                 ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+
+            // =================================================================
+            // TAB 5: AMBIENTCG PBR MATERIALS
+            // =================================================================
+            if (ImGui::BeginTabItem(ICON_FA_PALETTE " AmbientCG PBR")) {
+                if (m_AssetHub) {
+                    ImGui::TextColored(ImVec4(0.95f, 0.65f, 0.35f, 1.0f), "AmbientCG Photorealistic PBR Material Library");
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(CC0 Free Textures: 2K/4K PBR)");
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 240.0f);
+                    if (ImGui::SmallButton(ICON_FA_STORE " Open Standalone Hub (F2) ")) {
+                        m_ShowAssetHubWindow = true;
+                    }
+
+                    // Category chips & search
+                    ImGui::SetNextItemWidth(260.0f);
+                    ImGui::InputTextWithHint("##AmbientCGSearchDrawer", "Search materials (marble, brick, rock...)", m_AssetHub->GetSearchFilter(), 64);
+                    ImGui::SameLine();
+
+                    const char* matCats[] = { "All", "Stone", "Architecture", "Wood", "Metal", "Ground" };
+                    static int s_MatCatDrawer = 0;
+                    for (int i = 0; i < 6; ++i) {
+                        bool active = (s_MatCatDrawer == i);
+                        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.15f, 1.0f));
+                        else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                        if (ImGui::SmallButton(matCats[i])) {
+                            s_MatCatDrawer = i;
+                        }
+                        ImGui::PopStyleColor();
+                        ImGui::SameLine();
+                    }
+                    ImGui::NewLine();
+                    ImGui::Separator();
+
+                    // Grid of materials
+                    Entity selectedEnt = (scene && m_SelectedEntityID != 0) ? scene->GetEntity(m_SelectedEntityID) : Entity();
+                    bool hasSelected = selectedEnt.IsValid();
+
+                    std::string filterLower = m_AssetHub->GetSearchFilter();
+                    std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
+
+                    std::vector<AmbientCGMaterial*> visibleMats;
+                    for (auto& mat : m_AssetHub->GetAmbientCGMaterials()) {
+                        if (s_MatCatDrawer != 0 && mat.Category != matCats[s_MatCatDrawer]) continue;
+                        if (!filterLower.empty()) {
+                            std::string nLower = mat.Name;
+                            std::transform(nLower.begin(), nLower.end(), nLower.begin(), ::tolower);
+                            std::string idLower = mat.ID;
+                            std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                            if (nLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                                continue;
+                            }
+                        }
+                        visibleMats.push_back(&mat);
+                    }
+
+                    ImGui::BeginChild("AmbientCGScrollDrawer", ImVec2(0, 0), false);
+                    float availW = ImGui::GetContentRegionAvail().x;
+                    float cardW = 200.0f;
+                    float cardH = 150.0f;
+                    float spacingX = ImGui::GetStyle().ItemSpacing.x;
+                    float spacingY = ImGui::GetStyle().ItemSpacing.y;
+                    int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
+                    int totalItems = static_cast<int>(visibleMats.size());
+                    int totalRows = (totalItems + numCols - 1) / numCols;
+                    float rowHeight = cardH + spacingY;
+
+                    ImGuiListClipper clipper;
+                    clipper.Begin(totalRows, rowHeight);
+                    while (clipper.Step()) {
+                        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                            for (int col = 0; col < numCols; ++col) {
+                                int idx = row * numCols + col;
+                                if (idx >= totalItems) break;
+                                if (col > 0) ImGui::SameLine();
+
+                                AmbientCGMaterial* mat = visibleMats[idx];
+                                ImGui::PushID(mat->ID.c_str());
+                                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
+                                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.26f, 0.32f, 0.85f));
+                                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                                ImGui::BeginChild("matcard", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+
+                                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.50f, 1.0f), "%s", mat->Name.c_str());
+                                ImGui::TextDisabled("%s | %s", mat->Category.c_str(), mat->IsDownloaded ? "Ready" : "CC0 Cloud");
+
+                                ImGui::Spacing();
+                                if (hasSelected) {
+                                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.35f, 0.10f, 1.0f));
+                                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.45f, 0.15f, 1.0f));
+                                    if (ImGui::Button("Apply to Actor", ImVec2(-1, 24.0f))) {
+                                        m_AssetHub->ApplyMaterialToEntity(*mat, selectedEnt);
+                                        ShowStatusMessage("Applied '" + mat->Name + "' to " + selectedEnt.GetTag().Tag);
+                                    }
+                                    ImGui::PopStyleColor(2);
+                                } else {
+                                    ImGui::BeginDisabled();
+                                    ImGui::Button("Select Actor First", ImVec2(-1, 24.0f));
+                                    ImGui::EndDisabled();
+                                }
+
+                                ImGui::TextDisabled("Terrain Splatmap:");
+                                ImGui::SameLine();
+                                for (int l = 0; l < 4; ++l) {
+                                    std::string lLabel = "L" + std::to_string(l) + "##" + mat->ID;
+                                    if (ImGui::SmallButton(lLabel.c_str())) {
+                                        if (scene) {
+                                            m_AssetHub->ApplyMaterialToTerrain(*mat, *scene, l);
+                                            ShowStatusMessage("Applied '" + mat->Name + "' to Terrain Layer " + std::to_string(l));
+                                        }
+                                    }
+                                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Apply to Terrain Splatmap Layer %d", l);
+                                    ImGui::SameLine();
+                                }
+
+                                ImGui::EndChild();
+                                ImGui::PopStyleVar();
+                                ImGui::PopStyleColor(2);
+                                ImGui::PopID();
+                            }
+                        }
+                    }
+                    clipper.End();
+                    ImGui::EndChild();
+                }
+                ImGui::EndTabItem();
+            }
+
+            // =================================================================
+            // TAB 6: KENNEY MODULAR 3D KITS
+            // =================================================================
+            if (ImGui::BeginTabItem(ICON_FA_CUBES " Kenney 3D Kits")) {
+                if (m_AssetHub) {
+                    ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.65f, 1.0f), "Kenney Modular 3D Kit Library (Asset Jesus)");
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(Modular Dungeons, Castles, Nature & Sci-Fi)");
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 240.0f);
+                    if (ImGui::SmallButton(ICON_FA_STORE " Open Standalone Hub (F2) ##k")) {
+                        m_ShowAssetHubWindow = true;
+                    }
+
+                    ImGui::SetNextItemWidth(260.0f);
+                    ImGui::InputTextWithHint("##KenneySearchDrawer", "Search modular assets (wall, pillar, tree...)", m_AssetHub->GetSearchFilter(), 64);
+                    ImGui::SameLine();
+
+                    const char* kenneyKits[] = { "All", "Dungeon Kit", "Castle Kit", "Nature Kit", "Weapons", "Sci-Fi Kit" };
+                    static int s_KenneyKitDrawer = 0;
+                    for (int i = 0; i < 6; ++i) {
+                        bool active = (s_KenneyKitDrawer == i);
+                        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.60f, 0.38f, 1.0f));
+                        else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                        if (ImGui::SmallButton(kenneyKits[i])) {
+                            s_KenneyKitDrawer = i;
+                        }
+                        ImGui::PopStyleColor();
+                        ImGui::SameLine();
+                    }
+                    ImGui::NewLine();
+                    ImGui::Separator();
+
+                    Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+                    if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+
+                    std::string filterLower = m_AssetHub->GetSearchFilter();
+                    std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
+
+                    std::vector<KenneyKitAsset*> visibleKenney;
+                    for (auto& k : m_AssetHub->GetKenneyAssets()) {
+                        if (s_KenneyKitDrawer != 0 && k.Kit != kenneyKits[s_KenneyKitDrawer]) continue;
+                        if (!filterLower.empty()) {
+                            std::string nLower = k.Name;
+                            std::transform(nLower.begin(), nLower.end(), nLower.begin(), ::tolower);
+                            std::string idLower = k.ID;
+                            std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                            if (nLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                                continue;
+                            }
+                        }
+                        visibleKenney.push_back(&k);
+                    }
+
+                    ImGui::BeginChild("KenneyScrollDrawer", ImVec2(0, 0), false);
+                    float availW = ImGui::GetContentRegionAvail().x;
+                    float cardW = 200.0f;
+                    float cardH = 140.0f;
+                    float spacingX = ImGui::GetStyle().ItemSpacing.x;
+                    float spacingY = ImGui::GetStyle().ItemSpacing.y;
+                    int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
+                    int totalItems = static_cast<int>(visibleKenney.size());
+                    int totalRows = (totalItems + numCols - 1) / numCols;
+                    float rowHeight = cardH + spacingY;
+
+                    ImGuiListClipper clipper;
+                    clipper.Begin(totalRows, rowHeight);
+                    while (clipper.Step()) {
+                        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                            for (int col = 0; col < numCols; ++col) {
+                                int idx = row * numCols + col;
+                                if (idx >= totalItems) break;
+                                if (col > 0) ImGui::SameLine();
+
+                                KenneyKitAsset* k = visibleKenney[idx];
+                                ImGui::PushID(k->ID.c_str());
+                                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
+                                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.26f, 0.32f, 0.85f));
+                                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                                ImGui::BeginChild("kenneycard", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+
+                                ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.70f, 1.0f), "%s", k->Name.c_str());
+                                ImGui::TextDisabled("%s | %s", k->Kit.c_str(), k->SubCategory.c_str());
+
+                                ImGui::Spacing();
+                                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.52f, 0.32f, 1.0f));
+                                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.62f, 0.38f, 1.0f));
+                                if (ImGui::Button("Spawn in Scene", ImVec2(-1, 24.0f))) {
+                                    if (scene) {
+                                        Entity spawned = m_AssetHub->SpawnKenneyPiece(*k, *scene, spawnPos);
+                                        m_SelectedEntityID = spawned.GetID();
+                                        ShowStatusMessage("Spawned: " + k->Name);
+                                    }
+                                }
+                                ImGui::PopStyleColor(2);
+
+                                if (k->Kit == "Nature Kit" && !k->ModelPath.empty()) {
+                                    if (ImGui::Button((std::string(ICON_FA_TREE " Foliage##") + k->ID).c_str(), ImVec2(-1, 20.0f))) {
+                                        m_FoliageCustomMeshPath = k->ModelPath;
+                                        m_FoliageCustomMeshName = k->Name;
+                                        m_FoliageUseCustomMesh = true;
+                                        m_EditorMode = 2; // Foliage Mode
+                                        m_FoliagePaintMode = true;
+                                        ShowStatusMessage("Selected '" + k->Name + "' for Foliage Painting!");
+                                    }
+                                }
+
+                                ImGui::EndChild();
+                                ImGui::PopStyleVar();
+                                ImGui::PopStyleColor(2);
+                                ImGui::PopID();
+                            }
+                        }
+                    }
+                    clipper.End();
+                    ImGui::EndChild();
+                }
+                ImGui::EndTabItem();
+            }
+
+            // =================================================================
+            // TAB 7: FREESOUND GAME AUDIO FX
+            // =================================================================
+            if (ImGui::BeginTabItem(ICON_FA_MUSIC " Freesound Audio")) {
+                if (m_AssetHub) {
+                    ImGui::TextColored(ImVec4(0.85f, 0.55f, 0.95f, 1.0f), "Freesound Curated Game Audio Library");
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(Footsteps, Combat Ballistics, Magic Spells & Ambience)");
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 240.0f);
+                    if (ImGui::SmallButton(ICON_FA_STORE " Open Standalone Hub (F2) ##f")) {
+                        m_ShowAssetHubWindow = true;
+                    }
+
+                    ImGui::SetNextItemWidth(260.0f);
+                    ImGui::InputTextWithHint("##FreesoundSearchDrawer", "Search sounds (footstep, rifle, spell...)", m_AssetHub->GetSearchFilter(), 64);
+                    ImGui::SameLine();
+
+                    const char* sfxCats[] = { "All", "Locomotion", "Combat", "Magic", "Environment", "UI" };
+                    static int s_SfxCatDrawer = 0;
+                    for (int i = 0; i < 6; ++i) {
+                        bool active = (s_SfxCatDrawer == i);
+                        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.60f, 0.25f, 0.75f, 1.0f));
+                        else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                        if (ImGui::SmallButton(sfxCats[i])) {
+                            s_SfxCatDrawer = i;
+                        }
+                        ImGui::PopStyleColor();
+                        ImGui::SameLine();
+                    }
+                    ImGui::NewLine();
+                    ImGui::Separator();
+
+                    Entity selectedEnt = (scene && m_SelectedEntityID != 0) ? scene->GetEntity(m_SelectedEntityID) : Entity();
+                    bool hasSelected = selectedEnt.IsValid();
+                    Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+                    if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+
+                    std::string filterLower = m_AssetHub->GetSearchFilter();
+                    std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
+
+                    std::vector<FreesoundAsset*> visibleSfx;
+                    for (auto& sfx : m_AssetHub->GetFreesoundAssets()) {
+                        if (s_SfxCatDrawer != 0 && sfx.Category != sfxCats[s_SfxCatDrawer]) continue;
+                        if (!filterLower.empty()) {
+                            std::string nLower = sfx.Name;
+                            std::transform(nLower.begin(), nLower.end(), nLower.begin(), ::tolower);
+                            std::string idLower = sfx.ID;
+                            std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                            if (nLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                                continue;
+                            }
+                        }
+                        visibleSfx.push_back(&sfx);
+                    }
+
+                    ImGui::BeginChild("FreesoundScrollDrawer", ImVec2(0, 0), false);
+                    for (auto* sfx : visibleSfx) {
+                        ImGui::PushID(sfx->ID.c_str());
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.26f, 0.32f, 0.85f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
+                        ImGui::BeginChild("sfxrow", ImVec2(0, 36.0f), true, ImGuiWindowFlags_NoScrollbar);
+
+                        ImGui::TextColored(ImVec4(0.75f, 0.85f, 1.0f, 1.0f), "[%s]", sfx->Category.c_str());
+                        ImGui::SameLine();
+                        ImGui::Text("%s", sfx->Name.c_str());
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(%.2fs)", sfx->DurationSec);
+
+                        ImGui::SameLine(ImGui::GetWindowWidth() - 320.0f);
+                        if (ImGui::SmallButton(" ▶ Play ")) {
+                            m_AssetHub->AuditionAudio(*sfx, audio);
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(" ⏹ Stop ")) {
+                            m_AssetHub->StopAudition(audio);
+                        }
+                        ImGui::SameLine();
+                        if (hasSelected) {
+                            if (ImGui::SmallButton(" 🔊 Attach Actor ")) {
+                                AudioSourceComponent asc(sfx->LocalPath, sfx->DefaultVolume, 1.0f, sfx->Spatial3D, 1.0f, 30.0f, false, false);
+                                selectedEnt.AddAudioSource(asc);
+                                ShowStatusMessage("Attached '" + sfx->Name + "' to " + selectedEnt.GetTag().Tag);
+                            }
+                        } else {
+                            if (ImGui::SmallButton(" 🎵 3D Emitter ")) {
+                                if (scene) {
+                                    Entity em = scene->CreateEntity("AudioEmitter_" + sfx->ID);
+                                    em.GetTransform().Position = spawnPos;
+                                    AudioSourceComponent asc(sfx->LocalPath, sfx->DefaultVolume, 1.0f, true, 1.0f, 25.0f, true, true);
+                                    em.AddAudioSource(asc);
+                                    m_SelectedEntityID = em.GetID();
+                                    ShowStatusMessage("Spawned 3D Audio Emitter: " + sfx->Name);
+                                }
+                            }
+                        }
+
+                        ImGui::EndChild();
+                        ImGui::PopStyleVar();
+                        ImGui::PopStyleColor(2);
+                        ImGui::PopID();
+                    }
+                    ImGui::EndChild();
+                }
                 ImGui::EndTabItem();
             }
 
@@ -8396,6 +8781,10 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
             m_ShowVRStudio = !m_ShowVRStudio;
             ShowStatusMessage(m_ShowVRStudio ? "Opened VR / XR Stereoscopic Studio (F10)" : "Closed VR / XR Studio.");
         }
+        if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
+            m_ShowAssetHubWindow = !m_ShowAssetHubWindow;
+            ShowStatusMessage(m_ShowAssetHubWindow ? "Opened HELA Asset Hub & Marketplace (F2)" : "Closed Marketplace.");
+        }
 
         if (io.KeyCtrl) {
             if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
@@ -8725,7 +9114,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     // Draw Unreal-Style Content Drawer
     if (m_ShowContentDrawer) {
-        DrawContentDrawer(scene, camera, deltaTime);
+        DrawContentDrawer(scene, camera, deltaTime, audio);
     }
 
     // Draw Scene Level Management Dialog
@@ -8750,6 +9139,11 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Draw VR / XR Stereoscopic Studio
     if (m_ShowVRStudio) {
         DrawVRStudio(renderer, camera);
+    }
+
+    // Draw HELA Unified Asset Hub & Multi-Provider Marketplace Window
+    if (m_ShowAssetHubWindow) {
+        DrawAssetHubWindow(scene, camera, audio, deltaTime);
     }
 
 }
@@ -10201,6 +10595,575 @@ void EditorLayer::DrawVRStudio(Renderer3D& renderer, Camera3D& /*camera*/) {
         vr->RecenterHeadPose();
     }
     ImGui::PopStyleVar();
+
+    ImGui::End();
+}
+
+void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine* audio, float deltaTime) {
+    if (!m_ShowAssetHubWindow) return;
+    if (!m_AssetHub) return;
+
+    m_AssetHub->Update(deltaTime);
+
+    ImGui::SetNextWindowSize(ImVec2(1100.0f, 700.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(ICON_FA_STORE " HELA Multi-Provider Asset Hub & Marketplace (F2)###AssetHubWindow", &m_ShowAssetHubWindow, ImGuiWindowFlags_None)) {
+        ImGui::End();
+        return;
+    }
+
+    Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+    if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+
+    Entity selectedEnt = (scene && m_SelectedEntityID != 0) ? scene->GetEntity(m_SelectedEntityID) : Entity();
+    bool hasSelected = selectedEnt.IsValid();
+
+    // =========================================================================
+    // 1. TOP HEADER & PROVIDER SELECTOR TABS
+    // =========================================================================
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.11f, 0.12f, 0.15f, 0.95f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+    ImGui::BeginChild("AssetHubHeader", ImVec2(0, 48.0f), true, ImGuiWindowFlags_NoScrollbar);
+
+    int activeProvider = static_cast<int>(m_AssetHub->GetActiveTab());
+    auto providerBtn = [&](int idx, const char* label, const ImVec4& activeCol) {
+        bool isAct = (activeProvider == idx);
+        if (isAct) {
+            ImGui::PushStyleColor(ImGuiCol_Button, activeCol);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(activeCol.x * 1.15f, activeCol.y * 1.15f, activeCol.z * 1.15f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.20f, 0.23f, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.27f, 0.32f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.78f, 0.82f, 0.88f, 1.0f));
+        }
+        if (ImGui::Button(label, ImVec2(0, 30.0f))) {
+            m_AssetHub->SetActiveTab(static_cast<AssetHub::ActiveTab>(idx));
+            m_AssetHub->GetSelectedCategoryIndex() = 0;
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::SameLine();
+    };
+
+    providerBtn(0, " " ICON_FA_STORE " Poly Haven (3D Models) ", ImVec4(0.15f, 0.50f, 0.85f, 1.0f));
+    providerBtn(1, " " ICON_FA_PALETTE " AmbientCG (2K PBR Materials) ", ImVec4(0.85f, 0.45f, 0.15f, 1.0f));
+    providerBtn(2, " " ICON_FA_CUBES " Kenney 3D (Modular Kits) ", ImVec4(0.20f, 0.65f, 0.40f, 1.0f));
+    providerBtn(3, " " ICON_FA_MUSIC " Freesound (Game Audio SFX) ", ImVec4(0.60f, 0.25f, 0.75f, 1.0f));
+
+    // Right side: Active Actor Pill
+    float rightW = 260.0f;
+    ImGui::SameLine(ImGui::GetWindowWidth() - rightW - 16.0f);
+    if (hasSelected) {
+        ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.55f, 1.0f), "Actor: %s (#%u)", selectedEnt.GetTag().Tag.c_str(), selectedEnt.GetID());
+    } else {
+        ImGui::TextDisabled("No Actor Selected");
+    }
+
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    // Status Message Banner
+    if (!m_AssetHub->GetStatusMessage().empty()) {
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.40f, 0.95f, 0.60f, 1.0f), "  ● %s", m_AssetHub->GetStatusMessage().c_str());
+    }
+
+    ImGui::Spacing();
+
+    // Search and Category Bar
+    ImGui::SetNextItemWidth(260.0f);
+    ImGui::InputTextWithHint("##HubSearchGlobal", "Search assets (name, tag, category)...", m_AssetHub->GetSearchFilter(), 64);
+    ImGui::SameLine();
+    if (ImGui::SmallButton(" Clear ")) {
+        m_AssetHub->GetSearchFilter()[0] = '\0';
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("|");
+    ImGui::SameLine();
+
+    std::string filterLower = m_AssetHub->GetSearchFilter();
+    std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
+
+    // =========================================================================
+    // PROVIDER 0: POLY HAVEN (500+ CC0 3D Models)
+    // =========================================================================
+    if (activeProvider == 0) {
+        if (m_PolyHaven) {
+            const char* phCats[] = { "All", "Furniture", "Props", "Lighting", "Industrial", "Containers", "Nature" };
+            int& cat = m_PolyHaven->GetSelectedCategory();
+            for (int i = 0; i < 7; ++i) {
+                bool active = (cat == i);
+                if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.45f, 0.88f, 1.0f));
+                else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                if (ImGui::SmallButton(phCats[i])) {
+                    cat = i;
+                }
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+            }
+
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.38f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.65f, 0.48f, 1.0f));
+            if (ImGui::SmallButton(" Import Any 3D Model (.fbx, .obj, .gltf, .glb) ")) {
+                m_ShowImportModelModal = true;
+            }
+            ImGui::PopStyleColor(2);
+
+            ImGui::NewLine();
+            ImGui::Separator();
+
+            // Card grid
+            ImGui::BeginChild("PHCardsScroll", ImVec2(0, 0), false);
+            std::vector<PolyHavenAsset*> visiblePH;
+            for (auto& asset : const_cast<std::vector<PolyHavenAsset>&>(m_PolyHaven->GetCatalog())) {
+                if (cat != 0 && static_cast<int>(asset.Category) != cat) continue;
+                if (!filterLower.empty()) {
+                    std::string nameLower = asset.Name;
+                    std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+                    std::string idLower = asset.ID;
+                    std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                    if (nameLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                        continue;
+                    }
+                }
+                visiblePH.push_back(&asset);
+            }
+
+            float availW = ImGui::GetContentRegionAvail().x;
+            float cardW = 185.0f;
+            float cardH = 250.0f;
+            float spacingX = ImGui::GetStyle().ItemSpacing.x;
+            float spacingY = ImGui::GetStyle().ItemSpacing.y;
+            int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
+            int totalItems = static_cast<int>(visiblePH.size());
+            int totalRows = (totalItems + numCols - 1) / numCols;
+            float rowHeight = cardH + spacingY;
+
+            int imagesLoadedThisFrame = 0;
+            ImGuiListClipper clipper;
+            clipper.Begin(totalRows, rowHeight);
+            while (clipper.Step()) {
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                    for (int col = 0; col < numCols; ++col) {
+                        int idx = row * numCols + col;
+                        if (idx >= totalItems) break;
+                        if (col > 0) ImGui::SameLine();
+
+                        PolyHavenAsset* asset = visiblePH[idx];
+                        ImGui::PushID(asset->ID.c_str());
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                        ImGui::BeginChild("phcard", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+
+                        if (!asset->ThumbnailTexture) {
+                            std::string thumbLocal = "assets/models/polyhaven/thumbs/" + asset->ID + ".png";
+                            if (!asset->LocalThumbChecked) {
+                                asset->LocalThumbExists = std::filesystem::exists(thumbLocal);
+                                asset->LocalThumbChecked = true;
+                            }
+                            if (asset->LocalThumbExists) {
+                                if (imagesLoadedThisFrame < 2) {
+                                    asset->ThumbnailTexture = Texture2D::GetOrLoad(thumbLocal);
+                                    if (asset->ThumbnailTexture) imagesLoadedThisFrame++;
+                                }
+                            } else if (!asset->IsThumbnailLoading) {
+                                m_PolyHaven->LoadThumbnailAsync(*asset);
+                            }
+                        }
+
+                        float boxW = cardW - 16.0f;
+                        float boxH = 120.0f;
+                        ImVec2 p0 = ImGui::GetCursorScreenPos();
+                        ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
+                        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                        if (asset->ThumbnailTexture && asset->ThumbnailTexture->GetRendererID() != 0) {
+                            int tw = asset->ThumbnailTexture->GetWidth();
+                            int th = asset->ThumbnailTexture->GetHeight();
+                            if (tw <= 0) tw = 1;
+                            if (th <= 0) th = 1;
+                            float scale = std::min(boxW / static_cast<float>(tw), boxH / static_cast<float>(th));
+                            float dW = std::round(tw * scale);
+                            float dH = std::round(th * scale);
+                            float padX = (boxW - dW) * 0.5f;
+                            float padY = (boxH - dH) * 0.5f;
+
+                            drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
+                            drawList->AddImage((ImTextureID)(intptr_t)asset->ThumbnailTexture->GetRendererID(),
+                                               ImVec2(p0.x + padX, p0.y + padY),
+                                               ImVec2(p0.x + padX + dW, p0.y + padY + dH));
+                        } else {
+                            drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
+                            const char* msg = asset->IsThumbnailLoading ? "  Loading..." : "  Preview";
+                            drawList->AddText(ImVec2(p0.x + boxW * 0.28f, p0.y + boxH * 0.42f), IM_COL32(140, 155, 180, 200), msg);
+                        }
+                        ImGui::Dummy(ImVec2(boxW, boxH));
+
+                        ImGui::Spacing();
+                        std::string shortName = asset->Name;
+                        if (shortName.length() > 20) shortName = shortName.substr(0, 18) + "..";
+                        ImGui::TextColored(ImVec4(0.92f, 0.95f, 1.0f, 1.0f), "%s %s", asset->Icon.c_str(), shortName.c_str());
+                        ImGui::TextDisabled("%s | CC0", asset->CategoryStr.c_str());
+                        ImGui::Spacing();
+
+                        if (asset->IsDownloading) {
+                            ImGui::Button("... Downloading...", ImVec2(-1, 24.0f));
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.075f, 0.400f, 0.780f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.470f, 0.880f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                            if (ImGui::Button(asset->IsDownloaded ? "Spawn in Scene" : "Download & Add", ImVec2(-1, 24.0f))) {
+                                if (scene) {
+                                    m_PolyHaven->DownloadAndInstantiateAsset(*asset, *scene, spawnPos, [this, asset](bool success, Entity) {
+                                        if (success) {
+                                            AddLog("OK", "Downloaded & Added Poly Haven PBR model: " + asset->Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                            ShowStatusMessage("Added from Poly Haven: " + asset->Name);
+                                        } else {
+                                            AddLog("INFO", "Spawned Poly Haven Actor: " + asset->Name, ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                                            ShowStatusMessage("Added from Poly Haven: " + asset->Name);
+                                        }
+                                    });
+                                }
+                            }
+                            ImGui::PopStyleVar();
+                            ImGui::PopStyleColor(3);
+
+                            std::string gltfFile = "assets/models/polyhaven/" + asset->ID + "/" + asset->ID + "_1k.gltf";
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.44f, 0.22f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.55f, 0.28f, 1.0f));
+                            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                            if (ImGui::Button((std::string(ICON_FA_TREE " Paint Foliage##") + asset->ID).c_str(), ImVec2(-1, 22.0f))) {
+                                m_FoliageCustomMeshPath = gltfFile;
+                                m_FoliageCustomMeshName = asset->Name;
+                                m_FoliageUseCustomMesh = true;
+                                m_EditorMode = 2;
+                                m_FoliagePaintMode = true;
+                                ShowStatusMessage("Selected '" + asset->Name + "' for Foliage Painting! Drag on ground to paint.");
+                            }
+                            ImGui::PopStyleVar();
+                            ImGui::PopStyleColor(2);
+                        }
+
+                        ImGui::EndChild();
+                        ImGui::PopStyleVar();
+                        ImGui::PopStyleColor(2);
+                        ImGui::PopID();
+                    }
+                }
+            }
+            clipper.End();
+            ImGui::EndChild();
+        }
+    }
+
+    // =========================================================================
+    // PROVIDER 1: AMBIENTCG (Photorealistic PBR Materials)
+    // =========================================================================
+    else if (activeProvider == 1) {
+        const char* matCats[] = { "All", "Architecture", "Stone", "Ground", "Metal", "Wood" };
+        int& mCat = m_AssetHub->GetSelectedCategoryIndex();
+        for (int i = 0; i < 6; ++i) {
+            bool active = (mCat == i);
+            if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.15f, 1.0f));
+            else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+            if (ImGui::SmallButton(matCats[i])) {
+                mCat = i;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+        }
+        ImGui::NewLine();
+        ImGui::Separator();
+
+        std::vector<AmbientCGMaterial*> visibleMats;
+        for (auto& mat : m_AssetHub->GetAmbientCGMaterials()) {
+            if (mCat != 0 && mat.Category != matCats[mCat]) continue;
+            if (!filterLower.empty()) {
+                std::string nLower = mat.Name;
+                std::transform(nLower.begin(), nLower.end(), nLower.begin(), ::tolower);
+                std::string idLower = mat.ID;
+                std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                if (nLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                    continue;
+                }
+            }
+            visibleMats.push_back(&mat);
+        }
+
+        ImGui::BeginChild("AmbientCGHubScroll", ImVec2(0, 0), false);
+        float availW = ImGui::GetContentRegionAvail().x;
+        float cardW = 240.0f;
+        float cardH = 175.0f;
+        float spacingX = ImGui::GetStyle().ItemSpacing.x;
+        float spacingY = ImGui::GetStyle().ItemSpacing.y;
+        int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
+        int totalItems = static_cast<int>(visibleMats.size());
+        int totalRows = (totalItems + numCols - 1) / numCols;
+        float rowHeight = cardH + spacingY;
+
+        ImGuiListClipper clipper;
+        clipper.Begin(totalRows, rowHeight);
+        while (clipper.Step()) {
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                for (int col = 0; col < numCols; ++col) {
+                    int idx = row * numCols + col;
+                    if (idx >= totalItems) break;
+                    if (col > 0) ImGui::SameLine();
+
+                    AmbientCGMaterial* mat = visibleMats[idx];
+                    ImGui::PushID(mat->ID.c_str());
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.26f, 0.32f, 0.85f));
+                    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                    ImGui::BeginChild("matcard_hub", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+
+                    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.50f, 1.0f), "%s", mat->Name.c_str());
+                    ImGui::TextDisabled("%s | Rough: %.2f | Metal: %.2f", mat->Category.c_str(), mat->DefaultRoughness, mat->DefaultMetallic);
+
+                    if (mat->IsDownloaded) {
+                        ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.55f, 1.0f), "● Ready in Project (2K PBR)");
+                    } else {
+                        ImGui::TextColored(ImVec4(0.40f, 0.70f, 0.95f, 1.0f), "○ CC0 Cloud Material (2K)");
+                    }
+
+                    ImGui::Spacing();
+                    if (hasSelected) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.35f, 0.10f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.45f, 0.15f, 1.0f));
+                        if (ImGui::Button(" 🖌 Apply to Selected Actor ", ImVec2(-1, 26.0f))) {
+                            m_AssetHub->ApplyMaterialToEntity(*mat, selectedEnt);
+                            ShowStatusMessage("Applied '" + mat->Name + "' to " + selectedEnt.GetTag().Tag);
+                            AddLog("OK", "Applied AmbientCG material '" + mat->Name + "' to " + selectedEnt.GetTag().Tag, ImVec4(0.35f, 0.95f, 0.5f, 1.0f));
+                        }
+                        ImGui::PopStyleColor(2);
+                    } else {
+                        ImGui::BeginDisabled();
+                        ImGui::Button(" Select Actor to Apply ", ImVec2(-1, 26.0f));
+                        ImGui::EndDisabled();
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Terrain Layer:");
+                    ImGui::SameLine();
+                    for (int l = 0; l < 4; ++l) {
+                        std::string lBtn = "L" + std::to_string(l) + "##hub_" + mat->ID;
+                        if (ImGui::SmallButton(lBtn.c_str())) {
+                            if (scene) {
+                                m_AssetHub->ApplyMaterialToTerrain(*mat, *scene, l);
+                                ShowStatusMessage("Applied '" + mat->Name + "' to Terrain Layer " + std::to_string(l));
+                                AddLog("OK", "Applied AmbientCG material '" + mat->Name + "' to Terrain Layer " + std::to_string(l), ImVec4(0.35f, 0.95f, 0.5f, 1.0f));
+                            }
+                        }
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Apply to Terrain Splatmap Layer %d", l);
+                        ImGui::SameLine();
+                    }
+
+                    ImGui::EndChild();
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor(2);
+                    ImGui::PopID();
+                }
+            }
+        }
+        clipper.End();
+        ImGui::EndChild();
+    }
+
+    // =========================================================================
+    // PROVIDER 2: KENNEY MODULAR 3D KITS
+    // =========================================================================
+    else if (activeProvider == 2) {
+        const char* kenneyKits[] = { "All", "Dungeon Kit", "Castle Kit", "Nature Kit", "Weapons", "Sci-Fi Kit" };
+        int& kCat = m_AssetHub->GetSelectedCategoryIndex();
+        for (int i = 0; i < 6; ++i) {
+            bool active = (kCat == i);
+            if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.60f, 0.38f, 1.0f));
+            else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+            if (ImGui::SmallButton(kenneyKits[i])) {
+                kCat = i;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+        }
+        ImGui::NewLine();
+        ImGui::Separator();
+
+        std::vector<KenneyKitAsset*> visibleKenney;
+        for (auto& k : m_AssetHub->GetKenneyAssets()) {
+            if (kCat != 0 && k.Kit != kenneyKits[kCat]) continue;
+            if (!filterLower.empty()) {
+                std::string nLower = k.Name;
+                std::transform(nLower.begin(), nLower.end(), nLower.begin(), ::tolower);
+                std::string idLower = k.ID;
+                std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                if (nLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                    continue;
+                }
+            }
+            visibleKenney.push_back(&k);
+        }
+
+        ImGui::BeginChild("KenneyHubScroll", ImVec2(0, 0), false);
+        float availW = ImGui::GetContentRegionAvail().x;
+        float cardW = 240.0f;
+        float cardH = 160.0f;
+        float spacingX = ImGui::GetStyle().ItemSpacing.x;
+        float spacingY = ImGui::GetStyle().ItemSpacing.y;
+        int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
+        int totalItems = static_cast<int>(visibleKenney.size());
+        int totalRows = (totalItems + numCols - 1) / numCols;
+        float rowHeight = cardH + spacingY;
+
+        ImGuiListClipper clipper;
+        clipper.Begin(totalRows, rowHeight);
+        while (clipper.Step()) {
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                for (int col = 0; col < numCols; ++col) {
+                    int idx = row * numCols + col;
+                    if (idx >= totalItems) break;
+                    if (col > 0) ImGui::SameLine();
+
+                    KenneyKitAsset* k = visibleKenney[idx];
+                    ImGui::PushID(k->ID.c_str());
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.26f, 0.32f, 0.85f));
+                    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                    ImGui::BeginChild("kenneycard_hub", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+
+                    ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.70f, 1.0f), "%s", k->Name.c_str());
+                    ImGui::TextDisabled("%s | %s", k->Kit.c_str(), k->SubCategory.c_str());
+                    ImGui::TextDisabled("Col: Box [%.1f, %.1f, %.1f] | %s", k->ColliderSize.x, k->ColliderSize.y, k->ColliderSize.z, k->IsWalkable ? "Walkable" : "Solid");
+
+                    ImGui::Spacing();
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.52f, 0.32f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.62f, 0.38f, 1.0f));
+                    if (ImGui::Button(" ➕ Spawn in Scene ", ImVec2(-1, 26.0f))) {
+                        if (scene) {
+                            Entity spawned = m_AssetHub->SpawnKenneyPiece(*k, *scene, spawnPos);
+                            m_SelectedEntityID = spawned.GetID();
+                            ShowStatusMessage("Spawned: " + k->Name);
+                            AddLog("OK", "Spawned Kenney modular asset: " + k->Name, ImVec4(0.3f, 0.95f, 0.5f, 1.0f));
+                        }
+                    }
+                    ImGui::PopStyleColor(2);
+
+                    if (k->Kit == "Nature Kit" && !k->ModelPath.empty()) {
+                        if (ImGui::Button((std::string(ICON_FA_TREE " Paint as Foliage##hub_") + k->ID).c_str(), ImVec2(-1, 22.0f))) {
+                            m_FoliageCustomMeshPath = k->ModelPath;
+                            m_FoliageCustomMeshName = k->Name;
+                            m_FoliageUseCustomMesh = true;
+                            m_EditorMode = 2; // Foliage Mode
+                            m_FoliagePaintMode = true;
+                            ShowStatusMessage("Selected '" + k->Name + "' for Foliage Painting! Drag on ground to paint.");
+                        }
+                    }
+
+                    ImGui::EndChild();
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor(2);
+                    ImGui::PopID();
+                }
+            }
+        }
+        clipper.End();
+        ImGui::EndChild();
+    }
+
+    // =========================================================================
+    // PROVIDER 3: FREESOUND GAME AUDIO FX
+    // =========================================================================
+    else if (activeProvider == 3) {
+        const char* sfxCats[] = { "All", "Locomotion", "Combat", "Magic", "Environment", "UI" };
+        int& sCat = m_AssetHub->GetSelectedCategoryIndex();
+        for (int i = 0; i < 6; ++i) {
+            bool active = (sCat == i);
+            if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.60f, 0.25f, 0.75f, 1.0f));
+            else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+            if (ImGui::SmallButton(sfxCats[i])) {
+                sCat = i;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+        }
+        ImGui::NewLine();
+        ImGui::Separator();
+
+        std::vector<FreesoundAsset*> visibleSfx;
+        for (auto& sfx : m_AssetHub->GetFreesoundAssets()) {
+            if (sCat != 0 && sfx.Category != sfxCats[sCat]) continue;
+            if (!filterLower.empty()) {
+                std::string nLower = sfx.Name;
+                std::transform(nLower.begin(), nLower.end(), nLower.begin(), ::tolower);
+                std::string idLower = sfx.ID;
+                std::transform(idLower.begin(), idLower.end(), idLower.begin(), ::tolower);
+                if (nLower.find(filterLower) == std::string::npos && idLower.find(filterLower) == std::string::npos) {
+                    continue;
+                }
+            }
+            visibleSfx.push_back(&sfx);
+        }
+
+        ImGui::BeginChild("FreesoundHubScroll", ImVec2(0, 0), false);
+        for (auto* sfx : visibleSfx) {
+            ImGui::PushID(sfx->ID.c_str());
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.26f, 0.32f, 0.85f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
+            ImGui::BeginChild("sfxrow_hub", ImVec2(0, 42.0f), true, ImGuiWindowFlags_NoScrollbar);
+
+            ImGui::TextColored(ImVec4(0.75f, 0.85f, 1.0f, 1.0f), "[%s]", sfx->Category.c_str());
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", sfx->Name.c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%.2fs | Vol: %.0f%%)", sfx->DurationSec, sfx->DefaultVolume * 100.0f);
+
+            ImGui::SameLine(ImGui::GetWindowWidth() - 360.0f);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.50f, 0.75f, 1.0f));
+            if (ImGui::SmallButton(" ▶ Audition ")) {
+                m_AssetHub->AuditionAudio(*sfx, audio);
+            }
+            ImGui::PopStyleColor();
+
+            ImGui::SameLine();
+            if (ImGui::SmallButton(" ⏹ Stop ")) {
+                m_AssetHub->StopAudition(audio);
+            }
+
+            ImGui::SameLine();
+            if (hasSelected) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.25f, 0.70f, 1.0f));
+                if (ImGui::SmallButton(" 🔊 Attach to Actor ")) {
+                    AudioSourceComponent asc(sfx->LocalPath, sfx->DefaultVolume, 1.0f, sfx->Spatial3D, 1.0f, 30.0f, false, false);
+                    selectedEnt.AddAudioSource(asc);
+                    m_AssetHub->SetStatus("Attached '" + sfx->Name + "' to " + selectedEnt.GetTag().Tag);
+                    ShowStatusMessage("Attached AudioSource to " + selectedEnt.GetTag().Tag);
+                    AddLog("OK", "Attached Freesound audio '" + sfx->Name + "' to " + selectedEnt.GetTag().Tag, ImVec4(0.6f, 0.35f, 0.95f, 1.0f));
+                }
+                ImGui::PopStyleColor();
+            } else {
+                if (ImGui::SmallButton(" 🎵 3D Audio Emitter ")) {
+                    if (scene) {
+                        Entity em = scene->CreateEntity("AudioEmitter_" + sfx->ID);
+                        em.GetTransform().Position = spawnPos;
+                        AudioSourceComponent asc(sfx->LocalPath, sfx->DefaultVolume, 1.0f, true, 1.0f, 25.0f, true, true);
+                        em.AddAudioSource(asc);
+                        m_SelectedEntityID = em.GetID();
+                        m_AssetHub->SetStatus("Spawned 3D Audio Emitter: " + sfx->Name);
+                        ShowStatusMessage("Spawned 3D Audio Emitter: " + sfx->Name);
+                        AddLog("OK", "Spawned 3D Audio Emitter actor: " + sfx->Name, ImVec4(0.6f, 0.35f, 0.95f, 1.0f));
+                    }
+                }
+            }
+
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(2);
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+    }
 
     ImGui::End();
 }

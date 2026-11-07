@@ -11,6 +11,7 @@
 #include "Gizmo.h"
 #include "../Asset/PolyHavenBridge.h"
 #include "../Asset/MaterialAsset.h"
+#include "../Asset/AssetHub.h"
 #include "../UI/Canvas.h"
 #include "../AI/GeminiBlueprintSystem.h"
 #include "../Renderer/CinematicSequencer.h"
@@ -139,6 +140,8 @@ private:
 
     // Poly Haven Asset Hub & Gemini AI Blueprint System
     std::unique_ptr<PolyHavenBridge> m_PolyHaven;
+    std::unique_ptr<AssetHub> m_AssetHub;
+    bool m_ShowAssetHubWindow = false;
     std::unique_ptr<GeminiBlueprintSystem> m_GeminiAI;
     std::unique_ptr<CinematicSequencer> m_CinematicSequencer;
     char m_GeminiPromptBuffer[512] = "Create an ancient Greek boss arena with pillars, altar, and fire torches";
@@ -312,7 +315,7 @@ private:
     void DrawGeminiSideChat(Scene* scene, Camera3D& camera);
     void DrawPolyHavenSideHub(Scene* scene, Camera3D& camera);
     void DrawBottomStatusBar(Scene* scene, float deltaTime);
-    void DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime);
+    void DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
     void DrawContentBrowser(Scene* scene, const Camera3D& camera);
     void DrawContentModals(Scene* scene);
     void DrawViewportToolbar(float vx, float vy, float vw, float vh, Camera3D& camera, Scene* scene);
@@ -327,6 +330,7 @@ private:
     void DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
     void DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawVRStudio(Renderer3D& renderer, Camera3D& camera);
+    void DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine* audio = nullptr, float deltaTime = 0.016f);
     void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
     void DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
@@ -512,6 +516,7 @@ public:
     [[nodiscard]] const Gizmo& GetGizmo() const noexcept { return m_Gizmo; }
     [[nodiscard]] uint32_t GetSelectedEntityID() const noexcept { return m_SelectedEntityID; }
     [[nodiscard]] PolyHavenBridge* GetPolyHaven() noexcept { return m_PolyHaven.get(); }
+    [[nodiscard]] AssetHub* GetAssetHub() noexcept { return m_AssetHub.get(); }
     [[nodiscard]] GeminiBlueprintSystem* GetGeminiAI() noexcept { return m_GeminiAI.get(); }
     [[nodiscard]] CinematicSequencer* GetCinematicSequencer() noexcept { return m_CinematicSequencer.get(); }
     void SetSelectedEntityID(uint32_t id) noexcept { m_SelectedEntityID = id; }
