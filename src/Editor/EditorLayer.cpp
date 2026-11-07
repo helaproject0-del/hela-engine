@@ -739,6 +739,9 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             if (ImGui::MenuItem("Blueprint Node Canvas", "F7", m_ShowBlueprintCanvas)) {
                 m_ShowBlueprintCanvas = !m_ShowBlueprintCanvas;
             }
+            if (ImGui::MenuItem("Motion Matching Studio", "F9", m_ShowMotionMatchingStudio)) {
+                m_ShowMotionMatchingStudio = !m_ShowMotionMatchingStudio;
+            }
             ImGui::Separator();
             if (ImGui::BeginMenu("Display & Monitors")) {
                 int monCount = 0;
@@ -1165,6 +1168,25 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             }
             ImGui::PopStyleColor(3);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Style Visual Blueprint Node Graph Canvas (F7)");
+            ImGui::SameLine();
+
+            // --- Unreal Engine 5 Style Motion Matching Studio (F9) ---
+            bool mmActive = m_ShowMotionMatchingStudio;
+            if (mmActive) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.50f, 0.35f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.60f, 0.42f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 1.00f, 0.75f, 1.0f));
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+            }
+            if (ImGui::SmallButton(" " ICON_FA_USER " Motion Matching (F9) ")) {
+                m_ShowMotionMatchingStudio = !m_ShowMotionMatchingStudio;
+                ShowStatusMessage(m_ShowMotionMatchingStudio ? "Opened Motion Matching Studio (F9)" : "Closed Motion Matching Studio.");
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Style Motion Matching Studio & Live Locomotion Debugger (F9)");
             ImGui::SameLine();
 
             // --- Live simulation state ---
@@ -8238,6 +8260,10 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
             m_ShowBlueprintCanvas = !m_ShowBlueprintCanvas;
             ShowStatusMessage(m_ShowBlueprintCanvas ? "Opened Blueprint Node Canvas (F7)" : "Closed Blueprint Node Canvas.");
         }
+        if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) {
+            m_ShowMotionMatchingStudio = !m_ShowMotionMatchingStudio;
+            ShowStatusMessage(m_ShowMotionMatchingStudio ? "Opened Motion Matching Studio (F9)" : "Closed Motion Matching Studio.");
+        }
 
         if (io.KeyCtrl) {
             if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
@@ -8339,6 +8365,9 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     if (editingAllowed && m_ShowActorBillboards) {
         DrawViewportActorBillboards(viewportX, viewportY, viewportW, viewportH, camera, scene);
     }
+
+    // 2.5. Draw 3D Viewport Motion Matching Future Trajectory & Foot Contacts
+    DrawViewportMotionMatchingTrajectory(viewportX, viewportY, viewportW, viewportH, camera, renderer);
 
     // 3. Render & Update 3D Transform Gizmo and Entity Bounding Box (only when editing)
     if (editingAllowed && !m_TerrainPaintMode && !m_FoliagePaintMode)
@@ -8579,6 +8608,11 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Draw Unreal Engine 5 style 2D Blueprint Node Graph Canvas
     if (m_ShowBlueprintCanvas) {
         DrawBlueprintCanvasWindow(scene, audio, renderer.GetParticleSystem());
+    }
+
+    // Draw Unreal Engine 5 style Motion Matching Studio & Locomotion Debugger
+    if (m_ShowMotionMatchingStudio) {
+        DrawMotionMatchingStudio(renderer, camera, scene);
     }
 
 }
@@ -9554,6 +9588,302 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
+    }
+
+    ImGui::End();
+}
+
+// =============================================================================
+// Unreal Engine 5 Style 3D Viewport Motion Matching Trajectory Overlay
+// =============================================================================
+void EditorLayer::DrawViewportMotionMatchingTrajectory(float vx, float vy, float vw, float vh, const Camera3D& camera, Renderer3D& renderer) {
+    auto* mm = renderer.GetMotionMatching();
+    if (!mm || !mm->IsEnabled() || !mm->GetDebugDrawTrajectory()) return;
+
+    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+    drawList->PushClipRect(ImVec2(vx, vy), ImVec2(vx + vw, vy + vh), true);
+
+    const Mat4 projection = Mat4::Perspective(ToRadians(55.0f), vw / vh, 0.1f, 150.0f);
+    const Mat4 viewProj = projection * camera.GetViewMatrix();
+
+    // Player Root Position & Yaw in World Space
+    Vec3 rootPos = camera.GetPlayerPosition();
+    float charYaw = mm->GetMotoricaCharacterYawRad();
+    float cosY = std::cos(charYaw);
+    float sinY = std::sin(charYaw);
+
+    // 1. Root Anchor Marker (Glowing Circle on Ground)
+    ImVec2 rootScreen;
+    bool hasRootScreen = Gizmo::WorldToScreen(rootPos, viewProj, vw, vh, rootScreen, vx, vy);
+    if (hasRootScreen) {
+        drawList->AddCircleFilled(rootScreen, 5.0f, IM_COL32(50, 235, 140, 220));
+        drawList->AddCircle(rootScreen, 8.5f, IM_COL32(50, 235, 140, 160), 16, 1.5f);
+    }
+
+    // 2. Trajectory Horizons: Future (+0.2s, +0.5s, +1.0s)
+    const auto& traj = mm->GetTrajectory();
+    ImVec2 prevScreen = rootScreen;
+    bool hasPrev = hasRootScreen;
+
+    const char* horizonLabels[3] = { "+0.2s", "+0.5s", "+1.0s" };
+    ImU32 horizonColors[3] = {
+        IM_COL32(65, 230, 255, 255),  // Near future (cyan)
+        IM_COL32(140, 120, 255, 255), // Mid horizon (electric purple)
+        IM_COL32(255, 100, 200, 255)  // Far horizon (magenta)
+    };
+
+    for (int i = 0; i < 3; ++i) {
+        float localX = traj.Future[i].Position.x;
+        float localZ = traj.Future[i].Position.y;
+
+        Vec3 ptWorld = rootPos + Vec3(
+            localX * cosY - localZ * sinY,
+            0.04f,
+            localX * sinY + localZ * cosY
+        );
+
+        ImVec2 ptScreen;
+        if (Gizmo::WorldToScreen(ptWorld, viewProj, vw, vh, ptScreen, vx, vy)) {
+            if (hasPrev) {
+                drawList->AddLine(prevScreen, ptScreen, IM_COL32(80, 220, 255, 75), 5.5f);
+                drawList->AddLine(prevScreen, ptScreen, horizonColors[i], 2.2f);
+            }
+
+            drawList->AddCircleFilled(ptScreen, 4.5f, horizonColors[i]);
+            drawList->AddCircle(ptScreen, 7.5f, IM_COL32(255, 255, 255, 200), 12, 1.2f);
+            drawList->AddText(ImVec2(ptScreen.x + 8.0f, ptScreen.y - 7.0f), horizonColors[i], horizonLabels[i]);
+
+            prevScreen = ptScreen;
+            hasPrev = true;
+        } else {
+            hasPrev = false;
+        }
+    }
+
+    // 3. Past History Trail (-0.2s, -0.4s)
+    ImVec2 histPrev = rootScreen;
+    bool hasHistPrev = hasRootScreen;
+    for (int i = 0; i < 2; ++i) {
+        float localX = traj.History[i].Position.x;
+        float localZ = traj.History[i].Position.y;
+
+        Vec3 hWorld = rootPos + Vec3(
+            localX * cosY - localZ * sinY,
+            0.04f,
+            localX * sinY + localZ * cosY
+        );
+
+        ImVec2 hScreen;
+        if (Gizmo::WorldToScreen(hWorld, viewProj, vw, vh, hScreen, vx, vy)) {
+            if (hasHistPrev) {
+                drawList->AddLine(histPrev, hScreen, IM_COL32(255, 180, 60, 140), 1.6f);
+            }
+            drawList->AddCircleFilled(hScreen, 3.0f, IM_COL32(255, 180, 60, 200));
+            histPrev = hScreen;
+            hasHistPrev = true;
+        } else {
+            hasHistPrev = false;
+        }
+    }
+
+    // 4. Ground Foot Lock Contact Discs (Green = Planted / Locked, Orange = Swing / Flight)
+    float footSpread = 0.22f;
+    Vec3 leftFootPos = rootPos + Vec3(-cosY * footSpread, 0.03f, -sinY * footSpread);
+    Vec3 rightFootPos = rootPos + Vec3(cosY * footSpread, 0.03f, sinY * footSpread);
+
+    bool leftPlanted = mm->IsLeftFootPlanted();
+    bool rightPlanted = mm->IsRightFootPlanted();
+
+    ImVec2 lfScreen, rfScreen;
+    if (Gizmo::WorldToScreen(leftFootPos, viewProj, vw, vh, lfScreen, vx, vy)) {
+        ImU32 col = leftPlanted ? IM_COL32(40, 240, 110, 220) : IM_COL32(255, 160, 40, 180);
+        drawList->AddCircle(lfScreen, 9.0f, col, 16, 2.0f);
+        drawList->AddText(ImVec2(lfScreen.x - 4.0f, lfScreen.y - 6.0f), col, "L");
+    }
+    if (Gizmo::WorldToScreen(rightFootPos, viewProj, vw, vh, rfScreen, vx, vy)) {
+        ImU32 col = rightPlanted ? IM_COL32(40, 240, 110, 220) : IM_COL32(255, 160, 40, 180);
+        drawList->AddCircle(rfScreen, 9.0f, col, 16, 2.0f);
+        drawList->AddText(ImVec2(rfScreen.x - 4.0f, rfScreen.y - 6.0f), col, "R");
+    }
+
+    drawList->PopClipRect();
+}
+
+// =============================================================================
+// Unreal Engine 5 Style Motion Matching Studio & Locomotion Debugger Panel
+// =============================================================================
+void EditorLayer::DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& /*camera*/, Scene* /*scene*/) {
+    if (!m_ShowMotionMatchingStudio) return;
+
+    auto* mm = renderer.GetMotionMatching();
+    if (!mm) return;
+
+    ImGui::SetNextWindowSize(ImVec2(680, 620), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Motion Matching Studio & Locomotion Debugger###MMStudio", &m_ShowMotionMatchingStudio)) {
+        ImGui::End();
+        return;
+    }
+
+    // 1. Sleek Header Banner
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.10f, 0.14f, 1.0f));
+    ImGui::BeginChild("MMHeaderBanner", ImVec2(0, 56), true, ImGuiWindowFlags_NoScrollbar);
+    {
+        bool hasMotorica = mm->HasMotorica();
+        if (hasMotorica) {
+            ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.55f, 1.0f), ICON_FA_USER " MOTORICA MOTION MATCHING ACTIVE");
+            ImGui::SameLine();
+            ImGui::TextDisabled(" |  UE5 Manny Retargeter (89 Bones)");
+            ImGui::TextColored(ImVec4(0.7f, 0.8f, 0.95f, 1.0f),
+                               "Database: %zu Frames across %zu Clips  |  Walk: %.1f m/s  Run: %.1f m/s  Sprint: %.1f m/s",
+                               mm->GetMotoricaFrameCount(), mm->GetMotoricaClipCount(),
+                               mm->GetMotoricaWalkSpeed(), mm->GetMotoricaRunSpeed(), mm->GetMotoricaSprintSpeed());
+        } else {
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), ICON_FA_BUG " PROCEDURAL MOCAP FALLBACK");
+            ImGui::TextDisabled("Motorica MM Dataset missing. Running procedural locomotion rig.");
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    ImGui::Spacing();
+
+    // 2. Live Locomotion Telemetry Card
+    if (ImGui::CollapsingHeader("Live Pose Search & Gait Telemetry", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Columns(2, "MMTelemetryCols", false);
+        ImGui::SetColumnWidth(0, 320.0f);
+
+        // Active clip name
+        ImGui::Text("Active Clip:");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s", mm->GetCurrentClipName().c_str());
+
+        // Playback progress
+        float curTime = mm->GetSampleTime();
+        float dur = mm->GetMotoricaClipDuration();
+        float progress = (dur > 0.001f) ? std::clamp(curTime / dur, 0.0f, 1.0f) : 0.0f;
+        char progBuf[64];
+        snprintf(progBuf, sizeof(progBuf), "%.2fs / %.2fs", curTime, dur);
+        ImGui::ProgressBar(progress, ImVec2(290, 18), progBuf);
+
+        ImGui::Text("Transitions Completed:");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.4f, 1.0f), "%d transitions", mm->GetTransitionsDone());
+
+        ImGui::NextColumn();
+
+        // Search Cost meters
+        ImGui::Text("Total Match Cost:");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.6f, 1.0f), "%.4f", mm->GetMatchCost());
+
+        ImGui::Text("Trajectory Cost:");
+        ImGui::SameLine();
+        ImGui::TextDisabled("%.4f", mm->GetTrajCost());
+
+        ImGui::Text("Pose Feature Cost:");
+        ImGui::SameLine();
+        ImGui::TextDisabled("%.4f", mm->GetPoseCost());
+
+        // Foot IK & Lock states
+        bool lPlant = mm->IsLeftFootPlanted();
+        bool rPlant = mm->IsRightFootPlanted();
+        ImGui::Text("Left Foot:  ");
+        ImGui::SameLine();
+        if (lPlant) ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.4f, 1.0f), "[ PLANTED - ZERO SLIDE ]");
+        else        ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "[ SWING - IN FLIGHT ]");
+
+        ImGui::Text("Right Foot: ");
+        ImGui::SameLine();
+        if (rPlant) ImGui::TextColored(ImVec4(0.2f, 0.95f, 0.4f, 1.0f), "[ PLANTED - ZERO SLIDE ]");
+        else        ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "[ SWING - IN FLIGHT ]");
+
+        ImGui::Columns(1);
+    }
+
+    ImGui::Spacing();
+
+    // 3. Viewport 3D Debug Visualizer Options
+    if (ImGui::CollapsingHeader("3D Viewport Motion Visualizer", ImGuiTreeNodeFlags_DefaultOpen)) {
+        bool drawTraj = mm->GetDebugDrawTrajectory();
+        if (ImGui::Checkbox("Show 3D Trajectory & Foot Contacts in Viewport", &drawTraj)) {
+            mm->SetDebugDrawTrajectory(drawTraj);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(Visualizes future +0.2s, +0.5s, +1.0s horizons & IK foot locks)");
+
+        bool footLock = mm->IsFootLockEnabled();
+        if (ImGui::Checkbox("Enable Two-Bone Foot IK Ground Snapping", &footLock)) {
+            mm->SetFootLockEnabled(footLock);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(Raycasts terrain elevation to eliminate foot sliding)");
+    }
+
+    ImGui::Spacing();
+
+    // 4. Live Search Weights & Inertialization Tuning
+    if (ImGui::CollapsingHeader("Live Motion Matching Weights & Responsiveness")) {
+        auto& cfg = mm->GetMotoricaConfig();
+        ImGui::SliderFloat("Trajectory Position Weight", &cfg.wTrajPos, 0.1f, 5.0f, "%.2f");
+        ImGui::SliderFloat("Trajectory Direction Weight", &cfg.wTrajDir, 0.1f, 5.0f, "%.2f");
+        ImGui::SliderFloat("Foot Position Weight", &cfg.wFootPos, 0.1f, 3.0f, "%.2f");
+        ImGui::SliderFloat("Foot Velocity Weight", &cfg.wFootVel, 0.1f, 3.0f, "%.2f");
+        ImGui::SliderFloat("Search Interval", &cfg.searchInterval, 0.03f, 0.25f, "%.3f s");
+        ImGui::SliderFloat("Transition Margin", &cfg.transitionMargin, 0.05f, 0.50f, "%.2f");
+        ImGui::SliderFloat("Inertialization Halflife", &cfg.inertHalflife, 0.05f, 0.40f, "%.2f s");
+
+        if (ImGui::Button("Reset to AAA Defaults", ImVec2(180, 26))) {
+            cfg.wTrajPos = 1.50f;
+            cfg.wTrajDir = 1.00f;
+            cfg.wFootPos = 0.75f;
+            cfg.wFootVel = 0.50f;
+            cfg.searchInterval = 0.10f;
+            cfg.transitionMargin = 0.18f;
+            cfg.inertHalflife = 0.18f;
+        }
+    }
+
+    ImGui::Spacing();
+
+    // 5. AAA MoCap Action Animation Sandbox (Manny Action Overlay)
+    if (ImGui::CollapsingHeader("Manny MoCap Action Animation Sandbox", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextDisabled("Seamless Action Overlay with Inertialization Crossfading:");
+
+        bool isPlaying = mm->IsPlayingMannyAction();
+        if (isPlaying) {
+            ImGui::TextColored(ImVec4(0.3f, 0.9f, 1.0f, 1.0f), "Action: %s", mm->GetActiveMannyAction().c_str());
+            float aTime = mm->GetMannyActionTime();
+            float aDur = mm->GetMannyActionDuration();
+            float aProg = (aDur > 0.001f) ? std::clamp(aTime / aDur, 0.0f, 1.0f) : 0.0f;
+            char buf[64];
+            snprintf(buf, sizeof(buf), "%.2fs / %.2fs (Weight: %.0f%%)", aTime, aDur, mm->GetMannyActionWeight() * 100.0f);
+            ImGui::ProgressBar(aProg, ImVec2(-1, 20), buf);
+        } else {
+            ImGui::TextDisabled("No active action playing (Standard Locomotion active)");
+        }
+
+        ImGui::Spacing();
+
+        // Action trigger buttons grid
+        const auto& actionFiles = mm->GetMannyActionFiles();
+        int btnIdx = 0;
+        for (const auto& [name, path] : actionFiles) {
+            std::string label = " " ICON_FA_PLAY " " + name + " ";
+            if (ImGui::Button(label.c_str(), ImVec2(150, 30))) {
+                mm->PlayMannyAction(name, false);
+            }
+            if ((++btnIdx % 4) != 0) ImGui::SameLine();
+        }
+        if ((btnIdx % 4) != 0) ImGui::NewLine();
+
+        ImGui::Spacing();
+        if (isPlaying) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.2f, 0.2f, 1.0f));
+            if (ImGui::Button("Stop Action (Fade Out 0.2s)", ImVec2(220, 30))) {
+                mm->StopMannyAction(0.2f);
+            }
+            ImGui::PopStyleColor();
+        }
     }
 
     ImGui::End();

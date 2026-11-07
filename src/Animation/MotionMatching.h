@@ -445,6 +445,19 @@ public:
     [[nodiscard]] float GetMotoricaVerticalVelocity() const noexcept { return m_VerticalVel; }
     [[nodiscard]] const Motorica::Vec3& GetMotoricaPosition() const noexcept { return m_MotoricaMatcher.position; }
     [[nodiscard]] const Motorica::Pose& GetMotoricaRenderPose() const noexcept { return m_MotoricaRenderPose; }
+    [[nodiscard]] Motorica::MMConfig& GetMotoricaConfig() noexcept { return m_MotoricaCfg; }
+    [[nodiscard]] const Motorica::MMConfig& GetMotoricaConfig() const noexcept { return m_MotoricaCfg; }
+    [[nodiscard]] const Motorica::MotionMatcher& GetMotoricaMatcher() const noexcept { return m_MotoricaMatcher; }
+    [[nodiscard]] Motorica::MotionMatcher& GetMotoricaMatcher() noexcept { return m_MotoricaMatcher; }
+    [[nodiscard]] size_t GetMotoricaFrameCount() const noexcept { return m_MotoricaDB.frames.size(); }
+    [[nodiscard]] int GetMotoricaCurrentClip() const noexcept { return m_MotoricaMatcher.currentClip; }
+    [[nodiscard]] int GetTransitionsDone() const noexcept { return m_MotoricaMatcher.transitionsDone; }
+    [[nodiscard]] float GetMotoricaClipDuration() const noexcept {
+        if (m_MotoricaMatcher.currentClip >= 0 && m_MotoricaMatcher.currentClip < static_cast<int>(m_MotoricaPack.owned.size())) {
+            return m_MotoricaPack.owned[m_MotoricaMatcher.currentClip]->duration;
+        }
+        return 1.0f;
+    }
 
     // Direct Mocap Action Animation API
     bool PlayMannyAction(const std::string& actionName, bool loop = false);
