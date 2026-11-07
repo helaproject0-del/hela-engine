@@ -17,9 +17,11 @@ static const char* s_ShadowVertexShaderSource = R"(
 layout (location = 0) in vec3 aPos;
 layout (location = 5) in uvec4 aSkinIndices;
 layout (location = 6) in vec4 aSkinWeights;
+layout (location = 7) in mat4 aInstanceMatrix;
 
 uniform mat4 uLightSpaceMatrix;
 uniform mat4 uModel;
+uniform int uUseInstancing;
 uniform sampler2D uSkinMatrixTexture;
 uniform int uSkinningEnabled;
 
@@ -40,7 +42,8 @@ void main() {
         localPosition += GetSkinMatrix(aSkinIndices.z) * vec4(aPos, 1.0) * aSkinWeights.z;
         localPosition += GetSkinMatrix(aSkinIndices.w) * vec4(aPos, 1.0) * aSkinWeights.w;
     }
-    gl_Position = uLightSpaceMatrix * uModel * localPosition;
+    mat4 modelMat = (uUseInstancing != 0) ? aInstanceMatrix : uModel;
+    gl_Position = uLightSpaceMatrix * modelMat * localPosition;
 }
 )";
 
@@ -59,6 +62,7 @@ layout (location = 3) in vec2 aTexCoord;
 layout (location = 4) in vec3 aTangent;
 layout (location = 5) in uvec4 aSkinIndices;
 layout (location = 6) in vec4 aSkinWeights;
+layout (location = 7) in mat4 aInstanceMatrix;
 
 uniform mat4 uModel;
 uniform mat4 uView;
@@ -70,6 +74,7 @@ uniform mat4 uLightSpaceMatrix;
 uniform vec2 uUVScale;
 uniform sampler2D uSkinMatrixTexture;
 uniform int uSkinningEnabled;
+uniform int uUseInstancing;
 
 out vec3 FragPos;
 out vec3 Normal;
@@ -103,8 +108,9 @@ void main() {
         localNormal = mat3(skin) * localNormal;
         localTangent = mat3(skin) * localTangent;
     }
-    FragPos = vec3(uModel * localPosition);
-    mat3 normalMatrix = mat3(transpose(inverse(uModel)));
+    mat4 modelMat = (uUseInstancing != 0) ? aInstanceMatrix : uModel;
+    FragPos = vec3(modelMat * localPosition);
+    mat3 normalMatrix = mat3(transpose(inverse(modelMat)));
 
     vec3 N = normalize(normalMatrix * localNormal);
     vec3 tanWorld = normalMatrix * localTangent;
@@ -785,6 +791,30 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     setupVertexAttribs();
 
     // =========================================================================
+    // Dynamic GPU Instance Transform Buffer (Hardware Mesh Instancing)
+    // =========================================================================
+    glGenBuffers(1, &m_InstanceVBO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_InstanceVBO);
+    glBufferData(GL_ARRAY_BUFFER, MAX_INSTANCES_PER_BATCH * sizeof(Mat4), nullptr, GL_DYNAMIC_DRAW);
+
+    auto setupInstanceAttribs = [this]() {
+        glBindBuffer(GL_ARRAY_BUFFER, m_InstanceVBO);
+        for (int i = 0; i < 4; ++i) {
+            glEnableVertexAttribArray(7 + i);
+            glVertexAttribPointer(7 + i, 4, GL_FLOAT, GL_FALSE, sizeof(Mat4), reinterpret_cast<void*>(i * sizeof(Vec4)));
+            glVertexAttribDivisor(7 + i, 1);
+        }
+    };
+
+    glBindVertexArray(m_CubeVAO);
+    setupInstanceAttribs();
+
+    glBindVertexArray(m_CylinderVAO);
+    setupInstanceAttribs();
+
+    glBindVertexArray(0);
+
+    // =========================================================================
     // 3. Compile Shaders
     // =========================================================================
     auto checkShader = [](GLuint shader, const char* name) {
@@ -842,6 +872,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocResolution = glGetUniformLocation(m_ShaderProgram, "uResolution");
         m_LocUseTriplanar = glGetUniformLocation(m_ShaderProgram, "uUseTriplanar");
         m_LocTriplanarScale = glGetUniformLocation(m_ShaderProgram, "uTriplanarScale");
+        m_LocUseInstancing = glGetUniformLocation(m_ShaderProgram, "uUseInstancing");
 
         m_LocBaseColor = glGetUniformLocation(m_ShaderProgram, "uBaseColor");
         m_LocEmissiveColor = glGetUniformLocation(m_ShaderProgram, "uEmissiveColor");
@@ -901,6 +932,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
 
         m_LocShadowLightSpaceMatrix = glGetUniformLocation(m_ShadowShader, "uLightSpaceMatrix");
         m_LocShadowModel = glGetUniformLocation(m_ShadowShader, "uModel");
+        m_LocShadowUseInstancing = glGetUniformLocation(m_ShadowShader, "uUseInstancing");
     }
 
     // Create 2048x2048 3-Cascade Progressive Shadow Framebuffers (Near, Mid & Far 32-bit Float Depth)
@@ -1164,6 +1196,11 @@ void Renderer3D::SetScene(std::shared_ptr<Scene> scene) noexcept {
 
 void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj) {
     int locModel = isShadowPass ? m_LocShadowModel : m_LocModel;
+    int locUseInstancing = isShadowPass ? m_LocShadowUseInstancing : m_LocUseInstancing;
+
+    if (locUseInstancing >= 0) {
+        glUniform1i(locUseInstancing, 0);
+    }
 
     // Frustum planes for this pass's view (camera for the main pass, light-space for cascades).
     FrustumPlane frustum[6];
@@ -1186,6 +1223,27 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
     // If an ECS Scene is attached, render all entities dynamically from the Scene Graph!
     if (m_Scene) {
+        struct PrimitiveBatch {
+            MeshShape Shape = MeshShape::Cube;
+            PBRMaterialType MaterialType = PBRMaterialType::FloorCobblestone;
+            std::string MaterialAssetPath;
+            std::shared_ptr<MaterialAsset> MatAsset = nullptr;
+            std::shared_ptr<Texture2D> CustomAlbedo = nullptr;
+            std::shared_ptr<Texture2D> CustomNormal = nullptr;
+            std::shared_ptr<Texture2D> CustomORM = nullptr;
+            Vec3 BaseColor = {1.0f, 1.0f, 1.0f};
+            Vec2 UVScale = {1.0f, 1.0f};
+            float Metallic = 0.0f;
+            float Roughness = 0.5f;
+            float AO = 1.0f;
+            float Emissive = 0.0f;
+            bool UseTriplanar = true;
+            float TriplanarScale = 1.0f;
+            bool DoubleSided = false;
+            std::vector<Mat4> Transforms;
+        };
+        std::unordered_map<std::string, PrimitiveBatch> primitiveBatches;
+
         for (const auto& entity : m_Scene->GetEntities()) {
             if (!entity.Tag.Active || (!entity.HasMesh && !entity.HasSkeletalMesh)) continue;
             if (m_Character && IsPlayerEntity(entity)) continue;
@@ -1226,7 +1284,10 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 }
 
                 // Optimization 6: Frustum Culling
-                if (viewProj && !SphereInFrustum(frustum, center, radius)) continue;
+                if (viewProj && !SphereInFrustum(frustum, center, radius)) {
+                    ++m_CulledEntityCount;
+                    continue;
+                }
 
                 // Optimization 7: Sub-Pixel Screen-Coverage Rejection & Small Clutter Culling
                 const float dist = std::sqrt(std::max(distSq, 0.001f));
@@ -1244,6 +1305,62 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     // Clutter distance bounds: prevent distant small debris across large terrains
                     if (radius < 0.6f && dist > 180.0f) continue;
                     if (radius < 1.5f && dist > 320.0f) continue;
+                }
+
+                // Optimization 8: Instanced Batching for Primitive Cubes & Cylinders
+                const bool isPrimitive = (entity.Mesh.Shape == MeshShape::Cube || entity.Mesh.Shape == MeshShape::Cylinder);
+                const bool isBrazier = (entity.HasInteractive && entity.Interactive.Type == InteractiveType::Brazier);
+
+                if (isPrimitive && !isBrazier) {
+                    Mat4 model = (entity.ParentID != 0) ? m_Scene->GetWorldTransform(entity.ID) : entity.Transform.GetTransform();
+                    if (m_PhysicsEngine && entity.HasRigidBody) {
+                        RigidBody* rb = m_PhysicsEngine->GetBodyByEntityID(entity.ID);
+                        if (rb) {
+                            model = rb->GetTransformMatrix() * Mat4::Scale(entity.Transform.Scale);
+                        }
+                    }
+
+                    std::string batchKey;
+                    batchKey.reserve(64);
+                    batchKey += (entity.Mesh.Shape == MeshShape::Cylinder ? "CYL:" : "CUB:");
+                    if (!entity.Mesh.MaterialAssetPath.empty()) {
+                        batchKey += "MAT:" + entity.Mesh.MaterialAssetPath;
+                    } else if (!entity.Mesh.AlbedoTexturePath.empty()) {
+                        batchKey += "TEX:" + entity.Mesh.AlbedoTexturePath + ":" + entity.Mesh.NormalTexturePath + ":" + entity.Mesh.RoughnessTexturePath;
+                    } else {
+                        batchKey += "PBR:" + std::to_string(static_cast<int>(entity.Mesh.MaterialType));
+                    }
+                    batchKey += ":" + std::to_string(entity.Mesh.Emissive) + ":" + std::to_string(entity.Mesh.TriplanarScale);
+
+                    auto it = primitiveBatches.find(batchKey);
+                    if (it == primitiveBatches.end()) {
+                        PrimitiveBatch b;
+                        b.Shape = entity.Mesh.Shape;
+                        b.MaterialType = entity.Mesh.MaterialType;
+                        b.MaterialAssetPath = entity.Mesh.MaterialAssetPath;
+                        b.MatAsset = (!isShadowPass && !entity.Mesh.MaterialAssetPath.empty()) ? MaterialManager::GetOrLoad(entity.Mesh.MaterialAssetPath) : nullptr;
+                        if (!isShadowPass && !entity.Mesh.AlbedoTexturePath.empty()) {
+                            b.CustomAlbedo = Texture2D::GetOrLoad(entity.Mesh.AlbedoTexturePath, true);
+                            if (!entity.Mesh.NormalTexturePath.empty()) b.CustomNormal = Texture2D::GetOrLoad(entity.Mesh.NormalTexturePath);
+                            if (!entity.Mesh.RoughnessTexturePath.empty()) b.CustomORM = Texture2D::GetOrLoad(entity.Mesh.RoughnessTexturePath);
+                        }
+                        b.BaseColor = entity.Mesh.BaseColor;
+                        b.UVScale = entity.Mesh.UVScale;
+                        b.Metallic = entity.Mesh.Metallic;
+                        b.Roughness = entity.Mesh.Roughness;
+                        b.AO = entity.Mesh.AO;
+                        b.Emissive = entity.Mesh.Emissive;
+                        b.UseTriplanar = entity.Mesh.UseTriplanar;
+                        b.TriplanarScale = entity.Mesh.TriplanarScale;
+                        b.DoubleSided = (b.MatAsset && b.MatAsset->DoubleSided);
+                        b.Transforms.push_back(model);
+                        primitiveBatches.emplace(batchKey, std::move(b));
+                    } else {
+                        it->second.Transforms.push_back(model);
+                    }
+
+                    ++m_DrawnEntityCount;
+                    continue;
                 }
 
                 if (entity.Mesh.Shape == MeshShape::Cylinder) {
@@ -1368,11 +1485,15 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
                 if (entity.Mesh.Shape == MeshShape::CustomModel) {
                     customModel->Draw(shaderProgram);
+                    ++m_DrawCallCount;
                 } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
                     glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
+                    ++m_DrawCallCount;
                 } else {
                     glDrawArrays(GL_TRIANGLES, 0, 36);
+                    ++m_DrawCallCount;
                 }
+                ++m_DrawnEntityCount;
 
                 if (disableCull) glEnable(GL_CULL_FACE);
             }
@@ -1386,7 +1507,10 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 if (viewProj) {
                     const Vec3 scl = entity.Transform.Scale;
                     const float maxScale = std::max({scl.x, scl.y, scl.z});
-                    if (!SphereInFrustum(frustum, worldPos, 2.2f * maxScale)) continue;
+                    if (!SphereInFrustum(frustum, worldPos, 2.2f * maxScale)) {
+                        ++m_CulledEntityCount;
+                        continue;
+                    }
                 }
                 auto skelModel = ModelManager::GetOrLoadModel(entity.SkeletalMesh.ModelPath);
                 if (skelModel && skelModel->IsLoaded()) {
@@ -1439,8 +1563,98 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     }
                     glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
                     skelModel->Draw(shaderProgram);
+                    ++m_DrawCallCount;
+                    ++m_DrawnEntityCount;
                 }
             }
+        }
+
+        // =========================================================================
+        // Flush Instanced Batches for Cubes and Cylinders
+        // =========================================================================
+        for (auto& [key, batch] : primitiveBatches) {
+            if (batch.Transforms.empty()) continue;
+
+            const int vertCount = (batch.Shape == MeshShape::Cylinder) ? m_CylinderVertexCount : 36;
+            if (batch.Shape == MeshShape::Cylinder) {
+                glBindVertexArray(m_CylinderVAO);
+            } else {
+                glBindVertexArray(m_CubeVAO);
+            }
+
+            if (!isShadowPass) {
+                if (batch.MatAsset) {
+                    batch.MatAsset->BindTextures(0, 1, 5, 3);
+                    glUniform3f(m_LocBaseColor, batch.MatAsset->BaseColor.x, batch.MatAsset->BaseColor.y, batch.MatAsset->BaseColor.z);
+                    glUniform3f(m_LocEmissiveColor, batch.MatAsset->EmissiveColor.x, batch.MatAsset->EmissiveColor.y, batch.MatAsset->EmissiveColor.z);
+                    glUniform1f(m_LocUseMetallicRoughnessMap, batch.MatAsset->HasORMMap() ? 1.0f : 0.0f);
+                    glUniform2f(m_LocUVScale, batch.MatAsset->UVScale.x, batch.MatAsset->UVScale.y);
+                    glUniform1f(m_LocMetallic, batch.MatAsset->Metallic);
+                    glUniform1f(m_LocRoughness, batch.MatAsset->Roughness * (1.0f - m_Wetness * 0.65f));
+                    glUniform1f(m_LocAO, batch.MatAsset->AO);
+                    glUniform1f(m_LocEmissive, batch.MatAsset->Emissive);
+                    glUniform1f(m_LocUseTriplanar, batch.MatAsset->UseTriplanar ? 1.0f : 0.0f);
+                    glUniform1f(m_LocTriplanarScale, batch.MatAsset->TriplanarScale);
+                } else if (batch.CustomAlbedo && batch.CustomAlbedo->GetRendererID() != 0) {
+                    batch.CustomAlbedo->Bind(0);
+                    glUniform3f(m_LocBaseColor, batch.BaseColor.x, batch.BaseColor.y, batch.BaseColor.z);
+                    glUniform3f(m_LocEmissiveColor, 1.0f, 1.0f, 1.0f);
+                    if (batch.CustomNormal && batch.CustomNormal->GetRendererID() != 0) {
+                        batch.CustomNormal->Bind(1);
+                    } else if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) {
+                        flatNorm->Bind(1);
+                    }
+                    if (batch.CustomORM && batch.CustomORM->GetRendererID() != 0) {
+                        batch.CustomORM->Bind(5);
+                        glUniform1f(m_LocUseMetallicRoughnessMap, 1.0f);
+                    } else {
+                        glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                    }
+                    glUniform2f(m_LocUVScale, batch.UVScale.x, batch.UVScale.y);
+                    glUniform1f(m_LocMetallic, batch.Metallic);
+                    glUniform1f(m_LocRoughness, batch.Roughness * (1.0f - m_Wetness * 0.65f));
+                    glUniform1f(m_LocAO, batch.AO);
+                    glUniform1f(m_LocEmissive, batch.Emissive);
+                    glUniform1f(m_LocUseTriplanar, batch.UseTriplanar ? 1.0f : 0.0f);
+                    glUniform1f(m_LocTriplanarScale, batch.TriplanarScale);
+                } else {
+                    glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                    PBRMaterial* mat = nullptr;
+                    switch (batch.MaterialType) {
+                        case PBRMaterialType::FloorCobblestone: mat = m_FloorMaterial.get(); break;
+                        case PBRMaterialType::RelicCyberGold:   mat = m_RelicMaterial.get(); break;
+                        case PBRMaterialType::PillarMarble:     mat = m_PillarMaterial.get(); break;
+                        case PBRMaterialType::TeakWood:         mat = m_WoodMaterial.get(); break;
+                    }
+                    if (mat) {
+                        applyMat(*mat, batch.UVScale.x, batch.UVScale.y, batch.Emissive,
+                                 batch.UseTriplanar ? 1.0f : 0.0f, batch.TriplanarScale);
+                    }
+                }
+            }
+
+            const bool disableCull = batch.DoubleSided;
+            if (disableCull) glDisable(GL_CULL_FACE);
+
+            const size_t totalInstances = batch.Transforms.size();
+            if (totalInstances == 1) {
+                if (locUseInstancing >= 0) glUniform1i(locUseInstancing, 0);
+                glUniformMatrix4fv(locModel, 1, GL_FALSE, batch.Transforms[0].Data());
+                glDrawArrays(GL_TRIANGLES, 0, vertCount);
+                ++m_DrawCallCount;
+            } else {
+                if (locUseInstancing >= 0) glUniform1i(locUseInstancing, 1);
+                glBindBuffer(GL_ARRAY_BUFFER, m_InstanceVBO);
+                for (size_t offset = 0; offset < totalInstances; offset += MAX_INSTANCES_PER_BATCH) {
+                    const size_t chunkSize = std::min(totalInstances - offset, MAX_INSTANCES_PER_BATCH);
+                    glBufferSubData(GL_ARRAY_BUFFER, 0, chunkSize * sizeof(Mat4), &batch.Transforms[offset]);
+                    glDrawArraysInstanced(GL_TRIANGLES, 0, vertCount, static_cast<GLsizei>(chunkSize));
+                    ++m_DrawCallCount;
+                }
+                if (locUseInstancing >= 0) glUniform1i(locUseInstancing, 0);
+            }
+
+            if (disableCull) glEnable(GL_CULL_FACE);
         }
         return;
     }
@@ -1755,6 +1969,10 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
     UpdateHitmarker(deltaTime);
+
+    m_DrawCallCount = 0;
+    m_CulledEntityCount = 0;
+    m_DrawnEntityCount = 0;
 
     // 0. Update Combat System, Rogue Guardian AI Boss & Spell System
     if (m_CombatSystem) {
@@ -2713,6 +2931,7 @@ Renderer3D::~Renderer3D() {
     if (m_CubeVBO) glDeleteBuffers(1, &m_CubeVBO);
     if (m_CylinderVAO) glDeleteVertexArrays(1, &m_CylinderVAO);
     if (m_CylinderVBO) glDeleteBuffers(1, &m_CylinderVBO);
+    if (m_InstanceVBO) glDeleteBuffers(1, &m_InstanceVBO);
     if (m_ShaderProgram) glDeleteProgram(m_ShaderProgram);
     if (m_ShadowShader) glDeleteProgram(m_ShadowShader);
     if (m_ShadowFBONear) glDeleteFramebuffers(1, &m_ShadowFBONear);

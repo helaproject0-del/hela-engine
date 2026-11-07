@@ -85,7 +85,11 @@ private:
     unsigned int m_CylinderVBO = 0;
     int m_CylinderVertexCount = 0;
 
+    unsigned int m_InstanceVBO = 0;
+    static constexpr size_t MAX_INSTANCES_PER_BATCH = 2048;
+
     unsigned int m_ShaderProgram = 0;
+    int m_LocUseInstancing = -1;
 
     // Uniform Locations
     int m_LocModel = -1;
@@ -135,6 +139,7 @@ private:
     unsigned int m_ShadowShader = 0;
     int m_LocShadowLightSpaceMatrix = -1;
     int m_LocShadowModel = -1;
+    int m_LocShadowUseInstancing = -1;
 
     // CSM Shader Uniform Locations
     int m_LocLightSpaceMatrixNear = -1;
@@ -391,6 +396,16 @@ public:
 
     // VR / XR Stereoscopic Subsystem
     [[nodiscard]] VRSystem* GetVRSystem() const noexcept { return m_VRSystem.get(); }
+
+    // Render Pipeline Metrics & Statistics
+    [[nodiscard]] size_t GetDrawCallCount() const noexcept { return m_DrawCallCount; }
+    [[nodiscard]] size_t GetCulledEntityCount() const noexcept { return m_CulledEntityCount; }
+    [[nodiscard]] size_t GetDrawnEntityCount() const noexcept { return m_DrawnEntityCount; }
+
+private:
+    size_t m_DrawCallCount = 0;
+    size_t m_CulledEntityCount = 0;
+    size_t m_DrawnEntityCount = 0;
 };
 
 } // namespace Hela
