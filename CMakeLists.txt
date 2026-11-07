@@ -106,6 +106,9 @@ add_library(HelaCore STATIC
     src/RHI/D3D12/D3D12Device.cpp
     src/VR/VRSystem.cpp
     src/Editor/EditorLayer.cpp
+    src/Editor/EditorBlueprintCanvas.cpp
+    src/Editor/EditorAnimationStudio.cpp
+    src/Editor/EditorAssetHub.cpp
     src/Editor/Gizmo.cpp
     src/Vendor/imgui/imgui.cpp
     src/Vendor/imgui/imgui_draw.cpp
