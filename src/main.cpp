@@ -849,10 +849,8 @@ namespace Hela {
                                          glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS ||
                                          glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS);
                 if (rmbPressed || (inViewport && (lmbPressed || mmbPressed)) || isMoveKeyPressed) {
-                    if (!io.WantTextInput || !ImGui::IsAnyItemActive()) {
-                        ImGui::ClearActiveID();
-                        ImGui::SetWindowFocus(nullptr);
-                    }
+                    ImGui::ClearActiveID();
+                    ImGui::SetWindowFocus(nullptr);
                 }
 
                 // --- 1. RMB Flight Mode (Unreal Engine 5 Navigation Standard) ---
@@ -1566,32 +1564,36 @@ namespace Hela {
                 }
 
                 // Unreal Engine 5 Navigation Standard:
-                // Holding RMB engages free-flight mode (WASD + Q/E + Mouse Look)
-                // In Edit Mode, WASD and Arrow keys fly the camera freely whenever not actively typing in an input field!
-                ImGuiIO& io = ImGui::GetIO();
-                bool canFly = g_RightMouseDown || !isTypingInField;
+                // Viewport Navigation: WASD + Q/E + Arrow Keys always navigate freely in Edit Mode
+                float forward = 0.0f;
+                float right = 0.0f;
+                float up = 0.0f;
 
-                if (canFly) {
-                    if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS) forwardInput += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS) forwardInput -= 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS) rightInput += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS) rightInput -= 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forward += 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forward -= 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) right += 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) right -= 1.0f;
 
-                    // Q/E flight vertically when holding RMB (Unreal Engine 5 standard)
-                    if (g_RightMouseDown) {
-                        if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) flyUp = true;
-                        if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) flyDown = true;
-                    }
-                    // Arrow Keys and PageUp/PageDown always fly camera when viewport is active
-                    if (glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) rightInput -= 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_UP) == GLFW_PRESS || (g_RightMouseDown && glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS)) flyUp = true;
-                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_DOWN) == GLFW_PRESS || (g_RightMouseDown && glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS)) flyDown = true;
+                if (g_RightMouseDown || (editor && editor->GetSelectedEntityID() == 0)) {
+                    if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) up += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) up -= 1.0f;
+                }
+                if (glfwGetKey(m_Window, GLFW_KEY_PAGE_UP) == GLFW_PRESS || (g_RightMouseDown && glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS)) up += 1.0f;
+                if (glfwGetKey(m_Window, GLFW_KEY_PAGE_DOWN) == GLFW_PRESS || (g_RightMouseDown && glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS)) up -= 1.0f;
+
+                if (forward != 0.0f || right != 0.0f || up != 0.0f) {
+                    ImGui::ClearActiveID();
+                    ImGui::SetWindowFocus(nullptr);
 
                     float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
-                    g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed, isSlowDown);
+                    float sprintMod = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS) ? 2.5f : 1.0f;
+                    float slowMod = (glfwGetKey(m_Window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS) ? 0.25f : 1.0f;
+                    float moveStep = 8.5f * flySpeed * sprintMod * slowMod * deltaTime;
+
+                    Vec3 moveDelta = g_Camera.GetFront() * (forward * moveStep) +
+                                     g_Camera.GetRight() * (right * moveStep) +
+                                     Vec3(0.0f, 1.0f, 0.0f) * (up * moveStep);
+                    g_Camera.SetPosition(g_Camera.GetPosition() + moveDelta);
                 }
             }
 

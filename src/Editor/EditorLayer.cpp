@@ -8742,7 +8742,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Viewport Hotkeys for Gizmo modes & Scene Management (strictly disabled in Play Mode)
     if (!io.WantTextInput && editingAllowed) {
         bool rmbDown = ImGui::IsMouseDown(ImGuiMouseButton_Right) || (m_Window && glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
-        if (!rmbDown && m_SelectedEntityID != 0) {
+        if (!rmbDown) {
             if (ImGui::IsKeyPressed(ImGuiKey_W)) { m_Gizmo.SetOperation(GizmoOperation::Translate); ShowStatusMessage("Gizmo Mode: Translate / Move (W)"); }
             if (ImGui::IsKeyPressed(ImGuiKey_E)) { m_Gizmo.SetOperation(GizmoOperation::Rotate);    ShowStatusMessage("Gizmo Mode: Rotate (E)"); }
             if (ImGui::IsKeyPressed(ImGuiKey_R)) { m_Gizmo.SetOperation(GizmoOperation::Scale);     ShowStatusMessage("Gizmo Mode: Scale / Resize (R)"); }

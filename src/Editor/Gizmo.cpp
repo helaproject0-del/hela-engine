@@ -298,9 +298,24 @@ void Gizmo::UpdateAndRender(Scene* scene, uint32_t& selectedEntityID, const Came
     bool visY = WorldToScreen(endY3D, viewProj, vpW, vpH, screenY, vpX, vpY);
     bool visZ = WorldToScreen(endZ3D, viewProj, vpW, vpH, screenZ, vpX, vpY);
 
-    if (!visX || !visY || !visZ) {
-        m_HoveredAxis = GizmoAxis::None;
-        return;
+    // If an axis endpoint lies behind the camera near plane, fallback gracefully so the Gizmo never vanishes
+    if (!visX) {
+        Vec3 midX = pivot3D + axisX * (axisLenWorld * 0.35f);
+        if (!WorldToScreen(midX, viewProj, vpW, vpH, screenX, vpX, vpY)) {
+            screenX = ImVec2(screenPivot.x + 65.0f, screenPivot.y);
+        }
+    }
+    if (!visY) {
+        Vec3 midY = pivot3D + axisY * (axisLenWorld * 0.35f);
+        if (!WorldToScreen(midY, viewProj, vpW, vpH, screenY, vpX, vpY)) {
+            screenY = ImVec2(screenPivot.x, screenPivot.y - 65.0f);
+        }
+    }
+    if (!visZ) {
+        Vec3 midZ = pivot3D + axisZ * (axisLenWorld * 0.35f);
+        if (!WorldToScreen(midZ, viewProj, vpW, vpH, screenZ, vpX, vpY)) {
+            screenZ = ImVec2(screenPivot.x - 45.0f, screenPivot.y + 40.0f);
+        }
     }
 
     ImGuiIO& io = ImGui::GetIO();
