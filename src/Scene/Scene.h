@@ -20,6 +20,24 @@ enum class SceneState {
     Pause
 };
 
+enum class GameplayMode : uint8_t {
+    Standard = 0,
+    FirstPerson = 1,
+    ThirdPerson = 2,
+    ActionRPG = 3,
+    Survival = 4,
+    BattleRoyale = 5
+};
+
+struct SceneSettings {
+    GameplayMode Mode = GameplayMode::Standard;
+    bool WeaponsEnabled = false;
+    bool FirstPerson = false;
+    float TimeOfDay = 17.2f;
+    float FogDensity = 0.85f;
+    float SunIntensity = 1.0f;
+};
+
 enum class GameUICommandType : uint8_t {
     Text = 0,
     Bar = 1,
@@ -118,7 +136,7 @@ private:
     // Interaction & Animation timers
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
-    bool m_RelicCarried = false;
+    std::unordered_map<std::string, bool> m_CustomFlags;
     Vec3 m_RelicOrbitPos = {0.0f, 1.4f, 0.0f};
     float m_RelicOrbitAngle = 0.0f;
     std::string m_CurrentScenePath = "assets/scenes/third_person_starter.hela";
@@ -136,14 +154,8 @@ private:
     std::string m_ActiveNotification = "";
     std::string m_Objective = "";
     float m_NotificationTimer = 0.0f;
-    bool m_ArenaGateLocked = false;
-    bool m_ExcaliburEmpowered = false;
-    bool m_WeaponsEnabled = false;
+    SceneSettings m_Settings;
     bool m_CursorVisibleRequest = false;
-    bool m_IsFirstPerson = false;
-    float m_TimeOfDay = 17.2f;
-    float m_FogDensity = 0.85f;
-    float m_SunIntensity = 1.0f;
     bool m_AtmosphereDirty = false;
     std::vector<GameUICommand> m_UICommands;
     std::vector<std::string> m_ClickedUIButtons;
@@ -153,11 +165,7 @@ private:
     // Play-In-Editor state snapshot & pending level transition
     std::vector<EntityRecord> m_PlaySnapshotEntities;
     uint32_t m_PlaySnapshotNextID = 1;
-    bool m_PlaySnapshotWeaponsEnabled = false;
-    float m_PlaySnapshotTimeOfDay = 17.2f;
-    float m_PlaySnapshotFogDensity = 0.85f;
-    float m_PlaySnapshotSunIntensity = 1.0f;
-    bool m_PlaySnapshotIsFirstPerson = false;
+    SceneSettings m_PlaySnapshotSettings;
     bool m_HasPlaySnapshot = false;
     std::string m_PendingSceneLoadPath;
 
@@ -165,11 +173,7 @@ private:
     struct UndoSnapshot {
         std::vector<EntityRecord> Entities;
         uint32_t NextEntityID = 1;
-        float TimeOfDay = 17.2f;
-        float FogDensity = 0.85f;
-        float SunIntensity = 1.0f;
-        bool WeaponsEnabled = false;
-        bool IsFirstPerson = false;
+        SceneSettings Settings;
         TerrainSnapshot TerrainSnap;
         bool HasFoliage = false;
         std::vector<FoliageInstance> FoliageInstances;
@@ -223,20 +227,27 @@ public:
     [[nodiscard]] Mat4 GetWorldTransform(uint32_t entityID) const noexcept;
     [[nodiscard]] Vec3 GetWorldPosition(uint32_t entityID) const noexcept;
 
-    [[nodiscard]] bool AreWeaponsEnabled() const noexcept { return m_WeaponsEnabled; }
-    void SetWeaponsEnabled(bool enabled) noexcept { m_WeaponsEnabled = enabled; }
-    [[nodiscard]] bool IsFirstPerson() const noexcept { return m_IsFirstPerson; }
-    void SetFirstPerson(bool fp) noexcept { m_IsFirstPerson = fp; }
+    [[nodiscard]] const SceneSettings& GetSettings() const noexcept { return m_Settings; }
+    [[nodiscard]] SceneSettings& GetSettings() noexcept { return m_Settings; }
+    void SetSettings(const SceneSettings& settings) noexcept { m_Settings = settings; m_AtmosphereDirty = true; }
+
+    [[nodiscard]] GameplayMode GetGameplayMode() const noexcept { return m_Settings.Mode; }
+    void SetGameplayMode(GameplayMode mode) noexcept { m_Settings.Mode = mode; }
+
+    [[nodiscard]] bool AreWeaponsEnabled() const noexcept { return m_Settings.WeaponsEnabled; }
+    void SetWeaponsEnabled(bool enabled) noexcept { m_Settings.WeaponsEnabled = enabled; }
+    [[nodiscard]] bool IsFirstPerson() const noexcept { return m_Settings.FirstPerson || m_Settings.Mode == GameplayMode::FirstPerson; }
+    void SetFirstPerson(bool fp) noexcept { m_Settings.FirstPerson = fp; }
 
     [[nodiscard]] bool IsCursorVisible() const noexcept { return m_CursorVisibleRequest; }
     void SetCursorVisible(bool visible) noexcept { m_CursorVisibleRequest = visible; }
 
-    [[nodiscard]] float GetTimeOfDay() const noexcept { return m_TimeOfDay; }
-    void SetTimeOfDay(float hours) noexcept { m_TimeOfDay = hours; m_AtmosphereDirty = true; }
-    [[nodiscard]] float GetFogDensity() const noexcept { return m_FogDensity; }
-    void SetFogDensity(float density) noexcept { m_FogDensity = density; m_AtmosphereDirty = true; }
-    [[nodiscard]] float GetSunIntensity() const noexcept { return m_SunIntensity; }
-    void SetSunIntensity(float intensity) noexcept { m_SunIntensity = intensity; m_AtmosphereDirty = true; }
+    [[nodiscard]] float GetTimeOfDay() const noexcept { return m_Settings.TimeOfDay; }
+    void SetTimeOfDay(float hours) noexcept { m_Settings.TimeOfDay = hours; m_AtmosphereDirty = true; }
+    [[nodiscard]] float GetFogDensity() const noexcept { return m_Settings.FogDensity; }
+    void SetFogDensity(float density) noexcept { m_Settings.FogDensity = density; m_AtmosphereDirty = true; }
+    [[nodiscard]] float GetSunIntensity() const noexcept { return m_Settings.SunIntensity; }
+    void SetSunIntensity(float intensity) noexcept { m_Settings.SunIntensity = intensity; m_AtmosphereDirty = true; }
     [[nodiscard]] bool ConsumeAtmosphereDirty() noexcept { bool d = m_AtmosphereDirty; m_AtmosphereDirty = false; return d; }
 
     // Play-In-Editor snapshot & level switching
@@ -288,9 +299,18 @@ public:
     [[nodiscard]] const std::string& GetCurrentScenePath() const noexcept { return m_CurrentScenePath; }
     void SetCurrentScenePath(const std::string& path) { m_CurrentScenePath = path; }
 
-    // Interaction Queries & Triggers
-    [[nodiscard]] bool IsRelicCarried() const noexcept { return m_RelicCarried; }
-    void SetRelicCarried(bool carried) noexcept { m_RelicCarried = carried; }
+    // Generic Blackboard State (Data-Driven Game Flags)
+    [[nodiscard]] bool GetFlag(const std::string& key, bool defaultVal = false) const {
+        auto it = m_CustomFlags.find(key);
+        return it != m_CustomFlags.end() ? it->second : defaultVal;
+    }
+    void SetFlag(const std::string& key, bool val) {
+        m_CustomFlags[key] = val;
+    }
+
+    // Interaction Queries & Legacy Triggers
+    [[nodiscard]] bool IsRelicCarried() const noexcept { return GetFlag("RelicCarried", false); }
+    void SetRelicCarried(bool carried) noexcept { SetFlag("RelicCarried", carried); }
     [[nodiscard]] Vec3 GetRelicPosition() const noexcept { return m_RelicOrbitPos; }
 
     [[nodiscard]] const std::string& GetActiveNotification() const noexcept { return m_ActiveNotification; }
@@ -299,10 +319,10 @@ public:
     [[nodiscard]] float GetNotificationTimer() const noexcept { return m_NotificationTimer; }
     void SetNotification(const std::string& msg, float duration = 4.0f) { m_ActiveNotification = msg; m_NotificationTimer = duration; }
 
-    [[nodiscard]] bool IsArenaGateLocked() const noexcept { return m_ArenaGateLocked; }
-    void SetArenaGateLocked(bool locked) noexcept { m_ArenaGateLocked = locked; }
-    [[nodiscard]] bool IsExcaliburEmpowered() const noexcept { return m_ExcaliburEmpowered; }
-    void SetExcaliburEmpowered(bool emp) noexcept { m_ExcaliburEmpowered = emp; }
+    [[nodiscard]] bool IsArenaGateLocked() const noexcept { return GetFlag("ArenaGateLocked", false); }
+    void SetArenaGateLocked(bool locked) noexcept { SetFlag("ArenaGateLocked", locked); }
+    [[nodiscard]] bool IsExcaliburEmpowered() const noexcept { return GetFlag("ExcaliburEmpowered", false); }
+    void SetExcaliburEmpowered(bool emp) noexcept { SetFlag("ExcaliburEmpowered", emp); }
 
     // In-Game UI HUD System
     [[nodiscard]] UICanvas& GetHUDCanvas() noexcept { return m_HUDCanvas; }

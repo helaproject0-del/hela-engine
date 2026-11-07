@@ -30,6 +30,7 @@ bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
     file << "SCENE_VERSION 2\n";
     file << "WEAPONS_ENABLED " << (scene.AreWeaponsEnabled() ? 1 : 0) << "\n";
     file << "FIRST_PERSON " << (scene.IsFirstPerson() ? 1 : 0) << "\n";
+    file << "GAMEPLAY_MODE " << static_cast<int>(scene.GetGameplayMode()) << "\n";
     file << std::fixed << std::setprecision(4);
     file << "TIME_OF_DAY " << scene.GetTimeOfDay() << "\n";
     file << "FOG_DENSITY " << scene.GetFogDensity() << "\n";
@@ -391,6 +392,10 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
             int fp = 0;
             ss >> fp;
             scene.SetFirstPerson(fp != 0);
+        } else if (token == "GAMEPLAY_MODE") {
+            int gm = 0;
+            ss >> gm;
+            scene.SetGameplayMode(static_cast<GameplayMode>(gm));
         } else if (token == "TIME_OF_DAY") {
             float tod = 17.2f;
             ss >> tod;
@@ -917,6 +922,16 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
     if (FoliageSystem* fol = scene.GetFoliage()) {
         if (std::filesystem::exists(filepath + ".foliage")) {
             fol->LoadFoliage(filepath + ".foliage");
+        }
+    }
+
+    if (scene.GetGameplayMode() == GameplayMode::Standard) {
+        if (filepath.find("battle_royale") != std::string::npos) {
+            scene.SetGameplayMode(GameplayMode::BattleRoyale);
+        } else if (filepath.find("tlou") != std::string::npos || filepath.find("the_last_of_us") != std::string::npos) {
+            scene.SetGameplayMode(GameplayMode::Survival);
+        } else if (scene.IsFirstPerson() || filepath.find("first_person") != std::string::npos || filepath.find("dungeon_horror") != std::string::npos) {
+            scene.SetGameplayMode(GameplayMode::FirstPerson);
         }
     }
 

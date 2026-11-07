@@ -766,11 +766,7 @@ Entity Scene::GetEntity(uint32_t id) {
 void Scene::SavePlaySnapshot() {
     m_PlaySnapshotEntities = m_Entities;
     m_PlaySnapshotNextID = m_NextEntityID;
-    m_PlaySnapshotWeaponsEnabled = m_WeaponsEnabled;
-    m_PlaySnapshotIsFirstPerson = m_IsFirstPerson;
-    m_PlaySnapshotTimeOfDay = m_TimeOfDay;
-    m_PlaySnapshotFogDensity = m_FogDensity;
-    m_PlaySnapshotSunIntensity = m_SunIntensity;
+    m_PlaySnapshotSettings = m_Settings;
     m_HasPlaySnapshot = true;
 }
 
@@ -779,11 +775,7 @@ void Scene::RestorePlaySnapshot() {
     m_Entities = std::move(m_PlaySnapshotEntities);
     m_PlaySnapshotEntities.clear();
     m_NextEntityID = m_PlaySnapshotNextID;
-    m_WeaponsEnabled = m_PlaySnapshotWeaponsEnabled;
-    m_IsFirstPerson = m_PlaySnapshotIsFirstPerson;
-    m_TimeOfDay = m_PlaySnapshotTimeOfDay;
-    m_FogDensity = m_PlaySnapshotFogDensity;
-    m_SunIntensity = m_PlaySnapshotSunIntensity;
+    m_Settings = m_PlaySnapshotSettings;
     m_AtmosphereDirty = true;
     m_CursorVisibleRequest = false;
     ++m_Generation;
@@ -801,11 +793,7 @@ void Scene::PushUndoState() {
     UndoSnapshot snap;
     snap.Entities = m_Entities;
     snap.NextEntityID = m_NextEntityID;
-    snap.TimeOfDay = m_TimeOfDay;
-    snap.FogDensity = m_FogDensity;
-    snap.SunIntensity = m_SunIntensity;
-    snap.WeaponsEnabled = m_WeaponsEnabled;
-    snap.IsFirstPerson = m_IsFirstPerson;
+    snap.Settings = m_Settings;
     snap.TerrainSnap = m_TerrainSnapshot;
     if (m_TerrainView && m_TerrainView->IsInitialized()) {
         snap.TerrainSnap.Heights = m_TerrainView->GetHeightSamples();
@@ -832,11 +820,7 @@ bool Scene::Undo() {
     UndoSnapshot cur;
     cur.Entities = std::move(m_Entities);
     cur.NextEntityID = m_NextEntityID;
-    cur.TimeOfDay = m_TimeOfDay;
-    cur.FogDensity = m_FogDensity;
-    cur.SunIntensity = m_SunIntensity;
-    cur.WeaponsEnabled = m_WeaponsEnabled;
-    cur.IsFirstPerson = m_IsFirstPerson;
+    cur.Settings = m_Settings;
     cur.TerrainSnap = m_TerrainSnapshot;
     if (m_TerrainView && m_TerrainView->IsInitialized()) {
         cur.TerrainSnap.Heights = m_TerrainView->GetHeightSamples();
@@ -857,11 +841,7 @@ bool Scene::Undo() {
     m_UndoStack.pop_back();
     m_Entities = std::move(prev.Entities);
     m_NextEntityID = prev.NextEntityID;
-    m_TimeOfDay = prev.TimeOfDay;
-    m_FogDensity = prev.FogDensity;
-    m_SunIntensity = prev.SunIntensity;
-    m_WeaponsEnabled = prev.WeaponsEnabled;
-    m_IsFirstPerson = prev.IsFirstPerson;
+    m_Settings = prev.Settings;
     m_TerrainSnapshot = prev.TerrainSnap;
     if (m_TerrainView && m_TerrainView->IsInitialized() && !m_TerrainSnapshot.Heights.empty()) {
         m_TerrainView->SetHeightSamples(m_TerrainSnapshot.Heights, m_TerrainSnapshot.Resolution,
@@ -882,11 +862,7 @@ bool Scene::Redo() {
     UndoSnapshot cur;
     cur.Entities = std::move(m_Entities);
     cur.NextEntityID = m_NextEntityID;
-    cur.TimeOfDay = m_TimeOfDay;
-    cur.FogDensity = m_FogDensity;
-    cur.SunIntensity = m_SunIntensity;
-    cur.WeaponsEnabled = m_WeaponsEnabled;
-    cur.IsFirstPerson = m_IsFirstPerson;
+    cur.Settings = m_Settings;
     cur.TerrainSnap = m_TerrainSnapshot;
     if (m_TerrainView && m_TerrainView->IsInitialized()) {
         cur.TerrainSnap.Heights = m_TerrainView->GetHeightSamples();
@@ -907,11 +883,7 @@ bool Scene::Redo() {
     m_RedoStack.pop_back();
     m_Entities = std::move(next.Entities);
     m_NextEntityID = next.NextEntityID;
-    m_TimeOfDay = next.TimeOfDay;
-    m_FogDensity = next.FogDensity;
-    m_SunIntensity = next.SunIntensity;
-    m_WeaponsEnabled = next.WeaponsEnabled;
-    m_IsFirstPerson = next.IsFirstPerson;
+    m_Settings = next.Settings;
     m_TerrainSnapshot = next.TerrainSnap;
     if (m_TerrainView && m_TerrainView->IsInitialized() && !m_TerrainSnapshot.Heights.empty()) {
         m_TerrainView->SetHeightSamples(m_TerrainSnapshot.Heights, m_TerrainSnapshot.Resolution,
@@ -936,11 +908,9 @@ void Scene::Clear() {
     m_ActiveNotification.clear();
     m_Objective.clear();
     m_NotificationTimer = 0.0f;
-    m_RelicCarried = false;
-    m_ArenaGateLocked = false;
-    m_ExcaliburEmpowered = false;
-    m_WeaponsEnabled = true;
-    m_IsFirstPerson = false;
+    m_CustomFlags.clear();
+    m_Settings = SceneSettings{};
+    m_Settings.WeaponsEnabled = true;
     m_CursorVisibleRequest = false;
     m_UICommands.clear();
     m_ClickedUIButtons.clear();
@@ -1372,7 +1342,7 @@ void Scene::CreateDefaultCourtyardScene() {
 
 void Scene::CreateEmptySandboxScene() {
     Clear();
-    m_WeaponsEnabled = false;
+    SetWeaponsEnabled(false);
     m_CurrentScenePath = "assets/scenes/empty_sandbox.hela";
 
     // 1. Endless Developer Sandbox Grid Floor Platform
@@ -1397,11 +1367,12 @@ void Scene::CreateEmptySandboxScene() {
 void Scene::CreateFirstPersonStarterTemplate() {
     Clear();
     m_CurrentScenePath = "assets/scenes/first_person_starter.hela";
-    m_IsFirstPerson = true;
-    m_WeaponsEnabled = true; // Tactical FPS Arsenal Enabled: AR-7, SG-12, Pistol, Sniper
-    m_TimeOfDay = 14.5f;      // Crisp, vibrant daylight
-    m_FogDensity = 0.08f;     // Clear atmospheric visibility
-    m_SunIntensity = 1.25f;   // Direct sunlight casting sharp cascaded shadows
+    SetFirstPerson(true);
+    SetGameplayMode(GameplayMode::FirstPerson);
+    SetWeaponsEnabled(true); // Tactical FPS Arsenal Enabled: AR-7, SG-12, Pistol, Sniper
+    SetTimeOfDay(14.5f);      // Crisp, vibrant daylight
+    SetFogDensity(0.08f);     // Clear atmospheric visibility
+    SetSunIntensity(1.25f);   // Direct sunlight casting sharp cascaded shadows
 
     // 0. First-Person Player Character with Manny Mannequin
     {
@@ -1926,10 +1897,10 @@ void Scene::CreateStudioShowcaseRoomLevel() {
 void Scene::CreateThirdPersonStarterTemplate() {
     Clear();
     m_CurrentScenePath = "assets/scenes/third_person_starter.hela";
-    m_WeaponsEnabled = false;
-    m_TimeOfDay = 16.8f;      // Warm late afternoon / golden hour
-    m_FogDensity = 0.15f;     // Crisp arena atmospheric haze
-    m_SunIntensity = 1.15f;   // Direct vibrant sunlight
+    SetWeaponsEnabled(false);
+    SetTimeOfDay(16.8f);      // Warm late afternoon / golden hour
+    SetFogDensity(0.15f);     // Crisp arena atmospheric haze
+    SetSunIntensity(1.15f);   // Direct vibrant sunlight
 
     // 0. Third-Person Player Character Entity (Pure ECS Entity representation)
     {
@@ -2145,7 +2116,7 @@ void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
     m_FlameFlickerTimer += deltaTime * 8.0f;
 
     // Handle Relic Levitation / Companion Orbit
-    if (m_RelicCarried) {
+    if (IsRelicCarried()) {
         m_RelicOrbitAngle += deltaTime * 1.8f;
         float orbitDist = 1.35f;
         float bob = std::sin(m_RelicOrbitAngle * 2.5f) * 0.12f;
@@ -2184,9 +2155,9 @@ void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
         if (entity.HasInteractive && !entity.HasScript) {
             if (entity.Interactive.Type == InteractiveType::CyberRelic) {
                 entity.Transform.Position = m_RelicOrbitPos;
-                entity.Transform.Rotation.y = m_GlobalRotation * (m_RelicCarried ? 1.8f : 1.0f);
+                entity.Transform.Rotation.y = m_GlobalRotation * (IsRelicCarried() ? 1.8f : 1.0f);
                 entity.Transform.Rotation.x = m_GlobalRotation * 0.5f;
-                float scale = m_RelicCarried ? 0.75f : 1.25f;
+                float scale = IsRelicCarried() ? 0.75f : 1.25f;
                 entity.Transform.Scale = {scale, scale, scale};
             } else if (entity.Interactive.Type == InteractiveType::Brazier) {
                 entity.Transform.Rotation.y = m_GlobalRotation * 3.0f;

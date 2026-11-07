@@ -1774,11 +1774,10 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     // Connect Camera Elevation to Terrain & Battle Royale Mode
     if (m_Scene) SyncSceneTerrains(*m_Scene);
 
-    bool isBattleRoyaleScene = (m_Scene && m_Scene->GetCurrentScenePath().find("battle_royale") != std::string::npos);
-    bool isTLOUScene = (m_Scene && (m_Scene->GetCurrentScenePath().find("the_last_of_us") != std::string::npos || m_Scene->GetCurrentScenePath().find("tlou") != std::string::npos));
+    bool isBattleRoyaleScene = (m_Scene && m_Scene->GetGameplayMode() == GameplayMode::BattleRoyale);
+    bool isTLOUScene = (m_Scene && m_Scene->GetGameplayMode() == GameplayMode::Survival);
     bool sceneHasTerrain = m_SceneHasTerrain ||
-        (m_Scene && (m_Scene->HasAnyTerrain() || m_Scene->GetTerrainSnapshot().HasData ||
-                     m_Scene->GetCurrentScenePath().find("alpine") != std::string::npos || isBattleRoyaleScene));
+        (m_Scene && (m_Scene->HasAnyTerrain() || m_Scene->GetTerrainSnapshot().HasData || isBattleRoyaleScene));
     if (sceneHasTerrain && m_Terrain) {
         camera.SetTerrainCallback([](float x, float z, void* userData) -> float {
             return static_cast<Terrain*>(userData)->GetHeightAt(x, z);

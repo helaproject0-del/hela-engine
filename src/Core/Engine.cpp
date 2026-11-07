@@ -240,10 +240,7 @@ namespace Hela {
             m_Scene->SetState(SceneState::Play);
             VisualFlowSystem::OnStart(*m_Scene);
             m_Camera.SetFlyMode(false);
-            const bool isFP = m_Scene->IsFirstPerson() ||
-                              (defaultScene.find("first_person") != std::string::npos ||
-                               defaultScene.find("FirstPerson") != std::string::npos ||
-                               defaultScene.find("dungeon_horror") != std::string::npos);
+            const bool isFP = m_Scene && (m_Scene->IsFirstPerson() || m_Scene->GetGameplayMode() == GameplayMode::FirstPerson);
             m_Camera.SetThirdPerson(!isFP);
             m_Camera.SetPosition({0.0f, 2.0f, 5.5f});
             Vec3 standaloneSpawn = {0.0f, 0.0f, 0.0f};
@@ -608,10 +605,7 @@ namespace Hela {
                             spawnFeet.y = terrainH + 0.05f;
                         }
                     }
-                    const bool isFP = m_Scene->IsFirstPerson() ||
-                                      (m_Scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
-                                       m_Scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
-                                       m_Scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                    const bool isFP = m_Scene && (m_Scene->IsFirstPerson() || m_Scene->GetGameplayMode() == GameplayMode::FirstPerson);
                     m_Camera.SetPlayerFeetPosition(spawnFeet);
                     m_Camera.SetFlyMode(false);
                     m_Camera.SetThirdPerson(!isFP);

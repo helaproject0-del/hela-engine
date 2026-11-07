@@ -672,10 +672,7 @@ namespace Hela {
                     scene->SetState(SceneState::Play);
                     VisualFlowSystem::OnStart(*scene);
                     camera.SetFlyMode(false);
-                    const bool isFP = scene->IsFirstPerson() ||
-                                      (scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
-                                       scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
-                                       scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                    const bool isFP = scene && (scene->IsFirstPerson() || scene->GetGameplayMode() == GameplayMode::FirstPerson);
                     camera.SetThirdPerson(!isFP);
                     Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
                     for (const auto& ent : scene->GetEntities()) {
@@ -746,10 +743,7 @@ namespace Hela {
                         scene->SetState(SceneState::Play);
                         VisualFlowSystem::OnStart(*scene);
                         camera.SetFlyMode(false);
-                        const bool isFP = scene->IsFirstPerson() ||
-                                          (scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
-                                           scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
-                                           scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                        const bool isFP = scene && (scene->IsFirstPerson() || scene->GetGameplayMode() == GameplayMode::FirstPerson);
                         camera.SetThirdPerson(!isFP);
                         Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
                         for (const auto& ent : scene->GetEntities()) {
@@ -850,10 +844,7 @@ namespace Hela {
         if (curSceneState != s_LastSceneState) {
             if (curSceneState == SceneState::Play) {
                 camera.SetFlyMode(false);
-                const bool isFP = scene && (scene->IsFirstPerson() ||
-                                            scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
-                                            scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
-                                            scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                const bool isFP = scene && (scene->IsFirstPerson() || scene->GetGameplayMode() == GameplayMode::FirstPerson);
                 camera.SetThirdPerson(!isFP);
 
                 Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};

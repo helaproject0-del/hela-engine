@@ -1083,10 +1083,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 if (!scene->IsPlaying()) scene->SavePlaySnapshot();
                 scene->SetState(SceneState::Play);
                 camera.SetFlyMode(false);
-                const bool isFP = scene->IsFirstPerson() ||
-                                  (scene->GetCurrentScenePath().find("first_person") != std::string::npos ||
-                                   scene->GetCurrentScenePath().find("FirstPerson") != std::string::npos ||
-                                   scene->GetCurrentScenePath().find("dungeon_horror") != std::string::npos);
+                const bool isFP = scene && (scene->IsFirstPerson() || scene->GetGameplayMode() == GameplayMode::FirstPerson);
                 camera.SetThirdPerson(!isFP);
                 ImGui::ClearActiveID();
                 ImGui::SetWindowFocus(nullptr);
