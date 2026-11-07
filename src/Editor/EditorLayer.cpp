@@ -1180,62 +1180,6 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Style Visual Blueprint Node Graph Canvas (F7)");
             ImGui::SameLine();
 
-            // --- Unreal Engine 5 Style Motion Matching Studio (F9) ---
-            bool mmActive = m_ShowMotionMatchingStudio;
-            if (mmActive) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.50f, 0.35f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.60f, 0.42f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 1.00f, 0.75f, 1.0f));
-            } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
-            }
-            if (ImGui::SmallButton(" " ICON_FA_USER " Motion Matching (F9) ")) {
-                m_ShowMotionMatchingStudio = !m_ShowMotionMatchingStudio;
-                ShowStatusMessage(m_ShowMotionMatchingStudio ? "Opened Motion Matching Studio (F9)" : "Closed Motion Matching Studio.");
-            }
-            ImGui::PopStyleColor(3);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Style Motion Matching Studio & Live Locomotion Debugger (F9)");
-            ImGui::SameLine();
-
-            // --- VR / XR Stereoscopic Studio (F10) ---
-            bool vrActive = m_ShowVRStudio || (renderer.GetVRSystem() && renderer.GetVRSystem()->IsVREnabled());
-            if (vrActive) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.20f, 0.65f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.25f, 0.78f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.68f, 1.0f, 1.0f));
-            } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
-            }
-            if (ImGui::SmallButton(" " ICON_FA_GAMEPAD " VR / XR (F10) ")) {
-                m_ShowVRStudio = !m_ShowVRStudio;
-                ShowStatusMessage(m_ShowVRStudio ? "Opened VR / XR Stereoscopic Studio (F10)" : "Closed VR / XR Studio.");
-            }
-            ImGui::PopStyleColor(3);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open VR / XR Stereoscopic Studio, OpenXR Diagnostics & Dual-Eye Rig (F10)");
-            ImGui::SameLine();
-
-            // --- HELA Asset Hub & Marketplace (F2) ---
-            if (m_ShowAssetHubWindow) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.52f, 0.85f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.62f, 0.95f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-            } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
-            }
-            if (ImGui::SmallButton(" " ICON_FA_STORE " Marketplace (F2) ")) {
-                m_ShowAssetHubWindow = !m_ShowAssetHubWindow;
-                ShowStatusMessage(m_ShowAssetHubWindow ? "Opened HELA Asset Hub & Marketplace (F2)" : "Closed Marketplace.");
-            }
-            ImGui::PopStyleColor(3);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open HELA Multi-Provider Asset Marketplace (PolyHaven, AmbientCG, Kenney 3D, Freesound) (F2)");
-            ImGui::SameLine();
-
             // --- Live simulation state ---
             if (isPlaying) {
                 ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.52f, 1.0f), "PIE Running");
@@ -5336,7 +5280,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                     float padY = (boxH - drawH) * 0.5f;
 
                                     drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
-                                    drawList->AddImage((ImTextureID)(intptr_t)asset->ThumbnailTexture->GetRendererID(),
+                                    drawList->AddImage((ImTextureID)asset->ThumbnailTexture->GetImGuiTextureHandle(),
                                                        ImVec2(p0.x + padX, p0.y + padY),
                                                        ImVec2(p0.x + padX + drawW, p0.y + padY + drawH));
                                 } else {
@@ -10969,7 +10913,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                             float padY = (boxH - dH) * 0.5f;
 
                             drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
-                            drawList->AddImage((ImTextureID)(intptr_t)asset->ThumbnailTexture->GetRendererID(),
+                            drawList->AddImage((ImTextureID)asset->ThumbnailTexture->GetImGuiTextureHandle(),
                                                ImVec2(p0.x + padX, p0.y + padY),
                                                ImVec2(p0.x + padX + dW, p0.y + padY + dH));
                         } else {
