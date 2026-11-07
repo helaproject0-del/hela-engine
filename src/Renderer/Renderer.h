@@ -102,6 +102,8 @@ private:
     int m_LocTriplanarScale = -1;
 
     // AAA PBR Material Uniforms
+    int m_LocBaseColor = -1;
+    int m_LocEmissiveColor = -1;
     int m_LocMetallic = -1;
     int m_LocRoughness = -1;
     int m_LocAO = -1;

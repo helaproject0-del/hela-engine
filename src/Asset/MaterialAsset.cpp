@@ -27,9 +27,13 @@ void MaterialAsset::LoadTextures() {
 void MaterialAsset::BindTextures(unsigned int albedoSlot, unsigned int normalSlot, unsigned int ormSlot, unsigned int emissiveSlot) const {
     if (AlbedoTexture && AlbedoTexture->GetRendererID() != 0) {
         AlbedoTexture->Bind(albedoSlot);
+    } else if (auto def = Texture2D::GetDefaultWhite()) {
+        def->Bind(albedoSlot);
     }
     if (NormalTexture && NormalTexture->GetRendererID() != 0) {
         NormalTexture->Bind(normalSlot);
+    } else if (auto flat = Texture2D::GetDefaultFlatNormal()) {
+        flat->Bind(normalSlot);
     }
     if (MetallicRoughnessTexture && MetallicRoughnessTexture->GetRendererID() != 0) {
         MetallicRoughnessTexture->Bind(ormSlot);

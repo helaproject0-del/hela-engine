@@ -191,6 +191,8 @@ uniform float uGodRayMaxDistance;
 uniform vec3 uFogCustomTint;
 uniform float uUseCustomFogTint;
 
+uniform vec3 uBaseColor;
+uniform vec3 uEmissiveColor;
 uniform float uMetallic;
 uniform float uRoughness;
 uniform float uAO;
@@ -429,6 +431,7 @@ void main() {
         }
         mapRoughness = normalSample.a;
     }
+    albedo *= uBaseColor;
 
     vec3 V = normalize(uViewPos - FragPos);
     vec3 L = normalize(uLightDir);
@@ -549,7 +552,7 @@ void main() {
     vec3 iblDiffuse = totalLumenGI * albedo * uAO * cavityAO * (vec3(1.0) - F0) * (1.0 - metallic);
 
     // 5. Emissive Core
-    vec3 emissive = albedo * uEmissive;
+    vec3 emissive = albedo * uEmissive * uEmissiveColor;
 
     // 6. Total HDR Radiance
     vec3 color = iblDiffuse + iblSpecular + directSun + localLights + emissive;
@@ -840,6 +843,8 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         m_LocUseTriplanar = glGetUniformLocation(m_ShaderProgram, "uUseTriplanar");
         m_LocTriplanarScale = glGetUniformLocation(m_ShaderProgram, "uTriplanarScale");
 
+        m_LocBaseColor = glGetUniformLocation(m_ShaderProgram, "uBaseColor");
+        m_LocEmissiveColor = glGetUniformLocation(m_ShaderProgram, "uEmissiveColor");
         m_LocMetallic = glGetUniformLocation(m_ShaderProgram, "uMetallic");
         m_LocRoughness = glGetUniformLocation(m_ShaderProgram, "uRoughness");
         m_LocAO = glGetUniformLocation(m_ShaderProgram, "uAO");
@@ -1168,6 +1173,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         if (isShadowPass) return;
         mat.AlbedoMap->Bind(0);
         mat.NormalMap->Bind(1);
+        glUniform3f(m_LocBaseColor, 1.0f, 1.0f, 1.0f);
+        glUniform3f(m_LocEmissiveColor, 1.0f, 1.0f, 1.0f);
         glUniform2f(m_LocUVScale, uvX, uvY);
         glUniform1f(m_LocMetallic, mat.Metallic);
         glUniform1f(m_LocRoughness, mat.Roughness * (1.0f - m_Wetness * 0.65f));
@@ -1255,6 +1262,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 }
                 if (matAsset && !isShadowPass) {
                     matAsset->BindTextures(0, 1, 5, 3);
+                    glUniform3f(m_LocBaseColor, matAsset->BaseColor.x, matAsset->BaseColor.y, matAsset->BaseColor.z);
+                    glUniform3f(m_LocEmissiveColor, matAsset->EmissiveColor.x, matAsset->EmissiveColor.y, matAsset->EmissiveColor.z);
                     glUniform1f(m_LocUseMetallicRoughnessMap, matAsset->HasORMMap() ? 1.0f : 0.0f);
                     glUniform2f(m_LocUVScale, matAsset->UVScale.x, matAsset->UVScale.y);
                     glUniform1f(m_LocMetallic, matAsset->Metallic);
@@ -1266,6 +1275,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 } else if (customEntityTex && customEntityTex->GetRendererID() != 0) {
                     if (!isShadowPass) {
                         customEntityTex->Bind(0);
+                        glUniform3f(m_LocBaseColor, entity.Mesh.BaseColor.x, entity.Mesh.BaseColor.y, entity.Mesh.BaseColor.z);
+                        glUniform3f(m_LocEmissiveColor, 1.0f, 1.0f, 1.0f);
                         if (!entity.Mesh.NormalTexturePath.empty()) {
                             auto customNorm = Texture2D::GetOrLoad(entity.Mesh.NormalTexturePath);
                             if (customNorm && customNorm->GetRendererID() != 0) customNorm->Bind(1);
@@ -1297,6 +1308,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 } else if (hasImportedAlbedo) {
                     if (!isShadowPass) {
                         customModel->BindCustomTextures();
+                        glUniform3f(m_LocBaseColor, entity.Mesh.BaseColor.x, entity.Mesh.BaseColor.y, entity.Mesh.BaseColor.z);
+                        glUniform3f(m_LocEmissiveColor, 1.0f, 1.0f, 1.0f);
                         glUniform2f(m_LocUVScale, 1.0f, 1.0f);
                         glUniform1f(m_LocMetallic, 0.15f);
                         glUniform1f(m_LocRoughness, 0.50f);
@@ -1350,6 +1363,9 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 }
                 glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
 
+                const bool disableCull = (matAsset && matAsset->DoubleSided);
+                if (disableCull) glDisable(GL_CULL_FACE);
+
                 if (entity.Mesh.Shape == MeshShape::CustomModel) {
                     customModel->Draw(shaderProgram);
                 } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
@@ -1357,6 +1373,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 } else {
                     glDrawArrays(GL_TRIANGLES, 0, 36);
                 }
+
+                if (disableCull) glEnable(GL_CULL_FACE);
             }
 
             // Render Skeletal Animated Mesh if HasSkeletalMesh
