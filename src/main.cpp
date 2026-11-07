@@ -839,16 +839,8 @@ namespace Hela {
 
                 bool inViewport = editor ? editor->IsViewportHovered() : true;
 
-                // Whenever RMB, LMB/MMB in viewport, or any movement key is pressed, clear stale text focus
-                bool isMoveKeyPressed = (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS ||
-                                         glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS ||
-                                         glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS ||
-                                         glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS ||
-                                         glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS ||
-                                         glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS ||
-                                         glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS ||
-                                         glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS);
-                if (rmbPressed || (inViewport && (lmbPressed || mmbPressed)) || isMoveKeyPressed) {
+                // Whenever RMB or LMB/MMB in viewport is clicked, clear stale text focus
+                if (rmbPressed || (inViewport && (lmbPressed || mmbPressed))) {
                     ImGui::ClearActiveID();
                     ImGui::SetWindowFocus(nullptr);
                 }
@@ -995,7 +987,7 @@ namespace Hela {
             // Determine if the user is actively typing in an ImGui text field (do not cancel entire ProcessInput with return)
             bool inViewport = editor ? editor->IsViewportHovered() : true;
             bool isTypingInField = (!scene || !scene->IsPlaying()) && !g_RightMouseDown && !g_CursorCaptured &&
-                                   (editor && editor->IsVisible() && io.WantTextInput && ImGui::IsAnyItemActive());
+                                   !inViewport && (editor && editor->IsVisible() && io.WantTextInput);
 
             // Recapture cursor on mouse click or movement key inside the 3D viewport canvas in Play Mode
             if (scene && scene->IsPlaying() && (!editor || !editor->IsPauseMenuOpen()) && !g_CursorCaptured) {
@@ -1565,35 +1557,32 @@ namespace Hela {
 
                 // Unreal Engine 5 Navigation Standard:
                 // Viewport Navigation: WASD + Q/E + Arrow Keys always navigate freely in Edit Mode
-                float forward = 0.0f;
-                float right = 0.0f;
-                float up = 0.0f;
+                bool canFly = g_RightMouseDown || (inViewport && !isTypingInField);
+                if (canFly) {
+                    bool actorSelected = (editor && editor->GetSelectedEntityID() != 0);
+                    bool allowWasdFly = g_RightMouseDown || !actorSelected;
 
-                if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forward += 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forward -= 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) right += 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) right -= 1.0f;
+                    if (allowWasdFly) {
+                        if (glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_W)) forwardInput += 1.0f;
+                        if (glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_S)) forwardInput -= 1.0f;
+                        if (glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_D)) rightInput += 1.0f;
+                        if (glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_A)) rightInput -= 1.0f;
+                    }
+                    if (g_RightMouseDown || !actorSelected) {
+                        if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_E)) flyUp = true;
+                        if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_Q)) flyDown = true;
+                    }
 
-                if (g_RightMouseDown || (editor && editor->GetSelectedEntityID() == 0)) {
-                    if (glfwGetKey(m_Window, GLFW_KEY_E) == GLFW_PRESS) up += 1.0f;
-                    if (glfwGetKey(m_Window, GLFW_KEY_Q) == GLFW_PRESS) up -= 1.0f;
-                }
-                if (glfwGetKey(m_Window, GLFW_KEY_PAGE_UP) == GLFW_PRESS || (g_RightMouseDown && glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS)) up += 1.0f;
-                if (glfwGetKey(m_Window, GLFW_KEY_PAGE_DOWN) == GLFW_PRESS || (g_RightMouseDown && glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS)) up -= 1.0f;
-
-                if (forward != 0.0f || right != 0.0f || up != 0.0f) {
-                    ImGui::ClearActiveID();
-                    ImGui::SetWindowFocus(nullptr);
+                    // Arrow Keys always fly camera regardless of actor selection
+                    if (glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_UpArrow)) forwardInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_DownArrow)) forwardInput -= 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_RightArrow)) rightInput += 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_LeftArrow)) rightInput -= 1.0f;
+                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_UP) == GLFW_PRESS || (g_RightMouseDown && (glfwGetKey(m_Window, GLFW_KEY_SPACE) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_Space)))) flyUp = true;
+                    if (glfwGetKey(m_Window, GLFW_KEY_PAGE_DOWN) == GLFW_PRESS || (g_RightMouseDown && (glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS || ImGui::IsKeyDown(ImGuiKey_C)))) flyDown = true;
 
                     float flySpeed = editor ? editor->GetCameraFlySpeed() : 1.0f;
-                    float sprintMod = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS) ? 2.5f : 1.0f;
-                    float slowMod = (glfwGetKey(m_Window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS) ? 0.25f : 1.0f;
-                    float moveStep = 8.5f * flySpeed * sprintMod * slowMod * deltaTime;
-
-                    Vec3 moveDelta = g_Camera.GetFront() * (forward * moveStep) +
-                                     g_Camera.GetRight() * (right * moveStep) +
-                                     Vec3(0.0f, 1.0f, 0.0f) * (up * moveStep);
-                    g_Camera.SetPosition(g_Camera.GetPosition() + moveDelta);
+                    g_Camera.Update(forwardInput, rightInput, isSprinting, flyUp, flyDown, deltaTime * flySpeed, isSlowDown);
                 }
             }
 
