@@ -2149,23 +2149,25 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
                                  inputDir, desiredSpeed, facingYaw);
     }
 
-    // Smoothly animate & interpolate Relic Position
-    if (m_RelicCarried) {
-        m_RelicOrbitAngle += deltaTime * 1.8f;
-        float orbitDist = 1.35f;
-        float bob = std::sin(m_RelicOrbitAngle * 2.5f) * 0.12f;
-        Vec3 playerBase = camera.GetPlayerPosition();
-        Vec3 targetPos = {
-            playerBase.x + std::cos(m_RelicOrbitAngle) * orbitDist,
-            playerBase.y + 1.70f + bob,
-            playerBase.z + std::sin(m_RelicOrbitAngle) * orbitDist
-        };
-        // Glide smoothly towards companion orbit position
-        m_RelicCurrentPos = m_RelicCurrentPos + (targetPos - m_RelicCurrentPos) * std::clamp(deltaTime * 10.0f, 0.0f, 1.0f);
-    } else {
-        float altarBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
-        Vec3 altarPos = {0.0f, 1.4f + altarBob, 0.0f};
-        m_RelicCurrentPos = m_RelicCurrentPos + (altarPos - m_RelicCurrentPos) * std::clamp(deltaTime * 8.0f, 0.0f, 1.0f);
+    // Smoothly animate & interpolate Relic Position (only if carried or in legacy fallback mode)
+    if (m_RelicCarried || !m_Scene) {
+        if (m_RelicCarried) {
+            m_RelicOrbitAngle += deltaTime * 1.8f;
+            float orbitDist = 1.35f;
+            float bob = std::sin(m_RelicOrbitAngle * 2.5f) * 0.12f;
+            Vec3 playerBase = camera.GetPlayerPosition();
+            Vec3 targetPos = {
+                playerBase.x + std::cos(m_RelicOrbitAngle) * orbitDist,
+                playerBase.y + 1.70f + bob,
+                playerBase.z + std::sin(m_RelicOrbitAngle) * orbitDist
+            };
+            // Glide smoothly towards companion orbit position
+            m_RelicCurrentPos = m_RelicCurrentPos + (targetPos - m_RelicCurrentPos) * std::clamp(deltaTime * 10.0f, 0.0f, 1.0f);
+        } else {
+            float altarBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
+            Vec3 altarPos = {0.0f, 1.4f + altarBob, 0.0f};
+            m_RelicCurrentPos = m_RelicCurrentPos + (altarPos - m_RelicCurrentPos) * std::clamp(deltaTime * 8.0f, 0.0f, 1.0f);
+        }
     }
 
     if (m_CycleTime) {

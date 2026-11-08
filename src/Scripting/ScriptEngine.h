@@ -53,6 +53,10 @@ public:
     [[nodiscard]] size_t GetScriptCount() const noexcept { return m_Instances.size(); }
     [[nodiscard]] size_t GetFailedCount() const noexcept;
 
+    // Multi-slot save game support (Slots 1, 2, 3...)
+    static void SetSaveSlot(int slot);
+    static int GetSaveSlot();
+
     // Used by the Lua bindings.
     Scene* GetScene() const noexcept { return m_Scene; }
     Camera3D* GetCamera() const noexcept { return m_Camera; }

@@ -46,6 +46,7 @@ class EditorLayer {
 private:
     bool m_Visible = true; // Starts in Pure Professional Game Engine Editor Canvas!
     bool m_ShowInGamePauseMenu = false; // Standalone In-Game Pause Menu [ESC]
+    bool m_ShowMainMenu = false;        // Standalone Generic Main Menu [Title Screen]
     bool m_ShowOptionsMenu = false;     // Generic Engine & Game Options Dialog
     float m_MasterVolumeSetting = 0.85f;
     float m_SFXVolumeSetting = 0.90f;
@@ -431,6 +432,10 @@ public:
     void SetPauseMenu(bool pause) noexcept { m_ShowInGamePauseMenu = pause; }
     [[nodiscard]] bool IsPauseMenuOpen() const noexcept { return m_ShowInGamePauseMenu; }
     void TogglePauseMenu() noexcept { m_ShowInGamePauseMenu = !m_ShowInGamePauseMenu; }
+
+    void SetMainMenu(bool show) noexcept { m_ShowMainMenu = show; }
+    [[nodiscard]] bool IsMainMenuOpen() const noexcept { return m_ShowMainMenu; }
+    void ToggleMainMenu() noexcept { m_ShowMainMenu = !m_ShowMainMenu; }
 
     void SetStandaloneMode(bool standalone, const std::string& title = "") {
         m_StandaloneGameMode = standalone;

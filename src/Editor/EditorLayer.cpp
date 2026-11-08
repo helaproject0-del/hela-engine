@@ -1,6 +1,7 @@
 #include "EditorLayer.h"
 #include "../Audio/AudioEngine.h"
 #include "../Scripting/VisualFlow.h"
+#include "../Scripting/ScriptEngine.h"
 #include "../Scene/Scene.h"
 #include "../Scene/SceneSerializer.h"
 #include "../Renderer/Model.h"
@@ -6541,6 +6542,14 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                     camera.SetFlyMode(true);
                     ShowStatusMessage("Returned to Editor (Scene Restored)");
                 }
+            } else {
+                ImGui::Spacing();
+                ImGui::SetCursorPosX(20.0f);
+                if (ImGui::Button("MAIN MENU", ImVec2(btnW, btnH))) {
+                    m_ShowInGamePauseMenu = false;
+                    m_ShowMainMenu = true;
+                    if (scene) scene->SetState(SceneState::Pause);
+                }
             }
 
             ImGui::Spacing();
@@ -6554,6 +6563,128 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
             }
         }
         ImGui::End();
+    }
+
+    // 13. Standalone Generic Main Menu [Title Screen]
+    if (m_ShowMainMenu) {
+        float menuW = 440.0f;
+        float menuH = 460.0f;
+        float menuX = (io.DisplaySize.x - menuW) * 0.5f;
+        float menuY = (io.DisplaySize.y - menuH) * 0.5f;
+
+        drawList->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(10, 12, 18, 245));
+
+        ImGui::SetNextWindowSize(ImVec2(menuW, menuH));
+        ImGui::SetNextWindowPos(ImVec2(menuX, menuY));
+        ImGuiWindowFlags mainFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+        if (ImGui::Begin("##StandaloneMainMenu", nullptr, mainFlags)) {
+            ImGui::Spacing();
+            std::string displayTitle = !m_StandaloneGameTitle.empty() ? m_StandaloneGameTitle : "HELA GAME CANVAS";
+            if (scene && !scene->GetSettings().Title.empty() && m_StandaloneGameTitle.empty()) {
+                displayTitle = scene->GetSettings().Title;
+            }
+
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.70f, 1.0f, 1.0f));
+            float titleWidth = ImGui::CalcTextSize(displayTitle.c_str()).x;
+            ImGui::SetCursorPosX((menuW - titleWidth) * 0.5f);
+            ImGui::Text("%s", displayTitle.c_str());
+            ImGui::PopStyleColor();
+
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.50f, 0.55f, 0.65f, 1.0f));
+            const char* subTitle = "Powered by HELA Native Engine 0.4.0";
+            ImGui::SetCursorPosX((menuW - ImGui::CalcTextSize(subTitle).x) * 0.5f);
+            ImGui::Text("%s", subTitle);
+            ImGui::PopStyleColor();
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::Spacing();
+
+            float btnW = menuW - 60.0f;
+            float btnH = 42.0f;
+
+            static bool showSlotSelector = false;
+
+            if (!showSlotSelector) {
+                ImGui::SetCursorPosX(30.0f);
+                if (ImGui::Button("NEW GAME", ImVec2(btnW, btnH))) {
+                    ScriptEngine::SetSaveSlot(1);
+                    m_ShowMainMenu = false;
+                    if (scene) {
+                        scene->RestorePlaySnapshot();
+                        scene->SavePlaySnapshot();
+                        scene->SetState(SceneState::Play);
+                    }
+                    camera.SetFlyMode(false);
+                }
+
+                ImGui::Spacing();
+                ImGui::SetCursorPosX(30.0f);
+                if (ImGui::Button("CONTINUE", ImVec2(btnW, btnH))) {
+                    m_ShowMainMenu = false;
+                    if (scene) scene->SetState(SceneState::Play);
+                    camera.SetFlyMode(false);
+                }
+
+                ImGui::Spacing();
+                ImGui::SetCursorPosX(30.0f);
+                if (ImGui::Button("LOAD GAME (SLOTS)", ImVec2(btnW, btnH))) {
+                    showSlotSelector = true;
+                }
+
+                ImGui::Spacing();
+                ImGui::SetCursorPosX(30.0f);
+                if (ImGui::Button("OPTIONS / SETTINGS", ImVec2(btnW, btnH))) {
+                    m_ShowOptionsMenu = !m_ShowOptionsMenu;
+                }
+
+                ImGui::Spacing();
+                ImGui::SetCursorPosX(30.0f);
+                if (ImGui::Button("EXIT TO DESKTOP", ImVec2(btnW, btnH))) {
+                    if (m_Window) glfwSetWindowShouldClose(m_Window, true);
+                    else exit(0);
+                }
+            } else {
+                ImGui::TextColored(ImVec4(0.4f, 0.8f, 0.9f, 1.0f), "Select Save Profile Slot:");
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                std::string sceneStem = (scene && !scene->GetCurrentScenePath().empty()) ?
+                    std::filesystem::path(scene->GetCurrentScenePath()).stem().string() : "sandbox";
+                if (sceneStem.empty()) sceneStem = "sandbox";
+
+                for (int slot = 1; slot <= 3; ++slot) {
+                    std::string slotPath = "saves/" + sceneStem + "_slot" + std::to_string(slot) + ".dat";
+                    std::string fallbackSlotPath = "saves/savegame_slot" + std::to_string(slot) + ".dat";
+                    bool exists = std::filesystem::exists(slotPath) || std::filesystem::exists(fallbackSlotPath) ||
+                                  (slot == 1 && (std::filesystem::exists("saves/" + sceneStem + ".dat") || std::filesystem::exists("saves/savegame.dat") || std::filesystem::exists("savegame.dat")));
+                    std::string label = "Slot " + std::to_string(slot) + (exists ? " [Saved Data Available]" : " [Empty Slot / New Game]");
+
+                    ImGui::SetCursorPosX(30.0f);
+                    if (ImGui::Button(label.c_str(), ImVec2(btnW, 36.0f))) {
+                        ScriptEngine::SetSaveSlot(slot);
+                        m_ShowMainMenu = false;
+                        if (scene) {
+                            if (!exists) {
+                                scene->RestorePlaySnapshot();
+                                scene->SavePlaySnapshot();
+                            }
+                            scene->SetState(SceneState::Play);
+                        }
+                        camera.SetFlyMode(false);
+                        showSlotSelector = false;
+                    }
+                }
+
+                ImGui::Spacing();
+                ImGui::SetCursorPosX(30.0f);
+                if (ImGui::Button("<< BACK TO MENU", ImVec2(btnW, 32.0f))) {
+                    showSlotSelector = false;
+                }
+            }
+            ImGui::End();
+        }
     }
 }
 

@@ -596,7 +596,9 @@ namespace Hela {
         if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
             if (!escKeyWasPressed) {
                 const bool playing = scene && scene->IsPlaying();
-                if (editor && playing) {
+                if (editor && editor->IsMainMenuOpen()) {
+                    // Standalone Main Menu is active, do nothing on ESC
+                } else if (editor && playing) {
                     editor->TogglePauseMenu();
                     if (editor->IsPauseMenuOpen()) {
                         SetCursorCaptured(false);
@@ -900,7 +902,7 @@ namespace Hela {
             SetCursorCaptured(false);
         }
 
-        if (editor && editor->IsPauseMenuOpen()) {
+        if (editor && (editor->IsPauseMenuOpen() || editor->IsMainMenuOpen())) {
             return;
         }
 
@@ -908,7 +910,7 @@ namespace Hela {
         bool isTypingInField = (!scene || !scene->IsPlaying()) && !s_RightMouseDown && !s_CursorCaptured &&
                                !inViewport && (editor && editor->IsVisible() && io.WantTextInput);
 
-        if (scene && scene->IsPlaying() && (!editor || !editor->IsPauseMenuOpen()) && !s_CursorCaptured) {
+        if (scene && scene->IsPlaying() && (!editor || (!editor->IsPauseMenuOpen() && !editor->IsMainMenuOpen())) && !s_CursorCaptured) {
             bool overViewport = editor ? editor->IsViewportHovered() : true;
             bool lmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
             bool rmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);

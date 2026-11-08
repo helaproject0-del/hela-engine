@@ -139,6 +139,7 @@ namespace Hela {
         std::string manifestStartupScene = "";
         bool manifestPlayIntro = true;
         bool manifestFullscreen = true;
+        bool manifestShowMainMenu = true;
         bool hasManifest = std::filesystem::exists("game.manifest") || std::filesystem::exists("game.cfg");
         if (hasManifest) {
             std::string manifestPath = std::filesystem::exists("game.manifest") ? "game.manifest" : "game.cfg";
@@ -157,6 +158,7 @@ namespace Hela {
                         else if (k == "StartupScene") manifestStartupScene = v;
                         else if (k == "PlayIntro") manifestPlayIntro = (v == "true" || v == "1");
                         else if (k == "Fullscreen") manifestFullscreen = (v == "true" || v == "1");
+                        else if (k == "ShowMainMenu") manifestShowMainMenu = (v == "true" || v == "1");
                     }
                 }
                 manifest.close();
@@ -255,7 +257,14 @@ namespace Hela {
             m_Camera.SetRotation(-90.0f, -12.0f);
             m_BossEncounterStarted = false;
             m_BossVictoryAnnounced = false;
-            m_Window->SetCursorCaptured(true);
+            if (hasManifest && manifestShowMainMenu) {
+                m_Editor->SetMainMenu(true);
+                m_Scene->SavePlaySnapshot();
+                m_Scene->SetState(SceneState::Pause);
+                m_Window->SetCursorCaptured(false);
+            } else {
+                m_Window->SetCursorCaptured(true);
+            }
             Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active!");
         } else if (isStartupProjectBrowser) {
             m_Editor->SetVisible(true);
@@ -762,7 +771,7 @@ namespace Hela {
             }
 
             if (m_Editor && m_Scene) {
-                const bool wantsUnlockedCursor = m_Scene->IsCursorVisible() || m_Editor->IsPauseMenuOpen() || m_Editor->IsProjectManagerOpen() || m_Editor->IsSplashScreenActive();
+                const bool wantsUnlockedCursor = m_Scene->IsCursorVisible() || m_Editor->IsPauseMenuOpen() || m_Editor->IsMainMenuOpen() || m_Editor->IsProjectManagerOpen() || m_Editor->IsSplashScreenActive();
                 if ((!m_Scene->IsPlaying() || wantsUnlockedCursor) && m_Window->IsCursorCaptured() && !m_Window->IsRightMouseDown()) {
                     m_Window->SetCursorCaptured(false);
                 }

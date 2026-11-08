@@ -718,6 +718,8 @@ static void TestSaveData() {
     std::filesystem::remove("hela_t_save.lua", ec);
     std::filesystem::remove("saves/hela_t_savetest.dat", ec);
     std::filesystem::remove("saves/hela_t_savetest.dat.bak", ec);
+    std::filesystem::remove("saves/hela_t_savetest_slot1.dat", ec);
+    std::filesystem::remove("saves/hela_t_savetest_slot1.dat.bak", ec);
 
     // A corrupt save file must not crash the engine and must load defaults instead.
     { std::ofstream bad("saves/hela_t_savetest.dat", std::ios::binary | std::ios::trunc);
@@ -740,6 +742,38 @@ static void TestSaveData() {
         CHECK(s2.FindRecord(e2.GetID())->Tag.Tag == "CorruptFallbackOK");
         eng2.Stop();
     }
+
+    // Test Multi-Slot Save System
+    Hela::ScriptEngine::SetSaveSlot(2);
+    CHECK(Hela::ScriptEngine::GetSaveSlot() == 2);
+    { std::ofstream f3("hela_t_slot.lua");
+      f3 << "function OnStart(self)\n"
+            "  hela.set_save_slot(3)\n"
+            "  if hela.get_save_slot() == 3 then\n"
+            "    hela.save_data(\"slot_val\", \"from_slot_3\")\n"
+            "    if hela.load_data(\"slot_val\") == \"from_slot_3\" then\n"
+            "      self:set_name(\"SlotSaveOK\")\n"
+            "    end\n"
+            "  end\n"
+            "end\n"; }
+    {
+        Hela::Scene s3;
+        s3.SetCurrentScenePath("hela_t_slot.hela");
+        Hela::Entity e3 = s3.CreateEntity("SlotActor");
+        s3.FindRecord(e3.GetID())->HasScript = true;
+        s3.FindRecord(e3.GetID())->Script = Hela::ScriptComponent("hela_t_slot.lua");
+        Hela::ScriptEngine eng3;
+        eng3.SetLogCallback([](const std::string&) {});
+        CHECK(eng3.Start(&s3) == 1);
+        CHECK(s3.FindRecord(e3.GetID())->Tag.Tag == "SlotSaveOK");
+        eng3.Stop();
+    }
+    Hela::ScriptEngine::SetSaveSlot(1);
+    CHECK(Hela::ScriptEngine::GetSaveSlot() == 1);
+    std::filesystem::remove("hela_t_slot.lua", ec);
+    std::filesystem::remove("saves/hela_t_slot_slot3.dat", ec);
+    std::filesystem::remove("saves/hela_t_slot_slot3.dat.bak", ec);
+
     std::filesystem::remove("hela_t_save2.lua", ec);
     std::filesystem::remove("saves/hela_t_savetest.dat", ec);
     std::filesystem::remove("saves/hela_t_savetest.dat.bak", ec);

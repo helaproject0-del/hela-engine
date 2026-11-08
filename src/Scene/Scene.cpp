@@ -922,22 +922,24 @@ void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
 
-    // Handle Relic Levitation / Companion Orbit
-    if (IsRelicCarried()) {
-        m_RelicOrbitAngle += deltaTime * 1.8f;
-        float orbitDist = 1.35f;
-        float bob = std::sin(m_RelicOrbitAngle * 2.5f) * 0.12f;
-        Vec3 playerBase = camera.GetPlayerPosition();
-        Vec3 targetPos = {
-            playerBase.x + std::cos(m_RelicOrbitAngle) * orbitDist,
-            playerBase.y + 1.70f + bob,
-            playerBase.z + std::sin(m_RelicOrbitAngle) * orbitDist
-        };
-        m_RelicOrbitPos = m_RelicOrbitPos + (targetPos - m_RelicOrbitPos) * std::clamp(deltaTime * 10.0f, 0.0f, 1.0f);
-    } else {
-        float altarBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
-        Vec3 altarPos = {0.0f, 1.4f + altarBob, 0.0f};
-        m_RelicOrbitPos = m_RelicOrbitPos + (altarPos - m_RelicOrbitPos) * std::clamp(deltaTime * 8.0f, 0.0f, 1.0f);
+    // Handle Relic Levitation / Companion Orbit (ActionRPG mode or explicit carried relic)
+    if (m_Settings.Mode == GameplayMode::ActionRPG || IsRelicCarried()) {
+        if (IsRelicCarried()) {
+            m_RelicOrbitAngle += deltaTime * 1.8f;
+            float orbitDist = 1.35f;
+            float bob = std::sin(m_RelicOrbitAngle * 2.5f) * 0.12f;
+            Vec3 playerBase = camera.GetPlayerPosition();
+            Vec3 targetPos = {
+                playerBase.x + std::cos(m_RelicOrbitAngle) * orbitDist,
+                playerBase.y + 1.70f + bob,
+                playerBase.z + std::sin(m_RelicOrbitAngle) * orbitDist
+            };
+            m_RelicOrbitPos = m_RelicOrbitPos + (targetPos - m_RelicOrbitPos) * std::clamp(deltaTime * 10.0f, 0.0f, 1.0f);
+        } else {
+            float altarBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
+            Vec3 altarPos = {0.0f, 1.4f + altarBob, 0.0f};
+            m_RelicOrbitPos = m_RelicOrbitPos + (altarPos - m_RelicOrbitPos) * std::clamp(deltaTime * 8.0f, 0.0f, 1.0f);
+        }
     }
 
     // Update in-game runtime UI canvases
@@ -960,7 +962,7 @@ void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
 
         // An attached Lua script takes over from the built-in C++ behaviour below.
         if (entity.HasInteractive && !entity.HasScript) {
-            if (entity.Interactive.Type == InteractiveType::CyberRelic) {
+            if (entity.Interactive.Type == InteractiveType::CyberRelic && (m_Settings.Mode == GameplayMode::ActionRPG || IsRelicCarried())) {
                 entity.Transform.Position = m_RelicOrbitPos;
                 entity.Transform.Rotation.y = m_GlobalRotation * (IsRelicCarried() ? 1.8f : 1.0f);
                 entity.Transform.Rotation.x = m_GlobalRotation * 0.5f;

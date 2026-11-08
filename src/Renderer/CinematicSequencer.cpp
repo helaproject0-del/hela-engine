@@ -493,7 +493,8 @@ void CinematicSequencer::StartStory(Camera3D& camera, Renderer3D& renderer, Scen
     // Pick the story that matches the loaded world. The Last of Us QZ gets its
     // own dedicated ten-shot photoreal sequence and survival handoff.
     const std::string& scenePath = scene.GetCurrentScenePath();
-    if (scenePath.find("the_last_of_us") != std::string::npos ||
+    if (scene.GetGameplayMode() == GameplayMode::Survival ||
+        scenePath.find("the_last_of_us") != std::string::npos ||
         scenePath.find("tlou") != std::string::npos) {
         StartTLOUStory(camera, renderer, scene);
         return;

@@ -996,13 +996,18 @@ int H_StopMusic(lua_State* L) {
 // name, so two levels sharing a key silently overwrote each other and any value
 // containing '=' or a newline corrupted the file format.
 constexpr const char* kLegacySaveFilePath = "savegame.dat";
+static int g_ActiveSaveSlot = 1;
 
-std::string MakeSavePath(const std::string& scenePath) {
+std::string MakeSavePath(const std::string& scenePath, int slot = -1) {
+    int s = (slot >= 1) ? slot : g_ActiveSaveSlot;
     std::string stem = scenePath.empty() ? "sandbox" : std::filesystem::path(scenePath).stem().string();
     if (stem.empty()) stem = "sandbox";
     std::error_code ec;
     std::filesystem::create_directories("saves", ec);
-    return "saves/" + stem + ".dat";
+    if (s <= 1) {
+        return "saves/" + stem + ".dat";
+    }
+    return "saves/" + stem + "_slot" + std::to_string(s) + ".dat";
 }
 
 std::string CurrentSavePath() {
@@ -1086,7 +1091,16 @@ std::map<std::string, std::string> ReadSaveDataMap() {
         data.clear();
         if (!ReadSaveFile(primary + ".bak", data)) {   // crash-safe backup of the last good save
             data.clear();
-            ReadSaveFile(kLegacySaveFilePath, data);     // read-only migration fallback
+            if (g_ActiveSaveSlot <= 1) {
+                std::string sceneStem = (g_Engine && g_Engine->GetScene()) ?
+                    std::filesystem::path(g_Engine->GetScene()->GetCurrentScenePath()).stem().string() : "sandbox";
+                if (sceneStem.empty()) sceneStem = "sandbox";
+                std::string slot1Path = "saves/" + sceneStem + "_slot1.dat";
+                if (!ReadSaveFile(slot1Path, data)) {
+                    data.clear();
+                    ReadSaveFile(kLegacySaveFilePath, data);     // read-only migration fallback
+                }
+            }
         }
     }
     return data;
@@ -1188,6 +1202,17 @@ int H_ClearSaveData(lua_State* L) {
     return 1;
 }
 
+int H_SetSaveSlot(lua_State* L) {
+    int slot = static_cast<int>(luaL_checkinteger(L, 1));
+    ScriptEngine::SetSaveSlot(slot);
+    return 0;
+}
+
+int H_GetSaveSlot(lua_State* L) {
+    lua_pushinteger(L, ScriptEngine::GetSaveSlot());
+    return 1;
+}
+
 int H_IsActionPressed(lua_State* L) {
     const char* act = luaL_checkstring(L, 1);
     lua_pushboolean(L, Input::IsActionPressed(act) ? 1 : 0);
@@ -1260,7 +1285,8 @@ const luaL_Reg kHelaFunctions[] = {
     {"set_sun_intensity", H_SetSunIntensity}, {"get_sun_intensity", H_GetSunIntensity},
     {"play_sound", H_PlaySound}, {"play_music", H_PlayMusic}, {"stop_music", H_StopMusic},
     {"save_data", H_SaveData}, {"load_data", H_LoadData}, {"clear_save_data", H_ClearSaveData},
-        {"set_global", H_SetGlobal}, {"get_global", H_GetGlobal},
+    {"set_save_slot", H_SetSaveSlot}, {"get_save_slot", H_GetSaveSlot},
+    {"set_global", H_SetGlobal}, {"get_global", H_GetGlobal},
     {nullptr, nullptr}
 };
 
@@ -1277,6 +1303,16 @@ void ScriptEngine::SetInputCallbacks(KeyQuery key, MouseQuery mouse) {
 void ScriptEngine::Log(const std::string& msg) {
     std::cout << "[LUA] " << msg << std::endl;
     if (m_LogCallback) m_LogCallback(msg);
+}
+
+void ScriptEngine::SetSaveSlot(int slot) {
+    if (slot < 1) slot = 1;
+    if (slot > 9) slot = 9;
+    g_ActiveSaveSlot = slot;
+}
+
+int ScriptEngine::GetSaveSlot() {
+    return g_ActiveSaveSlot;
 }
 
 size_t ScriptEngine::GetFailedCount() const noexcept {
