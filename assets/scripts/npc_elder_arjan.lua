@@ -8,6 +8,7 @@ end
 
 function OnInteract(self)
     if not hela.is_dialogue_active() then
+        hela.save_game()
         hela.start_dialogue("assets/dialogues/elder_arjan.hela_dlg")
     end
 end

@@ -829,6 +829,8 @@ namespace Hela {
             m_Editor->Shutdown();
             m_Editor.reset();
         }
+        m_GameplayManager.reset();
+        m_Scripts.Stop();
         Hela::RHI::RHIManager::Get().Shutdown();
         m_Renderer.reset();
         Texture2D::ReleaseGLResources();

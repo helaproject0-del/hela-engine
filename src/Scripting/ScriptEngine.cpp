@@ -543,6 +543,7 @@ int H_IsThirdPerson(lua_State* L) {
 }
 int H_LoadScene(lua_State* L) {
     if (g_Engine && g_Engine->GetScene()) {
+        ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot());
         g_Engine->GetScene()->RequestLoadScene(luaL_checkstring(L, 1));
     }
     return 0;
@@ -1549,6 +1550,9 @@ int H_AdvanceQuest(lua_State* L) { // hela.advance_quest(quest_id, objective_id 
     const std::string oid = luaL_checkstring(L, 2);
     int amt = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? static_cast<int>(lua_tointeger(L, 3)) : 1;
     bool ok = g_Engine->GetQuestManager()->AdvanceObjective(qid, oid, amt);
+    if (ok) {
+        ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot());
+    }
     lua_pushboolean(L, ok ? 1 : 0);
     return 1;
 }
@@ -1560,6 +1564,9 @@ int H_CompleteQuest(lua_State* L) { // hela.complete_quest(quest_id) -> bool
     }
     const std::string qid = luaL_checkstring(L, 1);
     bool ok = g_Engine->GetQuestManager()->CompleteQuest(qid);
+    if (ok) {
+        ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot());
+    }
     lua_pushboolean(L, ok ? 1 : 0);
     return 1;
 }
@@ -1746,11 +1753,14 @@ int ScriptEngine::GetSaveSlot() {
     return g_ActiveSaveSlot;
 }
 
-bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests) {
+bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, DialogueManager* dialogue) {
     if (slot > 0) SetSaveSlot(slot);
     if (!scene && g_Engine) scene = g_Engine->GetScene();
     if (!quests && g_Engine) {
         quests = g_Engine->GetQuestManager();
+    }
+    if (!dialogue && g_Engine) {
+        dialogue = g_Engine->GetDialogueManager();
     }
 
     std::string scenePath = scene ? scene->GetCurrentScenePath() : (g_Engine && g_Engine->GetScene() ? g_Engine->GetScene()->GetCurrentScenePath() : "");
@@ -1803,14 +1813,26 @@ bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests) {
         }
     }
 
+    // 4. Active Dialogue State
+    if (dialogue && dialogue->IsActive()) {
+        data["__dlg_active"] = "1";
+        data["__dlg_file"] = dialogue->GetCurrentFilePath();
+        data["__dlg_node"] = dialogue->GetCurrentNodeId();
+    } else {
+        data["__dlg_active"] = "0";
+    }
+
     return WriteSaveDataMap(data, targetPath);
 }
 
-bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests) {
+bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests, DialogueManager* dialogue) {
     if (slot > 0) SetSaveSlot(slot);
     if (!scene && g_Engine) scene = g_Engine->GetScene();
     if (!quests && g_Engine) {
         quests = g_Engine->GetQuestManager();
+    }
+    if (!dialogue && g_Engine) {
+        dialogue = g_Engine->GetDialogueManager();
     }
 
     std::string scenePath = scene ? scene->GetCurrentScenePath() : (g_Engine && g_Engine->GetScene() ? g_Engine->GetScene()->GetCurrentScenePath() : "");
@@ -1824,6 +1846,15 @@ bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests) {
             if (data.empty()) data = ReadSaveDataMap("saves/" + stem + ".dat");
         }
         if (data.empty()) return false;
+    }
+
+    // Check if the saved state belongs to a different scene
+    auto itMetaScene = data.find("__meta_scene");
+    if (itMetaScene != data.end() && !itMetaScene->second.empty() && scene) {
+        std::string savedScene = itMetaScene->second;
+        if (savedScene != scene->GetCurrentScenePath() && std::filesystem::exists(savedScene)) {
+            SceneSerializer::Load(savedScene, *scene);
+        }
     }
 
     // Apply Player State
@@ -1891,6 +1922,20 @@ bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests) {
             }
         }
     }
+
+    // Restore Dialogue State
+    if (dialogue) {
+        auto itDlgActive = data.find("__dlg_active");
+        if (itDlgActive != data.end() && itDlgActive->second == "1") {
+            auto itDlgFile = data.find("__dlg_file");
+            auto itDlgNode = data.find("__dlg_node");
+            if (itDlgFile != data.end() && !itDlgFile->second.empty()) {
+                std::string node = (itDlgNode != data.end()) ? itDlgNode->second : "";
+                dialogue->StartDialogue(itDlgFile->second, node);
+            }
+        }
+    }
+
     return true;
 }
 

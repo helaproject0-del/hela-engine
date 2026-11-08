@@ -66,8 +66,8 @@ public:
     // Multi-slot save game support (Slots 1, 2, 3...)
     static void SetSaveSlot(int slot);
     static int GetSaveSlot();
-    static bool SaveGameState(int slot = -1, Scene* scene = nullptr, QuestManager* quests = nullptr);
-    static bool LoadGameState(int slot = -1, Scene* scene = nullptr, QuestManager* quests = nullptr);
+    static bool SaveGameState(int slot = -1, Scene* scene = nullptr, QuestManager* quests = nullptr, DialogueManager* dialogue = nullptr);
+    static bool LoadGameState(int slot = -1, Scene* scene = nullptr, QuestManager* quests = nullptr, DialogueManager* dialogue = nullptr);
     static bool GetSlotMetadata(int slot, const std::string& scenePath, std::string& outTimestamp, std::string& outDetails);
 
     // Used by the Lua bindings.

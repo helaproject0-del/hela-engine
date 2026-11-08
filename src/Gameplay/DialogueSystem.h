@@ -67,6 +67,7 @@ public:
     [[nodiscard]] std::string GetCurrentText() const;
     [[nodiscard]] std::string GetCurrentAudioFile() const;
     [[nodiscard]] const std::string& GetCurrentNodeId() const noexcept { return m_CurrentNodeId; }
+    [[nodiscard]] const std::string& GetCurrentFilePath() const noexcept { return m_CurrentFilePath; }
 
     // Choice handling
     [[nodiscard]] std::vector<DialogueChoice> GetAvailableChoices(const QuestManager* questMgr = nullptr) const;
@@ -92,6 +93,7 @@ private:
 
     AudioEngine* m_AudioEngine = nullptr;
     DialogueAsset m_CurrentAsset;
+    std::string m_CurrentFilePath;
     std::string m_CurrentNodeId;
     bool m_IsActive = false;
 };

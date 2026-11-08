@@ -800,24 +800,32 @@ static void TestSaveData() {
         qm.StartQuest("main_relic_hunt");
         qm.AdvanceObjective("main_relic_hunt", "talk_elder", 1);
 
-        CHECK(Hela::ScriptEngine::SaveGameState(2, &gameScene, &qm));
+        Hela::DialogueManager dm;
+        dm.StartDialogue("assets/dialogues/elder_arjan.hela_dlg", "start");
+        CHECK(dm.IsActive());
+
+        CHECK(Hela::ScriptEngine::SaveGameState(2, &gameScene, &qm, &dm));
 
         std::string timeStr, details;
         CHECK(Hela::ScriptEngine::GetSlotMetadata(2, "hela_t_fullgame.hela", timeStr, details));
         CHECK(!timeStr.empty());
         CHECK(details.find("Health: 75") != std::string::npos);
 
-        // Reset player in scene to zero and reload
+        // Reset player in scene to zero, fail quest, stop dialogue and reload
         rec->Transform.Position = {0.0f, 0.0f, 0.0f};
         rec->Health = 1.0f;
         qm.FailQuest("main_relic_hunt");
+        dm.StopDialogue();
+        CHECK(!dm.IsActive());
 
-        CHECK(Hela::ScriptEngine::LoadGameState(2, &gameScene, &qm));
+        CHECK(Hela::ScriptEngine::LoadGameState(2, &gameScene, &qm, &dm));
         CHECK(rec->Transform.Position.x == 12.0f);
         CHECK(rec->Transform.Position.y == 3.5f);
         CHECK(rec->Transform.Position.z == -44.0f);
         CHECK(rec->Health == 75.0f);
         CHECK(qm.GetQuestState("main_relic_hunt") == Hela::QuestState::Active);
+        CHECK(dm.IsActive());
+        CHECK(dm.GetCurrentNodeId() == "start");
 
         std::filesystem::remove("saves/hela_t_fullgame_slot2.dat", ec);
         std::filesystem::remove("saves/hela_t_fullgame_slot2.dat.bak", ec);
@@ -1352,6 +1360,7 @@ static void TestSinhalaFontAtlas() {
         const ImFontGlyph* glyph = font->FindGlyph(0x0DB1); // 'න' (Sinhala Na)
         CHECK(glyph != nullptr);
     }
+    CHECK(std::filesystem::exists("assets/fonts/OFL.txt"));
 }
 
 int main(int argc, char** argv) {

@@ -21,5 +21,6 @@ stderr*.txt
 
  
 *.meta
+hela_settings.ini
 __pycache__/
 *.pyc

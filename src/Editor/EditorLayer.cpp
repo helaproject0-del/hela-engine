@@ -1169,6 +1169,11 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.34f, 0.20f, 0.21f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.62f, 0.62f, 1.0f));
             if (ImGui::SmallButton(ICON_FA_STOP " Stop")) {
+                if (scene && scene->GetState() == SceneState::Play) {
+                    ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot(), scene,
+                        m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                        m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
+                }
                 scene->SetState(SceneState::Edit);
                 scene->RestorePlaySnapshot();
                 camera.SetFlyMode(true);
@@ -6587,6 +6592,17 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
 
             ImGui::Spacing();
             ImGui::SetCursorPosX(20.0f);
+            if (ImGui::Button("SAVE GAME (F6)", ImVec2(btnW, btnH))) {
+                if (scene) {
+                    ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot(), scene,
+                        m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                        m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
+                    ShowStatusMessage("Game Saved Successfully (Slot " + std::to_string(ScriptEngine::GetSaveSlot()) + ")");
+                }
+            }
+
+            ImGui::Spacing();
+            ImGui::SetCursorPosX(20.0f);
             if (ImGui::Button("OPTIONS / SETTINGS", ImVec2(btnW, btnH))) {
                 m_ShowOptionsMenu = !m_ShowOptionsMenu;
             }
@@ -6607,6 +6623,11 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                 ImGui::Spacing();
                 ImGui::SetCursorPosX(20.0f);
                 if (ImGui::Button("RESUME EDITOR (F10)", ImVec2(btnW, btnH))) {
+                    if (scene && (scene->GetState() == SceneState::Play || scene->GetState() == SceneState::Pause)) {
+                        ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot(), scene,
+                            m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                            m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
+                    }
                     m_Visible = true;
                     m_ShowInGamePauseMenu = false;
                     if (scene) {
@@ -6620,6 +6641,11 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                 ImGui::Spacing();
                 ImGui::SetCursorPosX(20.0f);
                 if (ImGui::Button("MAIN MENU", ImVec2(btnW, btnH))) {
+                    if (scene) {
+                        ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot(), scene,
+                            m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                            m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
+                    }
                     m_ShowInGamePauseMenu = false;
                     m_ShowMainMenu = true;
                     if (scene) scene->SetState(SceneState::Pause);
@@ -6629,6 +6655,11 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
             ImGui::Spacing();
             ImGui::SetCursorPosX(20.0f);
             if (ImGui::Button("EXIT TO DESKTOP", ImVec2(btnW, btnH))) {
+                if (scene && (scene->GetState() == SceneState::Play || scene->GetState() == SceneState::Pause)) {
+                    ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot(), scene,
+                        m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                        m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
+                }
                 if (m_Window) {
                     glfwSetWindowShouldClose(m_Window, true);
                 }
@@ -6695,8 +6726,36 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                 ImGui::Spacing();
                 ImGui::SetCursorPosX(30.0f);
                 if (ImGui::Button(Hela::Tr("MENU_CONTINUE", "CONTINUE").c_str(), ImVec2(btnW, btnH))) {
+                    std::string sceneStem = (scene && !scene->GetCurrentScenePath().empty()) ?
+                        std::filesystem::path(scene->GetCurrentScenePath()).stem().string() : "sandbox";
+                    if (sceneStem.empty()) sceneStem = "sandbox";
+
+                    int bestSlot = 1;
+                    std::string bestTime = "";
+                    bool foundAny = false;
+                    for (int slot = 1; slot <= 3; ++slot) {
+                        std::string tStr, dStr;
+                        if (ScriptEngine::GetSlotMetadata(slot, sceneStem, tStr, dStr)) {
+                            if (!foundAny || tStr >= bestTime) {
+                                bestTime = tStr;
+                                bestSlot = slot;
+                                foundAny = true;
+                            }
+                        }
+                    }
+
+                    ScriptEngine::SetSaveSlot(bestSlot);
                     m_ShowMainMenu = false;
-                    if (scene) scene->SetState(SceneState::Play);
+                    if (scene) {
+                        scene->RestorePlaySnapshot();
+                        scene->SavePlaySnapshot();
+                        scene->SetState(SceneState::Play);
+                        if (foundAny) {
+                            ScriptEngine::LoadGameState(bestSlot, scene,
+                                m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                                m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
+                        }
+                    }
                     camera.SetFlyMode(false);
                 }
 
@@ -6715,6 +6774,11 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                 ImGui::Spacing();
                 ImGui::SetCursorPosX(30.0f);
                 if (ImGui::Button(Hela::Tr("MENU_EXIT", "EXIT TO DESKTOP").c_str(), ImVec2(btnW, btnH))) {
+                    if (scene && (scene->GetState() == SceneState::Play || scene->GetState() == SceneState::Pause)) {
+                        ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot(), scene,
+                            m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                            m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
+                    }
                     if (m_Window) glfwSetWindowShouldClose(m_Window, true);
                     Engine::Get().Stop();
                 }
@@ -6751,7 +6815,9 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                                 scene->RestorePlaySnapshot();
                                 scene->SavePlaySnapshot();
                                 scene->SetState(SceneState::Play);
-                                ScriptEngine::LoadGameState(slot, scene, m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr);
+                                ScriptEngine::LoadGameState(slot, scene,
+                                    m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                                    m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
                             }
                         }
                         camera.SetFlyMode(false);
@@ -9153,6 +9219,15 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
             } else {
                 ShowStatusMessage("Shader reload failed - check log for compile errors.");
                 AddLog("ERROR", "Shader reload failed - kept previous shader pipeline.", ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+            }
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
+            if (scene) {
+                ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot(), scene,
+                    m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr,
+                    m_ScriptEngine ? m_ScriptEngine->GetDialogueManager() : nullptr);
+                ShowStatusMessage("Game Saved Successfully to Slot " + std::to_string(ScriptEngine::GetSaveSlot()) + " (F6)");
+                AddLog("OK", "Quick Saved Game to Slot " + std::to_string(ScriptEngine::GetSaveSlot()) + " (F6)", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
             }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {

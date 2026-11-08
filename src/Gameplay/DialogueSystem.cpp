@@ -158,6 +158,7 @@ bool DialogueManager::StartDialogue(const std::string& filepath, const std::stri
     if (!m_CurrentAsset.Load(filepath)) {
         return false;
     }
+    m_CurrentFilePath = filepath;
     return StartDialogue(m_CurrentAsset, startNodeId);
 }
 
@@ -181,6 +182,7 @@ void DialogueManager::StopDialogue() {
     if (!m_IsActive) return;
     m_IsActive = false;
     m_CurrentNodeId.clear();
+    m_CurrentFilePath.clear();
     if (OnDialogueFinished) {
         OnDialogueFinished();
     }
