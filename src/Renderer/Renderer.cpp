@@ -1191,6 +1191,12 @@ void Renderer3D::SetScene(std::shared_ptr<Scene> scene) noexcept {
     if (m_Scene) {
         m_Scene->BindTerrain(m_Terrain.get());
         m_Scene->BindFoliage(m_Foliage.get());
+        if (m_Character) {
+            const auto& profPath = m_Scene->GetSettings().CharacterProfilePath;
+            if (!profPath.empty() && std::filesystem::exists(profPath)) {
+                m_Character->LoadProfile(profPath);
+            }
+        }
     }
 }
 

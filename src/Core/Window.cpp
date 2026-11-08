@@ -370,8 +370,12 @@ namespace Hela {
             s_Key4Pressed = true;
         } else { s_Key4Pressed = false; }
 
+        GLFWgamepadstate gamepad;
+        const bool hasGamepad = (glfwJoystickIsGamepad(GLFW_JOYSTICK_1) && glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepad));
+
         static bool attackMouseWasPressed = false;
-        bool lmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+        bool lmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) ||
+                   (hasGamepad && gamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] > 0.3f);
         bool qKey = (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS);
 
         bool wantsToFire = false;
@@ -568,7 +572,8 @@ namespace Hela {
             attackMouseWasPressed = false;
         }
 
-        bool rmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
+        bool rmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS) ||
+                   (hasGamepad && gamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] > 0.3f);
         const bool weaponAim = scene && scene->AreWeaponsEnabled();
         camera.SetAiming(weaponAim && rmb);
         if (renderer && renderer->GetCharacter()) {
@@ -967,6 +972,36 @@ namespace Hela {
         bool flyUp = false;
         bool flyDown = false;
 
+        // Poll Gamepad (Xbox, PlayStation, Generic GLFW Gamepad)
+        GLFWgamepadstate gamepad;
+        const bool hasGamepad = (glfwJoystickIsGamepad(GLFW_JOYSTICK_1) && glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepad));
+        if (hasGamepad && scene && scene->IsPlaying()) {
+            float lx = gamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+            float ly = gamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+            if (std::abs(lx) > 0.18f) rightInput += lx;
+            if (std::abs(ly) > 0.18f) forwardInput -= ly;
+
+            float rx = gamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X];
+            float ry = gamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+            if (std::abs(rx) > 0.18f || std::abs(ry) > 0.18f) {
+                float stickSens = 650.0f * deltaTime;
+                camera.ProcessMouseMovement(rx * stickSens, -ry * stickSens);
+            }
+
+            if (gamepad.buttons[GLFW_GAMEPAD_BUTTON_LEFT_THUMB] == GLFW_PRESS) isSprinting = true;
+            if (gamepad.buttons[GLFW_GAMEPAD_BUTTON_B] == GLFW_PRESS) isSlowDown = true;
+            if (gamepad.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] == GLFW_PRESS) {
+                static bool rbWasPressed = false;
+                if (!rbWasPressed) {
+                    if (renderer && renderer->GetCharacter()) renderer->GetCharacter()->CycleWeapon(1);
+                    rbWasPressed = true;
+                }
+            } else {
+                static bool rbWasPressed = false;
+                rbWasPressed = false;
+            }
+        }
+
         if (scene && scene->IsPlaying()) {
             if (glfwGetKey(m_Window, g_PlayerKeys.MoveForward) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
             if (glfwGetKey(m_Window, g_PlayerKeys.MoveBackward) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
@@ -975,7 +1010,8 @@ namespace Hela {
 
             bool jumpTriggered = false;
             static bool spaceWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.Jump) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_KP_0) == GLFW_PRESS) {
+            if (glfwGetKey(m_Window, g_PlayerKeys.Jump) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_KP_0) == GLFW_PRESS ||
+                (hasGamepad && gamepad.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS)) {
                 if (!spaceWasPressed && !camera.IsFlyMode()) {
                     jumpTriggered = true;
                     camera.Jump();
@@ -989,7 +1025,8 @@ namespace Hela {
             }
 
             static bool rollWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.CombatRoll) == GLFW_PRESS) {
+            if (glfwGetKey(m_Window, g_PlayerKeys.CombatRoll) == GLFW_PRESS ||
+                (hasGamepad && gamepad.buttons[GLFW_GAMEPAD_BUTTON_X] == GLFW_PRESS)) {
                 if (!rollWasPressed) {
                     if (renderer && renderer->GetCharacter() && !renderer->GetCharacter()->IsRolling()) {
                         renderer->GetCharacter()->TriggerRoll();

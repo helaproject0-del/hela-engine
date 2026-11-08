@@ -9,6 +9,7 @@
 #include "SpellSystem.h"
 #include "Model.h"
 #include "Texture.h"
+#include "../Gameplay/CharacterProfile.h"
 
 namespace Hela {
 
@@ -217,6 +218,14 @@ private:
     std::shared_ptr<Model> m_WeaponPistol;
     std::shared_ptr<Model> m_WeaponSniper;
 
+    // Data-Driven Loaded Weapons
+    struct LoadedWeapon {
+        CharacterWeaponDef Def;
+        std::shared_ptr<Model> ModelAsset;
+    };
+    std::vector<LoadedWeapon> m_LoadedWeapons;
+    CharacterProfile m_Profile;
+
     int m_EquippedWeaponIndex = 0; // 0 = AR-7, 1 = SG-12, 2 = M9 Pistol, 3 = 7.62 Sniper
     bool m_WeaponVisible = true;
     float m_GunFireRecoilTimer = 0.0f;
@@ -325,10 +334,25 @@ public:
     [[nodiscard]] float GetLeftFootIKOffset() const noexcept { return m_LeftFootIKOffset; }
     [[nodiscard]] float GetRightFootIKOffset() const noexcept { return m_RightFootIKOffset; }
 
+    // Data-Driven Character Profile
+    bool LoadProfile(const std::string& filepath);
+    bool ApplyProfile(const CharacterProfile& profile);
+    [[nodiscard]] const CharacterProfile& GetProfile() const noexcept { return m_Profile; }
+    [[nodiscard]] CharacterProfile& GetProfile() noexcept { return m_Profile; }
+    [[nodiscard]] const std::vector<LoadedWeapon>& GetLoadedWeapons() const noexcept { return m_LoadedWeapons; }
+
     // Weapon Inventory & Ballistic Sockets
-    void SetEquippedWeaponIndex(int index) noexcept { m_EquippedWeaponIndex = std::clamp(index, 0, 3); }
+    void SetEquippedWeaponIndex(int index) noexcept {
+        int maxIdx = m_LoadedWeapons.empty() ? 3 : std::max(0, static_cast<int>(m_LoadedWeapons.size()) - 1);
+        m_EquippedWeaponIndex = std::clamp(index, 0, maxIdx);
+    }
     [[nodiscard]] int GetEquippedWeaponIndex() const noexcept { return m_EquippedWeaponIndex; }
-    void CycleWeapon(int dir = 1) noexcept { m_EquippedWeaponIndex = (m_EquippedWeaponIndex + dir + 4) % 4; }
+    void CycleWeapon(int dir = 1) noexcept {
+        int total = m_LoadedWeapons.empty() ? 4 : static_cast<int>(m_LoadedWeapons.size());
+        if (total > 0) {
+            m_EquippedWeaponIndex = (m_EquippedWeaponIndex + dir + total) % total;
+        }
+    }
     [[nodiscard]] bool IsWeaponVisible() const noexcept { return m_WeaponVisible; }
     void SetWeaponVisible(bool visible) noexcept { m_WeaponVisible = visible; }
     [[nodiscard]] Mat4 GetRightHandTransform() const noexcept { return m_LastRightHandTransform; }

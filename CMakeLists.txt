@@ -89,6 +89,7 @@ add_library(HelaCore STATIC
     src/Audio/AudioEngine.cpp
     src/Combat/CombatSystem.cpp
     src/Combat/RogueGuardian.cpp
+    src/Gameplay/CharacterProfile.cpp
     src/Scene/Scene.cpp
     src/Scene/SceneTemplates.cpp
     src/Scene/SceneSerializer.cpp
@@ -161,7 +162,8 @@ add_test(NAME HelaLuaBudget  COMMAND HelaTests budget)
 add_test(NAME HelaTLOU       COMMAND HelaTests tlou)
 add_test(NAME HelaYaksha     COMMAND HelaTests yaksha)
 add_test(NAME HelaRegistry   COMMAND HelaTests registry)
+add_test(NAME HelaCharacter  COMMAND HelaTests character)
 # These tests load scenes and the Lua scripts referenced inside them, so they
 # must run from the repository root (build/ is not a substitute).
-set_tests_properties(HelaTLOU HelaYaksha PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(HelaTLOU HelaYaksha HelaCharacter PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(HelaLuaBudget PROPERTIES TIMEOUT 60)

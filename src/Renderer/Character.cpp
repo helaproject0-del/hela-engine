@@ -870,33 +870,76 @@ bool CharacterModel::Initialize() {
     std::cout << "[HELA OK] Authentic High-Poly Unreal Engine 4 SK_Mannequin Rig Initialized ("
               << totalTris << " Triangles across 16 Anatomical Joints)!" << std::endl;
 
-    const std::string mannyModel = std::filesystem::exists("assets/models/player/ue5_manny/manny.emm")
-                                       ? "assets/models/player/ue5_manny/manny.emm"
-                                       : "assets/models/manny.emm";
-    if (std::filesystem::exists(mannyModel) && SetPlayerModel(mannyModel)) {
-        std::cout << "[HELA OK] Player Character UE5 Manny loaded ("
-                  << m_CustomPlayerModel->GetTriangleCount() << " Tris, 89 Bones, Dual-Material PBR) for Motorica Motion Matching!" << std::endl;
-    } else {
-        const std::string defaultPlayerModel = "assets/animations/quaternius/UAL1_Standard.fbx";
-        if (std::filesystem::exists(defaultPlayerModel) && SetPlayerModel(defaultPlayerModel)) {
-            const bool loadedUAL2 = m_CustomPlayerModel->AddFBXAnimationSource("assets/animations/quaternius/UAL2_Standard.fbx");
-            (void)loadedUAL2;
-            ConfigurePlayerAnimationSet();
-            std::cout << "[HELA OK] Player Character Mannequin loaded with "
-                      << m_CustomPlayerModel->GetAnimationCount() << " native AAA animation clips." << std::endl;
-        }
+    const std::string defaultCharProfile = "assets/characters/default_mannequin.hela_char";
+    if (!std::filesystem::exists(defaultCharProfile)) {
+        CharacterProfile::CreateDefaultMannequin().SaveToFile(defaultCharProfile);
+        CharacterProfile::CreateYakshaRanger().SaveToFile("assets/characters/yaksha_ranger.hela_char");
+        CharacterProfile::CreateUnarmedExplorer().SaveToFile("assets/characters/unarmed_explorer.hela_char");
     }
 
-    // Load Authentic Ballistic Weapons
-    m_WeaponAR7    = ModelManager::GetOrLoadModel("assets/models/weapons/ar7/SM_AR7_Vanguard.obj");
-    m_WeaponSG12   = ModelManager::GetOrLoadModel("assets/models/weapons/sg12/SM_SG12_Breacher.obj");
-    m_WeaponPistol = ModelManager::GetOrLoadModel("assets/models/polyhaven/service_pistol/service_pistol_1k.gltf");
-    m_WeaponSniper = ModelManager::GetOrLoadModel("assets/models/polyhaven/bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf");
-    std::cout << "[HELA OK] 4 Authentic Ballistic Weapons Initialized (AR-7 Vanguard, SG-12 Breacher, M9 Pistol, 7.62 Bolt Rifle)!" << std::endl;
+    if (std::filesystem::exists(defaultCharProfile)) {
+        LoadProfile(defaultCharProfile);
+    } else {
+        ApplyProfile(CharacterProfile::CreateDefaultMannequin());
+    }
 
     Mat4 testBone;
     if (m_CustomPlayerModel && m_CustomPlayerModel->GetBoneTransform("hand_r", testBone)) {
         std::cout << "[HELA BONE] hand_r found! Pos: " << testBone.m[12] << ", " << testBone.m[13] << ", " << testBone.m[14] << std::endl;
+    }
+
+    return true;
+}
+
+bool CharacterModel::LoadProfile(const std::string& filepath) {
+    CharacterProfile prof;
+    if (prof.LoadFromFile(filepath)) {
+        return ApplyProfile(prof);
+    }
+    return false;
+}
+
+bool CharacterModel::ApplyProfile(const CharacterProfile& profile) {
+    m_Profile = profile;
+    m_ShowCape = profile.ShowCape;
+    m_UseHighPolyMeshes = profile.HighPolyPartsEnabled;
+    m_CustomModelScale = profile.ModelScale;
+    m_EnableFootIK = profile.EnableFootIK;
+    m_UseMotionMatching = profile.UseMotionMatching;
+    m_WeaponVisible = profile.WeaponsEnabled;
+
+    // 1. Model Loading
+    if (!profile.MotoricaModelPath.empty() && std::filesystem::exists(profile.MotoricaModelPath) && SetPlayerModel(profile.MotoricaModelPath)) {
+        std::cout << "[HELA OK] Player Character Motorica EMM loaded: " << profile.MotoricaModelPath << std::endl;
+    } else if (!profile.ModelPath.empty() && std::filesystem::exists(profile.ModelPath) && SetPlayerModel(profile.ModelPath)) {
+        if (!profile.AnimationSourceFBX.empty() && std::filesystem::exists(profile.AnimationSourceFBX)) {
+            m_CustomPlayerModel->AddFBXAnimationSource(profile.AnimationSourceFBX);
+        }
+        ConfigurePlayerAnimationSet();
+        std::cout << "[HELA OK] Player Character Model loaded: " << profile.ModelPath << std::endl;
+    }
+
+    // 2. Weapons Loading
+    m_LoadedWeapons.clear();
+    if (profile.WeaponsEnabled) {
+        for (const auto& wDef : profile.Weapons) {
+            LoadedWeapon lw;
+            lw.Def = wDef;
+            if (!wDef.ModelPath.empty() && std::filesystem::exists(wDef.ModelPath)) {
+                lw.ModelAsset = ModelManager::GetOrLoadModel(wDef.ModelPath);
+            }
+            m_LoadedWeapons.push_back(lw);
+        }
+        if (!m_LoadedWeapons.empty()) {
+            m_EquippedWeaponIndex = std::clamp(profile.DefaultEquippedIndex, 0, static_cast<int>(m_LoadedWeapons.size()) - 1);
+            std::cout << "[HELA OK] Loaded " << m_LoadedWeapons.size() << " data-driven weapons from character profile." << std::endl;
+        } else {
+            // Fallback to legacy default weapons
+            m_WeaponAR7    = ModelManager::GetOrLoadModel("assets/models/weapons/ar7/SM_AR7_Vanguard.obj");
+            m_WeaponSG12   = ModelManager::GetOrLoadModel("assets/models/weapons/sg12/SM_SG12_Breacher.obj");
+            m_WeaponPistol = ModelManager::GetOrLoadModel("assets/models/polyhaven/service_pistol/service_pistol_1k.gltf");
+            m_WeaponSniper = ModelManager::GetOrLoadModel("assets/models/polyhaven/bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf");
+        }
     }
 
     return true;
@@ -1972,34 +2015,45 @@ void CharacterModel::RenderEquippedWeapon(unsigned int shaderProgram, int locMod
     weaponBasis.m[8]  = recoiledFront.x; weaponBasis.m[9]  = recoiledFront.y; weaponBasis.m[10] = recoiledFront.z; weaponBasis.m[11] = 0.0f;
     weaponBasis.m[12] = gripPos.x;       weaponBasis.m[13] = gripPos.y;       weaponBasis.m[14] = gripPos.z;       weaponBasis.m[15] = 1.0f;
 
-    switch (m_EquippedWeaponIndex) {
-        case 0: // AR-7 Vanguard Assault Rifle (0.90m, barrel along -Y, mag along -Z)
-            currentWeapon = m_WeaponAR7;
-            weaponSocket = weaponBasis * Mat4::RotateX(ToRadians(-90.0f))
-                                       * Mat4::Translation({ 0.0f, 0.04f, 0.03f });
-            localMuzzle = { 0.0f, -0.545f, 0.035f };
-            break;
-        case 1: // SG-12 Breacher Combat Shotgun (1.11m, barrel along -Y, mag along -Z)
-            currentWeapon = m_WeaponSG12;
-            weaponSocket = weaponBasis * Mat4::RotateX(ToRadians(-90.0f))
-                                       * Mat4::Translation({ 0.0f, 0.05f, 0.03f });
-            localMuzzle = { 0.0f, -0.672f, 0.021f };
-            break;
-        case 2: // M9 Tactical Service Pistol (0.22m, barrel along +X, slide along +Y)
-            currentWeapon = m_WeaponPistol;
-            weaponSocket = weaponBasis * Mat4::RotateY(ToRadians(-90.0f))
-                                       * Mat4::Translation({ 0.02f, 0.01f, 0.0f })
-                                       * Mat4::Scale({ 1.15f, 1.15f, 1.15f });
-            localMuzzle = { 0.173f, 0.015f, 0.0f };
-            break;
-        case 3: // 7.62 Bolt-Action Sniper Rifle (1.28m, barrel along +X, scope along +Y)
-        default:
-            currentWeapon = m_WeaponSniper;
-            weaponSocket = weaponBasis * Mat4::RotateY(ToRadians(-90.0f))
-                                       * Mat4::Translation({ -0.16f, 0.01f, 0.0f })
-                                       * Mat4::Scale({ 1.0f, 1.0f, 1.0f });
-            localMuzzle = { 1.160f, 0.015f, 0.0f };
-            break;
+    if (!m_LoadedWeapons.empty() && m_EquippedWeaponIndex >= 0 && m_EquippedWeaponIndex < static_cast<int>(m_LoadedWeapons.size())) {
+        const auto& lw = m_LoadedWeapons[m_EquippedWeaponIndex];
+        currentWeapon = lw.ModelAsset;
+        weaponSocket = weaponBasis * Mat4::RotateX(ToRadians(lw.Def.RotationDeg.x))
+                                   * Mat4::RotateY(ToRadians(lw.Def.RotationDeg.y))
+                                   * Mat4::RotateZ(ToRadians(lw.Def.RotationDeg.z))
+                                   * Mat4::Translation(lw.Def.Offset)
+                                   * Mat4::Scale(lw.Def.Scale);
+        localMuzzle = lw.Def.LocalMuzzle;
+    } else {
+        switch (m_EquippedWeaponIndex) {
+            case 0: // AR-7 Vanguard Assault Rifle (0.90m, barrel along -Y, mag along -Z)
+                currentWeapon = m_WeaponAR7;
+                weaponSocket = weaponBasis * Mat4::RotateX(ToRadians(-90.0f))
+                                           * Mat4::Translation({ 0.0f, 0.04f, 0.03f });
+                localMuzzle = { 0.0f, -0.545f, 0.035f };
+                break;
+            case 1: // SG-12 Breacher Combat Shotgun (1.11m, barrel along -Y, mag along -Z)
+                currentWeapon = m_WeaponSG12;
+                weaponSocket = weaponBasis * Mat4::RotateX(ToRadians(-90.0f))
+                                           * Mat4::Translation({ 0.0f, 0.05f, 0.03f });
+                localMuzzle = { 0.0f, -0.672f, 0.021f };
+                break;
+            case 2: // M9 Tactical Service Pistol (0.22m, barrel along +X, slide along +Y)
+                currentWeapon = m_WeaponPistol;
+                weaponSocket = weaponBasis * Mat4::RotateY(ToRadians(-90.0f))
+                                           * Mat4::Translation({ 0.02f, 0.01f, 0.0f })
+                                           * Mat4::Scale({ 1.15f, 1.15f, 1.15f });
+                localMuzzle = { 0.173f, 0.015f, 0.0f };
+                break;
+            case 3: // 7.62 Bolt-Action Sniper Rifle (1.28m, barrel along +X, scope along +Y)
+            default:
+                currentWeapon = m_WeaponSniper;
+                weaponSocket = weaponBasis * Mat4::RotateY(ToRadians(-90.0f))
+                                           * Mat4::Translation({ -0.16f, 0.01f, 0.0f })
+                                           * Mat4::Scale({ 1.0f, 1.0f, 1.0f });
+                localMuzzle = { 1.160f, 0.015f, 0.0f };
+                break;
+        }
     }
 
     Vec4 worldMuzzle = weaponSocket * Vec4(localMuzzle.x, localMuzzle.y, localMuzzle.z, 1.0f);

@@ -8,6 +8,7 @@
 #include "../Audio/AudioEngine.h"
 #include "../Core/Input.h"
 #include "../Renderer/Model.h"
+#include "../Renderer/Character.h"
 
 extern "C" {
 #include <lua.h>
@@ -612,6 +613,66 @@ int H_WeaponsEnabled(lua_State* L) {
     lua_pushboolean(L, g_Engine && g_Engine->GetScene() && g_Engine->GetScene()->AreWeaponsEnabled());
     return 1;
 }
+
+int H_SetPlayerProfile(lua_State* L) { // hela.set_player_profile(path) -> bool
+    const std::string path = luaL_checkstring(L, 1);
+    bool ok = false;
+    if (g_Engine && g_Engine->GetCharacter()) {
+        ok = g_Engine->GetCharacter()->LoadProfile(path);
+    }
+    if (g_Engine && g_Engine->GetScene()) {
+        g_Engine->GetScene()->GetSettings().CharacterProfilePath = path;
+    }
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_GetPlayerProfile(lua_State* L) { // hela.get_player_profile() -> string
+    std::string path = "assets/characters/default_mannequin.hela_char";
+    if (g_Engine && g_Engine->GetScene()) {
+        path = g_Engine->GetScene()->GetSettings().CharacterProfilePath;
+    }
+    lua_pushstring(L, path.c_str());
+    return 1;
+}
+
+int H_SetPlayerModel(lua_State* L) { // hela.set_player_model(path) -> bool
+    const std::string path = luaL_checkstring(L, 1);
+    bool ok = false;
+    if (g_Engine && g_Engine->GetCharacter()) {
+        ok = g_Engine->GetCharacter()->SetPlayerModel(path);
+    }
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_EquipWeapon(lua_State* L) { // hela.equip_weapon(index)
+    int idx = static_cast<int>(luaL_checkinteger(L, 1));
+    if (g_Engine && g_Engine->GetCharacter()) {
+        g_Engine->GetCharacter()->SetEquippedWeaponIndex(idx);
+    }
+    return 0;
+}
+
+int H_GetEquippedWeapon(lua_State* L) { // hela.get_equipped_weapon() -> number
+    int idx = -1;
+    if (g_Engine && g_Engine->GetCharacter()) {
+        idx = g_Engine->GetCharacter()->GetEquippedWeaponIndex();
+    }
+    lua_pushinteger(L, idx);
+    return 1;
+}
+
+int H_SetPlayerSpeed(lua_State* L) { // hela.set_player_speed(walk, sprint)
+    float walk = static_cast<float>(luaL_checknumber(L, 1));
+    float sprint = static_cast<float>(luaL_checknumber(L, 2));
+    if (g_Engine && g_Engine->GetCharacter()) {
+        auto& prof = g_Engine->GetCharacter()->GetProfile();
+        prof.WalkSpeed = walk;
+        prof.SprintSpeed = sprint;
+    }
+    return 0;
+}
 int H_Raycast(lua_State* L) { // hela.raycast(ox, oy, oz, dx, dy, dz [, maxDist]) -> entity|nil, hitX, hitY, hitZ, dist
     if (!g_Engine || !g_Engine->GetScene()) return 0;
     Vec3 origin = { (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3) };
@@ -1184,6 +1245,9 @@ const luaL_Reg kHelaFunctions[] = {
     {"load_scene", H_LoadScene}, {"current_scene", H_CurrentScene},
     {"notify", H_Notify}, {"set_objective", H_SetObjective}, {"spawn", H_Spawn}, {"clone", H_Clone},
     {"set_weapons_enabled", H_SetWeaponsEnabled}, {"weapons_enabled", H_WeaponsEnabled},
+    {"set_player_profile", H_SetPlayerProfile}, {"get_player_profile", H_GetPlayerProfile},
+    {"set_player_model", H_SetPlayerModel}, {"set_player_speed", H_SetPlayerSpeed},
+    {"equip_weapon", H_EquipWeapon}, {"get_equipped_weapon", H_GetEquippedWeapon},
     {"raycast", H_Raycast},
     {"ui_text", H_UIText}, {"ui_bar", H_UIBar}, {"ui_panel", H_UIPanel}, {"ui_banner", H_UIBanner}, {"ui_button", H_UIButton},
     {"canvas_set_progress", H_CanvasSetProgress}, {"canvas_set_text", H_CanvasSetText}, {"canvas_set_visible", H_CanvasSetVisible}, {"canvas_notify", H_CanvasNotify},

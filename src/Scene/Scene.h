@@ -37,6 +37,7 @@ struct SceneSettings {
     float TimeOfDay = 17.2f;
     float FogDensity = 0.85f;
     float SunIntensity = 1.0f;
+    std::string CharacterProfilePath = "assets/characters/default_mannequin.hela_char";
 };
 
 enum class GameUICommandType : uint8_t {

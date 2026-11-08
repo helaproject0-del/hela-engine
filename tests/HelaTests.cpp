@@ -11,6 +11,7 @@
 #include "Scripting/VisualFlow.h"
 #include "Core/UUID.h"
 #include "Asset/AssetRegistry.h"
+#include "Gameplay/CharacterProfile.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -909,6 +910,48 @@ static void TestAssetRegistry() {
     std::filesystem::remove("assets/textures/test_albedo.png.meta", ec);
 }
 
+static void TestCharacterProfile() {
+    using namespace Hela;
+    auto def = CharacterProfile::CreateDefaultMannequin();
+    CHECK(def.Name == "Default Mannequin");
+    CHECK(def.WeaponsEnabled == true);
+    CHECK(def.Weapons.size() == 4);
+    CHECK(def.Weapons[0].Name == "AR-7 Vanguard");
+    CHECK(def.WalkSpeed > 3.0f);
+
+    auto unarm = CharacterProfile::CreateUnarmedExplorer();
+    CHECK(unarm.Name == "Unarmed Explorer");
+    CHECK(unarm.WeaponsEnabled == false);
+    CHECK(unarm.Weapons.empty());
+
+    const std::string tmpCharFile = "assets/characters/test_roundtrip.hela_char";
+    CHECK(def.SaveToFile(tmpCharFile));
+
+    CharacterProfile loaded;
+    CHECK(loaded.LoadFromFile(tmpCharFile));
+    CHECK(loaded.Name == def.Name);
+    CHECK(loaded.WeaponsEnabled == true);
+    CHECK(loaded.Weapons.size() == 4);
+    CHECK(loaded.Weapons[0].Name == def.Weapons[0].Name);
+    CHECK(loaded.WalkSpeed == def.WalkSpeed);
+
+    std::error_code ec;
+    std::filesystem::remove(tmpCharFile, ec);
+
+    // Scene roundtrip with CharacterProfile
+    Scene scene;
+    scene.GetSettings().Title = "Custom Adventure Level";
+    scene.GetSettings().CharacterProfilePath = "assets/characters/yaksha_ranger.hela_char";
+    const std::string tmpSceneFile = "assets/scenes/test_profile_roundtrip.hela";
+    CHECK(SceneSerializer::Save(tmpSceneFile, scene));
+
+    Scene loadedScene;
+    CHECK(SceneSerializer::Load(tmpSceneFile, loadedScene));
+    CHECK(loadedScene.GetSettings().Title == "Custom Adventure Level");
+    CHECK(loadedScene.GetSettings().CharacterProfilePath == "assets/characters/yaksha_ranger.hela_char");
+    std::filesystem::remove(tmpSceneFile, ec);
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -932,6 +975,7 @@ int main(int argc, char** argv) {
     run("yaksha", TestYakshaHollowScene);
     run("visualflow", TestVisualFlow);
     run("registry", TestAssetRegistry);
+    run("character", TestCharacterProfile);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

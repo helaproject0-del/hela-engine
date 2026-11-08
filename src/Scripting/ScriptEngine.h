@@ -14,6 +14,7 @@ class Camera3D;
 class PhysicsEngine;
 class AudioEngine;
 class ParticleSystem;
+class CharacterModel;
 
 // Lua 5.4 scripting host. Scripts are attached to entities through ScriptComponent and
 // define optional callbacks:
@@ -37,6 +38,7 @@ public:
     void SetPhysicsEngine(PhysicsEngine* physics) noexcept { m_Physics = physics; }
     void SetAudioEngine(AudioEngine* audio) noexcept { m_Audio = audio; }
     void SetParticleSystem(ParticleSystem* particles) noexcept { m_Particles = particles; }
+    void SetCharacter(CharacterModel* character) noexcept { m_Character = character; }
     void SetLogCallback(std::function<void(const std::string&)> cb) { m_LogCallback = std::move(cb); }
 
     // Loads every enabled script found in the scene and calls OnStart. Returns number of scripts running.
@@ -57,6 +59,7 @@ public:
     PhysicsEngine* GetPhysicsEngine() const noexcept { return m_Physics; }
     AudioEngine* GetAudioEngine() const noexcept { return m_Audio; }
     ParticleSystem* GetParticleSystem() const noexcept { return m_Particles; }
+    CharacterModel* GetCharacter() const noexcept { return m_Character; }
     double GetTime() const noexcept { return m_Time; }
     bool QueryKey(int key) const { return m_Key && m_Key(key); }
     bool QueryMouse(int b) const { return m_Mouse && m_Mouse(b); }
@@ -82,6 +85,7 @@ private:
     PhysicsEngine* m_Physics = nullptr;
     AudioEngine* m_Audio = nullptr;
     ParticleSystem* m_Particles = nullptr;
+    CharacterModel* m_Character = nullptr;
     uint32_t m_SceneGeneration = 0;
     double m_Time = 0.0;
     std::vector<Instance> m_Instances;

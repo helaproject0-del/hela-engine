@@ -1,4 +1,4 @@
-﻿#include "EditorLayer.h"
+#include "EditorLayer.h"
 #include "../Audio/AudioEngine.h"
 #include "../Scripting/VisualFlow.h"
 #include "../Scene/Scene.h"
@@ -3179,6 +3179,29 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
             if (ImGui::BeginTabItem(ICON_FA_USER " Hero & Combat")) {
                 CharacterModel* hero = renderer.GetCharacter();
                 if (hero) {
+                    ImGui::TextColored(ImVec4(0.40f, 0.85f, 0.55f, 1.0f), "Universal Character Profile (.hela_char)");
+                    const auto& prof = hero->GetProfile();
+                    ImGui::Text("Active: %s", prof.Name.c_str());
+                    ImGui::TextDisabled("%s", prof.Description.c_str());
+                    ImGui::Text("Weapons: %zu | Walk: %.1f m/s | Sprint: %.1f m/s", prof.Weapons.size(), prof.WalkSpeed, prof.SprintSpeed);
+
+                    static int profilePreset = 0;
+                    const char* profileNames[] = {
+                        "Default Mannequin (Full Arsenal)",
+                        "Yaksha Ranger (Armored Cape)",
+                        "Unarmed Explorer (Adventure/Horror)"
+                    };
+                    const char* profilePaths[] = {
+                        "assets/characters/default_mannequin.hela_char",
+                        "assets/characters/yaksha_ranger.hela_char",
+                        "assets/characters/unarmed_explorer.hela_char"
+                    };
+                    if (ImGui::Combo("Character Archetype", &profilePreset, profileNames, IM_ARRAYSIZE(profileNames))) {
+                        hero->LoadProfile(profilePaths[profilePreset]);
+                        if (scene) scene->GetSettings().CharacterProfilePath = profilePaths[profilePreset];
+                    }
+                    ImGui::Separator();
+
                     ImGui::TextColored(ImVec4(0.62f, 0.80f, 0.96f, 1.0f), "Realistic Mannequin & MoCap Engine");
                     ImGui::Separator();
 

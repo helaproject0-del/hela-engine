@@ -1,0 +1,28 @@
+; HELA Character Profile (.hela_char)
+; Universal Data-Driven Player Archetype
+
+[Character]
+Name = Unarmed Explorer
+Description = Exploration, Horror, and Peaceful Adventure Protagonist
+MeshMode = CustomPlayerModel
+ModelPath = assets/animations/quaternius/UAL1_Standard.fbx
+AnimationSourceFBX = assets/animations/quaternius/UAL2_Standard.fbx
+Scale = 1.000000
+ShowCape = false
+HighPolyParts = true
+
+[Locomotion]
+WalkSpeed = 3.000000
+SprintSpeed = 6.200000
+CrouchSpeed = 1.800000
+JumpForce = 8.000000
+CapsuleRadius = 0.350000
+CapsuleHeight = 1.800000
+EyeHeight = 1.600000
+TurnSmoothRate = 14.000000
+EnableFootIK = true
+UseMotionMatching = true
+
+[Weapons]
+Enabled = false
+DefaultEquippedIndex = -1

@@ -70,6 +70,7 @@ namespace Hela {
         m_Renderer->SetScene(m_Scene);
         m_Scripts.SetPhysicsEngine(m_Renderer->GetPhysicsEngine());
         m_Scripts.SetParticleSystem(m_Renderer->GetParticleSystem());
+        m_Scripts.SetCharacter(m_Renderer->GetCharacter());
         m_Camera.SetSurfaceMaterialCallback([](float x, float feetY, float z, void* userData) -> SurfaceMaterial {
             auto* eng = static_cast<Engine*>(userData);
             if (eng && eng->m_Scene) {
