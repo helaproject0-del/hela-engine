@@ -10,6 +10,7 @@
 #include "../Renderer/Texture.h"
 #include "Gizmo.h"
 #include "../Asset/PolyHavenBridge.h"
+#include "../Asset/SketchfabBridge.h"
 #include "../Asset/MaterialAsset.h"
 #include "../Asset/AssetHub.h"
 #include "../UI/Canvas.h"
@@ -148,8 +149,9 @@ private:
     std::vector<LogMessage> m_LogMessages;
     bool m_LogAutoScroll = true;
 
-    // Poly Haven Asset Hub & Gemini AI Blueprint System
+    // Poly Haven & Sketchfab Asset Hubs & Gemini AI Blueprint System
     std::unique_ptr<PolyHavenBridge> m_PolyHaven;
+    std::unique_ptr<SketchfabBridge> m_Sketchfab;
     std::unique_ptr<AssetHub> m_AssetHub;
     bool m_ShowAssetHubWindow = false;
     std::unique_ptr<GeminiBlueprintSystem> m_GeminiAI;
@@ -543,6 +545,7 @@ public:
     [[nodiscard]] const Gizmo& GetGizmo() const noexcept { return m_Gizmo; }
     [[nodiscard]] uint32_t GetSelectedEntityID() const noexcept { return m_SelectedEntityID; }
     [[nodiscard]] PolyHavenBridge* GetPolyHaven() noexcept { return m_PolyHaven.get(); }
+    [[nodiscard]] SketchfabBridge* GetSketchfab() noexcept { return m_Sketchfab.get(); }
     [[nodiscard]] AssetHub* GetAssetHub() noexcept { return m_AssetHub.get(); }
     [[nodiscard]] GeminiBlueprintSystem* GetGeminiAI() noexcept { return m_GeminiAI.get(); }
     [[nodiscard]] CinematicSequencer* GetCinematicSequencer() noexcept { return m_CinematicSequencer.get(); }

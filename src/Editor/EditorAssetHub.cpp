@@ -1,4 +1,4 @@
-﻿#include "EditorLayer.h"
+#include "EditorLayer.h"
 #include "../Scene/Scene.h"
 #include "../Renderer/Renderer.h"
 #include "../Audio/AudioEngine.h"
@@ -57,6 +57,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
 
     providerBtn(0, " " ICON_FA_STORE " Poly Haven (3D Models) ", ImVec4(0.15f, 0.50f, 0.85f, 1.0f));
     providerBtn(1, " " ICON_FA_PALETTE " AmbientCG (2K PBR Materials) ", ImVec4(0.85f, 0.45f, 0.15f, 1.0f));
+    providerBtn(2, " " ICON_FA_CUBES " Sketchfab (Free 3D Models) ", ImVec4(0.10f, 0.65f, 0.85f, 1.0f));
     providerBtn(3, " " ICON_FA_MUSIC " Freesound (Game Audio SFX) ", ImVec4(0.60f, 0.25f, 0.75f, 1.0f));
 
     // Right side: Active Actor Pill
@@ -450,9 +451,174 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
     }
 
     // =========================================================================
-    // PROVIDER 2: FREESOUND GAME AUDIO FX
+    // PROVIDER 2: SKETCHFAB FREE 3D MODELS (Characters, Weapons, Monsters, Vehicles)
     // =========================================================================
-    else if (activeProvider == 3 || activeProvider == 2) {
+    else if (activeProvider == 2) {
+        if (m_Sketchfab) {
+            // Category Buttons
+            const char* sfCats[] = { "All", "Characters", "Weapons", "Monsters", "Vehicles", "Sci-Fi", "Architecture", "Props" };
+            int& sfCat = m_Sketchfab->GetSelectedCategory();
+            for (int i = 0; i < 8; ++i) {
+                bool active = (sfCat == i);
+                if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.65f, 0.85f, 1.0f));
+                else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                if (ImGui::SmallButton(sfCats[i])) {
+                    sfCat = i;
+                }
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+            }
+
+            // Live Search Button & API Status
+            ImGui::SameLine(ImGui::GetWindowWidth() - 320.0f);
+            if (ImGui::SmallButton(" Search Live Sketchfab ")) {
+                m_Sketchfab->SearchLiveApi(filterLower);
+            }
+            ImGui::SameLine();
+            if (m_Sketchfab->IsSearching()) {
+                ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.25f, 1.0f), "Searching API...");
+            } else if (m_Sketchfab->IsConnected()) {
+                ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.50f, 1.0f), "API Connected");
+            } else {
+                ImGui::TextDisabled("Curated Library");
+            }
+
+            ImGui::NewLine();
+            ImGui::Separator();
+
+            // Filter models
+            std::vector<SketchfabModel*> visibleModels;
+            visibleModels.reserve(m_Sketchfab->GetCatalog().size());
+            for (auto& model : m_Sketchfab->GetCatalog()) {
+                if (sfCat != 0 && static_cast<int>(model.Category) != sfCat) continue;
+                if (!filterLower.empty()) {
+                    std::string nameLower = model.Name;
+                    std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+                    std::string authLower = model.Author;
+                    std::transform(authLower.begin(), authLower.end(), authLower.begin(), ::tolower);
+                    if (nameLower.find(filterLower) == std::string::npos &&
+                        authLower.find(filterLower) == std::string::npos) {
+                        continue;
+                    }
+                }
+                visibleModels.push_back(&model);
+            }
+
+            ImGui::TextColored(ImVec4(0.7f, 0.75f, 0.85f, 1.0f), "Available Free Models: %d", (int)visibleModels.size());
+            ImGui::SameLine();
+            ImGui::TextDisabled("| License: %s (Free to Use in HELA)", "Creative Commons (CC-BY / CC0)");
+
+            ImGui::BeginChild("SketchfabCardsScroll", ImVec2(0, 0), false);
+            float cardWidth = 240.0f;
+            float cardHeight = 220.0f;
+            float windowWidth = ImGui::GetContentRegionAvail().x;
+            int columns = std::max(1, static_cast<int>(windowWidth / (cardWidth + 12.0f)));
+
+            ImGuiListClipper clipper;
+            int totalCards = static_cast<int>(visibleModels.size());
+            int totalRows = (totalCards + columns - 1) / columns;
+            clipper.Begin(totalRows, cardHeight + 12.0f);
+
+            while (clipper.Step()) {
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                    for (int col = 0; col < columns; ++col) {
+                        int idx = row * columns + col;
+                        if (idx >= totalCards) break;
+                        if (col > 0) ImGui::SameLine();
+
+                        SketchfabModel* model = visibleModels[idx];
+                        ImGui::PushID(model->UID.c_str());
+
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.14f, 0.17f, 0.90f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, model->IsDownloaded ? ImVec4(0.25f, 0.85f, 0.45f, 0.7f) : ImVec4(0.22f, 0.25f, 0.30f, 0.5f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+                        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
+
+                        ImGui::BeginChild("ModelCard", ImVec2(cardWidth, cardHeight), true, ImGuiWindowFlags_NoScrollbar);
+
+                        // Thumbnail image
+                        if (!model->ThumbnailTexture) {
+                            if (!model->LocalThumbChecked) {
+                                if (std::filesystem::exists(model->LocalThumbPath)) {
+                                    model->ThumbnailTexture = Texture2D::GetOrLoad(model->LocalThumbPath);
+                                    model->LocalThumbChecked = true;
+                                }
+                            }
+                            if (!model->ThumbnailTexture && !model->IsThumbnailLoading) {
+                                m_Sketchfab->LoadThumbnailAsync(*model);
+                            }
+                        }
+
+                        if (model->ThumbnailTexture && model->ThumbnailTexture->GetRendererID() != 0) {
+                            ImGui::Image(reinterpret_cast<void*>(static_cast<uintptr_t>(model->ThumbnailTexture->GetRendererID())),
+                                         ImVec2(cardWidth - 16.0f, 105.0f));
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.09f, 0.11f, 1.0f));
+                            ImGui::BeginChild("ThumbPlaceholder", ImVec2(cardWidth - 16.0f, 105.0f), false);
+                            ImGui::SetCursorPosY(38.0f);
+                            std::string iconLabel = model->Icon + "  " + model->CategoryStr;
+                            float txtW = ImGui::CalcTextSize(iconLabel.c_str()).x;
+                            ImGui::SetCursorPosX((cardWidth - 16.0f - txtW) * 0.5f);
+                            ImGui::TextColored(ImVec4(0.5f, 0.6f, 0.7f, 1.0f), "%s", iconLabel.c_str());
+                            ImGui::EndChild();
+                            ImGui::PopStyleColor();
+                        }
+
+                        // Title & Author
+                        ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.95f, 1.0f), "%s", model->Name.c_str());
+                        ImGui::TextDisabled("by %s | %s", model->Author.c_str(), model->License.c_str());
+
+                        // Tris & Likes pill
+                        ImGui::TextColored(ImVec4(0.40f, 0.75f, 1.0f, 1.0f), "%s %d Tris", model->Icon.c_str(), model->FaceCount);
+                        ImGui::SameLine(cardWidth - 65.0f);
+                        ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.45f, 1.0f), "♥ %d", model->LikeCount);
+
+                        ImGui::Spacing();
+
+                        // Instantiate / Download Button
+                        if (model->IsDownloaded) {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.28f, 1.0f));
+                            if (ImGui::Button(" Spawn in Scene ", ImVec2(cardWidth - 16.0f, 24.0f))) {
+                                if (scene) {
+                                    m_Sketchfab->InstantiateInScene(*model, *scene, spawnPos);
+                                    ShowStatusMessage("Spawned '" + model->Name + "' into scene!");
+                                }
+                            }
+                            ImGui::PopStyleColor();
+                        } else if (model->IsDownloading) {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.40f, 0.40f, 0.40f, 1.0f));
+                            ImGui::Button(" Downloading... ", ImVec2(cardWidth - 16.0f, 24.0f));
+                            ImGui::PopStyleColor();
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.48f, 0.75f, 1.0f));
+                            if (ImGui::Button(" Download & Spawn ", ImVec2(cardWidth - 16.0f, 24.0f))) {
+                                if (scene) {
+                                    m_Sketchfab->DownloadAndInstantiateModel(*model, *scene, spawnPos, [this, model](bool success, Entity) {
+                                        if (success) {
+                                            ShowStatusMessage("Sketchfab Model '" + model->Name + "' Downloaded and Spawned!");
+                                        }
+                                    });
+                                }
+                            }
+                            ImGui::PopStyleColor();
+                        }
+
+                        ImGui::EndChild();
+                        ImGui::PopStyleVar(2);
+                        ImGui::PopStyleColor(2);
+                        ImGui::PopID();
+                    }
+                }
+            }
+            clipper.End();
+            ImGui::EndChild();
+        }
+    }
+
+    // =========================================================================
+    // PROVIDER 3: FREESOUND GAME AUDIO FX
+    // =========================================================================
+    else if (activeProvider == 3) {
         const char* sfxCats[] = { "All", "Locomotion", "Combat", "Magic", "Environment", "UI" };
         int& sCat = m_AssetHub->GetSelectedCategoryIndex();
         for (int i = 0; i < 6; ++i) {

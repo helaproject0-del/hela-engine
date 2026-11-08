@@ -377,10 +377,14 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     AddLog("INFO", "No level opened. Choose First Person, Third Person, or Blank in Project Manager.", ImVec4(0.3f, 0.78f, 1.0f, 1.0f));
     AddLog("INFO", "Ready. Hold RMB or hover Viewport to Fly (WASD); Press [> PLAY] or Alt+P to test gameplay.", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
 
-    // Initialize Poly Haven Fab Bridge & Gemini Blueprint AI
+    // Initialize Poly Haven & Sketchfab 3D Asset Bridges
     m_PolyHaven = std::make_unique<PolyHavenBridge>();
     m_PolyHaven->Initialize();
     AddLog("OK", "Poly Haven 3D Asset Bridge (Fab Hub) active (CC0 Models).", ImVec4(0.2f, 0.85f, 1.0f, 1.0f));
+
+    m_Sketchfab = std::make_unique<SketchfabBridge>();
+    m_Sketchfab->Initialize();
+    AddLog("OK", "Sketchfab 3D Asset Bridge active (Free CC Models & Live Search).", ImVec4(0.1f, 0.65f, 0.95f, 1.0f));
 
     m_AssetHub = std::make_unique<AssetHub>();
     m_AssetHub->Initialize();
@@ -4048,11 +4052,18 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Google Gemini AI 3D Level & Blueprint Studio");
 
         ImGui::SameLine();
+        if (ImGui::SmallButton(ICON_FA_CUBE " Sketchfab")) {
+            m_ShowContentDrawer = true;
+            m_SelectedDrawerTab = 4;
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Sketchfab Free 3D Models Library in Content Drawer");
+
+        ImGui::SameLine();
         if (ImGui::SmallButton(ICON_FA_STORE " Marketplace (F2)")) {
             m_ShowAssetHubWindow = !m_ShowAssetHubWindow;
             ShowStatusMessage(m_ShowAssetHubWindow ? "Opened HELA Asset Hub & Marketplace (F2)" : "Closed Marketplace.");
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open HELA Unified Asset Marketplace (PolyHaven, AmbientCG, Kenney 3D, Freesound) (F2)");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open HELA Unified Asset Marketplace (PolyHaven, Sketchfab, AmbientCG, Freesound) (F2)");
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");
@@ -5526,6 +5537,208 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
                     if (visibleAssets.empty()) {
                         ImGui::TextDisabled("No models matching filter '%s'. Try searching 'barrel', 'chair', 'table' or 'lamp'.", filterLower.c_str());
+                    }
+                    ImGui::EndChild();
+                }
+                ImGui::EndTabItem();
+            }
+
+            // =================================================================
+            // TAB: SKETCHFAB (FREE 3D MODELS)
+            // =================================================================
+            ImGuiTabItemFlags tabSfFlags = (selectedTab == 4) ? ImGuiTabItemFlags_SetSelected : 0;
+            if (ImGui::BeginTabItem(ICON_FA_CUBE " Sketchfab 3D Models", nullptr, tabSfFlags)) {
+                if (m_Sketchfab) {
+                    ImGui::TextColored(ImVec4(0.2f, 0.75f, 1.0f, 1.0f), "Sketchfab Free 3D Models Library");
+                    ImGui::SameLine();
+                    if (m_Sketchfab->HasApiToken()) {
+                        ImGui::TextColored(ImVec4(0.3f, 0.95f, 0.45f, 1.0f), "API Token Active (api.sketchfab.com)");
+                    } else {
+                        ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.2f, 1.0f), "Curated Free CC Catalog (api.sketchfab.com)");
+                    }
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 260.0f);
+                    if (ImGui::SmallButton(ICON_FA_STORE " Open Standalone Hub (F2) ")) {
+                        m_ShowAssetHubWindow = true;
+                        if (m_AssetHub) m_AssetHub->SetActiveTab(AssetHub::ActiveTab::Sketchfab);
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(" Hide ")) {
+                        m_ShowContentDrawer = false;
+                    }
+
+                    // Search Filter Bar & Category Chips
+                    ImGui::SetNextItemWidth(260.0f);
+                    if (ImGui::InputTextWithHint("##SketchfabSearchDrawer", "Search Sketchfab (knight, robot, sword...)", m_Sketchfab->GetSearchFilter(), 64, ImGuiInputTextFlags_EnterReturnsTrue)) {
+                        m_Sketchfab->SearchLiveApi(m_Sketchfab->GetSearchFilter());
+                        ShowStatusMessage("Searching Sketchfab API for '" + std::string(m_Sketchfab->GetSearchFilter()) + "'...");
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton(" Search API ")) {
+                        m_Sketchfab->SearchLiveApi(m_Sketchfab->GetSearchFilter());
+                        ShowStatusMessage("Searching Sketchfab API...");
+                    }
+                    ImGui::SameLine();
+
+                    const char* sfCats[] = { "All", "Characters", "Weapons", "Monsters", "Vehicles", "Sci-Fi", "Architecture", "Props" };
+                    int& sfCat = m_Sketchfab->GetSelectedCategory();
+                    for (int i = 0; i < 8; ++i) {
+                        bool active = (sfCat == i);
+                        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.55f, 0.85f, 1.0f));
+                        else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                        if (ImGui::SmallButton(sfCats[i])) {
+                            sfCat = i;
+                        }
+                        ImGui::PopStyleColor();
+                        ImGui::SameLine();
+                    }
+
+                    ImGui::NewLine();
+                    ImGui::Separator();
+
+                    // Scrollable list of Sketchfab Cards
+                    ImGui::BeginChild("SketchfabCardsScrollDrawer", ImVec2(0, 0), false);
+                    Vec3 spawnPos = camera.GetPosition() + camera.GetFront() * 3.5f;
+                    if (spawnPos.y < 0.2f) spawnPos.y = 0.5f;
+
+                    std::string filterLower = m_Sketchfab->GetSearchFilter();
+                    std::transform(filterLower.begin(), filterLower.end(), filterLower.begin(), ::tolower);
+
+                    std::vector<SketchfabModel*> visibleModels;
+                    visibleModels.reserve(m_Sketchfab->GetCatalog().size());
+
+                    for (auto& model : const_cast<std::vector<SketchfabModel>&>(m_Sketchfab->GetCatalog())) {
+                        if (sfCat != 0 && static_cast<int>(model.Category) != sfCat) continue;
+
+                        if (!filterLower.empty()) {
+                            std::string nameLower = model.Name;
+                            std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+                            std::string authLower = model.Author;
+                            std::transform(authLower.begin(), authLower.end(), authLower.begin(), ::tolower);
+                            if (nameLower.find(filterLower) == std::string::npos &&
+                                authLower.find(filterLower) == std::string::npos) {
+                                continue;
+                            }
+                        }
+                        visibleModels.push_back(&model);
+                    }
+
+                    float availW = ImGui::GetContentRegionAvail().x;
+                    float cardW = 185.0f;
+                    float cardH = 252.0f;
+                    float spacingX = ImGui::GetStyle().ItemSpacing.x;
+                    float spacingY = ImGui::GetStyle().ItemSpacing.y;
+                    int numCols = std::max(1, static_cast<int>((availW + spacingX) / (cardW + spacingX)));
+                    int totalItems = static_cast<int>(visibleModels.size());
+                    int totalRows = (totalItems + numCols - 1) / numCols;
+                    float rowHeight = cardH + spacingY;
+
+                    int imagesLoadedThisFrame = 0;
+                    ImGuiListClipper clipper;
+                    clipper.Begin(totalRows, rowHeight);
+
+                    while (clipper.Step()) {
+                        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                            for (int col = 0; col < numCols; ++col) {
+                                int idx = row * numCols + col;
+                                if (idx >= totalItems) break;
+                                if (col > 0) ImGui::SameLine();
+
+                                SketchfabModel* model = visibleModels[idx];
+                                ImGui::PushID(model->UID.c_str());
+
+                                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
+                                ImGui::PushStyleColor(ImGuiCol_Border, model->IsDownloaded ? ImVec4(0.25f, 0.85f, 0.45f, 0.7f) : ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
+                                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                                ImGui::BeginChild("sfcard", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+
+                                // Thumbnail: Only load for visible clipped items, at most 2 per frame
+                                if (!model->ThumbnailTexture) {
+                                    if (!model->LocalThumbChecked) {
+                                        if (std::filesystem::exists(model->LocalThumbPath)) {
+                                            model->ThumbnailTexture = Texture2D::GetOrLoad(model->LocalThumbPath);
+                                            model->LocalThumbChecked = true;
+                                        }
+                                    }
+                                    if (model->ThumbnailTexture) {
+                                        imagesLoadedThisFrame++;
+                                    } else if (!model->IsThumbnailLoading) {
+                                        m_Sketchfab->LoadThumbnailAsync(*model);
+                                    }
+                                }
+
+                                float boxW = cardW - 16.0f;
+                                float boxH = 120.0f;
+                                ImVec2 p0 = ImGui::GetCursorScreenPos();
+                                ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
+                                ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+                                if (model->ThumbnailTexture && model->ThumbnailTexture->GetRendererID() != 0) {
+                                    int tw = model->ThumbnailTexture->GetWidth();
+                                    int th = model->ThumbnailTexture->GetHeight();
+                                    if (tw <= 0) tw = 1;
+                                    if (th <= 0) th = 1;
+                                    float scale = std::min(boxW / static_cast<float>(tw), boxH / static_cast<float>(th));
+                                    float drawW = std::round(tw * scale);
+                                    float drawH = std::round(th * scale);
+                                    float padX = (boxW - drawW) * 0.5f;
+                                    float padY = (boxH - drawH) * 0.5f;
+
+                                    drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
+                                    drawList->AddImage((ImTextureID)model->ThumbnailTexture->GetImGuiTextureHandle(),
+                                                       ImVec2(p0.x + padX, p0.y + padY),
+                                                       ImVec2(p0.x + padX + drawW, p0.y + padY + drawH));
+                                } else {
+                                    drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
+                                    const char* msg = model->IsThumbnailLoading ? "  Loading..." : "  Preview";
+                                    drawList->AddText(ImVec2(p0.x + boxW * 0.28f, p0.y + boxH * 0.42f), IM_COL32(140, 155, 180, 200), msg);
+                                }
+                                ImGui::Dummy(ImVec2(boxW, boxH));
+
+                                ImGui::Spacing();
+                                std::string shortName = model->Name;
+                                if (shortName.length() > 20) shortName = shortName.substr(0, 18) + "..";
+                                ImGui::TextColored(ImVec4(0.92f, 0.95f, 1.0f, 1.0f), "%s %s", model->Icon.c_str(), shortName.c_str());
+                                ImGui::TextDisabled("by %s | %s", model->Author.c_str(), model->License.c_str());
+                                ImGui::Spacing();
+
+                                if (model->IsDownloading) {
+                                    ImGui::Button("... Downloading...", ImVec2(-1, 24.0f));
+                                } else {
+                                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.075f, 0.400f, 0.780f, 1.0f));
+                                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.470f, 0.880f, 1.0f));
+                                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                                    if (ImGui::Button(model->IsDownloaded ? "Spawn in Scene" : "Download & Add", ImVec2(-1, 24.0f))) {
+                                        if (scene) {
+                                            m_Sketchfab->DownloadAndInstantiateModel(*model, *scene, spawnPos, [this, model](bool success, Entity) {
+                                                if (success) {
+                                                    AddLog("OK", "Downloaded & Added Sketchfab 3D model: " + model->Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                                    ShowStatusMessage("Added from Sketchfab: " + model->Name);
+                                                } else {
+                                                    AddLog("INFO", "Spawned Sketchfab Actor: " + model->Name, ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                                                    ShowStatusMessage("Added from Sketchfab: " + model->Name);
+                                                }
+                                            });
+                                        }
+                                    }
+                                    ImGui::PopStyleVar();
+                                    ImGui::PopStyleColor(3);
+
+                                    // Tris count info
+                                    ImGui::TextDisabled("Tris: %d  |  Likes: %d", model->FaceCount, model->LikeCount);
+                                }
+
+                                ImGui::EndChild();
+                                ImGui::PopStyleVar();
+                                ImGui::PopStyleColor(2);
+                                ImGui::PopID();
+                            }
+                        }
+                    }
+                    clipper.End();
+
+                    if (visibleModels.empty()) {
+                        ImGui::TextDisabled("No models matching filter '%s'. Try searching 'robot', 'character', 'sword' or 'car'.", filterLower.c_str());
                     }
                     ImGui::EndChild();
                 }
@@ -9646,6 +9859,9 @@ void EditorLayer::SaveEngineSettings(const std::string& path) {
     out << "MusicVolume=" << m_MusicVolumeSetting << "\n";
     out << "MouseSensitivity=" << m_MouseSensitivitySetting << "\n";
     out << "InvertY=" << (m_InvertYSetting ? "1" : "0") << "\n";
+    if (m_Sketchfab && m_Sketchfab->HasApiToken()) {
+        out << "SketchfabApiToken=" << m_Sketchfab->GetApiToken() << "\n";
+    }
 }
 
 void EditorLayer::LoadEngineSettings(const std::string& path, Renderer3D* renderer, AudioEngine* audio, Camera3D* camera) {
@@ -9694,6 +9910,8 @@ void EditorLayer::LoadEngineSettings(const std::string& path, Renderer3D* render
         } else if (k == "InvertY") {
             m_InvertYSetting = (v == "1");
             if (camera) camera->SetInvertY(m_InvertYSetting);
+        } else if (k == "SketchfabApiToken") {
+            if (m_Sketchfab) m_Sketchfab->SetApiToken(v);
         }
     }
 }

@@ -21,6 +21,7 @@
 #include "Renderer/CinematicSequencer.h"
 #include "Gameplay/DialogueSystem.h"
 #include "Gameplay/QuestSystem.h"
+#include "Asset/SketchfabBridge.h"
 #include <imgui.h>
 #include <cstdio>
 #include <cstring>
@@ -1385,6 +1386,62 @@ static void TestSinhalaFontAtlas() {
     CHECK(std::filesystem::exists("assets/fonts/OFL.txt"));
 }
 
+static void TestSketchfabBridge() {
+    Hela::SketchfabBridge bridge;
+    bridge.Initialize();
+
+    // 1. Verify curated catalog size and categories
+    const auto& catalog = bridge.GetCatalog();
+    CHECK(catalog.size() >= 25);
+
+    bool hasCharacter = false;
+    bool hasWeapon = false;
+    bool hasMonster = false;
+    bool hasVehicle = false;
+    bool hasSciFi = false;
+
+    for (const auto& m : catalog) {
+        CHECK(!m.UID.empty());
+        CHECK(!m.Name.empty());
+        CHECK(!m.Author.empty());
+        CHECK(m.FaceCount > 0);
+        if (m.Category == Hela::SketchfabCategory::Characters) hasCharacter = true;
+        if (m.Category == Hela::SketchfabCategory::Weapons) hasWeapon = true;
+        if (m.Category == Hela::SketchfabCategory::Monsters) hasMonster = true;
+        if (m.Category == Hela::SketchfabCategory::Vehicles) hasVehicle = true;
+        if (m.Category == Hela::SketchfabCategory::SciFi) hasSciFi = true;
+    }
+
+    CHECK(hasCharacter);
+    CHECK(hasWeapon);
+    CHECK(hasMonster);
+    CHECK(hasVehicle);
+    CHECK(hasSciFi);
+
+    // 2. Test search filter
+    char* filter = bridge.GetSearchFilter();
+    strcpy_s(filter, 64, "Knight");
+    CHECK(std::string(bridge.GetSearchFilter()) == "Knight");
+
+    // 3. Test token management
+    CHECK(!bridge.HasApiToken());
+    bridge.SetApiToken("sk_test_token_hela_engine_cc");
+    CHECK(bridge.HasApiToken());
+    CHECK(bridge.GetApiToken() == "sk_test_token_hela_engine_cc");
+
+    // 4. Test scene instantiation
+    Hela::Scene scene;
+    Hela::Vec3 spawnPos{2.0f, 0.5f, -3.0f};
+    Hela::Entity ent = bridge.InstantiateInScene(catalog[0], scene, spawnPos);
+    CHECK(ent.IsValid());
+    CHECK(ent.HasMesh());
+    CHECK(ent.HasCollider());
+    CHECK(std::abs(ent.GetTransform().Position.x - 2.0f) < 1e-4f);
+    CHECK(std::abs(ent.GetTransform().Position.y - 0.5f) < 1e-4f);
+    CHECK(std::abs(ent.GetTransform().Position.z - (-3.0f)) < 1e-4f);
+    CHECK(ent.GetCollider().Type == Hela::ColliderType::Box);
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -1419,6 +1476,7 @@ int main(int argc, char** argv) {
     run("localization", TestLocalization);
     run("shaders", TestShaderPipeline);
     run("sinhala_font", TestSinhalaFontAtlas);
+    run("sketchfab", TestSketchfabBridge);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

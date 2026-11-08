@@ -100,6 +100,7 @@ add_library(HelaCore STATIC
     src/Scripting/ScriptEngine.cpp
     src/Scripting/VisualFlow.cpp
     src/Asset/PolyHavenBridge.cpp
+    src/Asset/SketchfabBridge.cpp
     src/Asset/MaterialAsset.cpp
     src/Asset/AssetRegistry.cpp
     src/Asset/AssetHub.cpp
@@ -178,6 +179,7 @@ add_test(NAME HelaPrefab     COMMAND HelaTests prefab)
 add_test(NAME HelaMontage    COMMAND HelaTests montage)
 add_test(NAME HelaAudioBus   COMMAND HelaTests audiobus)
 add_test(NAME HelaGameplayMgr COMMAND HelaTests gameplaymgr)
+add_test(NAME HelaSketchfab  COMMAND HelaTests sketchfab)
 
 # Ensure tests run with CWD set to repository root so assets/... paths resolve accurately
 set_tests_properties(
@@ -185,7 +187,7 @@ set_tests_properties(
     HelaTemplate HelaSaveData HelaMultiTerrain HelaLuaBudget HelaTLOU HelaYaksha
     HelaRegistry HelaCharacter HelaDialogue HelaQuest HelaTimeline
     HelaLocalization HelaShaders HelaSinhalaFont HelaPrefab HelaMontage
-    HelaAudioBus HelaGameplayMgr
+    HelaAudioBus HelaGameplayMgr HelaSketchfab
     PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 set_tests_properties(HelaLuaBudget PROPERTIES TIMEOUT 60)

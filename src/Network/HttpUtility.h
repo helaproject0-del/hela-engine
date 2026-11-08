@@ -126,6 +126,10 @@ public:
     }
 
     static std::string HttpGet(const std::string& url, int timeoutMs = 8000) {
+        return HttpGetWithHeaders(url, "", timeoutMs);
+    }
+
+    static std::string HttpGetWithHeaders(const std::string& url, const std::string& extraHeaders, int timeoutMs = 8000) {
         std::string response;
         HINTERNET hInternet = InternetOpenA("HelaEngine/1.0", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
         if (!hInternet) return response;
@@ -134,7 +138,10 @@ public:
         InternetSetOptionA(hInternet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
         InternetSetOptionA(hInternet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
 
-        HINTERNET hUrl = InternetOpenUrlA(hInternet, url.c_str(), nullptr, 0,
+        const char* headersPtr = extraHeaders.empty() ? nullptr : extraHeaders.c_str();
+        DWORD headersLen = extraHeaders.empty() ? 0 : static_cast<DWORD>(extraHeaders.length());
+
+        HINTERNET hUrl = InternetOpenUrlA(hInternet, url.c_str(), headersPtr, headersLen,
                                           INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE | INTERNET_FLAG_NO_CACHE_WRITE, 0);
         if (hUrl) {
             char buffer[4096];
@@ -272,8 +279,13 @@ public:
     }
 
     static void HttpGetAsync(const std::string& url, std::function<void(bool success, std::string response)> callback) {
-        Dispatcher().Submit([url, callback = std::move(callback)]() mutable {
-            std::string res = HttpGet(url);
+        HttpGetWithHeadersAsync(url, "", std::move(callback));
+    }
+
+    static void HttpGetWithHeadersAsync(const std::string& url, const std::string& extraHeaders,
+                                        std::function<void(bool success, std::string response)> callback) {
+        Dispatcher().Submit([url, extraHeaders, callback = std::move(callback)]() mutable {
+            std::string res = HttpGetWithHeaders(url, extraHeaders);
             if (!callback) return;
             Dispatcher().EnqueueMain([callback = std::move(callback), res = std::move(res)]() mutable {
                 callback(!res.empty(), std::move(res));

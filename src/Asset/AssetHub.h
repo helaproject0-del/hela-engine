@@ -80,8 +80,9 @@ public:
     enum class ActiveTab {
         PolyHaven = 0,
         AmbientCG = 1,
-        Kenney = 2,
-        Freesound = 3
+        Sketchfab = 2,
+        Freesound = 3,
+        Kenney = 4
     };
 
 private:
