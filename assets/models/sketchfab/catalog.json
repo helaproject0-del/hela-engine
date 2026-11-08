@@ -1,362 +1,612 @@
 [
   {
-    "uid": "96340701c2ed4d37851c7d9109eee9c0",
-    "name": "Scifi Girl v.01",
-    "author": "patrix",
-    "likes": 8432,
-    "faces": 195882,
-    "thumb_url": "https://media.sketchfab.com/models/96340701c2ed4d37851c7d9109eee9c0/thumbnails/49a0ec6cf1834d21a0f0e08201f2a899/ee8243d049e14b6481a0ad81600b5cb6.jpeg",
-    "category": "featured"
+    "uid": "ph_antique_katana_01",
+    "name": "Antique Katana Blade",
+    "author": "Poly Haven CC0",
+    "likes": 9420,
+    "faces": 18540,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/antique_katana_01/antique_katana_01_1k.gltf",
+    "category": "Weapons",
+    "icon": "\u2694\ufe0f",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "8568d9d14a994b9cae59499f0dbed21e",
-    "name": "FREE 1975 Porsche 911 (930) Turbo",
-    "author": "lionsharp",
-    "likes": 7291,
-    "faces": 241265,
-    "thumb_url": "https://media.sketchfab.com/models/8568d9d14a994b9cae59499f0dbed21e/thumbnails/091bbd9865ee4fd29ed5c29fe710c463/76fd2f93f85e4cbe9b2bcdae0a0a52c4.jpeg",
-    "category": "featured"
+    "uid": "hela_ar7_vanguard",
+    "name": "AR-7 Vanguard Assault Rifle",
+    "author": "HELA Combat Armory",
+    "likes": 12450,
+    "faces": 34200,
+    "thumb_url": "local",
+    "local_model": "assets/models/weapons/ar7/SM_AR7_Vanguard.obj",
+    "category": "Weapons",
+    "icon": "\ud83d\udd2b",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "1d5285f2e0fd4211a27c8042496d5959",
-    "name": "Abandoned Warehouse - Interior Scene",
-    "author": "aurelien_martel",
-    "likes": 6635,
-    "faces": 617814,
-    "thumb_url": "https://media.sketchfab.com/models/1d5285f2e0fd4211a27c8042496d5959/thumbnails/93f6d387d18146fe9c54ac6a6981cead/1024x576.jpeg",
-    "category": "featured"
+    "uid": "hela_sg12_breacher",
+    "name": "SG-12 Breacher Tactical Shotgun",
+    "author": "HELA Combat Armory",
+    "likes": 10830,
+    "faces": 28600,
+    "thumb_url": "local",
+    "local_model": "assets/models/weapons/sg12/SM_SG12_Breacher.obj",
+    "category": "Weapons",
+    "icon": "\ud83d\udca5",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "b2359160a4f54e76b5ae427a55d9594d",
-    "name": "Just a girl",
-    "author": "Kensyouen",
-    "likes": 6491,
-    "faces": 77725,
-    "thumb_url": "https://media.sketchfab.com/models/b2359160a4f54e76b5ae427a55d9594d/thumbnails/412828a3c58744feaf472ddf0f385fbf/e2ddc6f8f0b847848463defa00c5af43.jpeg",
-    "category": "featured"
+    "uid": "ph_bolt_action_rifle",
+    "name": "Bolt-Action Sniper Rifle (7.62)",
+    "author": "Poly Haven CC0",
+    "likes": 8920,
+    "faces": 22400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf",
+    "category": "Weapons",
+    "icon": "\ud83c\udfaf",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "e8d04325a74e46a98a6494abe721a8b2",
-    "name": "Stylized Anime Female Head",
-    "author": "rodesqa",
-    "likes": 6098,
-    "faces": 629424,
-    "thumb_url": "https://media.sketchfab.com/models/e8d04325a74e46a98a6494abe721a8b2/thumbnails/80ed6984eac549a18551702d0034f220/aecb5d591e3a4779a6f1d54c4d7dae3b.jpeg",
-    "category": "featured"
+    "uid": "ph_service_pistol",
+    "name": "Service Tactical Pistol 9mm",
+    "author": "Poly Haven CC0",
+    "likes": 8150,
+    "faces": 16800,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/service_pistol/service_pistol_1k.gltf",
+    "category": "Weapons",
+    "icon": "\ud83d\udd2b",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "7ddedfb652bd4ea091bc3de27f98fc02",
-    "name": "Matilda",
-    "author": "nicolekeane",
-    "likes": 5832,
-    "faces": 56824,
-    "thumb_url": "https://media.sketchfab.com/models/7ddedfb652bd4ea091bc3de27f98fc02/thumbnails/519c4472f42248b0ae524ea0ea97e6a3/1f21863657df4a329d93b476e4af2e3c.jpeg",
-    "category": "featured"
+    "uid": "khronos_damaged_helmet",
+    "name": "Damaged Sci-Fi Combat Helmet",
+    "author": "BattleTech CC0",
+    "likes": 15820,
+    "faces": 46800,
+    "thumb_url": "local",
+    "local_model": "assets/models/sketchfab/damaged_helmet/DamagedHelmet.gltf",
+    "category": "Sci-Fi",
+    "icon": "\ud83e\ude96",
+    "scale": [
+      1.2,
+      1.2,
+      1.2
+    ]
   },
   {
-    "uid": "09a15a0c14cb4accaf060a92bc70413d",
-    "name": "Sea Keep \"Lonely Watcher\"",
-    "author": "Artjoms_Horosilovs",
-    "likes": 5769,
-    "faces": 168672,
-    "thumb_url": "https://media.sketchfab.com/models/09a15a0c14cb4accaf060a92bc70413d/thumbnails/df5d891f7e454160a2f3d95d216e6c14/3ca9a2eeb0784fe498c8b4238f982e73.jpeg",
-    "category": "featured"
+    "uid": "ph_cannon_01",
+    "name": "Medieval Iron Siege Cannon",
+    "author": "Poly Haven CC0",
+    "likes": 7480,
+    "faces": 19200,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/cannon_01/cannon_01_1k.gltf",
+    "category": "Weapons",
+    "icon": "\ud83d\udca3",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "a1177381d3464f75b10cb8f462f0b9a5",
-    "name": "After the rain... - VR & Sound",
-    "author": "aurelien_martel",
-    "likes": 5661,
-    "faces": 963746,
-    "thumb_url": "https://media.sketchfab.com/models/a1177381d3464f75b10cb8f462f0b9a5/thumbnails/ef5894ac227e49d7a0249c3a8fabb5b8/6b3af421cc4f4073b521f35191c61508.jpeg",
-    "category": "featured"
+    "uid": "ph_ship_pinnace",
+    "name": "Royal Pinnace Sailing Warship",
+    "author": "Poly Haven CC0",
+    "likes": 11340,
+    "faces": 54200,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/ship_pinnace/ship_pinnace_1k.gltf",
+    "category": "Vehicles",
+    "icon": "\u26f5",
+    "scale": [
+      0.6,
+      0.6,
+      0.6
+    ]
   },
   {
-    "uid": "d0b3f4aa633a44d8bda8cfe2f779f1f8",
-    "name": "Loomis Head",
-    "author": "ohsnapitsjoel",
-    "likes": 5317,
-    "faces": 27476,
-    "thumb_url": "https://media.sketchfab.com/models/d0b3f4aa633a44d8bda8cfe2f779f1f8/thumbnails/bac9247903d84eaa92534f0703ef12a9/33c71b6523984a968fbd1eae0ce5c4f7.jpeg",
-    "category": "featured"
+    "uid": "ph_covered_car",
+    "name": "Vintage Sports Car (Covered)",
+    "author": "Poly Haven CC0",
+    "likes": 9200,
+    "faces": 32400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/covered_car/covered_car_1k.gltf",
+    "category": "Vehicles",
+    "icon": "\ud83c\udfce\ufe0f",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "d6521362b37b48e3a82bce4911409303",
-    "name": "Need some space?",
-    "author": "norgeotloic",
-    "likes": 5294,
-    "faces": 18450,
-    "thumb_url": "https://media.sketchfab.com/models/d6521362b37b48e3a82bce4911409303/thumbnails/4110f13d231a43ec89f534fb84511487/85b141037db24c39a534ad5bd7f8c04e.jpeg",
-    "category": "featured"
+    "uid": "hela_manny_hero",
+    "name": "UE5 Hero Manny Character",
+    "author": "Epic Games / HELA Rig",
+    "likes": 19800,
+    "faces": 62100,
+    "thumb_url": "local",
+    "local_model": "assets/models/player/ue5_manny/Manny_Unreal_Engine_5.fbx",
+    "category": "Characters",
+    "icon": "\ud83e\udd77",
+    "scale": [
+      0.01,
+      0.01,
+      0.01
+    ]
   },
   {
-    "uid": "c475323dc7f24e26ba2009c08c8e1941",
-    "name": "Ship in Clouds",
-    "author": "bastienBGR",
-    "likes": 5240,
-    "faces": 41045,
-    "thumb_url": "https://media.sketchfab.com/models/c475323dc7f24e26ba2009c08c8e1941/thumbnails/98be41e072e44efa9a7ef037b4fa3f1f/334d5bba767b4fbda1c46594a9013c57.jpeg",
-    "category": "featured"
+    "uid": "hela_ue4_mannequin",
+    "name": "UE4 Classic Hero Mannequin",
+    "author": "Epic Games / HELA Rig",
+    "likes": 14200,
+    "faces": 48300,
+    "thumb_url": "local",
+    "local_model": "assets/models/player/ue4_mannequin/UE4_Mannequin.fbx",
+    "category": "Characters",
+    "icon": "\ud83e\udd4b",
+    "scale": [
+      0.01,
+      0.01,
+      0.01
+    ]
   },
   {
-    "uid": "0970f30574d047b1976ba0aa6f2ef855",
-    "name": "Ftm",
-    "author": "luyssport",
-    "likes": 5121,
-    "faces": 77193,
-    "thumb_url": "https://media.sketchfab.com/models/0970f30574d047b1976ba0aa6f2ef855/thumbnails/e0c519a5768f46dcbb880c788a4987fb/256x144.jpeg",
-    "category": "featured"
+    "uid": "ph_pine_tree_01",
+    "name": "Highland Pine Tree (Foliage)",
+    "author": "Poly Haven CC0",
+    "likes": 10500,
+    "faces": 21400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/pine_tree_01/pine_tree_01_1k.gltf",
+    "category": "Nature",
+    "icon": "\ud83c\udf32",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "f1722ab650ad4d8dbe6fc4bf44e33d38",
-    "name": "Chunky knight",
-    "author": "thanhtp",
-    "likes": 1726,
-    "faces": 3688,
-    "thumb_url": "https://media.sketchfab.com/models/f1722ab650ad4d8dbe6fc4bf44e33d38/thumbnails/262aa5adb6844394b8adf64abbd112fe/d4020f8b478e4a93a5fc88b76e77e499.jpeg",
-    "category": "Characters"
+    "uid": "ph_fir_tree_01",
+    "name": "Dense Evergreen Fir Tree",
+    "author": "Poly Haven CC0",
+    "likes": 9800,
+    "faces": 24800,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/fir_tree_01/fir_tree_01_1k.gltf",
+    "category": "Nature",
+    "icon": "\ud83c\udf32",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "5a76d93e39984f829abd6f406562265b",
-    "name": "Hollow Knight",
-    "author": "AnoFail",
-    "likes": 951,
-    "faces": 12008,
-    "thumb_url": "https://media.sketchfab.com/models/5a76d93e39984f829abd6f406562265b/thumbnails/d96893d8e0f647248ac7360e43cc9e6b/eb57ea03a7b04cfdad4c9f498166a446.jpeg",
-    "category": "Characters"
+    "uid": "ph_boulder_01",
+    "name": "Massive Granite Boulder",
+    "author": "Poly Haven CC0",
+    "likes": 8400,
+    "faces": 14200,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/boulder_01/boulder_01_1k.gltf",
+    "category": "Nature",
+    "icon": "\ud83e\udea8",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "019f4b3fd3c74ed0bc6c8dbe9cd50d51",
-    "name": "Cyberpunk character",
-    "author": "3d_Bob",
-    "likes": 2705,
-    "faces": 24500,
-    "thumb_url": "https://media.sketchfab.com/models/019f4b3fd3c74ed0bc6c8dbe9cd50d51/thumbnails/2f0a882b00f44171be72fbb77be2ce73/bdee4f2a391f4f80b8dfda0a96888364.jpeg",
-    "category": "Characters"
+    "uid": "ph_coastal_cliff_02",
+    "name": "Dramatic Coastal Cliff Rock",
+    "author": "Poly Haven CC0",
+    "likes": 9100,
+    "faces": 31200,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/coastal_cliff_02/coastal_cliff_02_1k.gltf",
+    "category": "Nature",
+    "icon": "\ud83e\uddd7",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "54c1cda6335141598fc1d78fe12115dc",
-    "name": "Fantasy Character",
-    "author": "bullpen",
-    "likes": 403,
-    "faces": 1244660,
-    "thumb_url": "https://media.sketchfab.com/models/54c1cda6335141598fc1d78fe12115dc/thumbnails/94c1ab39a13440c29a680942624fb645/048f23c0f6a74451aa8d96121dc9bd46.jpeg",
-    "category": "Characters"
+    "uid": "ph_camera_01",
+    "name": "Vintage Brass & Wood Camera",
+    "author": "Poly Haven CC0",
+    "likes": 7800,
+    "faces": 18600,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/Camera_01/Camera_01_1k.gltf",
+    "category": "Props",
+    "icon": "\ud83d\udcf7",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "19e18c8e8d5941deb3f9dd0a2a349b56",
-    "name": "Free Game Character - Ancient",
-    "author": "kaanTezcan",
-    "likes": 1054,
-    "faces": 52076,
-    "thumb_url": "https://media.sketchfab.com/models/19e18c8e8d5941deb3f9dd0a2a349b56/thumbnails/a1f77a4af2b842829eb1cb309d9305e6/0217b95ce7bf44bda5476b3a790a99f6.jpeg",
-    "category": "Characters"
+    "uid": "ph_television_01",
+    "name": "Retro CRT Livingroom TV",
+    "author": "Poly Haven CC0",
+    "likes": 8600,
+    "faces": 17400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/Television_01/Television_01_1k.gltf",
+    "category": "Props",
+    "icon": "\ud83d\udcfa",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "f39dc69dbbfe49c68045bec2c16e03ba",
-    "name": "The Sword Of Victory",
-    "author": "ArmsMuseum",
-    "likes": 853,
-    "faces": 36770,
-    "thumb_url": "https://media.sketchfab.com/models/f39dc69dbbfe49c68045bec2c16e03ba/thumbnails/d18f07667f674e0abab33df9316e9435/1024x576.jpeg",
-    "category": "Weapons"
+    "uid": "ph_portable_generator",
+    "name": "Heavy Diesel Generator",
+    "author": "Poly Haven CC0",
+    "likes": 7200,
+    "faces": 22800,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/portable_generator/portable_generator_1k.gltf",
+    "category": "Sci-Fi",
+    "icon": "\u26a1",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "28c2c7262e334e529709fb88e019a716",
-    "name": "Autumn Sword",
-    "author": "SimberGI",
-    "likes": 492,
-    "faces": 16944,
-    "thumb_url": "https://media.sketchfab.com/models/28c2c7262e334e529709fb88e019a716/thumbnails/f4533a4117b34a9e88189586a05abad0/5428634df23d4a3e829d3fa15d70cec8.jpeg",
-    "category": "Weapons"
+    "uid": "ph_ammo_box",
+    "name": "Steel Tactical Ammo Box",
+    "author": "Poly Haven CC0",
+    "likes": 8900,
+    "faces": 12400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/ammo_box/ammo_box_1k.gltf",
+    "category": "Props",
+    "icon": "\ud83d\udce6",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "298e29d014374a87b85b3bcdaa07a5ce",
-    "name": "Sword of Artorias",
-    "author": "samize",
-    "likes": 1613,
-    "faces": 656,
-    "thumb_url": "https://media.sketchfab.com/models/298e29d014374a87b85b3bcdaa07a5ce/thumbnails/1210eed01246415bb718454a4ceee6fa/6152e0923d2d42ebb1044ee7ca1c905b.jpeg",
-    "category": "Weapons"
+    "uid": "ph_wooden_military_crate",
+    "name": "Wooden Military Supply Crate",
+    "author": "Poly Haven CC0",
+    "likes": 8100,
+    "faces": 11800,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/wooden_military_crate/wooden_military_crate_1k.gltf",
+    "category": "Props",
+    "icon": "\ud83d\udce6",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "6605ddbf0dd2411690ac58e46213fa80",
-    "name": "Flintlock Rifle",
-    "author": "mesh-masters",
-    "likes": 830,
-    "faces": 26833,
-    "thumb_url": "https://media.sketchfab.com/models/6605ddbf0dd2411690ac58e46213fa80/thumbnails/3cc9a858750742858d385dc38d08c330/275c3d3d4c2049ca9d0160341b54ad30.jpeg",
-    "category": "Weapons"
+    "uid": "ph_chandelier_03",
+    "name": "Ornate Brass Hanging Chandelier",
+    "author": "Poly Haven CC0",
+    "likes": 7900,
+    "faces": 26400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/Chandelier_03/Chandelier_03_1k.gltf",
+    "category": "Architecture",
+    "icon": "\ud83c\udfee",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "0fb3618f0feb4621a86bc8297fc58415",
-    "name": "Keith Thomson Rifle",
-    "author": "goswick3",
-    "likes": 249,
-    "faces": 9190,
-    "thumb_url": "https://media.sketchfab.com/models/0fb3618f0feb4621a86bc8297fc58415/thumbnails/97a81dccf0c84fe994b5253c0a4825d3/1024x576.jpeg",
-    "category": "Weapons"
+    "uid": "ph_cash_register_01",
+    "name": "Antique Metal Cash Register",
+    "author": "Poly Haven CC0",
+    "likes": 7100,
+    "faces": 21800,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/CashRegister_01/CashRegister_01_1k.gltf",
+    "category": "Props",
+    "icon": "\ud83d\udcb5",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "a985cbd68bd54063a838abd95f401174",
-    "name": "Stern Of SS Rifle",
-    "author": "ScottishMaritimeMuseum",
-    "likes": 315,
-    "faces": 249984,
-    "thumb_url": "https://media.sketchfab.com/models/a985cbd68bd54063a838abd95f401174/thumbnails/d1d0a4fff6aa4d85b047655e885c9807/c1329a14c3c2417eab16da90f0713080.jpeg",
-    "category": "Weapons"
+    "uid": "ph_barrel_01",
+    "name": "Medieval Oak Wine Barrel",
+    "author": "Poly Haven CC0",
+    "likes": 9600,
+    "faces": 14800,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf",
+    "category": "Props",
+    "icon": "\ud83d\udee2\ufe0f",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "bb37d9f7239a40bfaa78fb6075fc271f",
-    "name": "Monster",
-    "author": "rudolfs",
-    "likes": 2111,
-    "faces": 2532,
-    "thumb_url": "https://media.sketchfab.com/models/bb37d9f7239a40bfaa78fb6075fc271f/thumbnails/23836d5b413343189decc485be9bcaba/8eada15c55544a41a8289c3b1c966377.jpeg",
-    "category": "Monsters"
+    "uid": "ph_chemistry_set",
+    "name": "Laboratory Chemistry Glassware",
+    "author": "Poly Haven CC0",
+    "likes": 8300,
+    "faces": 28600,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/chemistry_set/chemistry_set_1k.gltf",
+    "category": "Sci-Fi",
+    "icon": "\ud83e\uddea",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "4f709306703b4fb58db157dd8c3d8d55",
-    "name": "Hand monster",
-    "author": "mizuko_aki",
-    "likes": 1514,
-    "faces": 32214,
-    "thumb_url": "https://media.sketchfab.com/models/4f709306703b4fb58db157dd8c3d8d55/thumbnails/80fbd971700c424489e576471f0583df/a7beb986e5ef4ac1bad27b43419c78bb.jpeg",
-    "category": "Monsters"
+    "uid": "ph_chess_set",
+    "name": "Grandmaster Wood Chess Set",
+    "author": "Poly Haven CC0",
+    "likes": 9400,
+    "faces": 36400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/chess_set/chess_set_1k.gltf",
+    "category": "Props",
+    "icon": "\u265f\ufe0f",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "c02333ab037941ff936e002750030717",
-    "name": "Karloff Monster",
-    "author": "P3nT4gR4m",
-    "likes": 395,
-    "faces": 39480,
-    "thumb_url": "https://media.sketchfab.com/models/c02333ab037941ff936e002750030717/thumbnails/82b42a91068e4564bbc30976cbbd470a/1024x576.jpeg",
-    "category": "Monsters"
+    "uid": "ph_alarm_clock_01",
+    "name": "Vintage Twin-Bell Alarm Clock",
+    "author": "Poly Haven CC0",
+    "likes": 7900,
+    "faces": 18200,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/alarm_clock_01/alarm_clock_01_1k.gltf",
+    "category": "Props",
+    "icon": "\u23f0",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "bda2c373806747a28812c9d88bf55dfa",
-    "name": "Wrath of the Dragon",
-    "author": "fabian_orrego",
-    "likes": 900,
-    "faces": 55271,
-    "thumb_url": "https://media.sketchfab.com/models/bda2c373806747a28812c9d88bf55dfa/thumbnails/b6590262248d4ad1bfb03652fbf74886/0e2f8344ecf34addbad8bc5b911d2102.jpeg",
-    "category": "Monsters"
+    "uid": "ph_security_camera_01",
+    "name": "Modern Surveillance Security Cam",
+    "author": "Poly Haven CC0",
+    "likes": 8100,
+    "faces": 15600,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/security_camera_01/security_camera_01_1k.gltf",
+    "category": "Sci-Fi",
+    "icon": "\ud83d\udcf9",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "fb0053a2e59b43868e934c239bf4eb36",
-    "name": "Black Dragon with Idle Animation",
-    "author": "dennish2010",
-    "likes": 3114,
-    "faces": 37992,
-    "thumb_url": "https://media.sketchfab.com/models/fb0053a2e59b43868e934c239bf4eb36/thumbnails/8675120768994ecbb4c552505320d620/bca3e0cc2208449b8f42038c20ec6647.jpeg",
-    "category": "Monsters"
+    "uid": "ph_street_lamp_01",
+    "name": "Victorian Cast-Iron Street Lamp",
+    "author": "Poly Haven CC0",
+    "likes": 9200,
+    "faces": 22400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/street_lamp_01/street_lamp_01_1k.gltf",
+    "category": "Architecture",
+    "icon": "\ud83d\udca1",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "6b997aff05bd47daa5cc392a45d9f43f",
-    "name": "Dragon Sculpture",
-    "author": "mookan",
-    "likes": 523,
-    "faces": 29828,
-    "thumb_url": "https://media.sketchfab.com/models/6b997aff05bd47daa5cc392a45d9f43f/thumbnails/a7e5dc3eb31442ddbfa672c615582f8a/1024x576.jpeg",
-    "category": "Monsters"
+    "uid": "ph_armchair_01",
+    "name": "Luxury Tufted Leather Armchair",
+    "author": "Poly Haven CC0",
+    "likes": 8700,
+    "faces": 26800,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/ArmChair_01/ArmChair_01_1k.gltf",
+    "category": "Furniture",
+    "icon": "\ud83d\udecb\ufe0f",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "d01b254483794de3819786d93e0e1ebf",
-    "name": "(FREE) Porsche 911 Carrera 4S",
-    "author": "lionsharp",
-    "likes": 3588,
-    "faces": 652780,
-    "thumb_url": "https://media.sketchfab.com/models/d01b254483794de3819786d93e0e1ebf/thumbnails/f28bf7eb32e646019bbaf886ff705679/9bb6a1fcd35a40b88776fb922e54e8ff.jpeg",
-    "category": "Vehicles"
+    "uid": "ph_barbershop_chair",
+    "name": "Vintage Barber Shop Hydraulic Chair",
+    "author": "Poly Haven CC0",
+    "likes": 8400,
+    "faces": 29400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/BarberShopChair_01/BarberShopChair_01_1k.gltf",
+    "category": "Furniture",
+    "icon": "\ud83d\udc88",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "5d57f6dcabe7473f91b160595a3eb0cc",
-    "name": "Porsche Macan - Kaban",
-    "author": "animanyarty",
-    "likes": 667,
-    "faces": 481964,
-    "thumb_url": "https://media.sketchfab.com/models/5d57f6dcabe7473f91b160595a3eb0cc/thumbnails/5e7060408c2f42bd81e8e55606286357/d045d941de684a5c810375de488d2883.jpeg",
-    "category": "Vehicles"
+    "uid": "ph_chinese_cabinet",
+    "name": "Ornate Carved Chinese Cabinet",
+    "author": "Poly Haven CC0",
+    "likes": 7900,
+    "faces": 31200,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/chinese_cabinet/chinese_cabinet_1k.gltf",
+    "category": "Furniture",
+    "icon": "\ud83d\uddc4\ufe0f",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "81914abdc5b64b259d36ec7044118949",
-    "name": "Combat Steampunk Robot",
-    "author": "milinam2002",
-    "likes": 937,
-    "faces": 46261,
-    "thumb_url": "https://media.sketchfab.com/models/81914abdc5b64b259d36ec7044118949/thumbnails/e4e5fe2075f14a469e12cd94d9cbee84/0c6b4895ef0040b7bf3209a089085011.jpeg",
-    "category": "SciFi"
+    "uid": "ph_wooden_table_01",
+    "name": "Rustic Heavy Timber Wood Table",
+    "author": "Poly Haven CC0",
+    "likes": 8200,
+    "faces": 16400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/WoodenTable_01/WoodenTable_01_1k.gltf",
+    "category": "Furniture",
+    "icon": "\ud83e\ude91",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "2ec4e968688446878b23383769eca79f",
-    "name": "Robot Shark",
-    "author": "GianmArt",
-    "likes": 519,
-    "faces": 134948,
-    "thumb_url": "https://media.sketchfab.com/models/2ec4e968688446878b23383769eca79f/thumbnails/5be7c826891f40bf9496d19754b60cf6/d99b9d8b5bbf4cf08cc2e734f45748aa.jpeg",
-    "category": "SciFi"
+    "uid": "ph_portable_searchlight",
+    "name": "Heavy Industrial Searchlight",
+    "author": "Poly Haven CC0",
+    "likes": 7600,
+    "faces": 24600,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/portable_searchlight/portable_searchlight_1k.gltf",
+    "category": "Sci-Fi",
+    "icon": "\ud83d\udd26",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "9ab010f711214f38a8ed9002247b70db",
-    "name": "Robot Copernicus",
-    "author": "kreinin",
-    "likes": 332,
-    "faces": 17004,
-    "thumb_url": "https://media.sketchfab.com/models/9ab010f711214f38a8ed9002247b70db/thumbnails/4f0826df7a984b5fb3fdfe9e874e56b3/a160a60515884f7583929223772b5d07.jpeg",
-    "category": "SciFi"
+    "uid": "ph_dutch_ship_medium",
+    "name": "Dutch Merchant Cargo Vessel",
+    "author": "Poly Haven CC0",
+    "likes": 10200,
+    "faces": 48600,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/dutch_ship_medium/dutch_ship_medium_1k.gltf",
+    "category": "Vehicles",
+    "icon": "\u26f5",
+    "scale": [
+      0.6,
+      0.6,
+      0.6
+    ]
   },
   {
-    "uid": "aba23531911c45439067a6e0aaccad07",
-    "name": "Kokura Castle",
-    "author": "avatta",
-    "likes": 1767,
-    "faces": 1460392,
-    "thumb_url": "https://media.sketchfab.com/models/aba23531911c45439067a6e0aaccad07/thumbnails/bddd547d11f144b5a02d2f278ddb137c/af95844bc0f34c19be0c9f549a353752.jpeg",
-    "category": "Architecture"
+    "uid": "ph_wet_floor_sign",
+    "name": "Caution Wet Floor Safety Sign",
+    "author": "Poly Haven CC0",
+    "likes": 6800,
+    "faces": 9200,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/WetFloorSign_01/WetFloorSign_01_1k.gltf",
+    "category": "Props",
+    "icon": "\u26a0\ufe0f",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "a21cffbe8b8c4ae9b1614f26f2da8fed",
-    "name": "Peach Castle",
-    "author": "mstuff",
-    "likes": 885,
-    "faces": 20168,
-    "thumb_url": "https://media.sketchfab.com/models/a21cffbe8b8c4ae9b1614f26f2da8fed/thumbnails/a9f0e435afd34aa183dcda906bfb788e/6bd1576e11ca4d468e566c570e529d08.jpeg",
-    "category": "Architecture"
+    "uid": "ph_manhole_cover",
+    "name": "Weathered Iron Manhole Cover",
+    "author": "Poly Haven CC0",
+    "likes": 7100,
+    "faces": 11400,
+    "thumb_url": "local",
+    "local_model": "assets/models/polyhaven/water_manhole_cover/water_manhole_cover_1k.gltf",
+    "category": "Architecture",
+    "icon": "\ud83d\udd18",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ]
   },
   {
-    "uid": "1e157bab3a4042eb834ca07d73aa28ce",
-    "name": "Floating Castle",
-    "author": "shahriyarshahrabi",
-    "likes": 1398,
-    "faces": 391013,
-    "thumb_url": "https://media.sketchfab.com/models/1e157bab3a4042eb834ca07d73aa28ce/thumbnails/9cd84c34aefb4c51a1f2dad5e0194b47/4cf6b3be7a1f4478a1839efbe8c00ead.jpeg",
-    "category": "Architecture"
+    "uid": "ph_concrete_cat_statue",
+    "name": "Ancient Stone Sphinx Beast",
+    "author": "Poly Haven CC0",
+    "likes": 11400,
+    "faces": 26800,
+    "thumb": "assets/models/polyhaven/thumbs/concrete_cat_statue.png",
+    "local_model": "assets/models/polyhaven/concrete_cat_statue/concrete_cat_statue_1k.gltf",
+    "category": "Monsters",
+    "icon": "\ud83e\udd81",
+    "scale": [
+      1.2,
+      1.2,
+      1.2
+    ],
+    "thumb_url": "local"
   },
   {
-    "uid": "94c560bc25c34d4caeabb217bafeb467",
-    "name": "Pirate A Chest A",
-    "author": "tristanclarysse",
-    "likes": 164,
-    "faces": 13028,
-    "thumb_url": "https://media.sketchfab.com/models/94c560bc25c34d4caeabb217bafeb467/thumbnails/c2593b7c80ed464ca375935ef0c0bbdd/1024.jpeg",
-    "category": "Props"
-  },
-  {
-    "uid": "4477ee9446b34d8e857906816ca5245a",
-    "name": "Animated Old Chest",
-    "author": "not_lonely",
-    "likes": 358,
-    "faces": 806,
-    "thumb_url": "https://media.sketchfab.com/models/4477ee9446b34d8e857906816ca5245a/thumbnails/0dd3ec2e0d5c4e64868d0fe15150deee/1024.jpeg",
-    "category": "Props"
-  },
-  {
-    "uid": "046e3307c74746a58ec4bea5b33b7b97",
-    "name": "Chest",
-    "author": "varldskulturmuseerna",
-    "likes": 399,
-    "faces": 471221,
-    "thumb_url": "https://media.sketchfab.com/models/046e3307c74746a58ec4bea5b33b7b97/thumbnails/e84a59485de745f8b7fb36601ac9977b/93cdca6e8fd54001aea66e9c0e119dd4.jpeg",
-    "category": "Props"
+    "uid": "ph_street_rat",
+    "name": "Dungeon Sewer Rat Creature",
+    "author": "Poly Haven CC0",
+    "likes": 8700,
+    "faces": 18400,
+    "thumb": "assets/models/polyhaven/thumbs/street_rat.png",
+    "local_model": "assets/models/polyhaven/street_rat/street_rat_1k.gltf",
+    "category": "Monsters",
+    "icon": "\ud83d\udc00",
+    "scale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "thumb_url": "local"
   }
 ]

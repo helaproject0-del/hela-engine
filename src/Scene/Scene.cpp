@@ -219,14 +219,18 @@ void Entity::FitColliderToMesh() {
     std::string tagLower = rec->Tag.Tag;
     for (char& c : tagLower) c = static_cast<char>(std::tolower(c));
 
-    // Exclude purely handheld weapons, small particles, VFX, lights from blocking collision
-    if (tagLower.find("blade") != std::string::npos ||
-        tagLower.find("sword") != std::string::npos ||
-        tagLower.find("weapon") != std::string::npos ||
-        tagLower.find("light") != std::string::npos ||
+    // Pure VFX/lights do not require physical collision
+    if (tagLower.find("light") != std::string::npos ||
         tagLower.find("flame") != std::string::npos) {
         rec->HasCollider = false;
         return;
+    }
+
+    // Handheld weapons and items act as triggers rather than blocking solid walls
+    if (tagLower.find("blade") != std::string::npos ||
+        tagLower.find("sword") != std::string::npos ||
+        tagLower.find("weapon") != std::string::npos) {
+        isTrigger = true;
     }
 
     // Foliage grass/bushes/flowers: walkable trigger, does not block character walking

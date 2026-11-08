@@ -46,6 +46,7 @@ struct SketchfabModel {
     // Download & Disk State
     std::string RemoteDownloadUrl;// Direct download URL or API download link
     std::string LocalGltfPath;    // Local path in assets/models/sketchfab/...
+    std::string LocalModelPath;   // Verified direct 3D asset path (.gltf or .obj)
     std::string FallbackModelPath;// Real 3D model path (.obj or .gltf)
     bool IsDownloaded = false;
     bool IsDownloading = false;

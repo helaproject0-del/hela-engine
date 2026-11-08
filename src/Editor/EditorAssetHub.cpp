@@ -486,6 +486,32 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
             ImGui::NewLine();
             ImGui::Separator();
 
+            ImGui::Spacing();
+            if (m_Sketchfab->HasApiToken()) {
+                ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.50f, 1.0f), " " ICON_FA_LOCK " Sketchfab API Token Active (Live Downloads Enabled)");
+                ImGui::SameLine();
+                if (ImGui::SmallButton(" Clear Token ")) {
+                    m_Sketchfab->SetApiToken("");
+                }
+            } else {
+                static char tokenInputBuf[128] = "";
+                ImGui::TextColored(ImVec4(0.75f, 0.80f, 0.90f, 1.0f), " " ICON_FA_LOCK " Sketchfab Token: ");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(260.0f);
+                ImGui::InputTextWithHint("##SfHubToken", "Paste free token here...", tokenInputBuf, 128, ImGuiInputTextFlags_Password);
+                ImGui::SameLine();
+                if (ImGui::SmallButton(" Save Token ")) {
+                    if (strlen(tokenInputBuf) > 0) {
+                        m_Sketchfab->SetApiToken(tokenInputBuf);
+                        tokenInputBuf[0] = '\0';
+                    }
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("| Free Token: sketchfab.com/settings/password");
+            }
+
+            ImGui::Separator();
+
             // Filter models
             std::vector<SketchfabModel*> visibleModels;
             visibleModels.reserve(m_Sketchfab->GetCatalog().size());
