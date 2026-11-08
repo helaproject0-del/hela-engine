@@ -407,27 +407,29 @@ int E_DistanceTo(lua_State* L) { // self:distance_to(tx, ty, tz) -> number
     lua_pushnumber(L, (target - pos).Length());
     return 1;
 }
-int E_SetMaterial(lua_State* L) { // self:set_material("cobble" | "gold" | "marble" | "wood")
+int E_SetMaterial(lua_State* L) { // self:set_material("path/to.hela_mat" | "cobble" | "gold" | "marble" | "wood" | "iron" | "neon")
     auto* r = RecordFromSelf(L, 1);
     if (!r) return 0;
     if (!r->HasMesh) { r->Mesh = MeshComponent(); r->HasMesh = true; }
     std::string mat = luaL_checkstring(L, 2);
-    std::transform(mat.begin(), mat.end(), mat.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (mat.find("gold") != std::string::npos) r->Mesh.MaterialType = PBRMaterialType::RelicCyberGold;
-    else if (mat.find("marble") != std::string::npos) r->Mesh.MaterialType = PBRMaterialType::PillarMarble;
-    else if (mat.find("wood") != std::string::npos) r->Mesh.MaterialType = PBRMaterialType::TeakWood;
-    else r->Mesh.MaterialType = PBRMaterialType::FloorCobblestone;
+    if (mat.find(".hela_mat") != std::string::npos || mat.find('/') != std::string::npos || mat.find('\\') != std::string::npos) {
+        r->Mesh.MaterialAssetPath = mat;
+    } else {
+        std::string lower = mat;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lower.find("gold") != std::string::npos) r->Mesh.MaterialAssetPath = "assets/materials/cyber_gold.hela_mat";
+        else if (lower.find("marble") != std::string::npos) r->Mesh.MaterialAssetPath = "assets/materials/marble.hela_mat";
+        else if (lower.find("wood") != std::string::npos) r->Mesh.MaterialAssetPath = "assets/materials/teak_wood.hela_mat";
+        else if (lower.find("iron") != std::string::npos) r->Mesh.MaterialAssetPath = "assets/materials/rusted_iron.hela_mat";
+        else if (lower.find("neon") != std::string::npos) r->Mesh.MaterialAssetPath = "assets/materials/crystal_neon.hela_mat";
+        else r->Mesh.MaterialAssetPath = "assets/materials/cobblestone.hela_mat";
+    }
     return 0;
 }
 int E_GetMaterial(lua_State* L) {
     auto* r = RecordFromSelf(L, 1);
-    if (!r || !r->HasMesh) { lua_pushstring(L, "cobble"); return 1; }
-    switch (r->Mesh.MaterialType) {
-        case PBRMaterialType::RelicCyberGold: lua_pushstring(L, "gold"); break;
-        case PBRMaterialType::PillarMarble:   lua_pushstring(L, "marble"); break;
-        case PBRMaterialType::TeakWood:       lua_pushstring(L, "wood"); break;
-        default:                              lua_pushstring(L, "cobble"); break;
-    }
+    if (!r || !r->HasMesh) { lua_pushstring(L, "assets/materials/cobblestone.hela_mat"); return 1; }
+    lua_pushstring(L, r->Mesh.GetEffectiveMaterialPath().c_str());
     return 1;
 }
 int E_SetVelocity(lua_State* L) {

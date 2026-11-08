@@ -2208,34 +2208,60 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                                 ImGui::Separator();
                             }
 
-                            const char* mats[] = { "Cobblestone Floor", "Cyber-Gold Relic", "Marble Pillar", "Teak Wood" };
-                            int curMat = static_cast<int>(selected->Mesh.MaterialType);
-                            ImGui::SetNextItemWidth(180.0f);
-                            if (ImGui::Combo("PBR Material", &curMat, mats, IM_ARRAYSIZE(mats))) {
-                                selected->Mesh.MaterialType = static_cast<PBRMaterialType>(curMat);
+                            // Universal Material Asset (.hela_mat) Selector & Inspector
+                            ImGui::TextColored(ImVec4(0.40f, 0.85f, 0.55f, 1.0f), "PBR Material Asset (.hela_mat)");
+                            char matAssetBuf[256];
+                            strncpy(matAssetBuf, selected->Mesh.MaterialAssetPath.c_str(), sizeof(matAssetBuf) - 1);
+                            matAssetBuf[sizeof(matAssetBuf) - 1] = '\0';
+                            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 70.0f);
+                            if (ImGui::InputText("##MatAssetPath", matAssetBuf, sizeof(matAssetBuf))) {
+                                selected->Mesh.MaterialAssetPath = matAssetBuf;
                             }
                             ImGui::SameLine();
-                            ImVec4 matColors[] = {
-                                ImVec4(0.48f, 0.50f, 0.52f, 1.0f), // Cobblestone
-                                ImVec4(0.96f, 0.78f, 0.18f, 1.0f), // Cyber Gold
-                                ImVec4(0.88f, 0.90f, 0.94f, 1.0f), // Marble
-                                ImVec4(0.65f, 0.42f, 0.22f, 1.0f)  // Teak Wood
-                            };
-                            ImGui::ColorButton("##matpreview", matColors[curMat], ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoTooltip, ImVec2(28, 20));
+                            if (ImGui::Button("Preset...")) {
+                                ImGui::OpenPopup("SelectMaterialModal");
+                            }
 
-                            // Quick 1-Click PBR Swatches
+                            if (ImGui::BeginPopup("SelectMaterialModal")) {
+                                ImGui::Text("Installed Material Presets:");
+                                ImGui::Separator();
+                                const char* presetMats[] = {
+                                    "assets/materials/cobblestone.hela_mat",
+                                    "assets/materials/cyber_gold.hela_mat",
+                                    "assets/materials/marble.hela_mat",
+                                    "assets/materials/teak_wood.hela_mat",
+                                    "assets/materials/rusted_iron.hela_mat",
+                                    "assets/materials/crystal_neon.hela_mat"
+                                };
+                                for (const char* pm : presetMats) {
+                                    if (ImGui::Selectable(pm)) {
+                                        selected->Mesh.MaterialAssetPath = pm;
+                                        ImGui::CloseCurrentPopup();
+                                    }
+                                }
+                                ImGui::EndPopup();
+                            }
+
+                            // Quick Swatches
                             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
                             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 0.0f));
-                            if (ImGui::SmallButton(" Cobble ")) selected->Mesh.MaterialType = PBRMaterialType::FloorCobblestone;
+                            if (ImGui::SmallButton("Cobble")) selected->Mesh.MaterialAssetPath = "assets/materials/cobblestone.hela_mat";
                             ImGui::SameLine();
-                            if (ImGui::SmallButton(" Gold ")) selected->Mesh.MaterialType = PBRMaterialType::RelicCyberGold;
+                            if (ImGui::SmallButton("Gold")) selected->Mesh.MaterialAssetPath = "assets/materials/cyber_gold.hela_mat";
                             ImGui::SameLine();
-                            if (ImGui::SmallButton(" Marble ")) selected->Mesh.MaterialType = PBRMaterialType::PillarMarble;
+                            if (ImGui::SmallButton("Marble")) selected->Mesh.MaterialAssetPath = "assets/materials/marble.hela_mat";
                             ImGui::SameLine();
-                            if (ImGui::SmallButton(" Wood ")) selected->Mesh.MaterialType = PBRMaterialType::TeakWood;
+                            if (ImGui::SmallButton("Wood")) selected->Mesh.MaterialAssetPath = "assets/materials/teak_wood.hela_mat";
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Iron")) selected->Mesh.MaterialAssetPath = "assets/materials/rusted_iron.hela_mat";
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Neon")) selected->Mesh.MaterialAssetPath = "assets/materials/crystal_neon.hela_mat";
                             ImGui::PopStyleVar(3);
 
+                            ImGui::ColorEdit3("Base Color Tint", &selected->Mesh.BaseColor.x);
+                            ImGui::SliderFloat("Metallic", &selected->Mesh.Metallic, 0.0f, 1.0f);
+                            ImGui::SliderFloat("Roughness", &selected->Mesh.Roughness, 0.0f, 1.0f);
                             ImGui::SliderFloat("Emissive Glow", &selected->Mesh.Emissive, 0.0f, 10.0f);
                             ImGui::Checkbox("Triplanar Mapping", &selected->Mesh.UseTriplanar);
                             if (selected->Mesh.UseTriplanar) {

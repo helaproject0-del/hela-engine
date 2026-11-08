@@ -11,6 +11,7 @@
 #include "Scripting/VisualFlow.h"
 #include "Core/UUID.h"
 #include "Asset/AssetRegistry.h"
+#include "Asset/MaterialAsset.h"
 #include "Gameplay/CharacterProfile.h"
 #include <cstdio>
 #include <cstring>
@@ -475,7 +476,24 @@ static void TestMaterials() {
     CHECK(std::abs(r.Mesh.UVScale.x - 4.0f) < 1e-4f);
     CHECK(r.Mesh.NormalTexturePath == "assets/textures/custom_norm.png");
     CHECK(r.Mesh.RoughnessTexturePath == "assets/textures/custom_orm.png");
+    CHECK(!r.Mesh.GetEffectiveMaterialPath().empty());
     std::filesystem::remove("hela_t_pbr.hela");
+
+    // MaterialAsset roundtrip test
+    Hela::MaterialAsset customMat("NeonGlow");
+    customMat.BaseColor = {0.1f, 0.9f, 0.4f};
+    customMat.Metallic = 0.8f;
+    customMat.Roughness = 0.15f;
+    customMat.Emissive = 2.5f;
+    CHECK(customMat.Save("assets/materials/test_neon.hela_mat"));
+
+    Hela::MaterialAsset loadedMat;
+    CHECK(loadedMat.Load("assets/materials/test_neon.hela_mat"));
+    CHECK(loadedMat.Name == "NeonGlow");
+    CHECK(std::abs(loadedMat.Emissive - 2.5f) < 1e-4f);
+    CHECK(std::abs(loadedMat.Metallic - 0.8f) < 1e-4f);
+    std::error_code ec;
+    std::filesystem::remove("assets/materials/test_neon.hela_mat", ec);
 }
 
 static void TestAudioAndCamera() {

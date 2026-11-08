@@ -102,6 +102,7 @@ bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
         if (entity.HasMesh) {
             file << "  MESH_SHAPE " << static_cast<int>(entity.Mesh.Shape) << "\n";
             file << "  MESH_MAT " << static_cast<int>(entity.Mesh.MaterialType) << "\n";
+            file << "  MESH_MAT_ASSET " << entity.Mesh.GetEffectiveMaterialPath() << "\n";
             file << "  MESH_EMISSIVE " << entity.Mesh.Emissive << "\n";
             file << "  MESH_TRIPLANAR " << (entity.Mesh.UseTriplanar ? 1 : 0) << "\n";
             file << "  MESH_TRIPLANAR_SCALE " << entity.Mesh.TriplanarScale << "\n";
@@ -114,9 +115,6 @@ bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
             }
             if (!entity.Mesh.RoughnessTexturePath.empty()) {
                 file << "  MESH_ROUGHNESS_TEX " << entity.Mesh.RoughnessTexturePath << "\n";
-            }
-            if (!entity.Mesh.MaterialAssetPath.empty()) {
-                file << "  MESH_MAT_ASSET " << entity.Mesh.MaterialAssetPath << "\n";
             }
             file << "  MESH_METALLIC " << entity.Mesh.Metallic << "\n";
             file << "  MESH_ROUGHNESS " << entity.Mesh.Roughness << "\n";
@@ -517,7 +515,12 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
             } else if (token == "MESH_MAT") {
                 int mat = 0;
                 ss >> mat;
-                if (currentEntity.HasMesh()) currentEntity.GetMesh().MaterialType = static_cast<PBRMaterialType>(mat);
+                if (currentEntity.HasMesh()) {
+                    currentEntity.GetMesh().MaterialType = static_cast<PBRMaterialType>(mat);
+                    if (currentEntity.GetMesh().MaterialAssetPath.empty()) {
+                        currentEntity.GetMesh().MaterialAssetPath = currentEntity.GetMesh().GetEffectiveMaterialPath();
+                    }
+                }
             } else if (token == "MESH_EMISSIVE") {
                 float em = 0.0f;
                 ss >> em;

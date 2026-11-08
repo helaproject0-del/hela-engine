@@ -1326,11 +1326,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         }
                     }
 
+                    std::string effMatPath = entity.Mesh.GetEffectiveMaterialPath();
                     std::string batchKey;
                     batchKey.reserve(64);
                     batchKey += (entity.Mesh.Shape == MeshShape::Cylinder ? "CYL:" : "CUB:");
-                    if (!entity.Mesh.MaterialAssetPath.empty()) {
-                        batchKey += "MAT:" + entity.Mesh.MaterialAssetPath;
+                    if (!effMatPath.empty()) {
+                        batchKey += "MAT:" + effMatPath;
                     } else if (!entity.Mesh.AlbedoTexturePath.empty()) {
                         batchKey += "TEX:" + entity.Mesh.AlbedoTexturePath + ":" + entity.Mesh.NormalTexturePath + ":" + entity.Mesh.RoughnessTexturePath;
                     } else {
@@ -1343,8 +1344,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         PrimitiveBatch b;
                         b.Shape = entity.Mesh.Shape;
                         b.MaterialType = entity.Mesh.MaterialType;
-                        b.MaterialAssetPath = entity.Mesh.MaterialAssetPath;
-                        b.MatAsset = (!isShadowPass && !entity.Mesh.MaterialAssetPath.empty()) ? MaterialManager::GetOrLoad(entity.Mesh.MaterialAssetPath) : nullptr;
+                        b.MaterialAssetPath = effMatPath;
+                        b.MatAsset = (!isShadowPass && !effMatPath.empty()) ? MaterialManager::GetOrLoad(effMatPath) : nullptr;
                         if (!isShadowPass && !entity.Mesh.AlbedoTexturePath.empty()) {
                             b.CustomAlbedo = Texture2D::GetOrLoad(entity.Mesh.AlbedoTexturePath, true);
                             if (!entity.Mesh.NormalTexturePath.empty()) b.CustomNormal = Texture2D::GetOrLoad(entity.Mesh.NormalTexturePath);
@@ -1375,8 +1376,9 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     glBindVertexArray(m_CubeVAO);
                 }
 
-                std::shared_ptr<MaterialAsset> matAsset = (!isShadowPass && !entity.Mesh.MaterialAssetPath.empty())
-                    ? MaterialManager::GetOrLoad(entity.Mesh.MaterialAssetPath) : nullptr;
+                std::string effMatPath = entity.Mesh.GetEffectiveMaterialPath();
+                std::shared_ptr<MaterialAsset> matAsset = (!isShadowPass && !effMatPath.empty())
+                    ? MaterialManager::GetOrLoad(effMatPath) : nullptr;
 
                 const bool hasImportedAlbedo = customModel && customModel->HasCustomTextures();
                 std::shared_ptr<Texture2D> customEntityTex = nullptr;

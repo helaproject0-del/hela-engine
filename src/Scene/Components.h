@@ -72,8 +72,23 @@ struct MeshComponent {
     MeshComponent() = default;
     MeshComponent(MeshShape shape, PBRMaterialType mat, bool triplanar = true, float triScale = 1.0f)
         : Shape(shape), MaterialType(mat), UseTriplanar(triplanar), TriplanarScale(triScale) {}
+    MeshComponent(MeshShape shape, const std::string& matAssetPath, bool triplanar = true, float triScale = 1.0f)
+        : Shape(shape), MaterialAssetPath(matAssetPath), UseTriplanar(triplanar), TriplanarScale(triScale) {}
     MeshComponent(const std::string& modelPath, PBRMaterialType mat)
         : Shape(MeshShape::CustomModel), MaterialType(mat), ModelPath(modelPath), UseTriplanar(false) {}
+    MeshComponent(const std::string& modelPath, const std::string& matAssetPath)
+        : Shape(MeshShape::CustomModel), ModelPath(modelPath), MaterialAssetPath(matAssetPath), UseTriplanar(false) {}
+
+    [[nodiscard]] std::string GetEffectiveMaterialPath() const {
+        if (!MaterialAssetPath.empty()) return MaterialAssetPath;
+        switch (MaterialType) {
+            case PBRMaterialType::RelicCyberGold: return "assets/materials/cyber_gold.hela_mat";
+            case PBRMaterialType::PillarMarble:   return "assets/materials/marble.hela_mat";
+            case PBRMaterialType::TeakWood:       return "assets/materials/teak_wood.hela_mat";
+            case PBRMaterialType::FloorCobblestone:
+            default:                              return "assets/materials/cobblestone.hela_mat";
+        }
+    }
 };
 
 struct PointLightComponent {
