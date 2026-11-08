@@ -553,6 +553,9 @@ public:
     void DuplicateEntity(Scene* scene);
     void FocusOnEntity(Scene* scene, Camera3D& camera);
 
+    void SaveEngineSettings(const std::string& path = "hela_settings.ini");
+    void LoadEngineSettings(const std::string& path = "hela_settings.ini", Renderer3D* renderer = nullptr, AudioEngine* audio = nullptr, Camera3D* camera = nullptr);
+
     void ShowStatusMessage(const std::string& msg) { m_StatusMessage = msg; m_StatusMessageTimer = 3.5f; }
 };
 

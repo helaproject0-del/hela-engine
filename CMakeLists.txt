@@ -168,7 +168,24 @@ add_test(NAME HelaTLOU       COMMAND HelaTests tlou)
 add_test(NAME HelaYaksha     COMMAND HelaTests yaksha)
 add_test(NAME HelaRegistry   COMMAND HelaTests registry)
 add_test(NAME HelaCharacter  COMMAND HelaTests character)
-# These tests load scenes and the Lua scripts referenced inside them, so they
-# must run from the repository root (build/ is not a substitute).
-set_tests_properties(HelaTLOU HelaYaksha HelaCharacter PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME HelaDialogue   COMMAND HelaTests dialogue)
+add_test(NAME HelaQuest      COMMAND HelaTests quest)
+add_test(NAME HelaTimeline   COMMAND HelaTests cutscene_timeline)
+add_test(NAME HelaLocalization COMMAND HelaTests localization)
+add_test(NAME HelaShaders    COMMAND HelaTests shaders)
+add_test(NAME HelaSinhalaFont COMMAND HelaTests sinhala_font)
+add_test(NAME HelaPrefab     COMMAND HelaTests prefab)
+add_test(NAME HelaMontage    COMMAND HelaTests montage)
+add_test(NAME HelaAudioBus   COMMAND HelaTests audiobus)
+add_test(NAME HelaGameplayMgr COMMAND HelaTests gameplaymgr)
+
+# Ensure tests run with CWD set to repository root so assets/... paths resolve accurately
+set_tests_properties(
+    HelaArena HelaEntity HelaSerializer HelaScripting HelaPhysics HelaMath
+    HelaTemplate HelaSaveData HelaMultiTerrain HelaLuaBudget HelaTLOU HelaYaksha
+    HelaRegistry HelaCharacter HelaDialogue HelaQuest HelaTimeline
+    HelaLocalization HelaShaders HelaSinhalaFont HelaPrefab HelaMontage
+    HelaAudioBus HelaGameplayMgr
+    PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
 set_tests_properties(HelaLuaBudget PROPERTIES TIMEOUT 60)

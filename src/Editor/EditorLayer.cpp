@@ -1,4 +1,5 @@
 #include "EditorLayer.h"
+#include "../Core/Engine.h"
 #include "../Combat/CombatSystem.h"
 #include "../Combat/RogueGuardian.h"
 #include "../Audio/AudioEngine.h"
@@ -234,6 +235,8 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         }
     }
 
+    LoadEngineSettings("hela_settings.ini");
+
     // Load High-DPI Razor-Sharp Font Engine (Segoe UI & Consolas - Smooth Anti-Aliased Typography)
     ImFontConfig fontConfig;
     fontConfig.OversampleH = 3;             // 3x horizontal subpixel oversampling for butter-smooth curves
@@ -251,7 +254,10 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
     faConfig.OversampleV = 2;
     faConfig.GlyphMinAdvanceX = 14.0f;
 
-    const char* regularPath = "assets/fonts/segoeui.ttf";
+    const char* regularPath = "assets/fonts/Roboto-Regular.ttf";
+    if (!std::filesystem::exists(regularPath)) {
+        regularPath = "assets/fonts/segoeui.ttf";
+    }
     if (!std::filesystem::exists(regularPath)) {
         regularPath = "C:\\Windows\\Fonts\\segoeui.ttf";
     }
@@ -265,26 +271,32 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         io.Fonts->AddFontFromFileTTF(faPath, 13.5f, &faConfig, fa_ranges);
     }
 
-    // Merge Sinhala Unicode Glyphs (U+0D80 to U+0DFF) via Nirmala UI
+    // Merge Sinhala Unicode Glyphs (U+0D80..U+0DFF), ZWNJ (U+200C), ZWJ (U+200D) via Google Noto Sans Sinhala (OFL)
     static const ImWchar sinhala_ranges[] = {
-        0x0D80, 0x0DFF,
+        0x0D80, 0x0DFF, // Sinhala Unicode block
+        0x200C, 0x200D, // ZWNJ, ZWJ
+        0x25CC, 0x25CC, // Dotted circle
         0
     };
     ImFontConfig sinhalaConfig;
     sinhalaConfig.MergeMode = true;
     sinhalaConfig.OversampleH = 2;
     sinhalaConfig.OversampleV = 2;
-    sinhalaConfig.FontNo = 0;
 
-    const char* sinhalaFontPath = "assets/fonts/Nirmala.ttc";
+    const char* sinhalaFontPath = "assets/fonts/NotoSansSinhala-Regular.ttf";
+    const char* sinhalaBoldPath = "assets/fonts/NotoSansSinhala-Bold.ttf";
     if (!std::filesystem::exists(sinhalaFontPath)) {
         sinhalaFontPath = "C:\\Windows\\Fonts\\Nirmala.ttc";
+        sinhalaBoldPath = "C:\\Windows\\Fonts\\Nirmala.ttc";
     }
     if (std::filesystem::exists(sinhalaFontPath)) {
         io.Fonts->AddFontFromFileTTF(sinhalaFontPath, 15.0f, &sinhalaConfig, sinhala_ranges);
     }
 
-    const char* boldPath = "assets/fonts/segoeuib.ttf";
+    const char* boldPath = "assets/fonts/Roboto-Bold.ttf";
+    if (!std::filesystem::exists(boldPath)) {
+        boldPath = "assets/fonts/segoeuib.ttf";
+    }
     if (!std::filesystem::exists(boldPath)) {
         boldPath = "C:\\Windows\\Fonts\\segoeuib.ttf";
     }
@@ -293,15 +305,15 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         if (std::filesystem::exists(faPath)) {
             io.Fonts->AddFontFromFileTTF(faPath, 13.5f, &faConfig, fa_ranges);
         }
-        if (std::filesystem::exists(sinhalaFontPath)) {
-            io.Fonts->AddFontFromFileTTF(sinhalaFontPath, 15.0f, &sinhalaConfig, sinhala_ranges);
+        if (std::filesystem::exists(sinhalaBoldPath)) {
+            io.Fonts->AddFontFromFileTTF(sinhalaBoldPath, 15.0f, &sinhalaConfig, sinhala_ranges);
         }
         m_FontHeader = io.Fonts->AddFontFromFileTTF(boldPath, 17.5f, &fontConfig, io.Fonts->GetGlyphRangesDefault());
         if (std::filesystem::exists(faPath)) {
             io.Fonts->AddFontFromFileTTF(faPath, 15.5f, &faConfig, fa_ranges);
         }
-        if (std::filesystem::exists(sinhalaFontPath)) {
-            io.Fonts->AddFontFromFileTTF(sinhalaFontPath, 17.5f, &sinhalaConfig, sinhala_ranges);
+        if (std::filesystem::exists(sinhalaBoldPath)) {
+            io.Fonts->AddFontFromFileTTF(sinhalaBoldPath, 17.5f, &sinhalaConfig, sinhala_ranges);
         }
     } else {
         m_FontBold = m_FontRegular;
@@ -6619,9 +6631,8 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
             if (ImGui::Button("EXIT TO DESKTOP", ImVec2(btnW, btnH))) {
                 if (m_Window) {
                     glfwSetWindowShouldClose(m_Window, true);
-                } else {
-                    exit(0);
                 }
+                Engine::Get().Stop();
             }
         }
         ImGui::End();
@@ -6705,7 +6716,7 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                 ImGui::SetCursorPosX(30.0f);
                 if (ImGui::Button(Hela::Tr("MENU_EXIT", "EXIT TO DESKTOP").c_str(), ImVec2(btnW, btnH))) {
                     if (m_Window) glfwSetWindowShouldClose(m_Window, true);
-                    else exit(0);
+                    Engine::Get().Stop();
                 }
             } else {
                 ImGui::TextColored(ImVec4(0.4f, 0.8f, 0.9f, 1.0f), "%s", Hela::Tr("MENU_SLOT_TITLE", "Select Save Profile Slot:").c_str());
@@ -6717,11 +6728,15 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                 if (sceneStem.empty()) sceneStem = "sandbox";
 
                 for (int slot = 1; slot <= 3; ++slot) {
-                    std::string slotPath = "saves/" + sceneStem + "_slot" + std::to_string(slot) + ".dat";
-                    std::string fallbackSlotPath = "saves/savegame_slot" + std::to_string(slot) + ".dat";
-                    bool exists = std::filesystem::exists(slotPath) || std::filesystem::exists(fallbackSlotPath) ||
-                                  (slot == 1 && (std::filesystem::exists("saves/" + sceneStem + ".dat") || std::filesystem::exists("saves/savegame.dat") || std::filesystem::exists("savegame.dat")));
-                    std::string label = "Slot " + std::to_string(slot) + (exists ? " [Saved Data Available]" : " [Empty Slot / New Game]");
+                    std::string timeStr, details;
+                    bool exists = ScriptEngine::GetSlotMetadata(slot, sceneStem, timeStr, details);
+                    std::string label;
+                    if (exists) {
+                        label = "Slot " + std::to_string(slot) + ": " + (timeStr.empty() ? "Saved Game" : timeStr);
+                        if (!details.empty()) label += " (" + details + ")";
+                    } else {
+                        label = "Slot " + std::to_string(slot) + " [Empty Slot / New Game]";
+                    }
 
                     ImGui::SetCursorPosX(30.0f);
                     if (ImGui::Button(label.c_str(), ImVec2(btnW, 36.0f))) {
@@ -6731,8 +6746,13 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
                             if (!exists) {
                                 scene->RestorePlaySnapshot();
                                 scene->SavePlaySnapshot();
+                                scene->SetState(SceneState::Play);
+                            } else {
+                                scene->RestorePlaySnapshot();
+                                scene->SavePlaySnapshot();
+                                scene->SetState(SceneState::Play);
+                                ScriptEngine::LoadGameState(slot, scene, m_ScriptEngine ? m_ScriptEngine->GetQuestManager() : nullptr);
                             }
-                            scene->SetState(SceneState::Play);
                         }
                         camera.SetFlyMode(false);
                         showSlotSelector = false;
@@ -6836,6 +6856,7 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                 if (ImGui::Combo("Select Language", &currentIdx, langItems, IM_ARRAYSIZE(langItems))) {
                     if (currentIdx == 0) loc.SetLanguage("en_US");
                     else loc.SetLanguage("si_LK");
+                    SaveEngineSettings("hela_settings.ini");
                     ShowStatusMessage(std::string("Language set to: ") + loc.GetLanguage());
                 }
                 ImGui::Spacing();
@@ -6855,6 +6876,7 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
         ImGui::Separator();
         ImGui::Spacing();
         if (ImGui::Button("CLOSE", ImVec2(120.0f, 32.0f))) {
+            SaveEngineSettings("hela_settings.ini");
             m_ShowOptionsMenu = false;
         }
     }
@@ -7756,7 +7778,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         if (m_ProjectManagerStartupMode) {
             if (m_Window) glfwSetWindowShouldClose(m_Window, true);
-            else exit(0);
+            Engine::Get().Stop();
             return;
         }
         CloseProjectManager();
@@ -7914,7 +7936,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
         if (ImGui::Button(" Close (ESC) ", ImVec2(90.0f, 25.0f))) {
             if (m_ProjectManagerStartupMode) {
                 if (m_Window) glfwSetWindowShouldClose(m_Window, true);
-                else exit(0);
+                Engine::Get().Stop();
             } else {
                 CloseProjectManager();
                 if (scene && scene->GetCurrentScenePath().empty()) scene->CreateEmptySandboxScene();
@@ -8050,7 +8072,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.94f, 1.0f));
                 if (ImGui::Button("Exit Engine", ImVec2(sidebarW - 32.0f, 20.0f))) {
                     if (m_Window) glfwSetWindowShouldClose(m_Window, true);
-                    else exit(0);
+                    Engine::Get().Stop();
                 }
                 ImGui::PopStyleColor(3);
             }
@@ -9537,7 +9559,72 @@ void EditorLayer::EndFrame() {
     }
 }
 
+void EditorLayer::SaveEngineSettings(const std::string& path) {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out.is_open()) return;
+    out << "[Settings]\n";
+    out << "Language=" << Hela::Localization::Get().GetLanguage() << "\n";
+    out << "Quality=" << m_GraphicsQualityIndex << "\n";
+    out << "VSync=" << (m_VSyncSetting ? "1" : "0") << "\n";
+    out << "MasterVolume=" << m_MasterVolumeSetting << "\n";
+    out << "SFXVolume=" << m_SFXVolumeSetting << "\n";
+    out << "MusicVolume=" << m_MusicVolumeSetting << "\n";
+    out << "MouseSensitivity=" << m_MouseSensitivitySetting << "\n";
+    out << "InvertY=" << (m_InvertYSetting ? "1" : "0") << "\n";
+}
+
+void EditorLayer::LoadEngineSettings(const std::string& path, Renderer3D* renderer, AudioEngine* audio, Camera3D* camera) {
+    std::ifstream in(path);
+    if (!in.is_open()) return;
+    std::string line;
+    while (std::getline(in, line)) {
+        auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = line.substr(0, eq);
+        std::string v = line.substr(eq + 1);
+        if (k == "Language") {
+            Hela::Localization::Get().SetLanguage(v);
+        } else if (k == "Quality") {
+            try {
+                m_GraphicsQualityIndex = std::stoi(v);
+                if (renderer) {
+                    if (m_GraphicsQualityIndex == 0) renderer->ApplyQualityPreset("low");
+                    else if (m_GraphicsQualityIndex == 1) renderer->ApplyQualityPreset("medium");
+                    else renderer->ApplyQualityPreset("high");
+                }
+            } catch (...) {}
+        } else if (k == "VSync") {
+            m_VSyncSetting = (v == "1");
+            if (m_Window) glfwSwapInterval(m_VSyncSetting ? 1 : 0);
+        } else if (k == "MasterVolume") {
+            try {
+                m_MasterVolumeSetting = std::stof(v);
+                if (audio) audio->SetMasterVolume(m_MasterVolumeSetting);
+            } catch (...) {}
+        } else if (k == "SFXVolume") {
+            try {
+                m_SFXVolumeSetting = std::stof(v);
+                if (audio) audio->SetSFXVolume(m_SFXVolumeSetting);
+            } catch (...) {}
+        } else if (k == "MusicVolume") {
+            try {
+                m_MusicVolumeSetting = std::stof(v);
+                if (audio) audio->SetAmbianceVolume(m_MusicVolumeSetting);
+            } catch (...) {}
+        } else if (k == "MouseSensitivity") {
+            try {
+                m_MouseSensitivitySetting = std::stof(v);
+                if (camera) camera->SetSensitivity(m_MouseSensitivitySetting);
+            } catch (...) {}
+        } else if (k == "InvertY") {
+            m_InvertYSetting = (v == "1");
+            if (camera) camera->SetInvertY(m_InvertYSetting);
+        }
+    }
+}
+
 void EditorLayer::Shutdown() {
+    SaveEngineSettings("hela_settings.ini");
     if (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
         ImGui_ImplDX12_Shutdown();
     } else {

@@ -20,5 +20,6 @@ stderr*.txt
 *.foliage
 
  
+*.meta
 __pycache__/
 *.pyc

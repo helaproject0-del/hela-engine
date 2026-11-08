@@ -783,6 +783,46 @@ static void TestSaveData() {
     std::filesystem::remove("saves/hela_t_slot_slot3.dat", ec);
     std::filesystem::remove("saves/hela_t_slot_slot3.dat.bak", ec);
 
+    // Test Full Game State Persistence (Player Pos/Rot, Health, Quests, Metadata)
+    {
+        Hela::Scene gameScene;
+        gameScene.SetCurrentScenePath("hela_t_fullgame.hela");
+        Hela::Entity player = gameScene.CreateEntity("PlayerHero");
+        auto* rec = gameScene.FindRecord(player.GetID());
+        rec->IsPlayer = true;
+        rec->Health = 75.0f;
+        rec->MaxHealth = 100.0f;
+        rec->Transform.Position = {12.0f, 3.5f, -44.0f};
+        rec->Transform.Rotation = {0.0f, 90.0f, 0.0f};
+
+        Hela::QuestManager qm;
+        qm.LoadQuest("assets/quests/main_relic_hunt.hela_quest");
+        qm.StartQuest("main_relic_hunt");
+        qm.AdvanceObjective("main_relic_hunt", "talk_elder", 1);
+
+        CHECK(Hela::ScriptEngine::SaveGameState(2, &gameScene, &qm));
+
+        std::string timeStr, details;
+        CHECK(Hela::ScriptEngine::GetSlotMetadata(2, "hela_t_fullgame.hela", timeStr, details));
+        CHECK(!timeStr.empty());
+        CHECK(details.find("Health: 75") != std::string::npos);
+
+        // Reset player in scene to zero and reload
+        rec->Transform.Position = {0.0f, 0.0f, 0.0f};
+        rec->Health = 1.0f;
+        qm.FailQuest("main_relic_hunt");
+
+        CHECK(Hela::ScriptEngine::LoadGameState(2, &gameScene, &qm));
+        CHECK(rec->Transform.Position.x == 12.0f);
+        CHECK(rec->Transform.Position.y == 3.5f);
+        CHECK(rec->Transform.Position.z == -44.0f);
+        CHECK(rec->Health == 75.0f);
+        CHECK(qm.GetQuestState("main_relic_hunt") == Hela::QuestState::Active);
+
+        std::filesystem::remove("saves/hela_t_fullgame_slot2.dat", ec);
+        std::filesystem::remove("saves/hela_t_fullgame_slot2.dat.bak", ec);
+    }
+
     std::filesystem::remove("hela_t_save2.lua", ec);
     std::filesystem::remove("saves/hela_t_savetest.dat", ec);
     std::filesystem::remove("saves/hela_t_savetest.dat.bak", ec);
@@ -1294,11 +1334,12 @@ static void TestSinhalaFontAtlas() {
     ImFontAtlas atlas;
     static const ImWchar sinhala_ranges[] = {
         0x0D80, 0x0DFF,
+        0x200C, 0x200D,
+        0x25CC, 0x25CC,
         0
     };
     ImFontConfig cfg;
-    cfg.FontNo = 0;
-    const char* path = "assets/fonts/Nirmala.ttc";
+    const char* path = "assets/fonts/NotoSansSinhala-Regular.ttf";
     if (!std::filesystem::exists(path)) path = "C:\\Windows\\Fonts\\Nirmala.ttc";
     if (std::filesystem::exists(path)) {
         ImFont* font = atlas.AddFontFromFileTTF(path, 16.0f, &cfg, sinhala_ranges);

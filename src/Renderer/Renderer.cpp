@@ -759,14 +759,6 @@ bool Renderer3D::ReloadShaders() {
         return false;
     }
 
-    std::string vsSrc = ReadShaderFile("assets/shaders/pbr_vertex.glsl");
-    std::string fsSrc = ReadShaderFile("assets/shaders/pbr_fragment.glsl");
-    if (vsSrc.empty()) vsSrc = s_VertexShaderSource;
-    if (fsSrc.empty()) fsSrc = s_FragmentShaderSource;
-
-    const char* vsCStr = vsSrc.c_str();
-    const char* fsCStr = fsSrc.c_str();
-
     auto checkShader = [](GLuint shader, const char* name) -> bool {
         GLint success;
         glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
@@ -779,38 +771,69 @@ bool Renderer3D::ReloadShaders() {
         return true;
     };
 
-    unsigned int vs = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vs, 1, &vsCStr, nullptr);
-    glCompileShader(vs);
-    if (!checkShader(vs, "VertexShader")) {
-        glDeleteShader(vs);
-        return false;
-    }
+    auto compileProgram = [&](const std::string& vsSrc, const std::string& fsSrc, const char* label) -> GLuint {
+        const char* vsCStr = vsSrc.c_str();
+        const char* fsCStr = fsSrc.c_str();
 
-    unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fs, 1, &fsCStr, nullptr);
-    glCompileShader(fs);
-    if (!checkShader(fs, "FragmentShader")) {
+        unsigned int vs = glCreateShader(GL_VERTEX_SHADER);
+        glShaderSource(vs, 1, &vsCStr, nullptr);
+        glCompileShader(vs);
+        if (!checkShader(vs, "VertexShader")) {
+            glDeleteShader(vs);
+            return 0;
+        }
+
+        unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(fs, 1, &fsCStr, nullptr);
+        glCompileShader(fs);
+        if (!checkShader(fs, "FragmentShader")) {
+            glDeleteShader(vs);
+            glDeleteShader(fs);
+            return 0;
+        }
+
+        GLuint prog = glCreateProgram();
+        glAttachShader(prog, vs);
+        glAttachShader(prog, fs);
+        glLinkProgram(prog);
+
+        GLint linkSuccess;
+        glGetProgramiv(prog, GL_LINK_STATUS, &linkSuccess);
         glDeleteShader(vs);
         glDeleteShader(fs);
-        return false;
+
+        if (!linkSuccess) {
+            char infoLog[1024];
+            glGetProgramInfoLog(prog, sizeof(infoLog), nullptr, infoLog);
+            std::cerr << "[HELA SHADER ERROR] Linking failed for " << label << ":\n" << infoLog << std::endl;
+            glDeleteProgram(prog);
+            return 0;
+        }
+        return prog;
+    };
+
+    // 1. Attempt compiling disk shaders
+    std::string vsSrc = ReadShaderFile("assets/shaders/pbr_vertex.glsl");
+    std::string fsSrc = ReadShaderFile("assets/shaders/pbr_fragment.glsl");
+    GLuint newProg = 0;
+    bool usingDisk = false;
+
+    if (!vsSrc.empty() && !fsSrc.empty()) {
+        newProg = compileProgram(vsSrc, fsSrc, "Disk Shaders (assets/shaders/)");
+        if (newProg != 0) {
+            usingDisk = true;
+        } else {
+            std::cerr << "[HELA SHADER WARN] Disk shaders had errors! Gracefully falling back to built-in embedded PBR shaders." << std::endl;
+        }
     }
 
-    GLuint newProg = glCreateProgram();
-    glAttachShader(newProg, vs);
-    glAttachShader(newProg, fs);
-    glLinkProgram(newProg);
+    // 2. Fallback to embedded shaders if disk failed or missing
+    if (newProg == 0) {
+        newProg = compileProgram(s_VertexShaderSource, s_FragmentShaderSource, "Embedded Built-in Shaders");
+    }
 
-    GLint linkSuccess;
-    glGetProgramiv(newProg, GL_LINK_STATUS, &linkSuccess);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-
-    if (!linkSuccess) {
-        char infoLog[1024];
-        glGetProgramInfoLog(newProg, sizeof(infoLog), nullptr, infoLog);
-        std::cerr << "[HELA SHADER ERROR] Program linking failed:\n" << infoLog << std::endl;
-        glDeleteProgram(newProg);
+    if (newProg == 0) {
+        std::cerr << "[HELA SHADER ERROR] Critical: Both disk and embedded shaders failed to compile!" << std::endl;
         return false;
     }
 
@@ -819,7 +842,11 @@ bool Renderer3D::ReloadShaders() {
     }
     m_ShaderProgram = newProg;
     SetupShaderUniformLocations();
-    std::cout << "[HELA SHADER] Shaders loaded/hot-reloaded successfully from assets/shaders/!" << std::endl;
+    if (usingDisk) {
+        std::cout << "[HELA SHADER] PBR Shaders loaded/hot-reloaded from assets/shaders/!" << std::endl;
+    } else {
+        std::cout << "[HELA SHADER] PBR Shaders active (using reliable built-in fallback)." << std::endl;
+    }
     return true;
 }
 

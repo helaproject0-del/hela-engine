@@ -1195,14 +1195,14 @@ bool ReadSaveFile(const std::string& path, std::map<std::string, std::string>& d
     return true;
 }
 
-std::map<std::string, std::string> ReadSaveDataMap() {
+std::map<std::string, std::string> ReadSaveDataMap(const std::string& specificPath = "") {
     std::map<std::string, std::string> data;
-    const std::string primary = CurrentSavePath();
+    const std::string primary = specificPath.empty() ? CurrentSavePath() : specificPath;
     if (!ReadSaveFile(primary, data)) {
         data.clear();
         if (!ReadSaveFile(primary + ".bak", data)) {   // crash-safe backup of the last good save
             data.clear();
-            if (g_ActiveSaveSlot <= 1) {
+            if (g_ActiveSaveSlot <= 1 && specificPath.empty()) {
                 std::string sceneStem = (g_Engine && g_Engine->GetScene()) ?
                     std::filesystem::path(g_Engine->GetScene()->GetCurrentScenePath()).stem().string() : "sandbox";
                 if (sceneStem.empty()) sceneStem = "sandbox";
@@ -1217,8 +1217,8 @@ std::map<std::string, std::string> ReadSaveDataMap() {
     return data;
 }
 
-bool WriteSaveDataMap(const std::map<std::string, std::string>& data) {
-    const std::string path = CurrentSavePath();
+bool WriteSaveDataMap(const std::map<std::string, std::string>& data, const std::string& specificPath = "") {
+    const std::string path = specificPath.empty() ? CurrentSavePath() : specificPath;
     std::error_code ec;
 
     // 1) write to a temp file first (never truncate the live save in place)
@@ -1321,6 +1321,26 @@ int H_SetSaveSlot(lua_State* L) {
 
 int H_GetSaveSlot(lua_State* L) {
     lua_pushinteger(L, ScriptEngine::GetSaveSlot());
+    return 1;
+}
+
+int H_SaveGame(lua_State* L) {
+    int slot = -1;
+    if (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) {
+        slot = static_cast<int>(luaL_checkinteger(L, 1));
+    }
+    bool ok = ScriptEngine::SaveGameState(slot);
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+int H_LoadGame(lua_State* L) {
+    int slot = -1;
+    if (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) {
+        slot = static_cast<int>(luaL_checkinteger(L, 1));
+    }
+    bool ok = ScriptEngine::LoadGameState(slot);
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -1694,6 +1714,7 @@ const luaL_Reg kHelaFunctions[] = {
     {"tr", H_Translate}, {"localize", H_Translate},
     {"set_language", H_SetLanguage}, {"get_language", H_GetLanguage},
     {"reload_shaders", H_ReloadShaders},
+    {"save_game", H_SaveGame}, {"load_game", H_LoadGame},
     {"save_data", H_SaveData}, {"load_data", H_LoadData}, {"clear_save_data", H_ClearSaveData},
     {"set_save_slot", H_SetSaveSlot}, {"get_save_slot", H_GetSaveSlot},
     {"set_global", H_SetGlobal}, {"get_global", H_GetGlobal},
@@ -1723,6 +1744,175 @@ void ScriptEngine::SetSaveSlot(int slot) {
 
 int ScriptEngine::GetSaveSlot() {
     return g_ActiveSaveSlot;
+}
+
+bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests) {
+    if (slot > 0) SetSaveSlot(slot);
+    if (!scene && g_Engine) scene = g_Engine->GetScene();
+    if (!quests && g_Engine) {
+        quests = g_Engine->GetQuestManager();
+    }
+
+    std::string scenePath = scene ? scene->GetCurrentScenePath() : (g_Engine && g_Engine->GetScene() ? g_Engine->GetScene()->GetCurrentScenePath() : "");
+    std::string targetPath = MakeSavePath(scenePath, g_ActiveSaveSlot);
+
+    auto data = ReadSaveDataMap(targetPath);
+
+    // 1. Timestamp & Metadata
+    auto now = std::chrono::system_clock::now();
+    std::time_t now_c = std::chrono::system_clock::to_time_t(now);
+    char timeBuf[64];
+    std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M", std::localtime(&now_c));
+    data["__meta_timestamp"] = timeBuf;
+
+    // 2. Player Entity State
+    if (scene) {
+        data["__meta_scene"] = scene->GetCurrentScenePath();
+        for (const auto& ent : scene->GetEntities()) {
+            if (IsPlayerEntity(ent)) {
+                Vec3 pos = scene->GetWorldPosition(ent.ID);
+                Vec3 rot = ent.Transform.Rotation;
+                data["__player_pos"] = std::to_string(pos.x) + " " + std::to_string(pos.y) + " " + std::to_string(pos.z);
+                data["__player_rot"] = std::to_string(rot.x) + " " + std::to_string(rot.y) + " " + std::to_string(rot.z);
+                int curHp = static_cast<int>(std::round(ent.Health));
+                int maxHp = static_cast<int>(std::round(ent.MaxHealth));
+                data["__player_health"] = std::to_string(curHp) + " " + std::to_string(maxHp);
+
+                if (ent.HasInventory) {
+                    for (size_t s = 0; s < InventoryComponent::MAX_SLOTS; ++s) {
+                        const auto& item = ent.Inventory.Slots[s];
+                        if (item.Count > 0 && !item.ID.empty()) {
+                            data["__inv_slot_" + std::to_string(s)] = item.ID + ":" + std::to_string(item.Count);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    // 3. Quest States
+    if (quests) {
+        for (const auto* q : quests->GetAllQuests()) {
+            if (!q) continue;
+            data["__quest_" + q->Id + "_state"] = std::to_string(static_cast<int>(q->State));
+            for (const auto& obj : q->Objectives) {
+                data["__quest_" + q->Id + "_" + obj.Id + "_cnt"] = std::to_string(obj.CurrentCount);
+                data["__quest_" + q->Id + "_" + obj.Id + "_done"] = obj.IsCompleted ? "1" : "0";
+            }
+        }
+    }
+
+    return WriteSaveDataMap(data, targetPath);
+}
+
+bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests) {
+    if (slot > 0) SetSaveSlot(slot);
+    if (!scene && g_Engine) scene = g_Engine->GetScene();
+    if (!quests && g_Engine) {
+        quests = g_Engine->GetQuestManager();
+    }
+
+    std::string scenePath = scene ? scene->GetCurrentScenePath() : (g_Engine && g_Engine->GetScene() ? g_Engine->GetScene()->GetCurrentScenePath() : "");
+    std::string targetPath = MakeSavePath(scenePath, g_ActiveSaveSlot);
+
+    auto data = ReadSaveDataMap(targetPath);
+    if (data.empty()) {
+        if (g_ActiveSaveSlot == 1) {
+            std::string stem = scenePath.empty() ? "sandbox" : std::filesystem::path(scenePath).stem().string();
+            data = ReadSaveDataMap("saves/" + stem + "_slot1.dat");
+            if (data.empty()) data = ReadSaveDataMap("saves/" + stem + ".dat");
+        }
+        if (data.empty()) return false;
+    }
+
+    // Apply Player State
+    if (scene) {
+        for (auto& ent : scene->GetEntities()) {
+            if (IsPlayerEntity(ent)) {
+                auto itPos = data.find("__player_pos");
+                if (itPos != data.end()) {
+                    std::istringstream ss(itPos->second);
+                    Vec3 pos;
+                    if (ss >> pos.x >> pos.y >> pos.z) {
+                        ent.Transform.Position = pos;
+                    }
+                }
+                auto itRot = data.find("__player_rot");
+                if (itRot != data.end()) {
+                    std::istringstream ss(itRot->second);
+                    Vec3 rot;
+                    if (ss >> rot.x >> rot.y >> rot.z) {
+                        ent.Transform.Rotation = rot;
+                    }
+                }
+                auto itHp = data.find("__player_health");
+                if (itHp != data.end()) {
+                    std::istringstream ss(itHp->second);
+                    float curHp, maxHp;
+                    if (ss >> curHp >> maxHp) {
+                        ent.Health = curHp;
+                        ent.MaxHealth = maxHp;
+                    }
+                }
+                if (ent.HasInventory) {
+                    for (size_t s = 0; s < InventoryComponent::MAX_SLOTS; ++s) {
+                        auto itSlot = data.find("__inv_slot_" + std::to_string(s));
+                        if (itSlot != data.end()) {
+                            auto colon = itSlot->second.find(':');
+                            if (colon != std::string::npos) {
+                                ent.Inventory.Slots[s].ID = itSlot->second.substr(0, colon);
+                                ent.Inventory.Slots[s].Count = std::stoi(itSlot->second.substr(colon + 1));
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    // Apply Quest States
+    if (quests) {
+        for (const auto& [k, v] : data) {
+            if (k.rfind("__quest_", 0) == 0 && k.find("_state") != std::string::npos) {
+                std::string qId = k.substr(8, k.length() - 8 - 6);
+                int stateInt = std::stoi(v);
+                Quest* q = quests->GetQuest(qId);
+                if (q) {
+                    q->State = static_cast<QuestState>(stateInt);
+                    for (auto& obj : q->Objectives) {
+                        auto itCnt = data.find("__quest_" + qId + "_" + obj.Id + "_cnt");
+                        if (itCnt != data.end()) obj.CurrentCount = std::stoi(itCnt->second);
+                        auto itDone = data.find("__quest_" + qId + "_" + obj.Id + "_done");
+                        if (itDone != data.end()) obj.IsCompleted = (itDone->second == "1");
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool ScriptEngine::GetSlotMetadata(int slot, const std::string& scenePath, std::string& outTimestamp, std::string& outDetails) {
+    std::string stem = std::filesystem::path(scenePath).stem().string();
+    if (stem.empty()) stem = "sandbox";
+    std::string path = MakeSavePath(scenePath, slot);
+    std::map<std::string, std::string> data;
+    if (!ReadSaveFile(path, data)) {
+        if (slot == 1) {
+            if (!ReadSaveFile("saves/" + stem + "_slot1.dat", data) &&
+                !ReadSaveFile("saves/" + stem + ".dat", data)) return false;
+        } else {
+            return false;
+        }
+    }
+    outTimestamp = data["__meta_timestamp"];
+    std::string hp = data["__player_health"];
+    if (!hp.empty()) {
+        outDetails = "Health: " + hp.substr(0, hp.find(' '));
+    }
+    return true;
 }
 
 size_t ScriptEngine::GetFailedCount() const noexcept {
