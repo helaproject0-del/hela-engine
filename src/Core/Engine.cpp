@@ -133,147 +133,13 @@ namespace Hela {
     }
 
     void Engine::LaunchProjectWithSplash(const std::string& path, const std::string& title, int focusID) {
-        if (!m_Window || !m_Editor || !m_Scene) return;
-
-        m_Editor->CloseProjectManager();
-        m_Editor->SetVisible(true);
-
-        GLFWwindow* nativeWin = m_Window->GetNativeWindow();
-        if (nativeWin) {
-            glfwMaximizeWindow(nativeWin);
-            glfwSetWindowTitle(nativeWin, ("Hela Engine 0.4.0 - Studio Editor - " + title).c_str());
-            glfwPollEvents();
-        }
-
-        auto pumpSplashFrame = [&](float progress, const std::string& stageMsg) {
-            if (!nativeWin) return;
-            glfwPollEvents();
-            int curW = 1280, curH = 720;
-            m_Window->GetSize(curW, curH);
-            glViewport(0, 0, curW, curH);
-            glClearColor(0.035f, 0.040f, 0.055f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-            m_Editor->SetSplashProgress(progress, stageMsg);
-            m_Editor->SetSplashProjectTitle(title);
-            m_Editor->BeginFrame();
-            m_Editor->DrawSplashScreen(0.016f, m_Audio.get());
-            m_Editor->EndFrame();
-
-            m_Window->SwapBuffers();
-        };
-
-        // Stage 1: Pristine maximized Splash Frame with glowing geometric lion logo
-        pumpSplashFrame(0.15f, "Mounting Scene Graph & Loading Level Assets...");
-
-        // Stage 2: Load the .hela scene file from disk
-        bool loadOk = SceneSerializer::Load(path, *m_Scene);
-        if (loadOk) {
-            m_Scene->SetCurrentScenePath(path);
-            if (focusID >= 0) m_Editor->SetSelectedEntityID(focusID);
-            m_Camera.SetFlyMode(true);
-            m_Camera.SetThirdPerson(false);
-            m_Scene->SetState(SceneState::Edit);
-            m_Editor->RememberProjectPath(path);
-            m_Editor->ShowStatusMessage("Launched Project: " + title);
-            m_Editor->AddLog("OK", "Launched Project from Hub: " + path, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
-        } else {
-            m_Editor->AddLog("ERROR", "Failed to load project: " + path, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
-        }
-
-        // Stage 3: Render Splash Frame while preparing shaders & RHI
-        pumpSplashFrame(0.48f, "Compiling PBR Shaders, Soft Shadows & SSAO Pipelines...");
-
-        // Stage 4: Initialize Runtime (compiles shaders, prepares post-processing, audio)
-        if (!m_RuntimeInitialized.load(std::memory_order_acquire)) {
-            InitializeRuntime();
-        }
-
-        // Stage 5: Render Splash Frame while setting up physics & viewport
-        pumpSplashFrame(0.85f, "Initializing Physics Simulation, Audio & Viewport Systems...");
-
-        // Stage 6: Completion
-        pumpSplashFrame(1.0f, "HELA Studio Editor Ready");
-
-        std::this_thread::sleep_for(std::chrono::milliseconds(220));
-
-        // Finish splash and reveal Editor
-        m_Editor->CloseSplashScreen();
-        m_Window->SetCursorCaptured(false);
+        if (!m_Editor) return;
+        m_Editor->QueueProjectLaunch(path, title, focusID);
     }
 
     void Engine::LaunchTemplateWithSplash(int templateIdx, const std::string& projectName, const std::string& fullPath) {
-        if (!m_Window || !m_Editor || !m_Scene) return;
-
-        m_Editor->CloseProjectManager();
-        m_Editor->SetVisible(true);
-
-        GLFWwindow* nativeWin = m_Window->GetNativeWindow();
-        if (nativeWin) {
-            glfwMaximizeWindow(nativeWin);
-            glfwSetWindowTitle(nativeWin, ("Hela Engine 0.4.0 - Studio Editor - " + projectName).c_str());
-            glfwPollEvents();
-        }
-
-        auto pumpSplashFrame = [&](float progress, const std::string& stageMsg) {
-            if (!nativeWin) return;
-            glfwPollEvents();
-            int curW = 1280, curH = 720;
-            m_Window->GetSize(curW, curH);
-            glViewport(0, 0, curW, curH);
-            glClearColor(0.035f, 0.040f, 0.055f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-            m_Editor->SetSplashProgress(progress, stageMsg);
-            m_Editor->SetSplashProjectTitle(projectName);
-            m_Editor->BeginFrame();
-            m_Editor->DrawSplashScreen(0.016f, m_Audio.get());
-            m_Editor->EndFrame();
-
-            m_Window->SwapBuffers();
-        };
-
-        pumpSplashFrame(0.15f, "Generating Template Level: " + projectName);
-
-        if (templateIdx == 0) {
-            m_Scene->CreateThirdPersonStarterTemplate();
-            m_Camera.SetPosition({0.0f, 2.8f, 9.0f});
-            m_Camera.SetRotation(-90.0f, -14.0f);
-        } else if (templateIdx == 1) {
-            m_Scene->CreateFirstPersonStarterTemplate();
-            m_Camera.SetPosition({0.0f, 1.75f, 4.0f});
-            m_Camera.SetRotation(-90.0f, 0.0f);
-        } else {
-            m_Scene->CreateBlankPlaygroundTemplate();
-            m_Camera.SetPosition({0.0f, 1.20f, 8.0f});
-            m_Camera.SetRotation(-90.0f, -4.0f);
-        }
-
-        if (!fullPath.empty()) {
-            SceneSerializer::Save(fullPath, *m_Scene);
-            m_Scene->SetCurrentScenePath(fullPath);
-            m_Editor->RememberProjectPath(fullPath);
-        }
-
-        m_Camera.SetFlyMode(true);
-        m_Camera.SetThirdPerson(false);
-        m_Scene->SetState(SceneState::Edit);
-        m_Editor->ShowStatusMessage("Launched Template: " + projectName);
-        m_Editor->AddLog("OK", "Initialized Project: " + projectName, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
-
-        pumpSplashFrame(0.50f, "Compiling PBR Shaders, Soft Shadows & SSAO Pipelines...");
-
-        if (!m_RuntimeInitialized.load(std::memory_order_acquire)) {
-            InitializeRuntime();
-        }
-
-        pumpSplashFrame(0.85f, "Setting Up Entities, Audio & Spring-Arm Viewport...");
-        pumpSplashFrame(1.0f, "HELA Studio Editor Ready");
-
-        std::this_thread::sleep_for(std::chrono::milliseconds(220));
-
-        m_Editor->CloseSplashScreen();
-        m_Window->SetCursorCaptured(false);
+        if (!m_Editor) return;
+        m_Editor->QueueTemplateLaunch(templateIdx, projectName, fullPath);
     }
 
     void Engine::Initialize(bool isGameMode, bool isDemoMode, bool isRecordDemo,
@@ -431,13 +297,13 @@ namespace Hela {
             Logger::Log(LogLevel::Success, "HELA Standalone Game Mode Active!");
         } else if (isStartupProjectBrowser) {
             m_Editor->SetVisible(true);
-            m_Editor->OpenProjectManager(true);
-            m_Editor->CloseSplashScreen();
+            m_Editor->OpenSplashScreen("", 2.2f);
+            m_Editor->SetStartupSplashToProjectManager(true);
             m_Scene->SetState(SceneState::Edit);
             m_Camera.SetFlyMode(true);
             m_Camera.SetThirdPerson(false);
             m_Window->SetCursorCaptured(false);
-            Logger::Log(LogLevel::Success, "HELA Studio launched directly into Project Browser Hub.");
+            Logger::Log(LogLevel::Success, "HELA Studio launched with Cinematic Startup Splash.");
         } else {
             std::string defaultScene = !customScenePath.empty() ? customScenePath : "assets/scenes/third_person_starter.hela";
             if (!std::filesystem::exists(defaultScene)) {
@@ -635,6 +501,14 @@ namespace Hela {
             deltaTime = std::clamp(deltaTime, 0.001f, 0.05f);
 
             m_Window->PollEvents();
+
+            if (m_Editor && m_Editor->HasPendingProjectLaunch()) {
+                m_Editor->ProcessPendingProjectLaunch(m_Scene.get(), m_Renderer.get(), m_Camera, [this]() {
+                    if (!m_RuntimeInitialized.load(std::memory_order_acquire)) {
+                        InitializeRuntime();
+                    }
+                });
+            }
 
             // Process Windows Drag & Drop files
             {

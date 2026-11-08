@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <functional>
 #include <cstddef>
 #include <cstdint>
 #include "../Renderer/Renderer.h"
@@ -198,6 +199,17 @@ private:
     float m_SplashProgressOverride = -1.0f;
     std::string m_SplashStatusOverride;
     std::string m_SplashProjectTitle;
+    bool m_StartupSplashToProjectManager = false;
+
+    // Deferred project launch state (eliminates ImGui re-entrancy crashes)
+    bool m_PendingProjectLaunch = false;
+    std::string m_PendingProjectPath;
+    std::string m_PendingProjectTitle;
+    int m_PendingProjectFocusID = -1;
+    int m_PendingTemplateIdx = -1;
+    bool m_PendingIsTemplate = false;
+    int m_PendingLaunchStage = 0;
+    float m_PendingStageTimer = 0.0f;
 
     // Standalone Game Exporter (Windows & Android)
     bool m_ShowPackageGameDialog = false;
@@ -490,6 +502,12 @@ public:
         m_SplashProjectTitle.clear();
     }
     [[nodiscard]] bool IsSplashScreenActive() const noexcept { return m_ShowSplashScreen; }
+    void SetStartupSplashToProjectManager(bool enable) noexcept { m_StartupSplashToProjectManager = enable; }
+    [[nodiscard]] bool HasPendingProjectLaunch() const noexcept { return m_PendingProjectLaunch; }
+
+    void QueueProjectLaunch(const std::string& path, const std::string& title, int focusID = -1);
+    void QueueTemplateLaunch(int templateIdx, const std::string& projectName, const std::string& fullPath);
+    void ProcessPendingProjectLaunch(Scene* scene, Renderer3D* renderer, Camera3D& camera, std::function<void()> initRuntimeCallback);
 
     void SetEditorMode(int mode);
     [[nodiscard]] int GetEditorMode() const noexcept { return m_EditorMode; }

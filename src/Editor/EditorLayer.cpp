@@ -7814,12 +7814,20 @@ void EditorLayer::DrawSplashScreen(float deltaTime, AudioEngine* audio) {
         m_SplashScreenTimer -= deltaTime;
         if (m_SplashScreenTimer <= 0.0f) {
             m_ShowSplashScreen = false;
+            if (m_StartupSplashToProjectManager) {
+                m_StartupSplashToProjectManager = false;
+                OpenProjectManager(true);
+            }
             return;
         }
 
         // Hotkey skip: Space, Enter, Escape
         if (ImGui::IsKeyPressed(ImGuiKey_Space) || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             m_ShowSplashScreen = false;
+            if (m_StartupSplashToProjectManager) {
+                m_StartupSplashToProjectManager = false;
+                OpenProjectManager(true);
+            }
             return;
         }
     }
@@ -7832,33 +7840,33 @@ void EditorLayer::DrawSplashScreen(float deltaTime, AudioEngine* audio) {
 
     // Card dimensions & positioning
     float cardW = 680.0f;
-    float cardH = 500.0f;
+    float cardH = 470.0f;
     float cardX = (io.DisplaySize.x - cardW) * 0.5f;
     float cardY = (io.DisplaySize.y - cardH) * 0.5f;
 
     // Card background & architectural borders
     fgDrawList->AddRectFilled(ImVec2(cardX, cardY), ImVec2(cardX + cardW, cardY + cardH),
-                              IM_COL32(13, 15, 20, 255), 12.0f);
+                              IM_COL32(13, 15, 20, 255), 14.0f);
     fgDrawList->AddRect(ImVec2(cardX, cardY), ImVec2(cardX + cardW, cardY + cardH),
-                        IM_COL32(38, 44, 58, 255), 12.0f, 0, 1.4f);
+                        IM_COL32(38, 44, 58, 255), 14.0f, 0, 1.4f);
 
     // Subtle inner glowing border highlight at top edge
     fgDrawList->AddLine(ImVec2(cardX + 24.0f, cardY + 1.0f), ImVec2(cardX + cardW - 24.0f, cardY + 1.0f),
                         IM_COL32(70, 140, 230, 90), 1.5f);
 
     // Glowing Animated Pulsing Centerpiece behind Lion Logo
-    float logoSize = 114.0f;
+    float logoSize = 120.0f;
     float logoX = cardX + (cardW - logoSize) * 0.5f;
-    float logoY = cardY + 24.0f;
+    float logoY = cardY + 22.0f;
     ImVec2 logoCenter(cardX + cardW * 0.5f, logoY + logoSize * 0.5f);
 
     float t = static_cast<float>(ImGui::GetTime());
     float pulse = 0.5f + 0.5f * std::sin(t * 3.5f);
-    float glowRadius = 60.0f + pulse * 10.0f;
+    float glowRadius = 64.0f + pulse * 10.0f;
     int glowAlpha = static_cast<int>(35 + pulse * 55);
 
     // Royal Celestial Cyan/Blue ambient aura behind white geometric lion
-    fgDrawList->AddCircleFilled(logoCenter, glowRadius + 18.0f, IM_COL32(25, 95, 215, glowAlpha / 3));
+    fgDrawList->AddCircleFilled(logoCenter, glowRadius + 20.0f, IM_COL32(25, 95, 215, glowAlpha / 3));
     fgDrawList->AddCircleFilled(logoCenter, glowRadius, IM_COL32(45, 135, 255, glowAlpha / 2));
     fgDrawList->AddCircle(logoCenter, glowRadius + 2.0f, IM_COL32(85, 175, 255, static_cast<int>(glowAlpha * 1.5f)), 48, 1.4f);
 
@@ -7877,7 +7885,7 @@ void EditorLayer::DrawSplashScreen(float deltaTime, AudioEngine* audio) {
                              ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
 
     if (ImGui::Begin("##HelaSplashScreenWindow", nullptr, flags)) {
-        ImGui::SetCursorPosY(148.0f);
+        ImGui::SetCursorPosY(154.0f);
 
         // Title: H E L A   E N G I N E
         const char* title = "H E L A   E N G I N E";
@@ -7912,7 +7920,6 @@ void EditorLayer::DrawSplashScreen(float deltaTime, AudioEngine* audio) {
         ImGui::SetCursorPosX(badgeX + badgePadX);
         ImGui::TextColored(ImVec4(0.85f, 0.88f, 0.94f, 1.0f), "%s", badges);
 
-        ImGui::Spacing();
         ImGui::Spacing();
 
         // Target Project Title Pill (if available)
@@ -7994,58 +8001,134 @@ void EditorLayer::DrawSplashScreen(float deltaTime, AudioEngine* audio) {
         ImGui::SetCursorPosX((cardW - hwSz.x) * 0.5f);
         ImGui::TextColored(ImVec4(0.50f, 0.53f, 0.58f, 1.0f), "%s", hw);
 
-        ImGui::Spacing();
-
-        // Interactive Action Buttons Row (only shown in standalone timer/browsing mode)
         if (m_SplashProgressOverride < 0.0f) {
             ImGui::Spacing();
-            float btnW1 = 170.0f, btnW2 = 180.0f, btnW3 = 90.0f;
-            float spacing = 12.0f;
-            float totalBtnW = btnW1 + btnW2 + btnW3 + spacing * 2.0f;
-            ImGui::SetCursorPosX((cardW - totalBtnW) * 0.5f);
-
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 6.0f));
-
-            // Launch Studio Button (Primary)
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.075f, 0.400f, 0.780f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.470f, 0.880f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.055f, 0.330f, 0.690f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-            if (ImGui::Button("Launch Studio  (Space)", ImVec2(btnW1, 32.0f))) {
-                m_ShowSplashScreen = false;
-            }
-            ImGui::PopStyleColor(4);
-
-            ImGui::SameLine(0.0f, spacing);
-
-            // Open Project Manager Button
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.18f, 0.22f, 0.95f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.27f, 0.33f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.14f, 0.17f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.95f, 0.98f, 1.0f));
-            if (ImGui::Button("Project Manager Hub", ImVec2(btnW2, 32.0f))) {
-                m_ShowSplashScreen = false;
-                m_ShowProjectManager = true;
-            }
-            ImGui::PopStyleColor(4);
-
-            ImGui::SameLine(0.0f, spacing);
-
-            // Skip Button
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.10f, 0.11f, 0.80f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.17f, 0.20f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.08f, 0.09f, 0.10f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.63f, 0.68f, 1.0f));
-            if (ImGui::Button("Skip (Esc)", ImVec2(btnW3, 32.0f))) {
-                m_ShowSplashScreen = false;
-            }
-            ImGui::PopStyleColor(4);
-
-            ImGui::PopStyleVar(2);
+            const char* skipHint = "Press Space or Enter to continue";
+            ImVec2 hintSz = ImGui::CalcTextSize(skipHint);
+            ImGui::SetCursorPosX((cardW - hintSz.x) * 0.5f);
+            ImGui::TextDisabled("%s", skipHint);
         }
     }
     ImGui::End();
+}
+
+void EditorLayer::QueueProjectLaunch(const std::string& path, const std::string& title, int focusID) {
+    m_PendingProjectLaunch = true;
+    m_PendingIsTemplate = false;
+    m_PendingProjectPath = path;
+    m_PendingProjectTitle = title;
+    m_PendingProjectFocusID = focusID;
+    m_PendingLaunchStage = 1;
+    m_PendingStageTimer = 0.0f;
+    m_ShowProjectManager = false;
+    m_ProjectManagerStartupMode = false;
+    m_ShowSplashScreen = true;
+    m_SplashProjectTitle = title;
+    m_SplashProgressOverride = 0.15f;
+    m_SplashStatusOverride = "Mounting Scene Graph & Loading Level Assets...";
+    if (m_Window) {
+        glfwMaximizeWindow(m_Window);
+        glfwSetWindowTitle(m_Window, ("Hela Engine 0.4.0 - Studio Editor - " + title).c_str());
+    }
+}
+
+void EditorLayer::QueueTemplateLaunch(int templateIdx, const std::string& projectName, const std::string& fullPath) {
+    m_PendingProjectLaunch = true;
+    m_PendingIsTemplate = true;
+    m_PendingTemplateIdx = templateIdx;
+    m_PendingProjectPath = fullPath;
+    m_PendingProjectTitle = projectName;
+    m_PendingProjectFocusID = -1;
+    m_PendingLaunchStage = 1;
+    m_PendingStageTimer = 0.0f;
+    m_ShowProjectManager = false;
+    m_ProjectManagerStartupMode = false;
+    m_ShowSplashScreen = true;
+    m_SplashProjectTitle = projectName;
+    m_SplashProgressOverride = 0.15f;
+    m_SplashStatusOverride = "Generating Template: " + projectName + "...";
+    if (m_Window) {
+        glfwMaximizeWindow(m_Window);
+        glfwSetWindowTitle(m_Window, ("Hela Engine 0.4.0 - Studio Editor - " + projectName).c_str());
+    }
+}
+
+void EditorLayer::ProcessPendingProjectLaunch(Scene* scene, Renderer3D* renderer, Camera3D& camera, std::function<void()> initRuntimeCallback) {
+    if (!m_PendingProjectLaunch || !scene) return;
+
+    if (m_PendingLaunchStage == 1) {
+        // Stage 1: Initial splash screen frame has been rendered and presented on maximized window!
+        m_SplashProgressOverride = 0.25f;
+        m_SplashStatusOverride = m_PendingIsTemplate ? ("Building Template: " + m_PendingProjectTitle + "...") : "Loading Scene Graph & Assets...";
+        m_PendingLaunchStage = 2;
+    } else if (m_PendingLaunchStage == 2) {
+        // Stage 2: Load the scene or create template
+        if (m_PendingIsTemplate) {
+            if (m_PendingTemplateIdx == 0) {
+                scene->CreateThirdPersonStarterTemplate();
+                camera.SetPosition({0.0f, 2.8f, 9.0f});
+                camera.SetRotation(-90.0f, -14.0f);
+            } else if (m_PendingTemplateIdx == 1) {
+                scene->CreateFirstPersonStarterTemplate();
+                camera.SetPosition({0.0f, 1.75f, 4.0f});
+                camera.SetRotation(-90.0f, 0.0f);
+            } else {
+                scene->CreateBlankPlaygroundTemplate();
+                camera.SetPosition({0.0f, 1.20f, 8.0f});
+                camera.SetRotation(-90.0f, -4.0f);
+            }
+            if (!m_PendingProjectPath.empty()) {
+                SceneSerializer::Save(m_PendingProjectPath, *scene);
+                scene->SetCurrentScenePath(m_PendingProjectPath);
+                RememberProjectPath(m_PendingProjectPath);
+            }
+            camera.SetFlyMode(true);
+            camera.SetThirdPerson(false);
+            scene->SetState(SceneState::Edit);
+            ShowStatusMessage("Created Template: " + m_PendingProjectTitle);
+            AddLog("OK", "Initialized Project: " + m_PendingProjectTitle, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+        } else {
+            if (SceneSerializer::Load(m_PendingProjectPath, *scene)) {
+                scene->SetCurrentScenePath(m_PendingProjectPath);
+                if (m_PendingProjectFocusID >= 0) m_SelectedEntityID = m_PendingProjectFocusID;
+                camera.SetFlyMode(true);
+                camera.SetThirdPerson(false);
+                scene->SetState(SceneState::Edit);
+                RememberProjectPath(m_PendingProjectPath);
+                ShowStatusMessage("Launched Project: " + m_PendingProjectTitle);
+                AddLog("OK", "Launched Project from Hub: " + m_PendingProjectPath, ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+            } else {
+                AddLog("ERROR", "Failed to load project: " + m_PendingProjectPath, ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+            }
+        }
+        m_SplashProgressOverride = 0.55f;
+        m_SplashStatusOverride = "Compiling PBR Shaders, PCSS Soft Shadows & SSAO Pipelines...";
+        m_PendingLaunchStage = 3;
+    } else if (m_PendingLaunchStage == 3) {
+        // Stage 3: Initialize runtime systems (shaders, RHI, audio)
+        if (initRuntimeCallback) {
+            initRuntimeCallback();
+        }
+        m_SplashProgressOverride = 0.88f;
+        m_SplashStatusOverride = "Setting Up Viewport, Physics Simulation & Camera...";
+        m_PendingLaunchStage = 4;
+    } else if (m_PendingLaunchStage == 4) {
+        // Stage 4: Mark 100% completion
+        m_SplashProgressOverride = 1.0f;
+        m_SplashStatusOverride = "HELA Studio Editor Ready";
+        m_PendingStageTimer = 0.20f;
+        m_PendingLaunchStage = 5;
+    } else if (m_PendingLaunchStage == 5) {
+        m_PendingStageTimer -= 0.016f;
+        if (m_PendingStageTimer <= 0.0f) {
+            CloseSplashScreen();
+            m_PendingProjectLaunch = false;
+            m_PendingLaunchStage = 0;
+            if (m_Window) {
+                glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+            }
+        }
+    }
 }
 
 void EditorLayer::OpenProjectManager(bool startupMode) {
@@ -8267,7 +8350,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
 
         // Common launcher helper for scenes with smooth splash transition
         auto executeOpenProject = [&](const std::string& path, const std::string& title, int focusID) {
-            Engine::Get().LaunchProjectWithSplash(path, title, focusID);
+            QueueProjectLaunch(path, title, focusID);
         };
 
         // ---------------------------------------------------------------------
@@ -8439,7 +8522,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
             if (root.empty()) root = "assets/projects";
             std::string fullPath = (root / cleanName / "Scenes" / "Main.hela").string();
 
-            Engine::Get().LaunchTemplateWithSplash(tmpl, cleanName, fullPath);
+            QueueTemplateLaunch(tmpl, cleanName, fullPath);
         };
 
         // ---------------------------------------------------------------------
@@ -9030,33 +9113,9 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 
                 if (ImGui::Button(" Play (F5) ", ImVec2(120.0f, 36.0f))) {
-                    if (scene) {
-                        int tmpl = curTmpl;
-                        if (tmpl == 0) {
-                            scene->CreateThirdPersonStarterTemplate();
-                            camera.SetPosition({0.0f, 1.31f, 9.0f});
-                            camera.SetRotation(-90.0f, -14.0f);
-                        } else if (tmpl == 1) {
-                            scene->CreateFirstPersonStarterTemplate();
-                            camera.SetPosition({0.0f, 1.65f, 12.0f});
-                            camera.SetRotation(-90.0f, -2.0f);
-                        } else if (tmpl == 2) {
-                            scene->CreateBlankPlaygroundTemplate();
-                            camera.SetPosition({0.0f, 1.20f, 8.0f});
-                            camera.SetRotation(-90.0f, -4.0f);
-                        }
-
-                        if (renderer && renderer->GetRogueGuardian()) {
-                            renderer->GetRogueGuardian()->SetEnabled(false);
-                        }
-                        scene->SavePlaySnapshot();
-                        scene->SetState(SceneState::Play);
-                        camera.SetFlyMode(false);
-                        const bool isFP = scene->IsFirstPerson() || (tmpl == 1);
-                        camera.SetThirdPerson(!isFP);
-                    }
-                    m_Visible = true;
-                    CloseProjectManager();
+                    int tmpl = curTmpl;
+                    std::string tName = (tmpl == 0) ? "ThirdPersonGame" : (tmpl == 1) ? "FirstPersonGame" : "BlankGame";
+                    QueueTemplateLaunch(tmpl, tName, "");
                 }
                 ImGui::PopStyleVar();
                 ImGui::PopStyleColor(3);
