@@ -46,6 +46,7 @@ struct SketchfabModel {
     // Download & Disk State
     std::string RemoteDownloadUrl;// Direct download URL or API download link
     std::string LocalGltfPath;    // Local path in assets/models/sketchfab/...
+    std::string FallbackModelPath;// Real 3D model path (.obj or .gltf)
     bool IsDownloaded = false;
     bool IsDownloading = false;
     Vec3 DefaultScale = {1.0f, 1.0f, 1.0f};
@@ -96,6 +97,7 @@ public:
     }
 
     [[nodiscard]] const SketchfabModel* FindModel(const std::string& query) const;
+    [[nodiscard]] std::string ResolveModelPath(const SketchfabModel& model) const;
 
     Entity InstantiateInScene(const SketchfabModel& model, Scene& scene, const Vec3& spawnPosition);
     void DownloadAndInstantiateModel(SketchfabModel& model, Scene& scene, const Vec3& spawnPosition,

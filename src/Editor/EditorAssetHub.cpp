@@ -509,8 +509,8 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
             ImGui::TextDisabled("| License: %s (Free to Use in HELA)", "Creative Commons (CC-BY / CC0)");
 
             ImGui::BeginChild("SketchfabCardsScroll", ImVec2(0, 0), false);
-            float cardWidth = 240.0f;
-            float cardHeight = 220.0f;
+            float cardWidth = 195.0f;
+            float cardHeight = 252.0f;
             float windowWidth = ImGui::GetContentRegionAvail().x;
             int columns = std::max(1, static_cast<int>(windowWidth / (cardWidth + 12.0f)));
 
@@ -529,10 +529,9 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                         SketchfabModel* model = visibleModels[idx];
                         ImGui::PushID(model->UID.c_str());
 
-                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.14f, 0.17f, 0.90f));
-                        ImGui::PushStyleColor(ImGuiCol_Border, model->IsDownloaded ? ImVec4(0.25f, 0.85f, 0.45f, 0.7f) : ImVec4(0.22f, 0.25f, 0.30f, 0.5f));
-                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-                        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.125f, 0.149f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, model->IsDownloaded ? ImVec4(0.25f, 0.85f, 0.45f, 0.7f) : ImVec4(0.190f, 0.210f, 0.250f, 0.85f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
 
                         ImGui::BeginChild("ModelCard", ImVec2(cardWidth, cardHeight), true, ImGuiWindowFlags_NoScrollbar);
 
@@ -549,62 +548,66 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                             }
                         }
 
+                        float boxW = cardWidth - 16.0f;
+                        float boxH = 120.0f;
+                        ImVec2 p0 = ImGui::GetCursorScreenPos();
+                        ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
+                        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
                         if (model->ThumbnailTexture && model->ThumbnailTexture->GetRendererID() != 0) {
-                            ImGui::Image(reinterpret_cast<void*>(static_cast<uintptr_t>(model->ThumbnailTexture->GetRendererID())),
-                                         ImVec2(cardWidth - 16.0f, 105.0f));
+                            int tw = model->ThumbnailTexture->GetWidth();
+                            int th = model->ThumbnailTexture->GetHeight();
+                            if (tw <= 0) tw = 1;
+                            if (th <= 0) th = 1;
+                            float scale = std::min(boxW / static_cast<float>(tw), boxH / static_cast<float>(th));
+                            float drawW = std::round(tw * scale);
+                            float drawH = std::round(th * scale);
+                            float padX = (boxW - drawW) * 0.5f;
+                            float padY = (boxH - drawH) * 0.5f;
+
+                            drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
+                            drawList->AddImage((ImTextureID)model->ThumbnailTexture->GetImGuiTextureHandle(),
+                                               ImVec2(p0.x + padX, p0.y + padY),
+                                               ImVec2(p0.x + padX + drawW, p0.y + padY + drawH));
                         } else {
-                            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.09f, 0.11f, 1.0f));
-                            ImGui::BeginChild("ThumbPlaceholder", ImVec2(cardWidth - 16.0f, 105.0f), false);
-                            ImGui::SetCursorPosY(38.0f);
-                            std::string iconLabel = model->Icon + "  " + model->CategoryStr;
-                            float txtW = ImGui::CalcTextSize(iconLabel.c_str()).x;
-                            ImGui::SetCursorPosX((cardWidth - 16.0f - txtW) * 0.5f);
-                            ImGui::TextColored(ImVec4(0.5f, 0.6f, 0.7f, 1.0f), "%s", iconLabel.c_str());
-                            ImGui::EndChild();
-                            ImGui::PopStyleColor();
+                            drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
+                            const char* msg = model->IsThumbnailLoading ? "  Loading..." : "  Preview";
+                            drawList->AddText(ImVec2(p0.x + boxW * 0.28f, p0.y + boxH * 0.42f), IM_COL32(140, 155, 180, 200), msg);
                         }
-
-                        // Title & Author
-                        ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.95f, 1.0f), "%s", model->Name.c_str());
-                        ImGui::TextDisabled("by %s | %s", model->Author.c_str(), model->License.c_str());
-
-                        // Tris & Likes pill
-                        ImGui::TextColored(ImVec4(0.40f, 0.75f, 1.0f, 1.0f), "%s %d Tris", model->Icon.c_str(), model->FaceCount);
-                        ImGui::SameLine(cardWidth - 65.0f);
-                        ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.45f, 1.0f), "♥ %d", model->LikeCount);
+                        ImGui::Dummy(ImVec2(boxW, boxH));
 
                         ImGui::Spacing();
+                        std::string shortName = model->Name;
+                        if (shortName.length() > 20) shortName = shortName.substr(0, 18) + "..";
+                        ImGui::TextColored(ImVec4(0.92f, 0.95f, 1.0f, 1.0f), "%s %s", model->Icon.c_str(), shortName.c_str());
+                        ImGui::TextDisabled("by %s | %s", model->Author.c_str(), model->License.c_str());
+                        ImGui::Spacing();
 
-                        // Instantiate / Download Button
-                        if (model->IsDownloaded) {
-                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.28f, 1.0f));
-                            if (ImGui::Button(" Spawn in Scene ", ImVec2(cardWidth - 16.0f, 24.0f))) {
-                                if (scene) {
-                                    m_Sketchfab->InstantiateInScene(*model, *scene, spawnPos);
-                                    ShowStatusMessage("Spawned '" + model->Name + "' into scene!");
-                                }
-                            }
-                            ImGui::PopStyleColor();
-                        } else if (model->IsDownloading) {
-                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.40f, 0.40f, 0.40f, 1.0f));
-                            ImGui::Button(" Downloading... ", ImVec2(cardWidth - 16.0f, 24.0f));
-                            ImGui::PopStyleColor();
+                        if (model->IsDownloading) {
+                            ImGui::Button("... Downloading...", ImVec2(-1, 24.0f));
                         } else {
-                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.48f, 0.75f, 1.0f));
-                            if (ImGui::Button(" Download & Spawn ", ImVec2(cardWidth - 16.0f, 24.0f))) {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.075f, 0.400f, 0.780f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.470f, 0.880f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+                            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                            if (ImGui::Button(model->IsDownloaded ? "Spawn in Scene" : "Download & Spawn", ImVec2(-1, 24.0f))) {
                                 if (scene) {
                                     m_Sketchfab->DownloadAndInstantiateModel(*model, *scene, spawnPos, [this, model](bool success, Entity) {
                                         if (success) {
-                                            ShowStatusMessage("Sketchfab Model '" + model->Name + "' Downloaded and Spawned!");
+                                            AddLog("OK", "Spawned Sketchfab 3D model: " + model->Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                            ShowStatusMessage("Added from Sketchfab: " + model->Name);
                                         }
                                     });
                                 }
                             }
-                            ImGui::PopStyleColor();
+                            ImGui::PopStyleVar();
+                            ImGui::PopStyleColor(3);
+
+                            ImGui::TextDisabled("Tris: %d  |  Likes: %d", model->FaceCount, model->LikeCount);
                         }
 
                         ImGui::EndChild();
-                        ImGui::PopStyleVar(2);
+                        ImGui::PopStyleVar();
                         ImGui::PopStyleColor(2);
                         ImGui::PopID();
                     }
