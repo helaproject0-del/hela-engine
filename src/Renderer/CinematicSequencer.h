@@ -84,7 +84,16 @@ public:
     [[nodiscard]] const std::vector<CinematicShot>& GetShots() const noexcept { return m_Shots; }
     void SetShots(const std::vector<CinematicShot>& shots) { m_Shots = shots; }
     void AddShot(const CinematicShot& shot) { m_Shots.push_back(shot); }
+    CinematicShot* GetShotMutable(size_t index) { return (index < m_Shots.size()) ? &m_Shots[index] : nullptr; }
+    void RemoveShot(size_t index);
+    void MoveShot(size_t fromIndex, size_t toIndex);
     void ClearShots() { m_Shots.clear(); }
+    void ApplyCurrentTime(Camera3D& camera, Renderer3D& renderer, Scene& scene);
+    void SetSequenceTime(float time, Camera3D& camera, Renderer3D& renderer, Scene& scene);
+    void SetCurrentShotIndex(int index, Camera3D& camera, Renderer3D& renderer, Scene& scene);
+    void Pause() noexcept { m_IsPaused = true; }
+    void Resume() noexcept { m_IsPaused = false; }
+    void SetActive(bool active) noexcept { m_IsActive = active; }
     [[nodiscard]] float GetSequenceProgress() const noexcept;
     [[nodiscard]] StoryKind GetStoryKind() const noexcept { return m_StoryKind; }
     void StopDemo(Camera3D& camera);

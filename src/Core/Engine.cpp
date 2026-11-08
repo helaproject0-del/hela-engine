@@ -212,6 +212,10 @@ namespace Hela {
         }
         m_Scripts.SetCinematicSequencer(m_Editor->GetCinematicSequencer());
         m_Scripts.SetAnimationController(m_Renderer ? m_Renderer->GetAnimationController() : nullptr);
+        if (m_GameplayManager) {
+            m_Scripts.SetDialogueManager(m_GameplayManager->GetDialogueManager());
+            m_Scripts.SetQuestManager(m_GameplayManager->GetQuestManager());
+        }
 
         if (isStoryMode) {
             m_Editor->SetVisible(true);

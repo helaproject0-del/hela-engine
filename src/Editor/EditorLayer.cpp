@@ -1177,6 +1177,10 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 ImGui::Separator();
                 ImGui::TextDisabled("CINEMATICS");
                 ImGui::Separator();
+                if (ImGui::MenuItem("Cutscene Timeline Editor", "F8", m_ShowCutsceneTimelineEditor)) {
+                    m_ShowCutsceneTimelineEditor = !m_ShowCutsceneTimelineEditor;
+                    ShowStatusMessage(m_ShowCutsceneTimelineEditor ? "Opened Cutscene Sequencer Timeline (F8)" : "Closed Cutscene Sequencer Timeline.");
+                }
                 if (ImGui::MenuItem("Cinematic Tech Demo", "F6")) {
                     if (m_CinematicSequencer) {
                         m_CinematicSequencer->ToggleDemo(camera, renderer, *scene);
@@ -1220,6 +1224,25 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             }
             ImGui::PopStyleColor(3);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Style Visual Blueprint Node Graph Canvas (F7)");
+            ImGui::SameLine();
+
+            // --- Unreal Engine Style Cutscene Sequencer Timeline Editor (F8) ---
+            bool seqActive = m_ShowCutsceneTimelineEditor;
+            if (seqActive) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.40f, 0.15f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.50f, 0.20f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.95f, 0.85f, 1.0f));
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+            }
+            if (ImGui::SmallButton(" " ICON_FA_FILM " Sequencer (F8) ")) {
+                m_ShowCutsceneTimelineEditor = !m_ShowCutsceneTimelineEditor;
+                ShowStatusMessage(m_ShowCutsceneTimelineEditor ? "Opened Cutscene Sequencer Timeline (F8)" : "Closed Cutscene Sequencer Timeline.");
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Cutscene Timeline & Sequencer Editor (F8)");
             ImGui::SameLine();
 
             // --- Live simulation state ---
@@ -9040,6 +9063,10 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
             m_ShowBlueprintCanvas = !m_ShowBlueprintCanvas;
             ShowStatusMessage(m_ShowBlueprintCanvas ? "Opened Blueprint Node Canvas (F7)" : "Closed Blueprint Node Canvas.");
         }
+        if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) {
+            m_ShowCutsceneTimelineEditor = !m_ShowCutsceneTimelineEditor;
+            ShowStatusMessage(m_ShowCutsceneTimelineEditor ? "Opened Cutscene Sequencer Timeline (F8)" : "Closed Cutscene Sequencer Timeline.");
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_F9, false)) {
             m_ShowMotionMatchingStudio = !m_ShowMotionMatchingStudio;
             ShowStatusMessage(m_ShowMotionMatchingStudio ? "Opened Motion Matching Studio (F9)" : "Closed Motion Matching Studio.");
@@ -9402,6 +9429,11 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Draw Unreal Engine 5 style 2D Blueprint Node Graph Canvas
     if (m_ShowBlueprintCanvas) {
         DrawBlueprintCanvasWindow(scene, audio, renderer.GetParticleSystem());
+    }
+
+    // Draw Cinematic Sequencer Timeline Editor (F8)
+    if (m_ShowCutsceneTimelineEditor) {
+        DrawCutsceneTimelineEditor(camera, renderer, scene, deltaTime);
     }
 
     // Draw Unreal Engine 5 style Motion Matching Studio & Locomotion Debugger

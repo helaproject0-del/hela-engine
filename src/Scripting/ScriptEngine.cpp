@@ -11,6 +11,8 @@
 #include "../Renderer/Character.h"
 #include "../Renderer/CinematicSequencer.h"
 #include "../Animation/AnimationSystem.h"
+#include "../Gameplay/DialogueSystem.h"
+#include "../Gameplay/QuestSystem.h"
 #include "../Core/Engine.h"
 
 extern "C" {
@@ -1412,6 +1414,182 @@ int H_GetActiveMontage(lua_State* L) {
     return 1;
 }
 
+// ---- Data-driven Dialogue System Bindings (.hela_dlg) -----------------------
+int H_StartDialogue(lua_State* L) { // hela.start_dialogue(path_or_id [, startNode]) -> bool
+    if (!g_Engine || !g_Engine->GetDialogueManager()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string path = luaL_checkstring(L, 1);
+    const std::string startNode = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? luaL_checkstring(L, 2) : "";
+    bool ok = g_Engine->GetDialogueManager()->StartDialogue(path, startNode);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_StopDialogue(lua_State* L) { // hela.stop_dialogue()
+    if (g_Engine && g_Engine->GetDialogueManager()) {
+        g_Engine->GetDialogueManager()->StopDialogue();
+    }
+    return 0;
+}
+
+int H_IsDialogueActive(lua_State* L) { // hela.is_dialogue_active() -> bool
+    bool active = g_Engine && g_Engine->GetDialogueManager() && g_Engine->GetDialogueManager()->IsActive();
+    lua_pushboolean(L, active ? 1 : 0);
+    return 1;
+}
+
+int H_GetDialogueSpeaker(lua_State* L) { // hela.get_dialogue_speaker() -> string
+    if (g_Engine && g_Engine->GetDialogueManager() && g_Engine->GetDialogueManager()->IsActive()) {
+        lua_pushstring(L, g_Engine->GetDialogueManager()->GetCurrentSpeaker().c_str());
+    } else {
+        lua_pushstring(L, "");
+    }
+    return 1;
+}
+
+int H_GetDialogueText(lua_State* L) { // hela.get_dialogue_text() -> string
+    if (g_Engine && g_Engine->GetDialogueManager() && g_Engine->GetDialogueManager()->IsActive()) {
+        lua_pushstring(L, g_Engine->GetDialogueManager()->GetCurrentText().c_str());
+    } else {
+        lua_pushstring(L, "");
+    }
+    return 1;
+}
+
+int H_GetDialogueChoices(lua_State* L) { // hela.get_dialogue_choices() -> table of strings
+    lua_newtable(L);
+    if (!g_Engine || !g_Engine->GetDialogueManager() || !g_Engine->GetDialogueManager()->IsActive()) {
+        return 1;
+    }
+    auto choices = g_Engine->GetDialogueManager()->GetAvailableChoices(g_Engine->GetQuestManager());
+    for (size_t i = 0; i < choices.size(); ++i) {
+        lua_pushstring(L, choices[i].Text.c_str());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+int H_SelectDialogueChoice(lua_State* L) { // hela.select_dialogue_choice(index) -> bool (1-based index)
+    if (!g_Engine || !g_Engine->GetDialogueManager() || !g_Engine->GetDialogueManager()->IsActive()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    int idx = static_cast<int>(luaL_checkinteger(L, 1));
+    if (idx < 1) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    bool ok = g_Engine->GetDialogueManager()->SelectChoice(static_cast<size_t>(idx - 1), g_Engine->GetQuestManager());
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_AdvanceDialogue(lua_State* L) { // hela.advance_dialogue() -> bool
+    if (!g_Engine || !g_Engine->GetDialogueManager() || !g_Engine->GetDialogueManager()->IsActive()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    bool ok = g_Engine->GetDialogueManager()->Advance(g_Engine->GetQuestManager());
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+// ---- Data-driven Quest System Bindings (.hela_quest) -------------------------
+int H_LoadQuest(lua_State* L) { // hela.load_quest(filepath) -> bool
+    if (!g_Engine || !g_Engine->GetQuestManager()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string path = luaL_checkstring(L, 1);
+    bool ok = g_Engine->GetQuestManager()->LoadQuest(path);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_StartQuest(lua_State* L) { // hela.start_quest(quest_id) -> bool
+    if (!g_Engine || !g_Engine->GetQuestManager()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string qid = luaL_checkstring(L, 1);
+    bool ok = g_Engine->GetQuestManager()->StartQuest(qid);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_AdvanceQuest(lua_State* L) { // hela.advance_quest(quest_id, objective_id [, amount]) -> bool
+    if (!g_Engine || !g_Engine->GetQuestManager()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string qid = luaL_checkstring(L, 1);
+    const std::string oid = luaL_checkstring(L, 2);
+    int amt = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? static_cast<int>(lua_tointeger(L, 3)) : 1;
+    bool ok = g_Engine->GetQuestManager()->AdvanceObjective(qid, oid, amt);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_CompleteQuest(lua_State* L) { // hela.complete_quest(quest_id) -> bool
+    if (!g_Engine || !g_Engine->GetQuestManager()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string qid = luaL_checkstring(L, 1);
+    bool ok = g_Engine->GetQuestManager()->CompleteQuest(qid);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_FailQuest(lua_State* L) { // hela.fail_quest(quest_id) -> bool
+    if (!g_Engine || !g_Engine->GetQuestManager()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string qid = luaL_checkstring(L, 1);
+    bool ok = g_Engine->GetQuestManager()->FailQuest(qid);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_GetQuestStatus(lua_State* L) { // hela.get_quest_status(quest_id) -> string ("not_started"|"active"|"completed"|"failed")
+    if (!g_Engine || !g_Engine->GetQuestManager()) {
+        lua_pushstring(L, "not_started");
+        return 1;
+    }
+    const std::string qid = luaL_checkstring(L, 1);
+    QuestState st = g_Engine->GetQuestManager()->GetQuestState(qid);
+    switch (st) {
+        case QuestState::Active: lua_pushstring(L, "active"); break;
+        case QuestState::Completed: lua_pushstring(L, "completed"); break;
+        case QuestState::Failed: lua_pushstring(L, "failed"); break;
+        default: lua_pushstring(L, "not_started"); break;
+    }
+    return 1;
+}
+
+int H_IsQuestActive(lua_State* L) { // hela.is_quest_active(quest_id) -> bool
+    if (!g_Engine || !g_Engine->GetQuestManager()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string qid = luaL_checkstring(L, 1);
+    lua_pushboolean(L, g_Engine->GetQuestManager()->IsQuestActive(qid) ? 1 : 0);
+    return 1;
+}
+
+int H_IsQuestCompleted(lua_State* L) { // hela.is_quest_completed(quest_id) -> bool
+    if (!g_Engine || !g_Engine->GetQuestManager()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string qid = luaL_checkstring(L, 1);
+    lua_pushboolean(L, g_Engine->GetQuestManager()->IsQuestCompleted(qid) ? 1 : 0);
+    return 1;
+}
+
 
 
 const luaL_Reg kEntityMethods[] = {
@@ -1473,6 +1651,14 @@ const luaL_Reg kHelaFunctions[] = {
     {"play_montage", H_PlayMontage}, {"stop_montage", H_StopMontage},
     {"is_playing_montage", H_IsPlayingMontage}, {"get_active_montage", H_GetActiveMontage},
     {"instantiate_prefab", H_InstantiatePrefab}, {"save_prefab", H_SavePrefab},
+    {"start_dialogue", H_StartDialogue}, {"stop_dialogue", H_StopDialogue},
+    {"is_dialogue_active", H_IsDialogueActive}, {"get_dialogue_speaker", H_GetDialogueSpeaker},
+    {"get_dialogue_text", H_GetDialogueText}, {"get_dialogue_choices", H_GetDialogueChoices},
+    {"select_dialogue_choice", H_SelectDialogueChoice}, {"advance_dialogue", H_AdvanceDialogue},
+    {"load_quest", H_LoadQuest}, {"start_quest", H_StartQuest},
+    {"advance_quest", H_AdvanceQuest}, {"complete_quest", H_CompleteQuest},
+    {"fail_quest", H_FailQuest}, {"get_quest_status", H_GetQuestStatus},
+    {"is_quest_active", H_IsQuestActive}, {"is_quest_completed", H_IsQuestCompleted},
     {"save_data", H_SaveData}, {"load_data", H_LoadData}, {"clear_save_data", H_ClearSaveData},
     {"set_save_slot", H_SetSaveSlot}, {"get_save_slot", H_GetSaveSlot},
     {"set_global", H_SetGlobal}, {"get_global", H_GetGlobal},

@@ -204,6 +204,9 @@ private:
     bool m_ShowBlueprintCanvas = false;
     bool m_ShowMotionMatchingStudio = false;
     bool m_ShowVRStudio = false;
+    bool m_ShowCutsceneTimelineEditor = false;
+    int m_SelectedShotIndex = 0;
+    char m_CutsceneFilePathBuf[256] = "assets/sequences/aetherfall_citadel.hela_seq";
     std::shared_ptr<MaterialAsset> m_ActiveEditingMaterial = nullptr;
     char m_MaterialPathBuf[256] = "assets/materials/NewMaterial.hela_mat";
     int m_SelectedUIElementIndex = -1;
@@ -342,6 +345,7 @@ private:
     void DrawMaterialEditorTab(Scene* scene);
     void DrawUICanvasEditorTab(Scene* scene);
     void DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr);
+    void DrawCutsceneTimelineEditor(Camera3D& camera, Renderer3D& renderer, Scene* scene, float deltaTime);
     void DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawVRStudio(Renderer3D& renderer, Camera3D& camera);
     void DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine* audio = nullptr, float deltaTime = 0.016f);

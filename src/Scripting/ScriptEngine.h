@@ -17,6 +17,8 @@ class ParticleSystem;
 class CharacterModel;
 class CinematicSequencer;
 class AnimationController;
+class DialogueManager;
+class QuestManager;
 
 // Lua 5.4 scripting host. Scripts are attached to entities through ScriptComponent and
 // define optional callbacks:
@@ -43,6 +45,10 @@ public:
     void SetCharacter(CharacterModel* character) noexcept { m_Character = character; }
     void SetCinematicSequencer(CinematicSequencer* cinematics) noexcept { m_Cinematics = cinematics; }
     void SetAnimationController(AnimationController* anim) noexcept { m_Animation = anim; }
+    void SetDialogueManager(DialogueManager* dialogue) noexcept { m_Dialogue = dialogue; }
+    void SetQuestManager(QuestManager* quests) noexcept { m_Quests = quests; }
+    [[nodiscard]] DialogueManager* GetDialogueManager() const noexcept { return m_Dialogue; }
+    [[nodiscard]] QuestManager* GetQuestManager() const noexcept { return m_Quests; }
     void SetLogCallback(std::function<void(const std::string&)> cb) { m_LogCallback = std::move(cb); }
 
     // Loads every enabled script found in the scene and calls OnStart. Returns number of scripts running.
@@ -98,6 +104,8 @@ private:
     CharacterModel* m_Character = nullptr;
     CinematicSequencer* m_Cinematics = nullptr;
     AnimationController* m_Animation = nullptr;
+    DialogueManager* m_Dialogue = nullptr;
+    QuestManager* m_Quests = nullptr;
     uint32_t m_SceneGeneration = 0;
     double m_Time = 0.0;
     std::vector<Instance> m_Instances;

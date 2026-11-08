@@ -1,0 +1,34 @@
+HELA_DIALOGUE_FILE 1.0
+NAME ElderArjan
+START_NODE start
+
+NODE start
+  SPEAKER Elder Arjan
+  TEXT Welcome, traveler, to the Sanctuary of Aetherfall. The land groans under darkness.
+  AUDIO assets/audio/dialogue_sample.wav
+  EVENT on_dialogue_start
+  CHOICE What is this sanctuary? | ask_sanctuary
+  CHOICE I seek the lost Cyber Relic. | ask_relic | main_relic_hunt:0 | start_quest:main_relic_hunt
+  CHOICE I have retrieved the relic! | turn_in_relic | main_relic_hunt:1
+  CHOICE Farewell, elder. | exit
+
+NODE ask_sanctuary
+  SPEAKER Elder Arjan
+  TEXT Built in the golden age, these stones have held back the void for three hundred winters.
+  NEXT start
+
+NODE ask_relic
+  SPEAKER Elder Arjan
+  TEXT The Relic was stolen by the Rogue Guardian. Seek him in the sunken temple and claim the core!
+  EVENT on_accept_relic_quest
+  NEXT start
+
+NODE turn_in_relic
+  SPEAKER Elder Arjan
+  TEXT By the light! The power of the temple is restored. Take this blessing, hero.
+  EVENT complete_quest:main_relic_hunt
+  CHOICE Thank you, Elder. | exit
+
+NODE exit
+  SPEAKER Elder Arjan
+  TEXT Walk in vigilance. The shadows never sleep.

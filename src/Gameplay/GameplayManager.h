@@ -16,6 +16,8 @@ class CombatSystem;
 class RogueGuardian;
 class BattleRoyaleSystem;
 class TheLastOfUsSystem;
+class DialogueManager;
+class QuestManager;
 
 class GameplayManager {
 public:
@@ -30,12 +32,16 @@ public:
     [[nodiscard]] RogueGuardian* GetRogueGuardian() const noexcept { return m_RogueGuardian.get(); }
     [[nodiscard]] BattleRoyaleSystem* GetBattleRoyale() const noexcept { return m_BattleRoyale.get(); }
     [[nodiscard]] TheLastOfUsSystem* GetSurvivalSystem() const noexcept { return m_SurvivalSystem.get(); }
+    [[nodiscard]] DialogueManager* GetDialogueManager() const noexcept { return m_DialogueManager.get(); }
+    [[nodiscard]] QuestManager* GetQuestManager() const noexcept { return m_QuestManager.get(); }
 
 private:
     std::unique_ptr<CombatSystem> m_CombatSystem;
     std::unique_ptr<RogueGuardian> m_RogueGuardian;
     std::unique_ptr<BattleRoyaleSystem> m_BattleRoyale;
     std::unique_ptr<TheLastOfUsSystem> m_SurvivalSystem;
+    std::unique_ptr<DialogueManager> m_DialogueManager;
+    std::unique_ptr<QuestManager> m_QuestManager;
 };
 
 } // namespace Hela

@@ -1,4 +1,6 @@
 #include "GameplayManager.h"
+#include "DialogueSystem.h"
+#include "QuestSystem.h"
 #include "../Combat/CombatSystem.h"
 #include "../Combat/RogueGuardian.h"
 #include "../Combat/BattleRoyaleSystem.h"
@@ -24,10 +26,16 @@ bool GameplayManager::Initialize() {
     m_RogueGuardian = std::make_unique<RogueGuardian>();
     m_BattleRoyale = std::make_unique<BattleRoyaleSystem>();
     m_SurvivalSystem = std::make_unique<TheLastOfUsSystem>();
+    m_DialogueManager = std::make_unique<DialogueManager>();
+    m_QuestManager = std::make_unique<QuestManager>();
     return true;
 }
 
 void GameplayManager::Update(float deltaTime, Scene* scene, Camera3D& camera, AudioEngine* audio, ParticleSystem* particles, Terrain* terrain, NavGrid* navGrid) {
+    if (m_DialogueManager) {
+        m_DialogueManager->SetAudioEngine(audio);
+    }
+
     const bool isPlaying = scene && scene->IsPlaying();
     const bool isBattleRoyaleScene = (scene && scene->GetGameplayMode() == GameplayMode::BattleRoyale);
     const bool isTLOUScene = (scene && scene->GetGameplayMode() == GameplayMode::Survival);

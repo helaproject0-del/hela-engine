@@ -847,6 +847,72 @@ void CinematicSequencer::RestartDemo() {
     m_CurrentShotIndex = 0;
 }
 
+void CinematicSequencer::RemoveShot(size_t index) {
+    if (index < m_Shots.size()) {
+        m_Shots.erase(m_Shots.begin() + index);
+        if (m_CurrentShotIndex >= static_cast<int>(m_Shots.size())) {
+            m_CurrentShotIndex = std::max(0, static_cast<int>(m_Shots.size()) - 1);
+        }
+    }
+}
+
+void CinematicSequencer::MoveShot(size_t fromIndex, size_t toIndex) {
+    if (fromIndex < m_Shots.size() && toIndex < m_Shots.size() && fromIndex != toIndex) {
+        auto shot = m_Shots[fromIndex];
+        m_Shots.erase(m_Shots.begin() + fromIndex);
+        m_Shots.insert(m_Shots.begin() + toIndex, shot);
+    }
+}
+
+void CinematicSequencer::ApplyCurrentTime(Camera3D& camera, Renderer3D& renderer, Scene& /*scene*/) {
+    if (m_Shots.empty()) return;
+
+    float accTime = 0.0f;
+    int shotIndex = 0;
+    float timeInShot = m_SequenceTime;
+
+    for (size_t i = 0; i < m_Shots.size(); ++i) {
+        if (m_SequenceTime < accTime + m_Shots[i].Duration || i + 1 == m_Shots.size()) {
+            shotIndex = static_cast<int>(i);
+            timeInShot = m_SequenceTime - accTime;
+            break;
+        }
+        accTime += m_Shots[i].Duration;
+    }
+
+    m_CurrentShotIndex = shotIndex;
+    const auto& shot = m_Shots[shotIndex];
+
+    float t = shot.Duration > 0.001f ? std::clamp(timeInShot / shot.Duration, 0.0f, 1.0f) : 0.0f;
+    float smoothT = t * t * (3.0f - 2.0f * t);
+
+    Vec3 curPos = Vec3::Lerp(shot.StartPos, shot.EndPos, smoothT);
+    float curYaw = shot.StartYaw + (shot.EndYaw - shot.StartYaw) * smoothT;
+    float curPitch = shot.StartPitch + (shot.EndPitch - shot.StartPitch) * smoothT;
+    float curTimeOfDay = shot.StartTimeOfDay + (shot.EndTimeOfDay - shot.StartTimeOfDay) * smoothT;
+
+    camera.SetPosition(curPos);
+    camera.SetRotation(curYaw, curPitch);
+    renderer.SetTimeOfDay(curTimeOfDay);
+    renderer.SetAtmosphericFogDensity(shot.FogDensity);
+}
+
+void CinematicSequencer::SetSequenceTime(float time, Camera3D& camera, Renderer3D& renderer, Scene& scene) {
+    const float totalDuration = std::max(GetTotalDuration(), 0.001f);
+    m_SequenceTime = std::clamp(time, 0.0f, totalDuration);
+    ApplyCurrentTime(camera, renderer, scene);
+}
+
+void CinematicSequencer::SetCurrentShotIndex(int index, Camera3D& camera, Renderer3D& renderer, Scene& scene) {
+    if (m_Shots.empty()) return;
+    index = std::clamp(index, 0, static_cast<int>(m_Shots.size()) - 1);
+    float accTime = 0.0f;
+    for (int i = 0; i < index; ++i) {
+        accTime += m_Shots[i].Duration;
+    }
+    SetSequenceTime(accTime, camera, renderer, scene);
+}
+
 void CinematicSequencer::Update(float deltaTime, Camera3D& camera, Renderer3D& renderer, Scene& scene) {
     if (!m_IsActive || m_Shots.empty()) return;
 
@@ -874,36 +940,7 @@ void CinematicSequencer::Update(float deltaTime, Camera3D& camera, Renderer3D& r
         }
     }
 
-    // Determine active shot
-    float accTime = 0.0f;
-    int shotIndex = 0;
-    float timeInShot = m_SequenceTime;
-
-    for (size_t i = 0; i < m_Shots.size(); ++i) {
-        if (m_SequenceTime < accTime + m_Shots[i].Duration) {
-            shotIndex = static_cast<int>(i);
-            timeInShot = m_SequenceTime - accTime;
-            break;
-        }
-        accTime += m_Shots[i].Duration;
-    }
-
-    m_CurrentShotIndex = shotIndex;
-    const auto& shot = m_Shots[shotIndex];
-
-    // Smooth cubic Hermite interpolation (SmoothStep)
-    float t = std::clamp(timeInShot / shot.Duration, 0.0f, 1.0f);
-    float smoothT = t * t * (3.0f - 2.0f * t);
-
-    Vec3 curPos = Vec3::Lerp(shot.StartPos, shot.EndPos, smoothT);
-    float curYaw = shot.StartYaw + (shot.EndYaw - shot.StartYaw) * smoothT;
-    float curPitch = shot.StartPitch + (shot.EndPitch - shot.StartPitch) * smoothT;
-    float curTimeOfDay = shot.StartTimeOfDay + (shot.EndTimeOfDay - shot.StartTimeOfDay) * smoothT;
-
-    camera.SetPosition(curPos);
-    camera.SetRotation(curYaw, curPitch);
-    renderer.SetTimeOfDay(curTimeOfDay);
-    renderer.SetAtmosphericFogDensity(shot.FogDensity);
+    ApplyCurrentTime(camera, renderer, scene);
 }
 
 void CinematicSequencer::RenderCinematicHUD(int screenWidth, int screenHeight) {

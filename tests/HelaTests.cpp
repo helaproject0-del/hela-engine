@@ -17,6 +17,8 @@
 #include "Animation/AnimationSystem.h"
 #include "Audio/AudioEngine.h"
 #include "Renderer/CinematicSequencer.h"
+#include "Gameplay/DialogueSystem.h"
+#include "Gameplay/QuestSystem.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -1116,6 +1118,127 @@ static void TestGameplayManagerDecoupling() {
     CHECK(manager.GetRogueGuardian() != nullptr);
     CHECK(manager.GetBattleRoyale() != nullptr);
     CHECK(manager.GetSurvivalSystem() != nullptr);
+    CHECK(manager.GetDialogueManager() != nullptr);
+    CHECK(manager.GetQuestManager() != nullptr);
+}
+
+static void TestDialogueSystem() {
+    using namespace Hela;
+    DialogueAsset asset;
+    CHECK(asset.Load("assets/dialogues/elder_arjan.hela_dlg"));
+    CHECK(asset.Name == "ElderArjan");
+    CHECK(asset.StartNodeId == "start");
+    CHECK(asset.Nodes.size() >= 4);
+
+    const auto* startNode = asset.GetNode("start");
+    CHECK(startNode != nullptr);
+    CHECK(startNode->Speaker == "Elder Arjan");
+    CHECK(startNode->Choices.size() >= 3);
+
+    // Test roundtrip save & load
+    const std::string tmpDlg = "assets/dialogues/test_roundtrip.hela_dlg";
+    CHECK(asset.Save(tmpDlg));
+    DialogueAsset loaded;
+    CHECK(loaded.Load(tmpDlg));
+    CHECK(loaded.Nodes.size() == asset.Nodes.size());
+    std::error_code ec;
+    std::filesystem::remove(tmpDlg, ec);
+
+    // Test DialogueManager
+    DialogueManager mgr;
+    QuestManager qmgr;
+    CHECK(mgr.StartDialogue(asset, "start"));
+    CHECK(mgr.IsActive());
+    CHECK(mgr.GetCurrentSpeaker() == "Elder Arjan");
+    CHECK(mgr.GetCurrentNodeId() == "start");
+
+    // Check available choices when quest is NotStarted (state 0)
+    auto choices = mgr.GetAvailableChoices(&qmgr);
+    CHECK(choices.size() >= 2);
+
+    // Select choice: "ask_sanctuary" (Choice 0)
+    CHECK(mgr.SelectChoice(0, &qmgr));
+    CHECK(mgr.GetCurrentNodeId() == "ask_sanctuary");
+
+    // Advance back to start
+    CHECK(mgr.Advance(&qmgr));
+    CHECK(mgr.GetCurrentNodeId() == "start");
+
+    // Select exit
+    CHECK(mgr.SelectChoice(choices.size() - 1, &qmgr));
+    CHECK(mgr.GetCurrentNodeId() == "exit");
+    CHECK(mgr.Advance(&qmgr));
+    CHECK(!mgr.IsActive()); // Dialogue finished
+}
+
+static void TestQuestSystem() {
+    using namespace Hela;
+    QuestManager qmgr;
+    CHECK(qmgr.LoadQuest("assets/quests/main_relic_hunt.hela_quest"));
+
+    const auto* q = qmgr.GetQuest("main_relic_hunt");
+    CHECK(q != nullptr);
+    CHECK(q->Title == "The Lost Cyber Relic");
+    CHECK(q->Objectives.size() == 3);
+    CHECK(qmgr.GetQuestState("main_relic_hunt") == QuestState::NotStarted);
+
+    // Start quest
+    CHECK(qmgr.StartQuest("main_relic_hunt"));
+    CHECK(qmgr.IsQuestActive("main_relic_hunt"));
+    CHECK(qmgr.GetActiveQuests().size() == 1);
+
+    // Advance objectives
+    CHECK(qmgr.AdvanceObjective("main_relic_hunt", "talk_elder", 1));
+    CHECK(q->GetObjective("talk_elder")->IsCompleted);
+    CHECK(!q->AreAllObjectivesComplete());
+
+    CHECK(qmgr.AdvanceObjective("main_relic_hunt", "find_ruins", 1));
+    CHECK(q->GetObjective("find_ruins")->IsCompleted);
+
+    // Defeating guardian should complete the quest
+    CHECK(qmgr.AdvanceObjective("main_relic_hunt", "defeat_guardian", 1));
+    CHECK(qmgr.IsQuestCompleted("main_relic_hunt"));
+    CHECK(q->State == QuestState::Completed);
+
+    // Test roundtrip save & load
+    const std::string tmpQuest = "assets/quests/test_roundtrip.hela_quest";
+    CHECK(qmgr.SaveQuest(tmpQuest, "main_relic_hunt"));
+    QuestManager qmgr2;
+    CHECK(qmgr2.LoadQuest(tmpQuest));
+    CHECK(qmgr2.GetQuest("main_relic_hunt") != nullptr);
+    std::error_code ec;
+    std::filesystem::remove(tmpQuest, ec);
+}
+
+static void TestCutsceneTimelineEnhancements() {
+    using namespace Hela;
+    CinematicSequencer seq;
+    CHECK(seq.LoadSequence("assets/sequences/aetherfall_citadel.hela_seq"));
+    CHECK(!seq.GetShots().empty());
+
+    size_t initialCount = seq.GetShots().size();
+    CinematicShot newShot;
+    newShot.Title = "Test Bridge Shot";
+    newShot.Duration = 5.0f;
+    newShot.StartPos = {10.0f, 5.0f, 10.0f};
+    newShot.EndPos = {20.0f, 5.0f, 20.0f};
+    seq.AddShot(newShot);
+    CHECK(seq.GetShots().size() == initialCount + 1);
+
+    // Test MoveShot
+    seq.MoveShot(initialCount, 0);
+    CHECK(seq.GetShots()[0].Title == "Test Bridge Shot");
+
+    // Test RemoveShot
+    seq.RemoveShot(0);
+    CHECK(seq.GetShots().size() == initialCount);
+
+    // Test Time Scrubbing
+    Camera3D cam({0.0f, 0.0f, 0.0f}, -90.0f, 0.0f);
+    Renderer3D ren;
+    Scene scene;
+    seq.SetSequenceTime(3.5f, cam, ren, scene);
+    CHECK(seq.GetSequenceTime() == 3.5f);
 }
 
 int main(int argc, char** argv) {
@@ -1146,6 +1269,9 @@ int main(int argc, char** argv) {
     run("montage", TestAnimationMontageAndNotifies);
     run("audiobus", TestAudioBusesAndDucking);
     run("gameplaymgr", TestGameplayManagerDecoupling);
+    run("dialogue", TestDialogueSystem);
+    run("quest", TestQuestSystem);
+    run("cutscene_timeline", TestCutsceneTimelineEnhancements);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

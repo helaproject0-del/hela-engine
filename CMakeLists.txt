@@ -91,6 +91,8 @@ add_library(HelaCore STATIC
     src/Combat/RogueGuardian.cpp
     src/Gameplay/CharacterProfile.cpp
     src/Gameplay/GameplayManager.cpp
+    src/Gameplay/DialogueSystem.cpp
+    src/Gameplay/QuestSystem.cpp
     src/Scene/Scene.cpp
     src/Scene/SceneTemplates.cpp
     src/Scene/SceneSerializer.cpp
@@ -111,6 +113,7 @@ add_library(HelaCore STATIC
     src/Editor/EditorBlueprintCanvas.cpp
     src/Editor/EditorAnimationStudio.cpp
     src/Editor/EditorAssetHub.cpp
+    src/Editor/EditorCutsceneTimeline.cpp
     src/Editor/Gizmo.cpp
     src/Vendor/imgui/imgui.cpp
     src/Vendor/imgui/imgui_draw.cpp
