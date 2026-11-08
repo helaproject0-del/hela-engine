@@ -5,9 +5,12 @@ NAME Sinhala
 MENU_NEW_GAME = නව ක්‍රීඩාව
 MENU_CONTINUE = ඉදිරියට යන්න
 MENU_LOAD_GAME = ක්‍රීඩාව පූරණය
-MENU_OPTIONS = විකල්ප
+MENU_OPTIONS = විකල්ප / සැකසුම්
 MENU_EXIT = ඉවත් වන්න
+MENU_SLOT_TITLE = සුරැකුම් ස්ථානය තෝරන්න:
 PROMPT_INTERACT = ක්‍රියාත්මක කිරීමට [E] ඔබන්න
 PROMPT_SPEAK = කතා කිරීමට [E] ඔබන්න
+PROMPT_CONTINUE = ඉදිරියට යාමට [Space], [E], හෝ [Enter] ඔබන්න...
+PROMPT_CHOOSE_OPTION = පිළිතුරක් තෝරන්න (Click කරන්න හෝ 1-%d ඔබන්න):
 QUEST_OBJECTIVE_COMPLETED = ඉලක්කය සම්පූර්ණයි!
 QUEST_LOG = දූත මෙහෙවර සටහන

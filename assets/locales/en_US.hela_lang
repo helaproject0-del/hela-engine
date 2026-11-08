@@ -4,10 +4,13 @@ NAME English
 
 MENU_NEW_GAME = New Game
 MENU_CONTINUE = Continue
-MENU_LOAD_GAME = Load Game
+MENU_LOAD_GAME = Load Game (Slots)
 MENU_OPTIONS = Options
-MENU_EXIT = Exit Game
+MENU_EXIT = Exit to Desktop
+MENU_SLOT_TITLE = Select Save Profile Slot:
 PROMPT_INTERACT = Press [E] to Interact
 PROMPT_SPEAK = Press [E] to Speak
+PROMPT_CONTINUE = Press [Space], [E], or [Enter] to continue...
+PROMPT_CHOOSE_OPTION = Choose an option (Click or press 1-%d):
 QUEST_OBJECTIVE_COMPLETED = Objective Completed!
 QUEST_LOG = Quest Log

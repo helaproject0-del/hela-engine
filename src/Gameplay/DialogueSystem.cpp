@@ -1,6 +1,7 @@
 #include "DialogueSystem.h"
 #include "QuestSystem.h"
 #include "../Audio/AudioEngine.h"
+#include "../Core/Localization.h"
 #include <imgui.h>
 
 #include <fstream>
@@ -350,7 +351,8 @@ void DialogueManager::RenderHUD(int screenWidth, int screenHeight, QuestManager*
         // Choices or Advance Prompt
         if (!choices.empty()) {
             ImGui::Separator();
-            ImGui::TextDisabled("CHOOSE AN OPTION (Click or press 1-%d):", static_cast<int>(choices.size()));
+            std::string promptFmt = Tr("PROMPT_CHOOSE_OPTION", "CHOOSE AN OPTION (Click or press 1-%d):");
+            ImGui::TextDisabled(promptFmt.c_str(), static_cast<int>(choices.size()));
             for (size_t i = 0; i < choices.size(); ++i) {
                 char btnLabel[256];
                 snprintf(btnLabel, sizeof(btnLabel), " [%d] %s ", static_cast<int>(i + 1), choices[i].Text.c_str());
@@ -368,7 +370,8 @@ void DialogueManager::RenderHUD(int screenWidth, int screenHeight, QuestManager*
             }
         } else {
             ImGui::Separator();
-            ImGui::TextDisabled("Press [Space], [E], or [Enter] to continue...");
+            std::string contPrompt = Tr("PROMPT_CONTINUE", "Press [Space], [E], or [Enter] to continue...");
+            ImGui::TextDisabled("%s", contPrompt.c_str());
             if (ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_E, false) || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
                 Advance(questMgr);
             }

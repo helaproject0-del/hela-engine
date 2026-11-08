@@ -265,6 +265,25 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         io.Fonts->AddFontFromFileTTF(faPath, 13.5f, &faConfig, fa_ranges);
     }
 
+    // Merge Sinhala Unicode Glyphs (U+0D80 to U+0DFF) via Nirmala UI
+    static const ImWchar sinhala_ranges[] = {
+        0x0D80, 0x0DFF,
+        0
+    };
+    ImFontConfig sinhalaConfig;
+    sinhalaConfig.MergeMode = true;
+    sinhalaConfig.OversampleH = 2;
+    sinhalaConfig.OversampleV = 2;
+    sinhalaConfig.FontNo = 0;
+
+    const char* sinhalaFontPath = "assets/fonts/Nirmala.ttc";
+    if (!std::filesystem::exists(sinhalaFontPath)) {
+        sinhalaFontPath = "C:\\Windows\\Fonts\\Nirmala.ttc";
+    }
+    if (std::filesystem::exists(sinhalaFontPath)) {
+        io.Fonts->AddFontFromFileTTF(sinhalaFontPath, 15.0f, &sinhalaConfig, sinhala_ranges);
+    }
+
     const char* boldPath = "assets/fonts/segoeuib.ttf";
     if (!std::filesystem::exists(boldPath)) {
         boldPath = "C:\\Windows\\Fonts\\segoeuib.ttf";
@@ -274,9 +293,15 @@ bool EditorLayer::Initialize(GLFWwindow* window) {
         if (std::filesystem::exists(faPath)) {
             io.Fonts->AddFontFromFileTTF(faPath, 13.5f, &faConfig, fa_ranges);
         }
+        if (std::filesystem::exists(sinhalaFontPath)) {
+            io.Fonts->AddFontFromFileTTF(sinhalaFontPath, 15.0f, &sinhalaConfig, sinhala_ranges);
+        }
         m_FontHeader = io.Fonts->AddFontFromFileTTF(boldPath, 17.5f, &fontConfig, io.Fonts->GetGlyphRangesDefault());
         if (std::filesystem::exists(faPath)) {
             io.Fonts->AddFontFromFileTTF(faPath, 15.5f, &faConfig, fa_ranges);
+        }
+        if (std::filesystem::exists(sinhalaFontPath)) {
+            io.Fonts->AddFontFromFileTTF(sinhalaFontPath, 17.5f, &sinhalaConfig, sinhala_ranges);
         }
     } else {
         m_FontBold = m_FontRegular;
@@ -6645,7 +6670,7 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
 
             if (!showSlotSelector) {
                 ImGui::SetCursorPosX(30.0f);
-                if (ImGui::Button("NEW GAME", ImVec2(btnW, btnH))) {
+                if (ImGui::Button(Hela::Tr("MENU_NEW_GAME", "NEW GAME").c_str(), ImVec2(btnW, btnH))) {
                     ScriptEngine::SetSaveSlot(1);
                     m_ShowMainMenu = false;
                     if (scene) {
@@ -6658,7 +6683,7 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
 
                 ImGui::Spacing();
                 ImGui::SetCursorPosX(30.0f);
-                if (ImGui::Button("CONTINUE", ImVec2(btnW, btnH))) {
+                if (ImGui::Button(Hela::Tr("MENU_CONTINUE", "CONTINUE").c_str(), ImVec2(btnW, btnH))) {
                     m_ShowMainMenu = false;
                     if (scene) scene->SetState(SceneState::Play);
                     camera.SetFlyMode(false);
@@ -6666,24 +6691,24 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
 
                 ImGui::Spacing();
                 ImGui::SetCursorPosX(30.0f);
-                if (ImGui::Button("LOAD GAME (SLOTS)", ImVec2(btnW, btnH))) {
+                if (ImGui::Button(Hela::Tr("MENU_LOAD_GAME", "LOAD GAME (SLOTS)").c_str(), ImVec2(btnW, btnH))) {
                     showSlotSelector = true;
                 }
 
                 ImGui::Spacing();
                 ImGui::SetCursorPosX(30.0f);
-                if (ImGui::Button("OPTIONS / SETTINGS", ImVec2(btnW, btnH))) {
+                if (ImGui::Button(Hela::Tr("MENU_OPTIONS", "OPTIONS / SETTINGS").c_str(), ImVec2(btnW, btnH))) {
                     m_ShowOptionsMenu = !m_ShowOptionsMenu;
                 }
 
                 ImGui::Spacing();
                 ImGui::SetCursorPosX(30.0f);
-                if (ImGui::Button("EXIT TO DESKTOP", ImVec2(btnW, btnH))) {
+                if (ImGui::Button(Hela::Tr("MENU_EXIT", "EXIT TO DESKTOP").c_str(), ImVec2(btnW, btnH))) {
                     if (m_Window) glfwSetWindowShouldClose(m_Window, true);
                     else exit(0);
                 }
             } else {
-                ImGui::TextColored(ImVec4(0.4f, 0.8f, 0.9f, 1.0f), "Select Save Profile Slot:");
+                ImGui::TextColored(ImVec4(0.4f, 0.8f, 0.9f, 1.0f), "%s", Hela::Tr("MENU_SLOT_TITLE", "Select Save Profile Slot:").c_str());
                 ImGui::Separator();
                 ImGui::Spacing();
 

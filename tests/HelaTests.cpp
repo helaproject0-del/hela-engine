@@ -21,6 +21,7 @@
 #include "Renderer/CinematicSequencer.h"
 #include "Gameplay/DialogueSystem.h"
 #include "Gameplay/QuestSystem.h"
+#include <imgui.h>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -1289,6 +1290,29 @@ static void TestShaderPipeline() {
     (void)reloaded;
 }
 
+static void TestSinhalaFontAtlas() {
+    ImFontAtlas atlas;
+    static const ImWchar sinhala_ranges[] = {
+        0x0D80, 0x0DFF,
+        0
+    };
+    ImFontConfig cfg;
+    cfg.FontNo = 0;
+    const char* path = "assets/fonts/Nirmala.ttc";
+    if (!std::filesystem::exists(path)) path = "C:\\Windows\\Fonts\\Nirmala.ttc";
+    if (std::filesystem::exists(path)) {
+        ImFont* font = atlas.AddFontFromFileTTF(path, 16.0f, &cfg, sinhala_ranges);
+        CHECK(font != nullptr);
+        unsigned char* pixels = nullptr;
+        int w = 0, h = 0;
+        atlas.GetTexDataAsRGBA32(&pixels, &w, &h);
+        CHECK(pixels != nullptr);
+        CHECK(w > 0 && h > 0);
+        const ImFontGlyph* glyph = font->FindGlyph(0x0DB1); // 'න' (Sinhala Na)
+        CHECK(glyph != nullptr);
+    }
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -1322,6 +1346,7 @@ int main(int argc, char** argv) {
     run("cutscene_timeline", TestCutsceneTimelineEnhancements);
     run("localization", TestLocalization);
     run("shaders", TestShaderPipeline);
+    run("sinhala_font", TestSinhalaFontAtlas);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;
