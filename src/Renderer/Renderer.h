@@ -32,6 +32,7 @@
 namespace Hela {
 
 class Scene;
+class GameplayManager;
 
 struct Vertex3D {
     Vec3 Position;
@@ -206,10 +207,12 @@ private:
     std::unique_ptr<WaterSystem> m_Water;
     std::unique_ptr<CharacterModel> m_Character;
     std::unique_ptr<SpellSystem> m_SpellSystem;
-    std::unique_ptr<CombatSystem> m_CombatSystem;
-    std::unique_ptr<RogueGuardian> m_RogueGuardian;
-    std::unique_ptr<BattleRoyaleSystem> m_BattleRoyale;
-    std::unique_ptr<TheLastOfUsSystem> m_SurvivalSystem;
+    // Decoupled Gameplay Renderables (Managed by GameplayManager)
+    CombatSystem* m_CombatSystem = nullptr;
+    RogueGuardian* m_RogueGuardian = nullptr;
+    BattleRoyaleSystem* m_BattleRoyale = nullptr;
+    TheLastOfUsSystem* m_SurvivalSystem = nullptr;
+    std::unique_ptr<GameplayManager> m_DefaultGameplay;
     std::unique_ptr<PostProcessing> m_PostProcessing;
     std::unique_ptr<VRSystem> m_VRSystem;
     std::unique_ptr<Terrain> m_Terrain;
@@ -268,11 +271,17 @@ public:
 
     // Combat & Arcane Spells
     void CastSpell(Camera3D& camera, AudioEngine* audio = nullptr);
+    void SetGameplaySystems(CombatSystem* combat, RogueGuardian* guardian, BattleRoyaleSystem* br, TheLastOfUsSystem* survival) noexcept {
+        m_CombatSystem = combat;
+        m_RogueGuardian = guardian;
+        m_BattleRoyale = br;
+        m_SurvivalSystem = survival;
+    }
     [[nodiscard]] SpellSystem* GetSpellSystem() const noexcept { return m_SpellSystem.get(); }
-    [[nodiscard]] CombatSystem* GetCombatSystem() const noexcept { return m_CombatSystem.get(); }
-    [[nodiscard]] RogueGuardian* GetRogueGuardian() const noexcept { return m_RogueGuardian.get(); }
-    [[nodiscard]] BattleRoyaleSystem* GetBattleRoyale() const noexcept { return m_BattleRoyale.get(); }
-    [[nodiscard]] TheLastOfUsSystem* GetSurvivalSystem() const noexcept { return m_SurvivalSystem.get(); }
+    [[nodiscard]] CombatSystem* GetCombatSystem() const noexcept { return m_CombatSystem; }
+    [[nodiscard]] RogueGuardian* GetRogueGuardian() const noexcept { return m_RogueGuardian; }
+    [[nodiscard]] BattleRoyaleSystem* GetBattleRoyale() const noexcept { return m_BattleRoyale; }
+    [[nodiscard]] TheLastOfUsSystem* GetSurvivalSystem() const noexcept { return m_SurvivalSystem; }
     [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }

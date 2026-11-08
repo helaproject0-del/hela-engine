@@ -8,6 +8,13 @@
 
 namespace Hela {
 
+enum class AudioBus {
+    Master = 0,
+    SFX,
+    Music,
+    Dialogue
+};
+
 class AudioEngine {
 private:
     struct Impl;
@@ -16,11 +23,18 @@ private:
     float m_MasterVolume = 0.85f;
     float m_SFXVolume = 0.90f;
     float m_AmbianceVolume = 0.70f;
+    float m_DialogueVolume = 1.0f;
     bool m_Muted = false;
 
     // Footstep cadence timing
     float m_StepTimer = 0.0f;
     float m_LastStepTime = 0.0f;
+
+    // Real-Time Audio Ducking
+    bool m_DuckingActive = false;
+    float m_DuckAmount = 0.35f;
+    float m_DuckTimer = 0.0f;
+    float m_CurrentDuckMultiplier = 1.0f;
 
 public:
     AudioEngine();
@@ -54,13 +68,17 @@ public:
     void PlayWeaponSwitch();
     void PlayImpactMetal(const Vec3& pos);
 
-    // Custom Audio File & Music Playback (.wav, .mp3, .ogg)
+    // Custom Audio File, Music & Dialogue Playback (.wav, .mp3, .ogg)
     bool PlaySoundFile(const std::string& filepath, float volume = 1.0f);
     bool PlaySoundFile3D(const std::string& filepath, const Vec3& pos, float volume = 1.0f);
     bool PlayMusicFile(const std::string& filepath, float volume = 0.70f, bool loop = true);
     void StopMusic();
+    bool PlayDialogue(const std::string& filepath, float volume = 1.0f, bool duckMusic = true);
 
-    // Volume & Mute Controls (exposed to HELA Studio Editor)
+    // Audio Buses & Volume Controls
+    void SetBusVolume(AudioBus bus, float volume);
+    [[nodiscard]] float GetBusVolume(AudioBus bus) const noexcept;
+
     void SetMasterVolume(float volume);
     [[nodiscard]] float GetMasterVolume() const noexcept { return m_MasterVolume; }
 
@@ -70,8 +88,16 @@ public:
     void SetAmbianceVolume(float volume);
     [[nodiscard]] float GetAmbianceVolume() const noexcept { return m_AmbianceVolume; }
 
+    void SetDialogueVolume(float volume);
+    [[nodiscard]] float GetDialogueVolume() const noexcept { return m_DialogueVolume; }
+
     void SetMuted(bool muted);
     [[nodiscard]] bool IsMuted() const noexcept { return m_Muted; }
+
+    // Real-Time Audio Ducking
+    void TriggerDucking(float duckAmount = 0.35f, float duration = 2.5f);
+    [[nodiscard]] bool IsDucking() const noexcept { return m_DuckingActive; }
+    [[nodiscard]] float GetDuckMultiplier() const noexcept { return m_CurrentDuckMultiplier; }
 };
 
 } // namespace Hela

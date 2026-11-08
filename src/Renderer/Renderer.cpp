@@ -1,5 +1,6 @@
 #include "Renderer.h"
 #include "../Audio/AudioEngine.h"
+#include "../Gameplay/GameplayManager.h"
 #include <cstdlib>
 #include <cmath>
 #include <unordered_set>
@@ -1003,20 +1004,14 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
-    m_CombatSystem = std::make_unique<CombatSystem>();
-
-    m_RogueGuardian = std::make_unique<RogueGuardian>();
-    if (!m_RogueGuardian->Initialize()) {
-        std::cerr << "[HELA ERROR] Failed to initialize RogueGuardian!" << std::endl;
-        return false;
+    // Gameplay Systems Decoupling: Lazy fallback if no external GameplayManager is provided
+    if (!m_CombatSystem) {
+        m_DefaultGameplay = std::make_unique<GameplayManager>();
+        SetGameplaySystems(m_DefaultGameplay->GetCombatSystem(),
+                           m_DefaultGameplay->GetRogueGuardian(),
+                           m_DefaultGameplay->GetBattleRoyale(),
+                           m_DefaultGameplay->GetSurvivalSystem());
     }
-    m_RogueGuardian->SetEnabled(false);
-
-    m_BattleRoyale = std::make_unique<BattleRoyaleSystem>();
-    m_BattleRoyale->Initialize();
-
-    m_SurvivalSystem = std::make_unique<TheLastOfUsSystem>();
-    m_SurvivalSystem->Initialize();
 
     // Initialize Next-Gen 3D Heightmap Terrain System
     m_Terrain = std::make_unique<Terrain>();
@@ -1982,15 +1977,12 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     m_CulledEntityCount = 0;
     m_DrawnEntityCount = 0;
 
-    // 0. Update Combat System, Rogue Guardian AI Boss & Spell System
-    if (m_CombatSystem) {
-        m_CombatSystem->Update(deltaTime, m_Scene.get(), &camera);
-    }
-    if (m_RogueGuardian && m_RogueGuardian->IsEnabled()) {
-        m_RogueGuardian->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio, &m_NavGrid);
+    // 0. Update Gameplay Systems (Delegated to GameplayManager if running in fallback mode)
+    if (m_DefaultGameplay) {
+        m_DefaultGameplay->Update(deltaTime, m_Scene.get(), camera, audio, m_ParticleSystem.get(), m_Terrain.get(), &m_NavGrid);
     }
     if (m_SpellSystem) {
-        m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get(), m_CombatSystem.get(), &camera);
+        m_SpellSystem->Update(deltaTime, *this, m_ParticleSystem.get(), audio, m_Scene.get(), m_CombatSystem, &camera);
     }
 
     // Update Dynamic Scene Interactables (Smooth Door Yaw Swing & Chest Opening Pivot)
@@ -2043,18 +2035,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         m_LumenGroundBounce = (m_LumenGroundBounce < 0.70f) ? 0.70f : m_LumenGroundBounce;
     }
 
-    if (m_BattleRoyale) {
-        m_BattleRoyale->SetEnabled(isBattleRoyaleScene);
-        if (isBattleRoyaleScene && (!m_Scene || m_Scene->IsPlaying())) {
-            m_BattleRoyale->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio, m_Terrain.get());
-        }
-    }
-
-    if (m_SurvivalSystem) {
-        m_SurvivalSystem->SetEnabled(isTLOUScene);
-        if (isTLOUScene && (!m_Scene || m_Scene->IsPlaying())) {
-            m_SurvivalSystem->Update(deltaTime, camera, m_CombatSystem.get(), m_ParticleSystem.get(), audio, m_Terrain.get());
-        }
+    if (!m_DefaultGameplay) {
+        if (m_BattleRoyale) m_BattleRoyale->SetEnabled(isBattleRoyaleScene);
+        if (m_SurvivalSystem) m_SurvivalSystem->SetEnabled(isTLOUScene);
     }
 
     // Sync Scene Entities with Physics Engine
@@ -2700,10 +2683,10 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         m_CombatSystem->RenderDamageNumbers(camera, view, projection, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
     }
     if (m_BattleRoyale && m_BattleRoyale->IsEnabled() && (!m_Scene || m_Scene->IsPlaying())) {
-        m_BattleRoyale->RenderHUD(camera, view, projection, m_CombatSystem.get(), static_cast<float>(windowWidth), static_cast<float>(windowHeight));
+        m_BattleRoyale->RenderHUD(camera, view, projection, m_CombatSystem, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
     }
     if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled() && (!m_Scene || m_Scene->IsPlaying())) {
-        m_SurvivalSystem->RenderHUD(camera, view, projection, m_CombatSystem.get(), static_cast<float>(windowWidth), static_cast<float>(windowHeight));
+        m_SurvivalSystem->RenderHUD(camera, view, projection, m_CombatSystem, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
     }
 }
 

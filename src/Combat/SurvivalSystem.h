@@ -262,6 +262,7 @@ public:
     ~TheLastOfUsSystem();
 
     bool Initialize();
+    [[nodiscard]] bool IsInitialized() const noexcept { return m_Initialized; }
     void SetEnabled(bool enabled) { m_Enabled = enabled; }
     [[nodiscard]] bool IsEnabled() const noexcept { return m_Enabled; }
 

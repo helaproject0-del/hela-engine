@@ -1,0 +1,51 @@
+[SEQUENCE]
+Name=PolyHavenShowcase
+ShotCount=6
+
+[SHOT]
+Chapter=ACT I
+Title=ANCIENT SHRINE
+Subtitle=Screen-Space Reflections & PBR Shading
+TechBadge=SSR // PBR TEXTURING // 60 FPS
+Duration=7.0
+StartPos=0.0, 4.5, 14.0
+EndPos=0.0, 2.0, 7.5
+StartYaw=-90.0
+EndYaw=-90.0
+StartPitch=-12.0
+EndPitch=2.0
+StartTimeOfDay=17.2
+EndTimeOfDay=17.6
+FogDensity=0.015
+
+[SHOT]
+Chapter=ACT I
+Title=COLOSSEUM RUINS
+Subtitle=Volumetric Cascaded Shadow Cascades
+TechBadge=3-CASCADE CSM // HIGH QUALITY
+Duration=7.5
+StartPos=-8.0, 3.2, 5.0
+EndPos=-2.0, 1.8, 1.0
+StartYaw=-35.0
+EndYaw=-75.0
+StartPitch=-5.0
+EndPitch=0.0
+StartTimeOfDay=17.6
+EndTimeOfDay=18.0
+FogDensity=0.018
+
+[SHOT]
+Chapter=ACT II
+Title=CYBER RUNIC ALTAR
+Subtitle=Luminous Emissive Shader Glow & Bloom
+TechBadge=BLOOM // EMISSIVE // HDR TONE
+Duration=8.0
+StartPos=5.0, 2.5, -4.0
+EndPos=0.0, 1.5, 0.0
+StartYaw=-140.0
+EndYaw=-90.0
+StartPitch=-8.0
+EndPitch=-2.0
+StartTimeOfDay=18.0
+EndTimeOfDay=18.5
+FogDensity=0.022

@@ -2,6 +2,9 @@
 #include <glad/glad.h>
 #include <imgui.h>
 #include <iostream>
+#include <fstream>
+#include <sstream>
+#include <filesystem>
 #include <cmath>
 #include <algorithm>
 #include <cstring>
@@ -454,6 +457,148 @@ float CinematicSequencer::GetTotalDuration() const {
     float total = 0.0f;
     for (const auto& s : m_Shots) total += s.Duration;
     return total;
+}
+
+float CinematicSequencer::GetSequenceProgress() const noexcept {
+    float total = GetTotalDuration();
+    if (total <= 0.001f) return 1.0f;
+    float elapsed = 0.0f;
+    for (int i = 0; i < m_CurrentShotIndex && i < static_cast<int>(m_Shots.size()); ++i) {
+        elapsed += m_Shots[i].Duration;
+    }
+    elapsed += m_SequenceTime;
+    return std::clamp(elapsed / total, 0.0f, 1.0f);
+}
+
+bool CinematicSequencer::LoadSequence(const std::string& filepath) {
+    std::ifstream file(filepath);
+    if (!file.is_open()) return false;
+
+    m_Shots.clear();
+    std::string line;
+    CinematicShot currentShot;
+    bool inShot = false;
+
+    while (std::getline(file, line)) {
+        size_t first = line.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos || line[first] == '#' || line[first] == ';') continue;
+        std::string trimmed = line.substr(first);
+        trimmed.erase(trimmed.find_last_not_of(" \t\r\n") + 1);
+
+        if (trimmed == "[SHOT]") {
+            if (inShot) {
+                m_Shots.push_back(currentShot);
+            }
+            currentShot = CinematicShot();
+            inShot = true;
+            continue;
+        }
+        if (trimmed[0] == '[') {
+            if (inShot) {
+                m_Shots.push_back(currentShot);
+                inShot = false;
+            }
+            continue;
+        }
+
+        size_t eq = trimmed.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = trimmed.substr(0, eq);
+        std::string val = trimmed.substr(eq + 1);
+        key.erase(key.find_last_not_of(" \t\r\n") + 1);
+        val.erase(0, val.find_first_not_of(" \t\r\n"));
+        val.erase(val.find_last_not_of(" \t\r\n") + 1);
+
+        if (inShot) {
+            try {
+                if (key == "Chapter") currentShot.Chapter = val;
+                else if (key == "Title") currentShot.Title = val;
+                else if (key == "Subtitle") currentShot.Subtitle = val;
+                else if (key == "TechBadge") currentShot.TechBadge = val;
+                else if (key == "Duration") currentShot.Duration = std::stof(val);
+                else if (key == "StartPos") {
+                    std::stringstream ss(val);
+                    char comma;
+                    ss >> currentShot.StartPos.x >> comma >> currentShot.StartPos.y >> comma >> currentShot.StartPos.z;
+                } else if (key == "EndPos") {
+                    std::stringstream ss(val);
+                    char comma;
+                    ss >> currentShot.EndPos.x >> comma >> currentShot.EndPos.y >> comma >> currentShot.EndPos.z;
+                } else if (key == "StartYaw") currentShot.StartYaw = std::stof(val);
+                else if (key == "EndYaw") currentShot.EndYaw = std::stof(val);
+                else if (key == "StartPitch") currentShot.StartPitch = std::stof(val);
+                else if (key == "EndPitch") currentShot.EndPitch = std::stof(val);
+                else if (key == "StartTimeOfDay") currentShot.StartTimeOfDay = std::stof(val);
+                else if (key == "EndTimeOfDay") currentShot.EndTimeOfDay = std::stof(val);
+                else if (key == "FogDensity") currentShot.FogDensity = std::stof(val);
+            } catch (...) {}
+        }
+    }
+    if (inShot) {
+        m_Shots.push_back(currentShot);
+    }
+    return !m_Shots.empty();
+}
+
+bool CinematicSequencer::SaveSequence(const std::string& filepath, const std::string& name) const {
+    std::filesystem::path p(filepath);
+    if (p.has_parent_path()) {
+        std::error_code ec;
+        std::filesystem::create_directories(p.parent_path(), ec);
+    }
+    std::ofstream out(filepath);
+    if (!out.is_open()) return false;
+
+    out << "[SEQUENCE]\n";
+    out << "Name=" << (!name.empty() ? name : p.stem().string()) << "\n";
+    out << "ShotCount=" << m_Shots.size() << "\n\n";
+
+    for (const auto& s : m_Shots) {
+        out << "[SHOT]\n";
+        out << "Chapter=" << s.Chapter << "\n";
+        out << "Title=" << s.Title << "\n";
+        out << "Subtitle=" << s.Subtitle << "\n";
+        out << "TechBadge=" << s.TechBadge << "\n";
+        out << "Duration=" << s.Duration << "\n";
+        out << "StartPos=" << s.StartPos.x << ", " << s.StartPos.y << ", " << s.StartPos.z << "\n";
+        out << "EndPos=" << s.EndPos.x << ", " << s.EndPos.y << ", " << s.EndPos.z << "\n";
+        out << "StartYaw=" << s.StartYaw << "\n";
+        out << "EndYaw=" << s.EndYaw << "\n";
+        out << "StartPitch=" << s.StartPitch << "\n";
+        out << "EndPitch=" << s.EndPitch << "\n";
+        out << "StartTimeOfDay=" << s.StartTimeOfDay << "\n";
+        out << "EndTimeOfDay=" << s.EndTimeOfDay << "\n";
+        out << "FogDensity=" << s.FogDensity << "\n\n";
+    }
+    return true;
+}
+
+bool CinematicSequencer::StartSequence(const std::string& filepath, Camera3D& camera, Renderer3D& renderer, Scene& scene) {
+    if (m_IsActive) StopDemo(camera);
+    if (!LoadSequence(filepath)) return false;
+
+    m_IsStoryMode = true;
+    m_GameplayHandoffPending = false;
+    m_SavedCameraPos = camera.GetPosition();
+    m_SavedYaw = camera.GetYaw();
+    m_SavedPitch = camera.GetPitch();
+    m_SavedFlyMode = camera.IsFlyMode();
+    m_SavedThirdPerson = camera.IsThirdPerson();
+
+    camera.SetFlyMode(true);
+    camera.SetThirdPerson(false);
+
+    if (scene.HasPlaySnapshot()) {
+        scene.RestorePlaySnapshot();
+    }
+    scene.SavePlaySnapshot();
+    scene.SetState(SceneState::Play);
+
+    m_IsActive = true;
+    m_IsPaused = false;
+    m_SequenceTime = 0.0f;
+    m_CurrentShotIndex = 0;
+    return true;
 }
 
 void CinematicSequencer::StartDemo(Camera3D& camera, Renderer3D& renderer, Scene& scene) {

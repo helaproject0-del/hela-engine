@@ -9,6 +9,9 @@
 #include "../Core/Input.h"
 #include "../Renderer/Model.h"
 #include "../Renderer/Character.h"
+#include "../Renderer/CinematicSequencer.h"
+#include "../Animation/AnimationSystem.h"
+#include "../Core/Engine.h"
 
 extern "C" {
 #include <lua.h>
@@ -605,6 +608,55 @@ int H_Clone(lua_State* L) { // hela.clone(sourceEntity [, x, y, z]) -> clonedEnt
     PushEntityTable(L, cloned.GetID());
     return 1;
 }
+
+int H_InstantiatePrefab(lua_State* L) { // hela.instantiate_prefab(path [, x, y, z, rx, ry, rz]) -> entity|nil
+    if (!g_Engine || !g_Engine->GetScene()) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const std::string path = luaL_checkstring(L, 1);
+    Vec3 pos = {0.0f, 0.0f, 0.0f};
+    if (lua_gettop(L) >= 4) {
+        pos.x = static_cast<float>(luaL_optnumber(L, 2, 0.0));
+        pos.y = static_cast<float>(luaL_optnumber(L, 3, 0.0));
+        pos.z = static_cast<float>(luaL_optnumber(L, 4, 0.0));
+    }
+    Vec3 rot = {0.0f, 0.0f, 0.0f};
+    if (lua_gettop(L) >= 7) {
+        rot.x = static_cast<float>(luaL_optnumber(L, 5, 0.0));
+        rot.y = static_cast<float>(luaL_optnumber(L, 6, 0.0));
+        rot.z = static_cast<float>(luaL_optnumber(L, 7, 0.0));
+    }
+    Entity e = SceneSerializer::InstantiatePrefab(path, *g_Engine->GetScene(), pos, rot);
+    if (!e.IsValid()) {
+        lua_pushnil(L);
+        return 1;
+    }
+    if (auto* rec = g_Engine->GetScene()->FindRecord(e.GetID())) {
+        if (rec->HasScript && rec->Script.Enabled && !rec->Script.Path.empty()) {
+            g_Engine->AttachOrReloadScript(e.GetID(), rec->Script.Path);
+        }
+    }
+    PushEntityTable(L, e.GetID());
+    return 1;
+}
+
+int H_SavePrefab(lua_State* L) { // hela.save_prefab(path, entity) -> bool
+    if (!g_Engine || !g_Engine->GetScene()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string path = luaL_checkstring(L, 1);
+    auto* rec = RecordFromSelf(L, 2);
+    if (!rec) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    Entity e(rec->ID, g_Engine->GetScene());
+    bool ok = SceneSerializer::SavePrefab(path, e, *g_Engine->GetScene());
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
 int H_SetWeaponsEnabled(lua_State* L) {
     if (g_Engine && g_Engine->GetScene()) {
         g_Engine->GetScene()->SetWeaponsEnabled(lua_toboolean(L, 1) != 0);
@@ -991,6 +1043,62 @@ int H_StopMusic(lua_State* L) {
     return 0;
 }
 
+static AudioBus AudioBusFromString(const std::string& name) {
+    if (name == "sfx" || name == "SFX") return AudioBus::SFX;
+    if (name == "music" || name == "Music" || name == "ambiance" || name == "Ambiance") return AudioBus::Music;
+    if (name == "dialogue" || name == "Dialogue" || name == "voice" || name == "Voice") return AudioBus::Dialogue;
+    return AudioBus::Master;
+}
+
+int H_SetAudioBusVolume(lua_State* L) { // hela.set_audio_bus_volume(bus, volume)
+    if (!g_Engine || !g_Engine->GetAudioEngine()) return 0;
+    AudioBus bus = AudioBus::Master;
+    if (lua_type(L, 1) == LUA_TNUMBER) {
+        bus = static_cast<AudioBus>(lua_tointeger(L, 1));
+    } else {
+        bus = AudioBusFromString(luaL_checkstring(L, 1));
+    }
+    float vol = static_cast<float>(luaL_checknumber(L, 2));
+    g_Engine->GetAudioEngine()->SetBusVolume(bus, vol);
+    return 0;
+}
+
+int H_GetAudioBusVolume(lua_State* L) { // hela.get_audio_bus_volume(bus) -> number
+    if (!g_Engine || !g_Engine->GetAudioEngine()) {
+        lua_pushnumber(L, 1.0);
+        return 1;
+    }
+    AudioBus bus = AudioBus::Master;
+    if (lua_type(L, 1) == LUA_TNUMBER) {
+        bus = static_cast<AudioBus>(lua_tointeger(L, 1));
+    } else {
+        bus = AudioBusFromString(luaL_checkstring(L, 1));
+    }
+    lua_pushnumber(L, g_Engine->GetAudioEngine()->GetBusVolume(bus));
+    return 1;
+}
+
+int H_TriggerAudioDucking(lua_State* L) { // hela.trigger_audio_ducking([amount = 0.35], [duration = 2.5])
+    if (!g_Engine || !g_Engine->GetAudioEngine()) return 0;
+    float amount = (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) ? static_cast<float>(lua_tonumber(L, 1)) : 0.35f;
+    float duration = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? static_cast<float>(lua_tonumber(L, 2)) : 2.5f;
+    g_Engine->GetAudioEngine()->TriggerDucking(amount, duration);
+    return 0;
+}
+
+int H_PlayDialogue(lua_State* L) { // hela.play_dialogue(path [, volume, duckMusic]) -> bool
+    if (!g_Engine || !g_Engine->GetAudioEngine()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const std::string path = luaL_checkstring(L, 1);
+    float volume = (float)luaL_optnumber(L, 2, 1.0);
+    bool duck = lua_isnoneornil(L, 3) ? true : (lua_toboolean(L, 3) != 0);
+    bool ok = g_Engine->GetAudioEngine()->PlayDialogue(path, volume, duck);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
 // ---- Persistent Save/Load bindings (per-level save files) -------------------
 // Save data used to live in one global plaintext savegame.dat keyed only by key
 // name, so two levels sharing a key silently overwrote each other and any value
@@ -1231,6 +1339,79 @@ int H_GetAxis(lua_State* L) {
     return 1;
 }
 
+int H_PlayCutscene(lua_State* L) {
+    const std::string path = luaL_checkstring(L, 1);
+    if (!g_Engine || !g_Engine->GetCinematicSequencer() || !g_Engine->GetCamera() || !g_Engine->GetScene()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    Renderer3D* renderer = Engine::Get().GetRenderer();
+    if (!renderer) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    bool ok = g_Engine->GetCinematicSequencer()->StartSequence(path, *g_Engine->GetCamera(), *renderer, *g_Engine->GetScene());
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_StopCutscene(lua_State* L) {
+    if (g_Engine && g_Engine->GetCinematicSequencer() && g_Engine->GetCamera()) {
+        g_Engine->GetCinematicSequencer()->StopDemo(*g_Engine->GetCamera());
+    }
+    return 0;
+}
+
+int H_IsCutscenePlaying(lua_State* L) {
+    bool playing = (g_Engine && g_Engine->GetCinematicSequencer() && g_Engine->GetCinematicSequencer()->IsActive());
+    lua_pushboolean(L, playing ? 1 : 0);
+    return 1;
+}
+
+int H_GetCutsceneProgress(lua_State* L) {
+    float prog = (g_Engine && g_Engine->GetCinematicSequencer()) ? g_Engine->GetCinematicSequencer()->GetSequenceProgress() : 0.0f;
+    lua_pushnumber(L, prog);
+    return 1;
+}
+
+int H_PlayMontage(lua_State* L) {
+    const std::string clipName = luaL_checkstring(L, 1);
+    float blendIn = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? static_cast<float>(lua_tonumber(L, 2)) : 0.1f;
+    float blendOut = (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) ? static_cast<float>(lua_tonumber(L, 3)) : 0.15f;
+    float playRate = (lua_gettop(L) >= 4 && !lua_isnil(L, 4)) ? static_cast<float>(lua_tonumber(L, 4)) : 1.0f;
+
+    if (!g_Engine || !g_Engine->GetAnimationController()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    g_Engine->GetAnimationController()->PlayMontage(clipName, blendIn, blendOut, playRate);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int H_StopMontage(lua_State* L) {
+    float blendOut = (lua_gettop(L) >= 1 && !lua_isnil(L, 1)) ? static_cast<float>(lua_tonumber(L, 1)) : 0.15f;
+    if (g_Engine && g_Engine->GetAnimationController()) {
+        g_Engine->GetAnimationController()->StopMontage(blendOut);
+    }
+    return 0;
+}
+
+int H_IsPlayingMontage(lua_State* L) {
+    bool playing = (g_Engine && g_Engine->GetAnimationController() && g_Engine->GetAnimationController()->IsPlayingMontage());
+    lua_pushboolean(L, playing ? 1 : 0);
+    return 1;
+}
+
+int H_GetActiveMontage(lua_State* L) {
+    if (g_Engine && g_Engine->GetAnimationController()) {
+        lua_pushstring(L, g_Engine->GetAnimationController()->GetActiveMontageName().c_str());
+    } else {
+        lua_pushstring(L, "");
+    }
+    return 1;
+}
+
 
 
 const luaL_Reg kEntityMethods[] = {
@@ -1284,6 +1465,14 @@ const luaL_Reg kHelaFunctions[] = {
     {"set_fog", H_SetFog}, {"get_fog", H_GetFog},
     {"set_sun_intensity", H_SetSunIntensity}, {"get_sun_intensity", H_GetSunIntensity},
     {"play_sound", H_PlaySound}, {"play_music", H_PlayMusic}, {"stop_music", H_StopMusic},
+    {"play_dialogue", H_PlayDialogue},
+    {"set_audio_bus_volume", H_SetAudioBusVolume}, {"get_audio_bus_volume", H_GetAudioBusVolume},
+    {"trigger_audio_ducking", H_TriggerAudioDucking},
+    {"play_cutscene", H_PlayCutscene}, {"stop_cutscene", H_StopCutscene},
+    {"is_cutscene_playing", H_IsCutscenePlaying}, {"get_cutscene_progress", H_GetCutsceneProgress},
+    {"play_montage", H_PlayMontage}, {"stop_montage", H_StopMontage},
+    {"is_playing_montage", H_IsPlayingMontage}, {"get_active_montage", H_GetActiveMontage},
+    {"instantiate_prefab", H_InstantiatePrefab}, {"save_prefab", H_SavePrefab},
     {"save_data", H_SaveData}, {"load_data", H_LoadData}, {"clear_save_data", H_ClearSaveData},
     {"set_save_slot", H_SetSaveSlot}, {"get_save_slot", H_GetSaveSlot},
     {"set_global", H_SetGlobal}, {"get_global", H_GetGlobal},

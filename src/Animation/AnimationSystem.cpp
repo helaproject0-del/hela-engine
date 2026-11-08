@@ -225,6 +225,8 @@ void AnimationController::BuildBuiltInClips() {
         clipWalk->Tracks.push_back(trArmL);
         clipWalk->Tracks.push_back(trArmR);
     }
+    clipWalk->AddNotify("Footstep_R", 0.50f);
+    clipWalk->AddNotify("Footstep_L", 0.95f);
     AddClip(clipWalk);
 
     // -------------------------------------------------------------------------
@@ -245,6 +247,8 @@ void AnimationController::BuildBuiltInClips() {
         clipSprint->Tracks.push_back(trThighL);
         clipSprint->Tracks.push_back(trThighR);
     }
+    clipSprint->AddNotify("Footstep_R", 0.48f);
+    clipSprint->AddNotify("Footstep_L", 0.96f);
     AddClip(clipSprint);
 
     // -------------------------------------------------------------------------
@@ -271,6 +275,7 @@ void AnimationController::BuildBuiltInClips() {
         };
         clipAttack->Tracks.push_back(trArmR);
     }
+    clipAttack->AddNotify("HitFrame", 0.42f);
     AddClip(clipAttack);
 
     // Default start with Idle
@@ -296,6 +301,12 @@ void AnimationController::Play(const std::string& name, float fadeDuration) {
     int newIdx = static_cast<int>(it->second);
     if (newIdx == m_CurrentClipIndex && !m_IsTransitioning) return;
 
+    if (m_IsPlayingMontage && name != m_ActiveMontageClip) {
+        m_IsPlayingMontage = false;
+        m_ActiveMontageClip = "";
+        m_Loop = true;
+    }
+
     if (fadeDuration <= 0.001f || m_CurrentClipIndex < 0) {
         m_CurrentClipIndex = newIdx;
         m_TargetClipIndex = -1;
@@ -310,6 +321,44 @@ void AnimationController::Play(const std::string& name, float fadeDuration) {
     }
 }
 
+void AnimationController::PlayMontage(const std::string& name, float blendIn, float blendOut, float playRate) {
+    auto it = m_ClipIndices.find(name);
+    if (it == m_ClipIndices.end()) return;
+
+    if (!m_IsPlayingMontage) {
+        m_PreviousBaseClip = GetCurrentClipName();
+    }
+    m_IsPlayingMontage = true;
+    m_ActiveMontageClip = name;
+    m_MontageBlendOut = blendOut;
+    m_Loop = false;
+    m_PlaybackSpeed = playRate;
+
+    if (it->second < m_Clips.size()) {
+        for (auto& n : m_Clips[it->second]->Notifies) {
+            n.Triggered = false;
+        }
+    }
+
+    Play(name, blendIn);
+}
+
+void AnimationController::StopMontage(float blendOut) {
+    if (!m_IsPlayingMontage) return;
+    std::string montageName = m_ActiveMontageClip;
+    m_IsPlayingMontage = false;
+    m_ActiveMontageClip = "";
+    m_Loop = true;
+    m_PlaybackSpeed = 1.0f;
+
+    if (m_MontageCompleteCallback) {
+        m_MontageCompleteCallback(montageName);
+    }
+    if (!m_PreviousBaseClip.empty() && m_PreviousBaseClip != "None" && m_PreviousBaseClip != montageName) {
+        Play(m_PreviousBaseClip, blendOut);
+    }
+}
+
 void AnimationController::Update(float deltaTime) {
     if (!m_IsPlaying || m_CurrentClipIndex < 0 || static_cast<size_t>(m_CurrentClipIndex) >= m_Clips.size()) return;
 
@@ -317,15 +366,45 @@ void AnimationController::Update(float deltaTime) {
     auto currentClip = m_Clips[m_CurrentClipIndex];
 
     m_CurrentTime += dt;
+
+    // Trigger Anim Notifies
+    float normTime = currentClip->Duration > 0.001f ? (m_CurrentTime / currentClip->Duration) : 0.0f;
+    for (auto& notify : currentClip->Notifies) {
+        if (!notify.Triggered && normTime >= notify.NormalizedTime) {
+            notify.Triggered = true;
+            if (m_NotifyCallback) {
+                m_NotifyCallback(currentClip->Name, notify.Name);
+            }
+        }
+    }
+
     if (m_CurrentTime > currentClip->Duration) {
-        if (m_Loop) m_CurrentTime = std::fmod(m_CurrentTime, currentClip->Duration);
-        else m_CurrentTime = currentClip->Duration;
+        if (m_IsPlayingMontage) {
+            StopMontage(m_MontageBlendOut);
+            return;
+        } else if (m_Loop) {
+            m_CurrentTime = std::fmod(m_CurrentTime, currentClip->Duration);
+            for (auto& notify : currentClip->Notifies) notify.Triggered = false;
+        } else {
+            m_CurrentTime = currentClip->Duration;
+        }
     }
 
     if (m_IsTransitioning && m_TargetClipIndex >= 0 && static_cast<size_t>(m_TargetClipIndex) < m_Clips.size()) {
         auto targetClip = m_Clips[m_TargetClipIndex];
         m_TargetTime += dt;
         m_TransitionTimer += dt;
+
+        // Trigger Anim Notifies on the transitioning target clip as it plays
+        float targetNormTime = targetClip->Duration > 0.001f ? (m_TargetTime / targetClip->Duration) : 0.0f;
+        for (auto& notify : targetClip->Notifies) {
+            if (!notify.Triggered && targetNormTime >= notify.NormalizedTime) {
+                notify.Triggered = true;
+                if (m_NotifyCallback) {
+                    m_NotifyCallback(targetClip->Name, notify.Name);
+                }
+            }
+        }
 
         float alpha = std::clamp(m_TransitionTimer / m_TransitionDuration, 0.0f, 1.0f);
 

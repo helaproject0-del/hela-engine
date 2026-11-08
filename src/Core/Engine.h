@@ -15,6 +15,7 @@ class Renderer3D;
 class EditorLayer;
 class AudioEngine;
 class Scene;
+class GameplayManager;
 
 class Engine {
 public:
@@ -33,6 +34,7 @@ public:
     Renderer3D* GetRenderer() const { return m_Renderer.get(); }
     EditorLayer* GetEditor() const { return m_Editor.get(); }
     AudioEngine* GetAudio() const { return m_Audio.get(); }
+    GameplayManager* GetGameplayManager() const { return m_GameplayManager.get(); }
     std::shared_ptr<Scene> GetScene() const { return m_Scene; }
     Camera3D& GetCamera() { return m_Camera; }
     const Camera3D& GetCamera() const { return m_Camera; }
@@ -48,6 +50,7 @@ private:
     Camera3D m_Camera;
     std::unique_ptr<Window> m_Window;
     std::unique_ptr<Renderer3D> m_Renderer;
+    std::unique_ptr<GameplayManager> m_GameplayManager;
     std::unique_ptr<EditorLayer> m_Editor;
     std::unique_ptr<AudioEngine> m_Audio;
     std::shared_ptr<Scene> m_Scene;

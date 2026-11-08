@@ -20,7 +20,7 @@ namespace Hela {
         if (ext == ".hela_mat") return AssetType::Material;
         if (ext == ".wav" || ext == ".mp3" || ext == ".ogg" || ext == ".flac") return AssetType::Audio;
         if (ext == ".lua") return AssetType::Script;
-        if (ext == ".prefab") return AssetType::Prefab;
+        if (ext == ".prefab" || ext == ".hela_prefab") return AssetType::Prefab;
 
         return AssetType::Unknown;
     }

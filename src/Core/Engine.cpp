@@ -16,8 +16,10 @@
 #include "Scripting/ScriptEngine.h"
 #include "Scripting/VisualFlow.h"
 #include "Scene/SceneSerializer.h"
+#include "Asset/AssetRegistry.h"
 #include "RHI/RHIManager.h"
 #include "Network/HttpUtility.h"
+#include "Gameplay/GameplayManager.h"
 #include "Combat/RogueGuardian.h"
 #include "Combat/CombatSystem.h"
 #include "Renderer/PostProcessing.h"
@@ -123,6 +125,7 @@ namespace Hela {
         if (!m_Audio->Initialize())
             Logger::Log(LogLevel::Warning, "AudioEngine initialization failed (running silently).");
         m_Scripts.SetAudioEngine(m_Audio.get());
+        m_Scripts.SetAnimationController(m_Renderer ? m_Renderer->GetAnimationController() : nullptr);
         m_RuntimeInitialized.store(true, std::memory_order_release);
         Logger::Log(LogLevel::Success, "HELA game runtime loaded for the selected project.");
         return true;
@@ -133,6 +136,9 @@ namespace Hela {
                             const std::string& customScenePath) {
         Logger::Log(LogLevel::Info, "Initializing HELA Engine (HELA-X Next-Gen 3D World)...");
         Logger::Log(LogLevel::Success, "Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
+
+        // Discover and register all project assets with persistent UUIDs
+        AssetRegistry::Get().ScanDirectory("assets");
 
         // Check for Standalone Packaged Game Manifest
         std::string manifestGameTitle = "";
@@ -178,6 +184,11 @@ namespace Hela {
 
         Input::Initialize(m_Window->GetNativeWindow());
         m_Renderer = std::make_unique<Renderer3D>();
+        m_GameplayManager = std::make_unique<GameplayManager>();
+        m_Renderer->SetGameplaySystems(m_GameplayManager->GetCombatSystem(),
+                                       m_GameplayManager->GetRogueGuardian(),
+                                       m_GameplayManager->GetBattleRoyale(),
+                                       m_GameplayManager->GetSurvivalSystem());
         m_Scene = std::make_shared<Scene>();
 
         {
@@ -199,6 +210,8 @@ namespace Hela {
             Logger::Log(LogLevel::Error, "EditorLayer initialization failed!");
             return;
         }
+        m_Scripts.SetCinematicSequencer(m_Editor->GetCinematicSequencer());
+        m_Scripts.SetAnimationController(m_Renderer ? m_Renderer->GetAnimationController() : nullptr);
 
         if (isStoryMode) {
             m_Editor->SetVisible(true);
@@ -715,11 +728,11 @@ namespace Hela {
                 m_Audio->SetRelicPosition(m_Renderer->GetRelicPosition());
             }
 
-            if (!m_RuntimeInitInProgress && m_Renderer && m_Renderer->GetCombatSystem() && m_Scene && m_Scene->AreWeaponsEnabled()) {
-                m_Renderer->GetCombatSystem()->Update(dt, m_Scene.get(), &m_Camera);
-            }
-            if (!m_RuntimeInitInProgress && m_Renderer && m_Renderer->GetRogueGuardian() && m_Renderer->GetRogueGuardian()->IsEnabled() && m_Scene && m_Scene->IsPlaying()) {
-                m_Renderer->GetRogueGuardian()->Update(dt, m_Camera, m_Renderer->GetCombatSystem(), m_Renderer->GetParticleSystem(), m_Audio.get());
+            if (!m_RuntimeInitInProgress && m_GameplayManager) {
+                m_GameplayManager->Update(dt, m_Scene.get(), m_Camera, m_Audio.get(),
+                                          m_Renderer ? m_Renderer->GetParticleSystem() : nullptr,
+                                          m_Renderer ? m_Renderer->GetTerrain() : nullptr,
+                                          m_Renderer ? m_Renderer->GetNavGrid() : nullptr);
             }
 
             if (m_BossEncounterStarted && !m_BossVictoryAnnounced && m_Renderer &&

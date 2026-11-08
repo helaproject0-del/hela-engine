@@ -15,6 +15,13 @@ public:
     // Deserializes a .hela scene file into the given scene (clears existing entities)
     static bool Load(const std::string& filepath, Scene& scene);
 
+    // Prefab template serialization & instantiation (.hela_prefab)
+    static bool SavePrefab(const std::string& filepath, const Entity& entity, const Scene& scene);
+    static Entity InstantiatePrefab(const std::string& filepath, Scene& scene,
+                                    const Vec3& position = {0.0f, 0.0f, 0.0f},
+                                    const Vec3& rotation = {0.0f, 0.0f, 0.0f},
+                                    const Vec3& scale = {1.0f, 1.0f, 1.0f});
+
     // Returns a list of all .hela scene files found in assets/scenes/
     static std::vector<std::string> GetAvailableScenes(const std::string& directory = "assets/scenes");
 };

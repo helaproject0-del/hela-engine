@@ -90,6 +90,7 @@ add_library(HelaCore STATIC
     src/Combat/CombatSystem.cpp
     src/Combat/RogueGuardian.cpp
     src/Gameplay/CharacterProfile.cpp
+    src/Gameplay/GameplayManager.cpp
     src/Scene/Scene.cpp
     src/Scene/SceneTemplates.cpp
     src/Scene/SceneSerializer.cpp

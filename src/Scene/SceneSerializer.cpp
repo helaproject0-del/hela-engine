@@ -1,5 +1,6 @@
 #include "SceneSerializer.h"
 #include "../Renderer/Terrain.h"
+#include "../Asset/AssetRegistry.h"
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -7,6 +8,694 @@
 #include <iomanip>
 
 namespace Hela {
+
+static std::string RestOfLine(std::stringstream& s) {
+    std::string v; std::getline(s, v);
+    size_t b = v.find_first_not_of(" \t"); if (b == std::string::npos) return std::string();
+    size_t e = v.find_last_not_of(" \t\r\n"); return v.substr(b, e - b + 1);
+}
+
+static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity) {
+    file << "ENTITY_START\n";
+    file << "  ENTITY_ID " << entity.ID << "\n";
+    if (entity.ParentID != 0) {
+        file << "  PARENT_ID " << entity.ParentID << "\n";
+    }
+    file << "  TAG " << (entity.Tag.Tag.empty() ? "Empty Actor" : entity.Tag.Tag) << "\n";
+    file << "  ACTIVE " << (entity.Tag.Active ? 1 : 0) << "\n";
+    file << "  IS_PLAYER " << (entity.IsPlayer ? 1 : 0) << "\n";
+    
+    file << std::fixed << std::setprecision(4);
+    file << "  HEALTH " << entity.Health << " " << entity.MaxHealth << "\n";
+    file << "  TRANSFORM_POS " << entity.Transform.Position.x << " " << entity.Transform.Position.y << " " << entity.Transform.Position.z << "\n";
+    file << "  TRANSFORM_ROT " << entity.Transform.Rotation.x << " " << entity.Transform.Rotation.y << " " << entity.Transform.Rotation.z << "\n";
+    file << "  TRANSFORM_SCALE " << entity.Transform.Scale.x << " " << entity.Transform.Scale.y << " " << entity.Transform.Scale.z << "\n";
+
+    // Mesh Component
+    file << "  HAS_MESH " << (entity.HasMesh ? 1 : 0) << "\n";
+    if (entity.HasMesh) {
+        file << "  MESH_SHAPE " << static_cast<int>(entity.Mesh.Shape) << "\n";
+        file << "  MESH_MAT " << static_cast<int>(entity.Mesh.MaterialType) << "\n";
+        file << "  MESH_MAT_ASSET " << entity.Mesh.GetEffectiveMaterialPath() << "\n";
+        if (!entity.Mesh.MaterialAssetPath.empty()) {
+            UUID matUUID = AssetRegistry::Get().RegisterAsset(entity.Mesh.MaterialAssetPath, AssetType::Material);
+            if (matUUID.IsValid()) {
+                file << "  MESH_MAT_UUID " << matUUID.Get() << "\n";
+            }
+        }
+        file << "  MESH_EMISSIVE " << entity.Mesh.Emissive << "\n";
+        file << "  MESH_TRIPLANAR " << (entity.Mesh.UseTriplanar ? 1 : 0) << "\n";
+        file << "  MESH_TRIPLANAR_SCALE " << entity.Mesh.TriplanarScale << "\n";
+        file << "  MESH_MODEL_PATH " << (entity.Mesh.ModelPath.empty() ? "none" : entity.Mesh.ModelPath) << "\n";
+        if (!entity.Mesh.ModelPath.empty() && entity.Mesh.ModelPath != "none") {
+            UUID modelUUID = AssetRegistry::Get().RegisterAsset(entity.Mesh.ModelPath, AssetType::Mesh);
+            if (modelUUID.IsValid()) {
+                file << "  MESH_MODEL_UUID " << modelUUID.Get() << "\n";
+            }
+        }
+        if (!entity.Mesh.AlbedoTexturePath.empty()) {
+            file << "  MESH_ALBEDO_TEX " << entity.Mesh.AlbedoTexturePath << "\n";
+        }
+        if (!entity.Mesh.NormalTexturePath.empty()) {
+            file << "  MESH_NORMAL_TEX " << entity.Mesh.NormalTexturePath << "\n";
+        }
+        if (!entity.Mesh.RoughnessTexturePath.empty()) {
+            file << "  MESH_ROUGHNESS_TEX " << entity.Mesh.RoughnessTexturePath << "\n";
+        }
+        file << "  MESH_METALLIC " << entity.Mesh.Metallic << "\n";
+        file << "  MESH_ROUGHNESS " << entity.Mesh.Roughness << "\n";
+        file << "  MESH_AO " << entity.Mesh.AO << "\n";
+        file << "  MESH_BASE_COLOR " << entity.Mesh.BaseColor.x << " " << entity.Mesh.BaseColor.y << " " << entity.Mesh.BaseColor.z << "\n";
+        file << "  MESH_UV_SCALE " << entity.Mesh.UVScale.x << " " << entity.Mesh.UVScale.y << "\n";
+    }
+
+    // Skeletal Mesh Component
+    file << "  HAS_SKELETAL_MESH " << (entity.HasSkeletalMesh ? 1 : 0) << "\n";
+    if (entity.HasSkeletalMesh) {
+        file << "  SKEL_MODEL_PATH " << (entity.SkeletalMesh.ModelPath.empty() ? "none" : entity.SkeletalMesh.ModelPath) << "\n";
+        if (!entity.SkeletalMesh.ModelPath.empty() && entity.SkeletalMesh.ModelPath != "none") {
+            UUID skelUUID = AssetRegistry::Get().RegisterAsset(entity.SkeletalMesh.ModelPath, AssetType::Mesh);
+            if (skelUUID.IsValid()) {
+                file << "  SKEL_MODEL_UUID " << skelUUID.Get() << "\n";
+            }
+        }
+        file << "  SKEL_CLIP_IDX " << entity.SkeletalMesh.ActiveClipIndex << "\n";
+        file << "  SKEL_SPEED " << entity.SkeletalMesh.PlaybackSpeed << "\n";
+        file << "  SKEL_LOOP " << (entity.SkeletalMesh.Loop ? 1 : 0) << "\n";
+        file << "  SKEL_PLAYING " << (entity.SkeletalMesh.IsPlaying ? 1 : 0) << "\n";
+        if (!entity.SkeletalMesh.AlbedoTexturePath.empty()) {
+            file << "  SKEL_ALBEDO_TEX " << entity.SkeletalMesh.AlbedoTexturePath << "\n";
+        }
+        if (!entity.SkeletalMesh.SocketBoneName.empty()) {
+            file << "  SKEL_SOCKET_BONE " << entity.SkeletalMesh.SocketBoneName << "\n";
+            file << "  SKEL_SOCKET_CHILD " << entity.SkeletalMesh.AttachedChildID << "\n";
+            file << "  SKEL_SOCKET_POS " << entity.SkeletalMesh.SocketOffsetPos.x << " " << entity.SkeletalMesh.SocketOffsetPos.y << " " << entity.SkeletalMesh.SocketOffsetPos.z << "\n";
+            file << "  SKEL_SOCKET_ROT " << entity.SkeletalMesh.SocketOffsetRot.x << " " << entity.SkeletalMesh.SocketOffsetRot.y << " " << entity.SkeletalMesh.SocketOffsetRot.z << "\n";
+        }
+    }
+
+    // Point Light Component
+    file << "  HAS_LIGHT " << (entity.HasPointLight ? 1 : 0) << "\n";
+    if (entity.HasPointLight) {
+        file << "  LIGHT_COLOR " << entity.PointLight.Color.x << " " << entity.PointLight.Color.y << " " << entity.PointLight.Color.z << "\n";
+        file << "  LIGHT_INTENSITY " << entity.PointLight.Intensity << "\n";
+        file << "  LIGHT_RADIUS " << entity.PointLight.Radius << "\n";
+        file << "  LIGHT_FLICKERS " << (entity.PointLight.Flickers ? 1 : 0) << "\n";
+    }
+
+    // Interactive Component
+    file << "  HAS_INTERACTIVE " << (entity.HasInteractive ? 1 : 0) << "\n";
+    if (entity.HasInteractive) {
+        file << "  INTERACTIVE_TYPE " << static_cast<int>(entity.Interactive.Type) << "\n";
+        file << "  INTERACTIVE_INDEX " << entity.Interactive.Index << "\n";
+        file << "  INTERACTIVE_LIT " << (entity.Interactive.IsLit ? 1 : 0) << "\n";
+        file << "  INTERACTIVE_HEALTH " << entity.Interactive.Health << " " << entity.Interactive.MaxHealth << "\n";
+        if (!entity.Interactive.PromptText.empty()) {
+            file << "  INTERACTIVE_PROMPT " << entity.Interactive.PromptText << "\n";
+        }
+        if (!entity.Interactive.CustomTag.empty()) {
+            file << "  INTERACTIVE_CUSTOM_TAG " << entity.Interactive.CustomTag << "\n";
+        }
+    }
+
+    // Collider Component
+    file << "  HAS_COLLIDER " << (entity.HasCollider ? 1 : 0) << "\n";
+    if (entity.HasCollider) {
+        file << "  COLLIDER_ENABLED " << (entity.Collider.Enabled ? 1 : 0) << "\n";
+        file << "  COLLIDER_TYPE " << static_cast<int>(entity.Collider.Type) << "\n";
+        file << "  COLLIDER_CENTER " << entity.Collider.CenterOffset.x << " " << entity.Collider.CenterOffset.y << " " << entity.Collider.CenterOffset.z << "\n";
+        file << "  COLLIDER_SIZE " << entity.Collider.BoxSize.x << " " << entity.Collider.BoxSize.y << " " << entity.Collider.BoxSize.z << "\n";
+        file << "  COLLIDER_RADIUS " << entity.Collider.SphereRadius << "\n";
+        file << "  COLLIDER_WALKABLE " << (entity.Collider.IsWalkable ? 1 : 0) << "\n";
+        file << "  COLLIDER_TRIGGER " << (entity.Collider.IsTrigger ? 1 : 0) << "\n";
+    }
+
+    // Rigid Body Component
+    file << "  HAS_RIGIDBODY " << (entity.HasRigidBody ? 1 : 0) << "\n";
+    if (entity.HasRigidBody) {
+        const auto& rb = entity.RigidBody;
+        file << "  RB_DYNAMIC " << (rb.IsDynamic ? 1 : 0) << "\n";
+        file << "  RB_COLLIDER " << static_cast<int>(rb.Collider) << "\n";
+        file << "  RB_MASS " << rb.Mass << "\n";
+        file << "  RB_RESTITUTION " << rb.Restitution << "\n";
+        file << "  RB_FRICTION " << rb.Friction << "\n";
+        file << "  RB_BOX_EXTENTS " << rb.BoxExtents.x << " " << rb.BoxExtents.y << " " << rb.BoxExtents.z << "\n";
+        file << "  RB_SPHERE_RADIUS " << rb.SphereRadius << "\n";
+    }
+
+    // Trigger Volume Component
+    file << "  HAS_TRIGGER " << (entity.HasTriggerVolume ? 1 : 0) << "\n";
+    if (entity.HasTriggerVolume) {
+        const auto& tv = entity.TriggerVolume;
+        file << "  TRIGGER_ACTION " << static_cast<int>(tv.Action) << "\n";
+        file << "  TRIGGER_CENTER " << tv.Center.x << " " << tv.Center.y << " " << tv.Center.z << "\n";
+        file << "  TRIGGER_EXTENTS " << tv.Extents.x << " " << tv.Extents.y << " " << tv.Extents.z << "\n";
+        file << "  TRIGGER_ONCE " << (tv.TriggerOnce ? 1 : 0) << "\n";
+        file << "  TRIGGER_COOLDOWN " << tv.Cooldown << "\n";
+        file << "  TRIGGER_MESSAGE " << tv.EventMessage << "\n";
+        if (!tv.TargetLevel.empty()) {
+            file << "  TRIGGER_TARGET_LEVEL " << tv.TargetLevel << "\n";
+        }
+        if (!tv.ScriptEvent.empty()) {
+            file << "  TRIGGER_SCRIPT_EVENT " << tv.ScriptEvent << "\n";
+        }
+    }
+
+    // Script Component
+    file << "  HAS_SCRIPT " << (entity.HasScript ? 1 : 0) << "\n";
+    if (entity.HasScript) {
+        file << "  SCRIPT_ENABLED " << (entity.Script.Enabled ? 1 : 0) << "\n";
+        file << "  SCRIPT_PATH " << entity.Script.Path << "\n";
+    }
+
+    // Visual Flow Component (Blueprint Lite No-Code Blocks)
+    file << "  HAS_VISUAL_FLOW " << (entity.HasVisualFlow ? 1 : 0) << "\n";
+    if (entity.HasVisualFlow) {
+        const auto& vf = entity.VisualFlow;
+        file << "  VF_ENABLED " << (vf.Enabled ? 1 : 0) << "\n";
+        file << "  VF_RULE_COUNT " << vf.Rules.size() << "\n";
+        for (const auto& r : vf.Rules) {
+            file << "  VF_RULE_BEGIN\n";
+            file << "  VF_RULE_NAME " << (r.Name.empty() ? "Rule" : r.Name) << "\n";
+            file << "  VF_CANVAS_POS " << r.CanvasPos.x << " " << r.CanvasPos.y << "\n";
+            file << "  VF_RULE_ENABLED " << (r.Enabled ? 1 : 0) << "\n";
+            file << "  VF_RULE_ONCE " << (r.TriggerOnce ? 1 : 0) << "\n";
+            file << "  VF_EVENT_TYPE " << static_cast<int>(r.EventType) << "\n";
+            file << "  VF_TRIGGER_DIST " << r.TriggerDistance << "\n";
+            file << "  VF_KEY_CODE " << (r.KeyCode.empty() ? "E" : r.KeyCode) << "\n";
+            file << "  VF_TIMER_INTERVAL " << r.TimerInterval << "\n";
+            file << "  VF_COND_TYPE " << static_cast<int>(r.ConditionType) << "\n";
+            file << "  VF_COND_VAR " << (r.ConditionVar.empty() ? "none" : r.ConditionVar) << "\n";
+            file << "  VF_COND_VAL " << r.ConditionValue << "\n";
+            file << "  VF_ACTION_COUNT " << r.Actions.size() << "\n";
+            for (const auto& a : r.Actions) {
+                file << "  VF_ACTION_BEGIN\n";
+                file << "  VF_ACT_TYPE " << static_cast<int>(a.Type) << "\n";
+                file << "  VF_ACT_STR " << (a.StringParam.empty() ? "none" : a.StringParam) << "\n";
+                file << "  VF_ACT_SUBSTR " << (a.SubStringParam.empty() ? "none" : a.SubStringParam) << "\n";
+                file << "  VF_ACT_VEC " << a.VecParam.x << " " << a.VecParam.y << " " << a.VecParam.z << "\n";
+                file << "  VF_ACT_FLOAT " << a.FloatParam << "\n";
+                file << "  VF_ACT_BOOL " << (a.BoolParam ? 1 : 0) << "\n";
+                file << "  VF_ACTION_END\n";
+            }
+            file << "  VF_RULE_END\n";
+        }
+    }
+
+    // Terrain Component (per-entity heightmap layer)
+    file << "  HAS_TERRAIN_COMP " << (entity.HasTerrainComponent ? 1 : 0) << "\n";
+    if (entity.HasTerrainComponent) {
+        const auto& tc = entity.TerrainData;
+        file << "  TC_ENABLED " << (tc.Enabled ? 1 : 0) << "\n";
+        file << "  TC_RES " << tc.Resolution << "\n";
+        file << "  TC_SIZE " << tc.WorldSize << "\n";
+        file << "  TC_HEIGHTSCALE " << tc.HeightScale << "\n";
+        if (!tc.HeightmapPath.empty()) file << "  TC_HEIGHTMAP " << tc.HeightmapPath << "\n";
+        if (!tc.Heights.empty()) {
+            file << "  TC_HEIGHTS " << tc.Heights.size();
+            for (float sample : tc.Heights) file << ' ' << sample;
+            file << "\n";
+        }
+    }
+
+    // Audio Source Component
+    file << "  HAS_AUDIO_SOURCE " << (entity.HasAudioSource ? 1 : 0) << "\n";
+    if (entity.HasAudioSource) {
+        const auto& a = entity.AudioSource;
+        file << "  AUDIO_CLIP " << (a.ClipPath.empty() ? "none" : a.ClipPath) << "\n";
+        file << "  AUDIO_VOLUME " << a.Volume << "\n";
+        file << "  AUDIO_PITCH " << a.Pitch << "\n";
+        file << "  AUDIO_SPATIAL " << (a.Spatial3D ? 1 : 0) << "\n";
+        file << "  AUDIO_MIN_DIST " << a.MinDistance << "\n";
+        file << "  AUDIO_MAX_DIST " << a.MaxDistance << "\n";
+        file << "  AUDIO_LOOP " << (a.Loop ? 1 : 0) << "\n";
+        file << "  AUDIO_PLAY_ON_START " << (a.PlayOnStart ? 1 : 0) << "\n";
+    }
+
+    // Camera Component
+    file << "  HAS_CAMERA " << (entity.HasCamera ? 1 : 0) << "\n";
+    if (entity.HasCamera) {
+        const auto& cam = entity.Camera;
+        file << "  CAM_FOV " << cam.FOV << "\n";
+        file << "  CAM_NEAR " << cam.NearPlane << "\n";
+        file << "  CAM_FAR " << cam.FarPlane << "\n";
+        file << "  CAM_PRIMARY " << (cam.IsPrimary ? 1 : 0) << "\n";
+        file << "  CAM_ORTHO " << (cam.IsOrthographic ? 1 : 0) << "\n";
+        file << "  CAM_ORTHO_SIZE " << cam.OrthoSize << "\n";
+    }
+
+    // UICanvas Component
+    file << "  HAS_UI_CANVAS " << (entity.HasUICanvas ? 1 : 0) << "\n";
+    if (entity.HasUICanvas) {
+        const auto& ui = entity.UICanvasComp;
+        file << "  UI_CANVAS_ENABLED " << (ui.Enabled ? 1 : 0) << "\n";
+        file << "  UI_CANVAS_PATH " << (ui.CanvasAssetPath.empty() ? "none" : ui.CanvasAssetPath) << "\n";
+        file << "  UI_CANVAS_NAME " << ui.Canvas.Name << "\n";
+    }
+
+    file << "ENTITY_END\n\n";
+}
+
+static void ParseEntityField(const std::string& token,
+                             std::stringstream& ss,
+                             Entity& currentEntity,
+                             Scene& scene,
+                             std::unordered_map<uint32_t, uint32_t>* fileIdToRuntimeId,
+                             std::vector<std::pair<uint32_t, uint32_t>>* pendingParents) {
+    auto rec = [&]() -> EntityRecord* {
+        return currentEntity.IsValid() ? scene.FindRecord(currentEntity.GetID()) : nullptr;
+    };
+
+    if (token == "ENTITY_ID") {
+        uint32_t fileId = 0;
+        ss >> fileId;
+        if (fileId != 0 && fileIdToRuntimeId) (*fileIdToRuntimeId)[fileId] = currentEntity.GetID();
+    } else if (token == "PARENT_ID") {
+        uint32_t fileParentId = 0;
+        ss >> fileParentId;
+        if (fileParentId != 0 && pendingParents) pendingParents->emplace_back(currentEntity.GetID(), fileParentId);
+    } else if (token == "TAG") {
+        currentEntity.GetTag().Tag = RestOfLine(ss);
+        if (auto* r = rec(); r && (r->Tag.Tag == "ThirdPersonPlayer" || r->Tag.Tag == "Player Character")) {
+            r->IsPlayer = true; // legacy scene files without an IS_PLAYER line
+        }
+    } else if (token == "IS_PLAYER") {
+        int isPlayer = 0;
+        ss >> isPlayer;
+        if (auto* r = rec()) r->IsPlayer = (isPlayer != 0);
+    } else if (token == "ACTIVE") {
+        int active = 1;
+        ss >> active;
+        currentEntity.GetTag().Active = (active != 0);
+    } else if (token == "HEALTH") {
+        float hp = 100.0f, maxHp = 100.0f;
+        ss >> hp >> maxHp;
+        if (auto* r = rec()) { r->Health = hp; r->MaxHealth = maxHp; }
+    } else if (token == "TRANSFORM_POS") {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        ss >> x >> y >> z;
+        currentEntity.GetTransform().Position = {x, y, z};
+    } else if (token == "TRANSFORM_ROT") {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        ss >> x >> y >> z;
+        currentEntity.GetTransform().Rotation = {x, y, z};
+    } else if (token == "TRANSFORM_SCALE") {
+        float x = 1.0f, y = 1.0f, z = 1.0f;
+        ss >> x >> y >> z;
+        currentEntity.GetTransform().Scale = {x, y, z};
+    } else if (token == "HAS_MESH") {
+        int hasMesh = 0;
+        ss >> hasMesh;
+        if (hasMesh != 0) {
+            currentEntity.AddMesh(MeshComponent());
+        }
+    } else if (token == "MESH_SHAPE") {
+        int shape = 0;
+        ss >> shape;
+        if (currentEntity.HasMesh()) currentEntity.GetMesh().Shape = static_cast<MeshShape>(shape);
+    } else if (token == "MESH_MAT") {
+        int mat = 0;
+        ss >> mat;
+        if (currentEntity.HasMesh()) {
+            currentEntity.GetMesh().MaterialType = static_cast<PBRMaterialType>(mat);
+            if (currentEntity.GetMesh().MaterialAssetPath.empty()) {
+                currentEntity.GetMesh().MaterialAssetPath = currentEntity.GetMesh().GetEffectiveMaterialPath();
+            }
+        }
+    } else if (token == "MESH_EMISSIVE") {
+        float em = 0.0f;
+        ss >> em;
+        if (currentEntity.HasMesh()) currentEntity.GetMesh().Emissive = em;
+    } else if (token == "MESH_TRIPLANAR") {
+        int tri = 1;
+        ss >> tri;
+        if (currentEntity.HasMesh()) currentEntity.GetMesh().UseTriplanar = (tri != 0);
+    } else if (token == "MESH_TRIPLANAR_SCALE") {
+        float scale = 1.0f;
+        ss >> scale;
+        if (currentEntity.HasMesh()) currentEntity.GetMesh().TriplanarScale = scale;
+    } else if (token == "MESH_MODEL_PATH") {
+        std::string path = RestOfLine(ss);
+        if (currentEntity.HasMesh()) {
+            currentEntity.GetMesh().ModelPath = (path == "none" ? "" : path);
+        }
+    } else if (token == "MESH_MODEL_UUID") {
+        uint64_t uuidVal = 0;
+        ss >> uuidVal;
+        if (uuidVal != 0 && currentEntity.HasMesh()) {
+            const auto* meta = AssetRegistry::Get().GetMetadata(UUID(uuidVal));
+            if (meta && !meta->FilePath.empty() && std::filesystem::exists(meta->FilePath)) {
+                currentEntity.GetMesh().ModelPath = meta->FilePath;
+            }
+        }
+    } else if (token == "MESH_ALBEDO_TEX") {
+        std::string texPath = RestOfLine(ss);
+        if (currentEntity.HasMesh()) {
+            currentEntity.GetMesh().AlbedoTexturePath = (texPath == "none" ? "" : texPath);
+        }
+    } else if (token == "MESH_NORMAL_TEX") {
+        std::string texPath = RestOfLine(ss);
+        if (currentEntity.HasMesh()) currentEntity.GetMesh().NormalTexturePath = (texPath == "none" ? "" : texPath);
+    } else if (token == "MESH_ROUGHNESS_TEX") {
+        std::string texPath = RestOfLine(ss);
+        if (currentEntity.HasMesh()) currentEntity.GetMesh().RoughnessTexturePath = (texPath == "none" ? "" : texPath);
+    } else if (token == "MESH_MAT_ASSET") {
+        std::string matPath = RestOfLine(ss);
+        if (currentEntity.HasMesh()) currentEntity.GetMesh().MaterialAssetPath = (matPath == "none" ? "" : matPath);
+    } else if (token == "MESH_MAT_UUID") {
+        uint64_t uuidVal = 0;
+        ss >> uuidVal;
+        if (uuidVal != 0 && currentEntity.HasMesh()) {
+            const auto* meta = AssetRegistry::Get().GetMetadata(UUID(uuidVal));
+            if (meta && !meta->FilePath.empty() && std::filesystem::exists(meta->FilePath)) {
+                currentEntity.GetMesh().MaterialAssetPath = meta->FilePath;
+            }
+        }
+    } else if (token == "MESH_METALLIC") {
+        float v = 0.0f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().Metallic = v;
+    } else if (token == "MESH_ROUGHNESS") {
+        float v = 0.5f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().Roughness = v;
+    } else if (token == "MESH_AO") {
+        float v = 1.0f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().AO = v;
+    } else if (token == "MESH_BASE_COLOR") {
+        float r = 1, g = 1, b = 1; ss >> r >> g >> b; if (currentEntity.HasMesh()) currentEntity.GetMesh().BaseColor = {r, g, b};
+    } else if (token == "MESH_UV_SCALE") {
+        float u = 1, v = 1; ss >> u >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().UVScale = {u, v};
+    } else if (token == "HAS_SKELETAL_MESH") {
+        int hasSkel = 0;
+        ss >> hasSkel;
+        if (hasSkel != 0) {
+            currentEntity.AddSkeletalMesh(SkeletalMeshComponent());
+        }
+    } else if (token == "SKEL_MODEL_PATH") {
+        std::string path = RestOfLine(ss);
+        if (currentEntity.HasSkeletalMesh()) {
+            currentEntity.GetSkeletalMesh().ModelPath = (path == "none" ? "" : path);
+        }
+    } else if (token == "SKEL_MODEL_UUID") {
+        uint64_t uuidVal = 0;
+        ss >> uuidVal;
+        if (uuidVal != 0 && currentEntity.HasSkeletalMesh()) {
+            const auto* meta = AssetRegistry::Get().GetMetadata(UUID(uuidVal));
+            if (meta && !meta->FilePath.empty() && std::filesystem::exists(meta->FilePath)) {
+                currentEntity.GetSkeletalMesh().ModelPath = meta->FilePath;
+            }
+        }
+    } else if (token == "SKEL_CLIP_IDX") {
+        int idx = 0;
+        ss >> idx;
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().ActiveClipIndex = idx;
+    } else if (token == "SKEL_SPEED") {
+        float spd = 1.0f;
+        ss >> spd;
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().PlaybackSpeed = spd;
+    } else if (token == "SKEL_LOOP") {
+        int loop = 1;
+        ss >> loop;
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().Loop = (loop != 0);
+    } else if (token == "SKEL_PLAYING") {
+        int playing = 1;
+        ss >> playing;
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().IsPlaying = (playing != 0);
+    } else if (token == "SKEL_ALBEDO_TEX") {
+        std::string tex = RestOfLine(ss);
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().AlbedoTexturePath = (tex == "none" ? "" : tex);
+    } else if (token == "SKEL_SOCKET_BONE") {
+        std::string bname = RestOfLine(ss);
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketBoneName = bname;
+    } else if (token == "SKEL_SOCKET_CHILD") {
+        uint32_t cid = 0;
+        ss >> cid;
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().AttachedChildID = cid;
+    } else if (token == "SKEL_SOCKET_POS") {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        ss >> x >> y >> z;
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketOffsetPos = {x, y, z};
+    } else if (token == "SKEL_SOCKET_ROT") {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        ss >> x >> y >> z;
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketOffsetRot = {x, y, z};
+    } else if (token == "HAS_LIGHT") {
+        int hasLight = 0;
+        ss >> hasLight;
+        if (hasLight != 0) {
+            currentEntity.AddPointLight(PointLightComponent());
+        }
+    } else if (token == "LIGHT_COLOR") {
+        float r = 1.0f, g = 1.0f, b = 1.0f;
+        ss >> r >> g >> b;
+        if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Color = {r, g, b};
+    } else if (token == "LIGHT_INTENSITY") {
+        float intensity = 1.0f;
+        ss >> intensity;
+        if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Intensity = intensity;
+    } else if (token == "LIGHT_RADIUS") {
+        float radius = 10.0f;
+        ss >> radius;
+        if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Radius = radius;
+    } else if (token == "LIGHT_FLICKERS") {
+        int flickers = 0;
+        ss >> flickers;
+        if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Flickers = (flickers != 0);
+    } else if (token == "HAS_INTERACTIVE") {
+        int hasInter = 0;
+        ss >> hasInter;
+        if (hasInter != 0) {
+            currentEntity.AddInteractive(InteractiveComponent());
+        }
+    } else if (token == "INTERACTIVE_TYPE") {
+        int type = 0;
+        ss >> type;
+        if (currentEntity.HasInteractive()) currentEntity.GetInteractive().Type = static_cast<InteractiveType>(type);
+    } else if (token == "INTERACTIVE_INDEX") {
+        int idx = 0;
+        ss >> idx;
+        if (currentEntity.HasInteractive()) currentEntity.GetInteractive().Index = idx;
+    } else if (token == "INTERACTIVE_LIT") {
+        int lit = 1;
+        ss >> lit;
+        if (currentEntity.HasInteractive()) currentEntity.GetInteractive().IsLit = (lit != 0);
+    } else if (token == "INTERACTIVE_HEALTH") {
+        float hp = 100.0f, maxHp = 100.0f;
+        ss >> hp >> maxHp;
+        if (currentEntity.HasInteractive()) {
+            currentEntity.GetInteractive().Health = hp;
+            currentEntity.GetInteractive().MaxHealth = maxHp;
+        }
+        if (auto* r = rec()) { r->Health = hp; r->MaxHealth = maxHp; }
+    } else if (token == "INTERACTIVE_PROMPT") {
+        std::string pr = RestOfLine(ss);
+        if (currentEntity.HasInteractive()) currentEntity.GetInteractive().PromptText = pr;
+    } else if (token == "INTERACTIVE_CUSTOM_TAG") {
+        std::string ctag = RestOfLine(ss);
+        if (currentEntity.HasInteractive()) currentEntity.GetInteractive().CustomTag = ctag;
+    } else if (token == "HAS_COLLIDER") {
+        int hasCol = 0;
+        ss >> hasCol;
+        if (hasCol != 0) {
+            currentEntity.AddCollider(ColliderComponent());
+        }
+    } else if (token == "COLLIDER_ENABLED") {
+        int en = 1;
+        ss >> en;
+        if (currentEntity.HasCollider()) currentEntity.GetCollider().Enabled = (en != 0);
+    } else if (token == "COLLIDER_TYPE") {
+        int type = 0;
+        ss >> type;
+        if (currentEntity.HasCollider()) currentEntity.GetCollider().Type = static_cast<ColliderType>(type);
+    } else if (token == "COLLIDER_CENTER") {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        ss >> x >> y >> z;
+        if (currentEntity.HasCollider()) currentEntity.GetCollider().CenterOffset = {x, y, z};
+    } else if (token == "COLLIDER_SIZE") {
+        float x = 1.0f, y = 1.0f, z = 1.0f;
+        ss >> x >> y >> z;
+        if (currentEntity.HasCollider()) currentEntity.GetCollider().BoxSize = {x, y, z};
+    } else if (token == "COLLIDER_RADIUS") {
+        float r = 0.5f;
+        ss >> r;
+        if (currentEntity.HasCollider()) currentEntity.GetCollider().SphereRadius = r;
+    } else if (token == "COLLIDER_WALKABLE") {
+        int w = 1;
+        ss >> w;
+        if (currentEntity.HasCollider()) currentEntity.GetCollider().IsWalkable = (w != 0);
+    } else if (token == "COLLIDER_TRIGGER") {
+        int t = 0;
+        ss >> t;
+        if (currentEntity.HasCollider()) currentEntity.GetCollider().IsTrigger = (t != 0);
+    } else if (token == "HAS_RIGIDBODY") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasRigidBody = true; r->RigidBody = RigidBodyComponent(); }
+    } else if (token == "RB_DYNAMIC") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->RigidBody.IsDynamic = (v != 0);
+    } else if (token == "RB_COLLIDER") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->RigidBody.Collider = static_cast<PhysicsColliderType>(v);
+    } else if (token == "RB_MASS") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->RigidBody.Mass = v;
+    } else if (token == "RB_RESTITUTION") {
+        float v = 0.35f; ss >> v; if (auto* r = rec()) r->RigidBody.Restitution = v;
+    } else if (token == "RB_FRICTION") {
+        float v = 0.55f; ss >> v; if (auto* r = rec()) r->RigidBody.Friction = v;
+    } else if (token == "RB_BOX_EXTENTS") {
+        float x = 0.5f, y = 0.5f, z = 0.5f; ss >> x >> y >> z; if (auto* r = rec()) r->RigidBody.BoxExtents = {x, y, z};
+    } else if (token == "RB_SPHERE_RADIUS") {
+        float v = 0.5f; ss >> v; if (auto* r = rec()) r->RigidBody.SphereRadius = v;
+    } else if (token == "HAS_SCRIPT") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasScript = true; r->Script = ScriptComponent(); }
+    } else if (token == "SCRIPT_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->Script.Enabled = (v != 0);
+    } else if (token == "SCRIPT_PATH") {
+        std::string pth = RestOfLine(ss); if (auto* r = rec()) r->Script.Path = pth;
+    } else if (token == "HAS_VISUAL_FLOW") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasVisualFlow = true; r->VisualFlow = VisualFlowComponent(); }
+    } else if (token == "VF_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->VisualFlow.Enabled = (v != 0);
+    } else if (token == "VF_RULE_BEGIN") {
+        if (auto* r = rec()) r->VisualFlow.Rules.emplace_back();
+    } else if (token == "VF_RULE_NAME") {
+        std::string n = RestOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().Name = n;
+    } else if (token == "VF_CANVAS_POS") {
+        float x = 80, y = 100; ss >> x >> y; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().CanvasPos = {x, y};
+    } else if (token == "VF_RULE_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().Enabled = (v != 0);
+    } else if (token == "VF_RULE_ONCE") {
+        int v = 0; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().TriggerOnce = (v != 0);
+    } else if (token == "VF_EVENT_TYPE") {
+        int v = 0; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().EventType = static_cast<FlowEventType>(v);
+    } else if (token == "VF_TRIGGER_DIST") {
+        float v = 2.5f; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().TriggerDistance = v;
+    } else if (token == "VF_KEY_CODE") {
+        std::string k = RestOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().KeyCode = k;
+    } else if (token == "VF_TIMER_INTERVAL") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().TimerInterval = v;
+    } else if (token == "VF_COND_TYPE") {
+        int v = 0; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().ConditionType = static_cast<FlowConditionType>(v);
+    } else if (token == "VF_COND_VAR") {
+        std::string cv = RestOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().ConditionVar = (cv == "none" ? "" : cv);
+    } else if (token == "VF_COND_VAL") {
+        float v = 0.0f; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().ConditionValue = v;
+    } else if (token == "VF_ACTION_BEGIN") {
+        if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().Actions.emplace_back();
+    } else if (token == "VF_ACT_TYPE") {
+        int v = 0; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().Type = static_cast<FlowActionType>(v);
+    } else if (token == "VF_ACT_STR") {
+        std::string s = RestOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().StringParam = (s == "none" ? "" : s);
+    } else if (token == "VF_ACT_SUBSTR") {
+        std::string s = RestOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().SubStringParam = (s == "none" ? "" : s);
+    } else if (token == "VF_ACT_VEC") {
+        float x = 0, y = 0, z = 0; ss >> x >> y >> z; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().VecParam = {x, y, z};
+    } else if (token == "VF_ACT_FLOAT") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().FloatParam = v;
+    } else if (token == "VF_ACT_BOOL") {
+        int v = 1; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().BoolParam = (v != 0);
+    } else if (token == "HAS_TRIGGER") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasTriggerVolume = true; r->TriggerVolume = TriggerVolumeComponent(); }
+    } else if (token == "TRIGGER_ACTION") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->TriggerVolume.Action = static_cast<TriggerAction>(v);
+    } else if (token == "TRIGGER_CENTER") {
+        float x = 0, y = 0, z = 0; ss >> x >> y >> z; if (auto* r = rec()) r->TriggerVolume.Center = {x, y, z};
+    } else if (token == "TRIGGER_EXTENTS") {
+        float x = 2, y = 2, z = 2; ss >> x >> y >> z; if (auto* r = rec()) r->TriggerVolume.Extents = {x, y, z};
+    } else if (token == "TRIGGER_ONCE") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->TriggerVolume.TriggerOnce = (v != 0);
+    } else if (token == "TRIGGER_COOLDOWN") {
+        float v = 0; ss >> v; if (auto* r = rec()) r->TriggerVolume.Cooldown = v;
+    } else if (token == "TRIGGER_MESSAGE") {
+        std::string m = RestOfLine(ss); if (auto* r = rec()) r->TriggerVolume.EventMessage = m;
+    } else if (token == "TRIGGER_TARGET_LEVEL") {
+        std::string lvl = RestOfLine(ss); if (auto* r = rec()) r->TriggerVolume.TargetLevel = lvl;
+    } else if (token == "TRIGGER_SCRIPT_EVENT") {
+        std::string evt = RestOfLine(ss); if (auto* r = rec()) r->TriggerVolume.ScriptEvent = evt;
+    } else if (token == "HAS_TERRAIN_COMP") {
+        int v = 0; ss >> v;
+        if (auto* r = rec()) {
+            r->HasTerrainComponent = (v != 0);
+            if (r->HasTerrainComponent) r->TerrainData = TerrainComponent();
+        }
+    } else if (token == "TC_ENABLED") {
+        int v = 1; ss >> v;
+        if (auto* r = rec()) r->TerrainData.Enabled = (v != 0);
+    } else if (token == "TC_RES") {
+        if (auto* r = rec()) ss >> r->TerrainData.Resolution;
+    } else if (token == "TC_SIZE") {
+        if (auto* r = rec()) ss >> r->TerrainData.WorldSize;
+    } else if (token == "TC_HEIGHTSCALE") {
+        if (auto* r = rec()) ss >> r->TerrainData.HeightScale;
+    } else if (token == "TC_HEIGHTMAP") {
+        std::string pth = RestOfLine(ss);
+        if (auto* r = rec()) r->TerrainData.HeightmapPath = pth;
+    } else if (token == "TC_HEIGHTS") {
+        size_t sampleCount = 0;
+        ss >> sampleCount;
+        if (auto* r = rec()) {
+            if (sampleCount > 0 && sampleCount <= 4u * 1024u * 1024u) {
+                auto& samples = r->TerrainData.Heights;
+                samples.assign(sampleCount, 0.0f);
+                bool ok = true;
+                for (size_t i = 0; i < sampleCount; ++i) {
+                    if (!(ss >> samples[i])) { ok = false; break; }
+                }
+                if (ok) {
+                    r->TerrainData.PendingRestore = true;
+                } else {
+                    samples.clear();
+                }
+            }
+        }
+    } else if (token == "HAS_AUDIO_SOURCE") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasAudioSource = true; r->AudioSource = AudioSourceComponent(); }
+    } else if (token == "AUDIO_CLIP") {
+        std::string p = RestOfLine(ss); if (auto* r = rec()) r->AudioSource.ClipPath = (p == "none" ? "" : p);
+    } else if (token == "AUDIO_VOLUME") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->AudioSource.Volume = v;
+    } else if (token == "AUDIO_PITCH") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->AudioSource.Pitch = v;
+    } else if (token == "AUDIO_SPATIAL") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->AudioSource.Spatial3D = (v != 0);
+    } else if (token == "AUDIO_MIN_DIST") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->AudioSource.MinDistance = v;
+    } else if (token == "AUDIO_MAX_DIST") {
+        float v = 30.0f; ss >> v; if (auto* r = rec()) r->AudioSource.MaxDistance = v;
+    } else if (token == "AUDIO_LOOP") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->AudioSource.Loop = (v != 0);
+    } else if (token == "AUDIO_PLAY_ON_START") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->AudioSource.PlayOnStart = (v != 0);
+    } else if (token == "HAS_CAMERA") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasCamera = true; r->Camera = CameraComponent(); }
+    } else if (token == "CAM_FOV") {
+        float v = 60.0f; ss >> v; if (auto* r = rec()) r->Camera.FOV = v;
+    } else if (token == "CAM_NEAR") {
+        float v = 0.1f; ss >> v; if (auto* r = rec()) r->Camera.NearPlane = v;
+    } else if (token == "CAM_FAR") {
+        float v = 500.0f; ss >> v; if (auto* r = rec()) r->Camera.FarPlane = v;
+    } else if (token == "CAM_PRIMARY") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->Camera.IsPrimary = (v != 0);
+    } else if (token == "CAM_ORTHO") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->Camera.IsOrthographic = (v != 0);
+    } else if (token == "CAM_ORTHO_SIZE") {
+        float v = 10.0f; ss >> v; if (auto* r = rec()) r->Camera.OrthoSize = v;
+    } else if (token == "HAS_UI_CANVAS") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasUICanvas = true; r->UICanvasComp = UICanvasComponent(); }
+    } else if (token == "UI_CANVAS_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->UICanvasComp.Enabled = (v != 0);
+    } else if (token == "UI_CANVAS_PATH") {
+        std::string path = RestOfLine(ss);
+        if (auto* r = rec()) {
+            r->UICanvasComp.CanvasAssetPath = (path == "none" ? "" : path);
+            if (!r->UICanvasComp.CanvasAssetPath.empty()) {
+                r->UICanvasComp.Canvas.Load(r->UICanvasComp.CanvasAssetPath);
+            }
+        }
+    } else if (token == "UI_CANVAS_NAME") {
+        std::string name; ss >> name; if (auto* r = rec()) r->UICanvasComp.Canvas.Name = name;
+    }
+}
 
 bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
     // Ensure parent directories exist
@@ -82,226 +771,7 @@ bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
     file << "NUM_ENTITIES " << scene.GetEntities().size() << "\n\n";
 
     for (const auto& entity : scene.GetEntities()) {
-        file << "ENTITY_START\n";
-        file << "  ENTITY_ID " << entity.ID << "\n";
-        if (entity.ParentID != 0) {
-            file << "  PARENT_ID " << entity.ParentID << "\n";
-        }
-        file << "  TAG " << (entity.Tag.Tag.empty() ? "Empty Actor" : entity.Tag.Tag) << "\n";
-        file << "  ACTIVE " << (entity.Tag.Active ? 1 : 0) << "\n";
-        file << "  IS_PLAYER " << (entity.IsPlayer ? 1 : 0) << "\n";
-        
-        file << std::fixed << std::setprecision(4);
-        file << "  HEALTH " << entity.Health << " " << entity.MaxHealth << "\n";
-        file << "  TRANSFORM_POS " << entity.Transform.Position.x << " " << entity.Transform.Position.y << " " << entity.Transform.Position.z << "\n";
-        file << "  TRANSFORM_ROT " << entity.Transform.Rotation.x << " " << entity.Transform.Rotation.y << " " << entity.Transform.Rotation.z << "\n";
-        file << "  TRANSFORM_SCALE " << entity.Transform.Scale.x << " " << entity.Transform.Scale.y << " " << entity.Transform.Scale.z << "\n";
-
-        // Mesh Component
-        file << "  HAS_MESH " << (entity.HasMesh ? 1 : 0) << "\n";
-        if (entity.HasMesh) {
-            file << "  MESH_SHAPE " << static_cast<int>(entity.Mesh.Shape) << "\n";
-            file << "  MESH_MAT " << static_cast<int>(entity.Mesh.MaterialType) << "\n";
-            file << "  MESH_MAT_ASSET " << entity.Mesh.GetEffectiveMaterialPath() << "\n";
-            file << "  MESH_EMISSIVE " << entity.Mesh.Emissive << "\n";
-            file << "  MESH_TRIPLANAR " << (entity.Mesh.UseTriplanar ? 1 : 0) << "\n";
-            file << "  MESH_TRIPLANAR_SCALE " << entity.Mesh.TriplanarScale << "\n";
-            file << "  MESH_MODEL_PATH " << (entity.Mesh.ModelPath.empty() ? "none" : entity.Mesh.ModelPath) << "\n";
-            if (!entity.Mesh.AlbedoTexturePath.empty()) {
-                file << "  MESH_ALBEDO_TEX " << entity.Mesh.AlbedoTexturePath << "\n";
-            }
-            if (!entity.Mesh.NormalTexturePath.empty()) {
-                file << "  MESH_NORMAL_TEX " << entity.Mesh.NormalTexturePath << "\n";
-            }
-            if (!entity.Mesh.RoughnessTexturePath.empty()) {
-                file << "  MESH_ROUGHNESS_TEX " << entity.Mesh.RoughnessTexturePath << "\n";
-            }
-            file << "  MESH_METALLIC " << entity.Mesh.Metallic << "\n";
-            file << "  MESH_ROUGHNESS " << entity.Mesh.Roughness << "\n";
-            file << "  MESH_AO " << entity.Mesh.AO << "\n";
-            file << "  MESH_BASE_COLOR " << entity.Mesh.BaseColor.x << " " << entity.Mesh.BaseColor.y << " " << entity.Mesh.BaseColor.z << "\n";
-            file << "  MESH_UV_SCALE " << entity.Mesh.UVScale.x << " " << entity.Mesh.UVScale.y << "\n";
-        }
-
-        // Skeletal Mesh Component
-        file << "  HAS_SKELETAL_MESH " << (entity.HasSkeletalMesh ? 1 : 0) << "\n";
-        if (entity.HasSkeletalMesh) {
-            file << "  SKEL_MODEL_PATH " << (entity.SkeletalMesh.ModelPath.empty() ? "none" : entity.SkeletalMesh.ModelPath) << "\n";
-            file << "  SKEL_CLIP_IDX " << entity.SkeletalMesh.ActiveClipIndex << "\n";
-            file << "  SKEL_SPEED " << entity.SkeletalMesh.PlaybackSpeed << "\n";
-            file << "  SKEL_LOOP " << (entity.SkeletalMesh.Loop ? 1 : 0) << "\n";
-            file << "  SKEL_PLAYING " << (entity.SkeletalMesh.IsPlaying ? 1 : 0) << "\n";
-            if (!entity.SkeletalMesh.AlbedoTexturePath.empty()) {
-                file << "  SKEL_ALBEDO_TEX " << entity.SkeletalMesh.AlbedoTexturePath << "\n";
-            }
-            if (!entity.SkeletalMesh.SocketBoneName.empty()) {
-                file << "  SKEL_SOCKET_BONE " << entity.SkeletalMesh.SocketBoneName << "\n";
-                file << "  SKEL_SOCKET_CHILD " << entity.SkeletalMesh.AttachedChildID << "\n";
-                file << "  SKEL_SOCKET_POS " << entity.SkeletalMesh.SocketOffsetPos.x << " " << entity.SkeletalMesh.SocketOffsetPos.y << " " << entity.SkeletalMesh.SocketOffsetPos.z << "\n";
-                file << "  SKEL_SOCKET_ROT " << entity.SkeletalMesh.SocketOffsetRot.x << " " << entity.SkeletalMesh.SocketOffsetRot.y << " " << entity.SkeletalMesh.SocketOffsetRot.z << "\n";
-            }
-        }
-
-        // Point Light Component
-        file << "  HAS_LIGHT " << (entity.HasPointLight ? 1 : 0) << "\n";
-        if (entity.HasPointLight) {
-            file << "  LIGHT_COLOR " << entity.PointLight.Color.x << " " << entity.PointLight.Color.y << " " << entity.PointLight.Color.z << "\n";
-            file << "  LIGHT_INTENSITY " << entity.PointLight.Intensity << "\n";
-            file << "  LIGHT_RADIUS " << entity.PointLight.Radius << "\n";
-            file << "  LIGHT_FLICKERS " << (entity.PointLight.Flickers ? 1 : 0) << "\n";
-        }
-
-        // Interactive Component
-        file << "  HAS_INTERACTIVE " << (entity.HasInteractive ? 1 : 0) << "\n";
-        if (entity.HasInteractive) {
-            file << "  INTERACTIVE_TYPE " << static_cast<int>(entity.Interactive.Type) << "\n";
-            file << "  INTERACTIVE_INDEX " << entity.Interactive.Index << "\n";
-            file << "  INTERACTIVE_LIT " << (entity.Interactive.IsLit ? 1 : 0) << "\n";
-            file << "  INTERACTIVE_HEALTH " << entity.Interactive.Health << " " << entity.Interactive.MaxHealth << "\n";
-            if (!entity.Interactive.PromptText.empty()) {
-                file << "  INTERACTIVE_PROMPT " << entity.Interactive.PromptText << "\n";
-            }
-            if (!entity.Interactive.CustomTag.empty()) {
-                file << "  INTERACTIVE_CUSTOM_TAG " << entity.Interactive.CustomTag << "\n";
-            }
-        }
-
-        // Collider Component
-        file << "  HAS_COLLIDER " << (entity.HasCollider ? 1 : 0) << "\n";
-        if (entity.HasCollider) {
-            file << "  COLLIDER_ENABLED " << (entity.Collider.Enabled ? 1 : 0) << "\n";
-            file << "  COLLIDER_TYPE " << static_cast<int>(entity.Collider.Type) << "\n";
-            file << "  COLLIDER_CENTER " << entity.Collider.CenterOffset.x << " " << entity.Collider.CenterOffset.y << " " << entity.Collider.CenterOffset.z << "\n";
-            file << "  COLLIDER_SIZE " << entity.Collider.BoxSize.x << " " << entity.Collider.BoxSize.y << " " << entity.Collider.BoxSize.z << "\n";
-            file << "  COLLIDER_RADIUS " << entity.Collider.SphereRadius << "\n";
-            file << "  COLLIDER_WALKABLE " << (entity.Collider.IsWalkable ? 1 : 0) << "\n";
-            file << "  COLLIDER_TRIGGER " << (entity.Collider.IsTrigger ? 1 : 0) << "\n";
-        }
-
-        // Rigid Body Component
-        file << "  HAS_RIGIDBODY " << (entity.HasRigidBody ? 1 : 0) << "\n";
-        if (entity.HasRigidBody) {
-            const auto& rb = entity.RigidBody;
-            file << "  RB_DYNAMIC " << (rb.IsDynamic ? 1 : 0) << "\n";
-            file << "  RB_COLLIDER " << static_cast<int>(rb.Collider) << "\n";
-            file << "  RB_MASS " << rb.Mass << "\n";
-            file << "  RB_RESTITUTION " << rb.Restitution << "\n";
-            file << "  RB_FRICTION " << rb.Friction << "\n";
-            file << "  RB_BOX_EXTENTS " << rb.BoxExtents.x << " " << rb.BoxExtents.y << " " << rb.BoxExtents.z << "\n";
-            file << "  RB_SPHERE_RADIUS " << rb.SphereRadius << "\n";
-        }
-
-        // Trigger Volume Component
-        file << "  HAS_TRIGGER " << (entity.HasTriggerVolume ? 1 : 0) << "\n";
-        if (entity.HasTriggerVolume) {
-            const auto& tv = entity.TriggerVolume;
-            file << "  TRIGGER_ACTION " << static_cast<int>(tv.Action) << "\n";
-            file << "  TRIGGER_CENTER " << tv.Center.x << " " << tv.Center.y << " " << tv.Center.z << "\n";
-            file << "  TRIGGER_EXTENTS " << tv.Extents.x << " " << tv.Extents.y << " " << tv.Extents.z << "\n";
-            file << "  TRIGGER_ONCE " << (tv.TriggerOnce ? 1 : 0) << "\n";
-            file << "  TRIGGER_COOLDOWN " << tv.Cooldown << "\n";
-            file << "  TRIGGER_MESSAGE " << tv.EventMessage << "\n";
-            if (!tv.TargetLevel.empty()) {
-                file << "  TRIGGER_TARGET_LEVEL " << tv.TargetLevel << "\n";
-            }
-            if (!tv.ScriptEvent.empty()) {
-                file << "  TRIGGER_SCRIPT_EVENT " << tv.ScriptEvent << "\n";
-            }
-        }
-
-        // Script Component
-        file << "  HAS_SCRIPT " << (entity.HasScript ? 1 : 0) << "\n";
-        if (entity.HasScript) {
-            file << "  SCRIPT_ENABLED " << (entity.Script.Enabled ? 1 : 0) << "\n";
-            file << "  SCRIPT_PATH " << entity.Script.Path << "\n";
-        }
-
-        // Visual Flow Component (Blueprint Lite No-Code Blocks)
-        file << "  HAS_VISUAL_FLOW " << (entity.HasVisualFlow ? 1 : 0) << "\n";
-        if (entity.HasVisualFlow) {
-            const auto& vf = entity.VisualFlow;
-            file << "  VF_ENABLED " << (vf.Enabled ? 1 : 0) << "\n";
-            file << "  VF_RULE_COUNT " << vf.Rules.size() << "\n";
-            for (const auto& r : vf.Rules) {
-                file << "  VF_RULE_BEGIN\n";
-                file << "  VF_RULE_NAME " << (r.Name.empty() ? "Rule" : r.Name) << "\n";
-                file << "  VF_CANVAS_POS " << r.CanvasPos.x << " " << r.CanvasPos.y << "\n";
-                file << "  VF_RULE_ENABLED " << (r.Enabled ? 1 : 0) << "\n";
-                file << "  VF_RULE_ONCE " << (r.TriggerOnce ? 1 : 0) << "\n";
-                file << "  VF_EVENT_TYPE " << static_cast<int>(r.EventType) << "\n";
-                file << "  VF_TRIGGER_DIST " << r.TriggerDistance << "\n";
-                file << "  VF_KEY_CODE " << (r.KeyCode.empty() ? "E" : r.KeyCode) << "\n";
-                file << "  VF_TIMER_INTERVAL " << r.TimerInterval << "\n";
-                file << "  VF_COND_TYPE " << static_cast<int>(r.ConditionType) << "\n";
-                file << "  VF_COND_VAR " << (r.ConditionVar.empty() ? "none" : r.ConditionVar) << "\n";
-                file << "  VF_COND_VAL " << r.ConditionValue << "\n";
-                file << "  VF_ACTION_COUNT " << r.Actions.size() << "\n";
-                for (const auto& a : r.Actions) {
-                    file << "  VF_ACTION_BEGIN\n";
-                    file << "  VF_ACT_TYPE " << static_cast<int>(a.Type) << "\n";
-                    file << "  VF_ACT_STR " << (a.StringParam.empty() ? "none" : a.StringParam) << "\n";
-                    file << "  VF_ACT_SUBSTR " << (a.SubStringParam.empty() ? "none" : a.SubStringParam) << "\n";
-                    file << "  VF_ACT_VEC " << a.VecParam.x << " " << a.VecParam.y << " " << a.VecParam.z << "\n";
-                    file << "  VF_ACT_FLOAT " << a.FloatParam << "\n";
-                    file << "  VF_ACT_BOOL " << (a.BoolParam ? 1 : 0) << "\n";
-                    file << "  VF_ACTION_END\n";
-                }
-                file << "  VF_RULE_END\n";
-            }
-        }
-
-        // Terrain Component (per-entity heightmap layer)
-        file << "  HAS_TERRAIN_COMP " << (entity.HasTerrainComponent ? 1 : 0) << "\n";
-        if (entity.HasTerrainComponent) {
-            const auto& tc = entity.TerrainData;
-            file << "  TC_ENABLED " << (tc.Enabled ? 1 : 0) << "\n";
-            file << "  TC_RES " << tc.Resolution << "\n";
-            file << "  TC_SIZE " << tc.WorldSize << "\n";
-            file << "  TC_HEIGHTSCALE " << tc.HeightScale << "\n";
-            if (!tc.HeightmapPath.empty()) file << "  TC_HEIGHTMAP " << tc.HeightmapPath << "\n";
-            if (!tc.Heights.empty()) {
-                file << "  TC_HEIGHTS " << tc.Heights.size();
-                for (float sample : tc.Heights) file << ' ' << sample;
-                file << "\n";
-            }
-        }
-
-        // Audio Source Component
-        file << "  HAS_AUDIO_SOURCE " << (entity.HasAudioSource ? 1 : 0) << "\n";
-        if (entity.HasAudioSource) {
-            const auto& a = entity.AudioSource;
-            file << "  AUDIO_CLIP " << (a.ClipPath.empty() ? "none" : a.ClipPath) << "\n";
-            file << "  AUDIO_VOLUME " << a.Volume << "\n";
-            file << "  AUDIO_PITCH " << a.Pitch << "\n";
-            file << "  AUDIO_SPATIAL " << (a.Spatial3D ? 1 : 0) << "\n";
-            file << "  AUDIO_MIN_DIST " << a.MinDistance << "\n";
-            file << "  AUDIO_MAX_DIST " << a.MaxDistance << "\n";
-            file << "  AUDIO_LOOP " << (a.Loop ? 1 : 0) << "\n";
-            file << "  AUDIO_PLAY_ON_START " << (a.PlayOnStart ? 1 : 0) << "\n";
-        }
-
-        // Camera Component
-        file << "  HAS_CAMERA " << (entity.HasCamera ? 1 : 0) << "\n";
-        if (entity.HasCamera) {
-            const auto& cam = entity.Camera;
-            file << "  CAM_FOV " << cam.FOV << "\n";
-            file << "  CAM_NEAR " << cam.NearPlane << "\n";
-            file << "  CAM_FAR " << cam.FarPlane << "\n";
-            file << "  CAM_PRIMARY " << (cam.IsPrimary ? 1 : 0) << "\n";
-            file << "  CAM_ORTHO " << (cam.IsOrthographic ? 1 : 0) << "\n";
-            file << "  CAM_ORTHO_SIZE " << cam.OrthoSize << "\n";
-        }
-
-        // UICanvas Component
-        file << "  HAS_UI_CANVAS " << (entity.HasUICanvas ? 1 : 0) << "\n";
-        if (entity.HasUICanvas) {
-            const auto& ui = entity.UICanvasComp;
-            file << "  UI_CANVAS_ENABLED " << (ui.Enabled ? 1 : 0) << "\n";
-            file << "  UI_CANVAS_PATH " << (ui.CanvasAssetPath.empty() ? "none" : ui.CanvasAssetPath) << "\n";
-            file << "  UI_CANVAS_NAME " << ui.Canvas.Name << "\n";
-        }
-
-        file << "ENTITY_END\n\n";
+        SerializeEntityRecord(file, entity);
     }
 
     file.flush();
@@ -359,12 +829,6 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
     TerrainSnapshot terrainSnap;
     std::unordered_map<uint32_t, uint32_t> fileIdToRuntimeId;
     std::vector<std::pair<uint32_t, uint32_t>> pendingParents; // (runtimeChildID, fileParentID)
-    auto rec = [&]() -> EntityRecord* { return currentEntity.IsValid() ? scene.FindRecord(currentEntity.GetID()) : nullptr; };
-    auto restOfLine = [&](std::stringstream& s) {
-        std::string v; std::getline(s, v);
-        size_t b = v.find_first_not_of(" \t"); if (b == std::string::npos) return std::string();
-        size_t e = v.find_last_not_of(" \t\r\n"); return v.substr(b, e - b + 1);
-    };
 
     while (std::getline(file, line)) {
         // Strip whitespace
@@ -465,408 +929,7 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
         } else if (token == "ENTITY_END") {
             inEntity = false;
         } else if (inEntity && currentEntity.IsValid()) {
-            if (token == "ENTITY_ID") {
-                uint32_t fileId = 0;
-                ss >> fileId;
-                if (fileId != 0) fileIdToRuntimeId[fileId] = currentEntity.GetID();
-            } else if (token == "PARENT_ID") {
-                uint32_t fileParentId = 0;
-                ss >> fileParentId;
-                if (fileParentId != 0) pendingParents.emplace_back(currentEntity.GetID(), fileParentId);
-            } else if (token == "TAG") {
-                currentEntity.GetTag().Tag = restOfLine(ss);
-                if (auto* r = rec(); r && (r->Tag.Tag == "ThirdPersonPlayer" || r->Tag.Tag == "Player Character")) {
-                    r->IsPlayer = true; // legacy scene files without an IS_PLAYER line
-                }
-            } else if (token == "IS_PLAYER") {
-                int isPlayer = 0;
-                ss >> isPlayer;
-                if (auto* r = rec()) r->IsPlayer = (isPlayer != 0);
-            } else if (token == "ACTIVE") {
-                int active = 1;
-                ss >> active;
-                currentEntity.GetTag().Active = (active != 0);
-            } else if (token == "HEALTH") {
-                float hp = 100.0f, maxHp = 100.0f;
-                ss >> hp >> maxHp;
-                if (auto* r = rec()) { r->Health = hp; r->MaxHealth = maxHp; }
-            } else if (token == "TRANSFORM_POS") {
-                float x = 0.0f, y = 0.0f, z = 0.0f;
-                ss >> x >> y >> z;
-                currentEntity.GetTransform().Position = {x, y, z};
-            } else if (token == "TRANSFORM_ROT") {
-                float x = 0.0f, y = 0.0f, z = 0.0f;
-                ss >> x >> y >> z;
-                currentEntity.GetTransform().Rotation = {x, y, z};
-            } else if (token == "TRANSFORM_SCALE") {
-                float x = 1.0f, y = 1.0f, z = 1.0f;
-                ss >> x >> y >> z;
-                currentEntity.GetTransform().Scale = {x, y, z};
-            } else if (token == "HAS_MESH") {
-                int hasMesh = 0;
-                ss >> hasMesh;
-                if (hasMesh != 0) {
-                    currentEntity.AddMesh(MeshComponent());
-                }
-            } else if (token == "MESH_SHAPE") {
-                int shape = 0;
-                ss >> shape;
-                if (currentEntity.HasMesh()) currentEntity.GetMesh().Shape = static_cast<MeshShape>(shape);
-            } else if (token == "MESH_MAT") {
-                int mat = 0;
-                ss >> mat;
-                if (currentEntity.HasMesh()) {
-                    currentEntity.GetMesh().MaterialType = static_cast<PBRMaterialType>(mat);
-                    if (currentEntity.GetMesh().MaterialAssetPath.empty()) {
-                        currentEntity.GetMesh().MaterialAssetPath = currentEntity.GetMesh().GetEffectiveMaterialPath();
-                    }
-                }
-            } else if (token == "MESH_EMISSIVE") {
-                float em = 0.0f;
-                ss >> em;
-                if (currentEntity.HasMesh()) currentEntity.GetMesh().Emissive = em;
-            } else if (token == "MESH_TRIPLANAR") {
-                int tri = 1;
-                ss >> tri;
-                if (currentEntity.HasMesh()) currentEntity.GetMesh().UseTriplanar = (tri != 0);
-            } else if (token == "MESH_TRIPLANAR_SCALE") {
-                float scale = 1.0f;
-                ss >> scale;
-                if (currentEntity.HasMesh()) currentEntity.GetMesh().TriplanarScale = scale;
-            } else if (token == "MESH_MODEL_PATH") {
-                std::string path = restOfLine(ss);
-                if (currentEntity.HasMesh()) {
-                    currentEntity.GetMesh().ModelPath = (path == "none" ? "" : path);
-                }
-            } else if (token == "MESH_ALBEDO_TEX") {
-                std::string texPath = restOfLine(ss);
-                if (currentEntity.HasMesh()) {
-                    currentEntity.GetMesh().AlbedoTexturePath = (texPath == "none" ? "" : texPath);
-                }
-            } else if (token == "MESH_NORMAL_TEX") {
-                std::string texPath = restOfLine(ss);
-                if (currentEntity.HasMesh()) currentEntity.GetMesh().NormalTexturePath = (texPath == "none" ? "" : texPath);
-            } else if (token == "MESH_ROUGHNESS_TEX") {
-                std::string texPath = restOfLine(ss);
-                if (currentEntity.HasMesh()) currentEntity.GetMesh().RoughnessTexturePath = (texPath == "none" ? "" : texPath);
-            } else if (token == "MESH_MAT_ASSET") {
-                std::string matPath = restOfLine(ss);
-                if (currentEntity.HasMesh()) currentEntity.GetMesh().MaterialAssetPath = (matPath == "none" ? "" : matPath);
-            } else if (token == "MESH_METALLIC") {
-                float v = 0.0f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().Metallic = v;
-            } else if (token == "MESH_ROUGHNESS") {
-                float v = 0.5f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().Roughness = v;
-            } else if (token == "MESH_AO") {
-                float v = 1.0f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().AO = v;
-            } else if (token == "MESH_BASE_COLOR") {
-                float r = 1, g = 1, b = 1; ss >> r >> g >> b; if (currentEntity.HasMesh()) currentEntity.GetMesh().BaseColor = {r, g, b};
-            } else if (token == "MESH_UV_SCALE") {
-                float u = 1, v = 1; ss >> u >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().UVScale = {u, v};
-            } else if (token == "HAS_SKELETAL_MESH") {
-                int hasSkel = 0;
-                ss >> hasSkel;
-                if (hasSkel != 0) {
-                    currentEntity.AddSkeletalMesh(SkeletalMeshComponent());
-                }
-            } else if (token == "SKEL_MODEL_PATH") {
-                std::string path = restOfLine(ss);
-                if (currentEntity.HasSkeletalMesh()) {
-                    currentEntity.GetSkeletalMesh().ModelPath = (path == "none" ? "" : path);
-                }
-            } else if (token == "SKEL_CLIP_IDX") {
-                int idx = 0;
-                ss >> idx;
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().ActiveClipIndex = idx;
-            } else if (token == "SKEL_SPEED") {
-                float spd = 1.0f;
-                ss >> spd;
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().PlaybackSpeed = spd;
-            } else if (token == "SKEL_LOOP") {
-                int loop = 1;
-                ss >> loop;
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().Loop = (loop != 0);
-            } else if (token == "SKEL_PLAYING") {
-                int playing = 1;
-                ss >> playing;
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().IsPlaying = (playing != 0);
-            } else if (token == "SKEL_ALBEDO_TEX") {
-                std::string tex = restOfLine(ss);
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().AlbedoTexturePath = (tex == "none" ? "" : tex);
-            } else if (token == "SKEL_SOCKET_BONE") {
-                std::string bname = restOfLine(ss);
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketBoneName = bname;
-            } else if (token == "SKEL_SOCKET_CHILD") {
-                uint32_t cid = 0;
-                ss >> cid;
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().AttachedChildID = cid;
-            } else if (token == "SKEL_SOCKET_POS") {
-                float x = 0.0f, y = 0.0f, z = 0.0f;
-                ss >> x >> y >> z;
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketOffsetPos = {x, y, z};
-            } else if (token == "SKEL_SOCKET_ROT") {
-                float x = 0.0f, y = 0.0f, z = 0.0f;
-                ss >> x >> y >> z;
-                if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketOffsetRot = {x, y, z};
-            } else if (token == "HAS_LIGHT") {
-                int hasLight = 0;
-                ss >> hasLight;
-                if (hasLight != 0) {
-                    currentEntity.AddPointLight(PointLightComponent());
-                }
-            } else if (token == "LIGHT_COLOR") {
-                float r = 1.0f, g = 1.0f, b = 1.0f;
-                ss >> r >> g >> b;
-                if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Color = {r, g, b};
-            } else if (token == "LIGHT_INTENSITY") {
-                float intensity = 1.0f;
-                ss >> intensity;
-                if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Intensity = intensity;
-            } else if (token == "LIGHT_RADIUS") {
-                float radius = 10.0f;
-                ss >> radius;
-                if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Radius = radius;
-            } else if (token == "LIGHT_FLICKERS") {
-                int flickers = 0;
-                ss >> flickers;
-                if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Flickers = (flickers != 0);
-            } else if (token == "HAS_INTERACTIVE") {
-                int hasInter = 0;
-                ss >> hasInter;
-                if (hasInter != 0) {
-                    currentEntity.AddInteractive(InteractiveComponent());
-                }
-            } else if (token == "INTERACTIVE_TYPE") {
-                int type = 0;
-                ss >> type;
-                if (currentEntity.HasInteractive()) currentEntity.GetInteractive().Type = static_cast<InteractiveType>(type);
-            } else if (token == "INTERACTIVE_INDEX") {
-                int idx = 0;
-                ss >> idx;
-                if (currentEntity.HasInteractive()) currentEntity.GetInteractive().Index = idx;
-            } else if (token == "INTERACTIVE_LIT") {
-                int lit = 1;
-                ss >> lit;
-                if (currentEntity.HasInteractive()) currentEntity.GetInteractive().IsLit = (lit != 0);
-            } else if (token == "INTERACTIVE_HEALTH") {
-                float hp = 100.0f, maxHp = 100.0f;
-                ss >> hp >> maxHp;
-                if (currentEntity.HasInteractive()) {
-                    currentEntity.GetInteractive().Health = hp;
-                    currentEntity.GetInteractive().MaxHealth = maxHp;
-                }
-                if (auto* r = rec()) { r->Health = hp; r->MaxHealth = maxHp; }
-            } else if (token == "INTERACTIVE_PROMPT") {
-                std::string pr = restOfLine(ss);
-                if (currentEntity.HasInteractive()) currentEntity.GetInteractive().PromptText = pr;
-            } else if (token == "INTERACTIVE_CUSTOM_TAG") {
-                std::string ctag = restOfLine(ss);
-                if (currentEntity.HasInteractive()) currentEntity.GetInteractive().CustomTag = ctag;
-            } else if (token == "HAS_COLLIDER") {
-                int hasCol = 0;
-                ss >> hasCol;
-                if (hasCol != 0) {
-                    currentEntity.AddCollider(ColliderComponent());
-                }
-            } else if (token == "COLLIDER_ENABLED") {
-                int en = 1;
-                ss >> en;
-                if (currentEntity.HasCollider()) currentEntity.GetCollider().Enabled = (en != 0);
-            } else if (token == "COLLIDER_TYPE") {
-                int type = 0;
-                ss >> type;
-                if (currentEntity.HasCollider()) currentEntity.GetCollider().Type = static_cast<ColliderType>(type);
-            } else if (token == "COLLIDER_CENTER") {
-                float x = 0.0f, y = 0.0f, z = 0.0f;
-                ss >> x >> y >> z;
-                if (currentEntity.HasCollider()) currentEntity.GetCollider().CenterOffset = {x, y, z};
-            } else if (token == "COLLIDER_SIZE") {
-                float x = 1.0f, y = 1.0f, z = 1.0f;
-                ss >> x >> y >> z;
-                if (currentEntity.HasCollider()) currentEntity.GetCollider().BoxSize = {x, y, z};
-            } else if (token == "COLLIDER_RADIUS") {
-                float r = 0.5f;
-                ss >> r;
-                if (currentEntity.HasCollider()) currentEntity.GetCollider().SphereRadius = r;
-            } else if (token == "COLLIDER_WALKABLE") {
-                int w = 1;
-                ss >> w;
-                if (currentEntity.HasCollider()) currentEntity.GetCollider().IsWalkable = (w != 0);
-            } else if (token == "COLLIDER_TRIGGER") {
-                int t = 0;
-                ss >> t;
-                if (currentEntity.HasCollider()) currentEntity.GetCollider().IsTrigger = (t != 0);
-            } else if (token == "HAS_RIGIDBODY") {
-                int v = 0; ss >> v;
-                if (v != 0) if (auto* r = rec()) { r->HasRigidBody = true; r->RigidBody = RigidBodyComponent(); }
-            } else if (token == "RB_DYNAMIC") {
-                int v = 1; ss >> v; if (auto* r = rec()) r->RigidBody.IsDynamic = (v != 0);
-            } else if (token == "RB_COLLIDER") {
-                int v = 0; ss >> v; if (auto* r = rec()) r->RigidBody.Collider = static_cast<PhysicsColliderType>(v);
-            } else if (token == "RB_MASS") {
-                float v = 1.0f; ss >> v; if (auto* r = rec()) r->RigidBody.Mass = v;
-            } else if (token == "RB_RESTITUTION") {
-                float v = 0.35f; ss >> v; if (auto* r = rec()) r->RigidBody.Restitution = v;
-            } else if (token == "RB_FRICTION") {
-                float v = 0.55f; ss >> v; if (auto* r = rec()) r->RigidBody.Friction = v;
-            } else if (token == "RB_BOX_EXTENTS") {
-                float x = 0.5f, y = 0.5f, z = 0.5f; ss >> x >> y >> z; if (auto* r = rec()) r->RigidBody.BoxExtents = {x, y, z};
-            } else if (token == "RB_SPHERE_RADIUS") {
-                float v = 0.5f; ss >> v; if (auto* r = rec()) r->RigidBody.SphereRadius = v;
-            } else if (token == "HAS_SCRIPT") {
-                int v = 0; ss >> v;
-                if (v != 0) if (auto* r = rec()) { r->HasScript = true; r->Script = ScriptComponent(); }
-            } else if (token == "SCRIPT_ENABLED") {
-                int v = 1; ss >> v; if (auto* r = rec()) r->Script.Enabled = (v != 0);
-            } else if (token == "SCRIPT_PATH") {
-                std::string pth = restOfLine(ss); if (auto* r = rec()) r->Script.Path = pth;
-            } else if (token == "HAS_VISUAL_FLOW") {
-                int v = 0; ss >> v;
-                if (v != 0) if (auto* r = rec()) { r->HasVisualFlow = true; r->VisualFlow = VisualFlowComponent(); }
-            } else if (token == "VF_ENABLED") {
-                int v = 1; ss >> v; if (auto* r = rec()) r->VisualFlow.Enabled = (v != 0);
-            } else if (token == "VF_RULE_BEGIN") {
-                if (auto* r = rec()) r->VisualFlow.Rules.emplace_back();
-            } else if (token == "VF_RULE_NAME") {
-                std::string n = restOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().Name = n;
-            } else if (token == "VF_CANVAS_POS") {
-                float x = 80, y = 100; ss >> x >> y; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().CanvasPos = {x, y};
-            } else if (token == "VF_RULE_ENABLED") {
-                int v = 1; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().Enabled = (v != 0);
-            } else if (token == "VF_RULE_ONCE") {
-                int v = 0; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().TriggerOnce = (v != 0);
-            } else if (token == "VF_EVENT_TYPE") {
-                int v = 0; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().EventType = static_cast<FlowEventType>(v);
-            } else if (token == "VF_TRIGGER_DIST") {
-                float v = 2.5f; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().TriggerDistance = v;
-            } else if (token == "VF_KEY_CODE") {
-                std::string k = restOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().KeyCode = k;
-            } else if (token == "VF_TIMER_INTERVAL") {
-                float v = 1.0f; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().TimerInterval = v;
-            } else if (token == "VF_COND_TYPE") {
-                int v = 0; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().ConditionType = static_cast<FlowConditionType>(v);
-            } else if (token == "VF_COND_VAR") {
-                std::string cv = restOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().ConditionVar = (cv == "none" ? "" : cv);
-            } else if (token == "VF_COND_VAL") {
-                float v = 0.0f; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().ConditionValue = v;
-            } else if (token == "VF_ACTION_BEGIN") {
-                if (auto* r = rec()) if (!r->VisualFlow.Rules.empty()) r->VisualFlow.Rules.back().Actions.emplace_back();
-            } else if (token == "VF_ACT_TYPE") {
-                int v = 0; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().Type = static_cast<FlowActionType>(v);
-            } else if (token == "VF_ACT_STR") {
-                std::string s = restOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().StringParam = (s == "none" ? "" : s);
-            } else if (token == "VF_ACT_SUBSTR") {
-                std::string s = restOfLine(ss); if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().SubStringParam = (s == "none" ? "" : s);
-            } else if (token == "VF_ACT_VEC") {
-                float x = 0, y = 0, z = 0; ss >> x >> y >> z; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().VecParam = {x, y, z};
-            } else if (token == "VF_ACT_FLOAT") {
-                float v = 1.0f; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().FloatParam = v;
-            } else if (token == "VF_ACT_BOOL") {
-                int v = 1; ss >> v; if (auto* r = rec()) if (!r->VisualFlow.Rules.empty() && !r->VisualFlow.Rules.back().Actions.empty()) r->VisualFlow.Rules.back().Actions.back().BoolParam = (v != 0);
-            } else if (token == "HAS_TRIGGER") {
-                int v = 0; ss >> v;
-                if (v != 0) if (auto* r = rec()) { r->HasTriggerVolume = true; r->TriggerVolume = TriggerVolumeComponent(); }
-            } else if (token == "TRIGGER_ACTION") {
-                int v = 0; ss >> v; if (auto* r = rec()) r->TriggerVolume.Action = static_cast<TriggerAction>(v);
-            } else if (token == "TRIGGER_CENTER") {
-                float x = 0, y = 0, z = 0; ss >> x >> y >> z; if (auto* r = rec()) r->TriggerVolume.Center = {x, y, z};
-            } else if (token == "TRIGGER_EXTENTS") {
-                float x = 2, y = 2, z = 2; ss >> x >> y >> z; if (auto* r = rec()) r->TriggerVolume.Extents = {x, y, z};
-            } else if (token == "TRIGGER_ONCE") {
-                int v = 1; ss >> v; if (auto* r = rec()) r->TriggerVolume.TriggerOnce = (v != 0);
-            } else if (token == "TRIGGER_COOLDOWN") {
-                float v = 0; ss >> v; if (auto* r = rec()) r->TriggerVolume.Cooldown = v;
-            } else if (token == "TRIGGER_MESSAGE") {
-                std::string m = restOfLine(ss); if (auto* r = rec()) r->TriggerVolume.EventMessage = m;
-            } else if (token == "TRIGGER_TARGET_LEVEL") {
-                std::string lvl = restOfLine(ss); if (auto* r = rec()) r->TriggerVolume.TargetLevel = lvl;
-            } else if (token == "TRIGGER_SCRIPT_EVENT") {
-                std::string evt = restOfLine(ss); if (auto* r = rec()) r->TriggerVolume.ScriptEvent = evt;
-            } else if (token == "HAS_TERRAIN_COMP") {
-                int v = 0; ss >> v;
-                if (auto* r = rec()) {
-                    r->HasTerrainComponent = (v != 0);
-                    if (r->HasTerrainComponent) r->TerrainData = TerrainComponent();
-                }
-            } else if (token == "TC_ENABLED") {
-                int v = 1; ss >> v;
-                if (auto* r = rec()) r->TerrainData.Enabled = (v != 0);
-            } else if (token == "TC_RES") {
-                if (auto* r = rec()) ss >> r->TerrainData.Resolution;
-            } else if (token == "TC_SIZE") {
-                if (auto* r = rec()) ss >> r->TerrainData.WorldSize;
-            } else if (token == "TC_HEIGHTSCALE") {
-                if (auto* r = rec()) ss >> r->TerrainData.HeightScale;
-            } else if (token == "TC_HEIGHTMAP") {
-                std::string pth = restOfLine(ss);
-                if (auto* r = rec()) r->TerrainData.HeightmapPath = pth;
-            } else if (token == "TC_HEIGHTS") {
-                size_t sampleCount = 0;
-                ss >> sampleCount;
-                if (auto* r = rec()) {
-                    if (sampleCount > 0 && sampleCount <= 4u * 1024u * 1024u) {
-                        auto& samples = r->TerrainData.Heights;
-                        samples.assign(sampleCount, 0.0f);
-                        bool ok = true;
-                        for (size_t i = 0; i < sampleCount; ++i) {
-                            if (!(ss >> samples[i])) { ok = false; break; }
-                        }
-                        if (ok) {
-                            r->TerrainData.PendingRestore = true;
-                        } else {
-                            samples.clear();
-                        }
-                    }
-                }
-            } else if (token == "HAS_AUDIO_SOURCE") {
-                int v = 0; ss >> v;
-                if (v != 0) if (auto* r = rec()) { r->HasAudioSource = true; r->AudioSource = AudioSourceComponent(); }
-            } else if (token == "AUDIO_CLIP") {
-                std::string p = restOfLine(ss); if (auto* r = rec()) r->AudioSource.ClipPath = (p == "none" ? "" : p);
-            } else if (token == "AUDIO_VOLUME") {
-                float v = 1.0f; ss >> v; if (auto* r = rec()) r->AudioSource.Volume = v;
-            } else if (token == "AUDIO_PITCH") {
-                float v = 1.0f; ss >> v; if (auto* r = rec()) r->AudioSource.Pitch = v;
-            } else if (token == "AUDIO_SPATIAL") {
-                int v = 1; ss >> v; if (auto* r = rec()) r->AudioSource.Spatial3D = (v != 0);
-            } else if (token == "AUDIO_MIN_DIST") {
-                float v = 1.0f; ss >> v; if (auto* r = rec()) r->AudioSource.MinDistance = v;
-            } else if (token == "AUDIO_MAX_DIST") {
-                float v = 30.0f; ss >> v; if (auto* r = rec()) r->AudioSource.MaxDistance = v;
-            } else if (token == "AUDIO_LOOP") {
-                int v = 0; ss >> v; if (auto* r = rec()) r->AudioSource.Loop = (v != 0);
-            } else if (token == "AUDIO_PLAY_ON_START") {
-                int v = 0; ss >> v; if (auto* r = rec()) r->AudioSource.PlayOnStart = (v != 0);
-            } else if (token == "HAS_CAMERA") {
-                int v = 0; ss >> v;
-                if (v != 0) if (auto* r = rec()) { r->HasCamera = true; r->Camera = CameraComponent(); }
-            } else if (token == "CAM_FOV") {
-                float v = 60.0f; ss >> v; if (auto* r = rec()) r->Camera.FOV = v;
-            } else if (token == "CAM_NEAR") {
-                float v = 0.1f; ss >> v; if (auto* r = rec()) r->Camera.NearPlane = v;
-            } else if (token == "CAM_FAR") {
-                float v = 500.0f; ss >> v; if (auto* r = rec()) r->Camera.FarPlane = v;
-            } else if (token == "CAM_PRIMARY") {
-                int v = 1; ss >> v; if (auto* r = rec()) r->Camera.IsPrimary = (v != 0);
-            } else if (token == "CAM_ORTHO") {
-                int v = 0; ss >> v; if (auto* r = rec()) r->Camera.IsOrthographic = (v != 0);
-            } else if (token == "CAM_ORTHO_SIZE") {
-                float v = 10.0f; ss >> v; if (auto* r = rec()) r->Camera.OrthoSize = v;
-            } else if (token == "HAS_UI_CANVAS") {
-                int v = 0; ss >> v;
-                if (v != 0) if (auto* r = rec()) { r->HasUICanvas = true; r->UICanvasComp = UICanvasComponent(); }
-            } else if (token == "UI_CANVAS_ENABLED") {
-                int v = 1; ss >> v; if (auto* r = rec()) r->UICanvasComp.Enabled = (v != 0);
-            } else if (token == "UI_CANVAS_PATH") {
-                std::string path = restOfLine(ss);
-                if (auto* r = rec()) {
-                    r->UICanvasComp.CanvasAssetPath = (path == "none" ? "" : path);
-                    if (!r->UICanvasComp.CanvasAssetPath.empty()) {
-                        r->UICanvasComp.Canvas.Load(r->UICanvasComp.CanvasAssetPath);
-                    }
-                }
-            } else if (token == "UI_CANVAS_NAME") {
-                std::string name; ss >> name; if (auto* r = rec()) r->UICanvasComp.Canvas.Name = name;
-            }
+            ParseEntityField(token, ss, currentEntity, scene, &fileIdToRuntimeId, &pendingParents);
         }
     }
 
@@ -952,6 +1015,93 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
     std::cout << "[HELA SCENE] Successfully loaded scene with " << scene.GetEntities().size()
               << " actors from: " << filepath << std::endl;
     return true;
+}
+
+bool SceneSerializer::SavePrefab(const std::string& filepath, const Entity& entity, const Scene& scene) {
+    if (!entity.IsValid()) return false;
+    const EntityRecord* rec = scene.FindRecord(entity.GetID());
+    if (!rec) return false;
+
+    try {
+        std::filesystem::path p(filepath);
+        if (p.has_parent_path()) {
+            std::filesystem::create_directories(p.parent_path());
+        }
+    } catch (...) {}
+
+    std::ofstream file(filepath);
+    if (!file.is_open()) {
+        std::cerr << "[HELA ERROR] Failed to open prefab file for writing: " << filepath << std::endl;
+        return false;
+    }
+
+    file << "# HELA Engine Prefab File v1.0\n";
+    file << "# Generated by HELA Studio // Directed by RISINDU SANUTHAKA\n";
+    file << "PREFAB_VERSION 1\n";
+    file << "PREFAB_NAME " << (rec->Tag.Tag.empty() ? "Prefab" : rec->Tag.Tag) << "\n\n";
+
+    SerializeEntityRecord(file, *rec);
+
+    file.flush();
+    const bool ok = file.good();
+    file.close();
+    if (ok) {
+        AssetRegistry::Get().RegisterAsset(filepath, AssetType::Prefab);
+        std::cout << "[HELA PREFAB] Successfully saved prefab: " << filepath << std::endl;
+    }
+    return ok;
+}
+
+Entity SceneSerializer::InstantiatePrefab(const std::string& filepath, Scene& scene,
+                                         const Vec3& position, const Vec3& rotation, const Vec3& scale) {
+    if (!std::filesystem::exists(filepath)) {
+        std::cerr << "[HELA PREFAB] Cannot find prefab file: " << filepath << std::endl;
+        return Entity();
+    }
+
+    std::ifstream file(filepath);
+    if (!file.is_open()) {
+        std::cerr << "[HELA PREFAB] Failed to open prefab file: " << filepath << std::endl;
+        return Entity();
+    }
+
+    Entity createdEntity;
+    bool inEntity = false;
+    std::string line;
+
+    while (std::getline(file, line)) {
+        size_t first = line.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) continue;
+        if (line[first] == '#') continue;
+
+        std::string trimmed = line.substr(first);
+        std::stringstream ss(trimmed);
+        std::string token;
+        ss >> token;
+
+        if (token == "ENTITY_START") {
+            inEntity = true;
+            createdEntity = scene.CreateEntity("Prefab Actor");
+        } else if (token == "ENTITY_END") {
+            inEntity = false;
+            break;
+        } else if (inEntity && createdEntity.IsValid()) {
+            ParseEntityField(token, ss, createdEntity, scene, nullptr, nullptr);
+        }
+    }
+
+    if (createdEntity.IsValid()) {
+        auto& tf = createdEntity.GetTransform();
+        tf.Position = position;
+        if (rotation.x != 0.0f || rotation.y != 0.0f || rotation.z != 0.0f) {
+            tf.Rotation = rotation;
+        }
+        if (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f) {
+            tf.Scale = scale;
+        }
+    }
+
+    return createdEntity;
 }
 
 std::vector<std::string> SceneSerializer::GetAvailableScenes(const std::string& directory) {

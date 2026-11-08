@@ -13,6 +13,10 @@
 #include "Asset/AssetRegistry.h"
 #include "Asset/MaterialAsset.h"
 #include "Gameplay/CharacterProfile.h"
+#include "Gameplay/GameplayManager.h"
+#include "Animation/AnimationSystem.h"
+#include "Audio/AudioEngine.h"
+#include "Renderer/CinematicSequencer.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -1004,6 +1008,116 @@ static void TestCharacterProfile() {
     std::filesystem::remove(tmpSceneFile, ec);
 }
 
+static void TestPrefabSystem() {
+    using namespace Hela;
+    Scene scene;
+    Entity ent = scene.CreateEntity("Ancient Beacon");
+    ent.GetTransform().Position = {1.0f, 2.0f, 3.0f};
+    ent.GetTransform().Scale = {2.0f, 2.0f, 2.0f};
+    
+    ent.AddMesh(MeshComponent());
+    ent.GetMesh().Shape = MeshShape::Cube;
+    ent.GetMesh().MaterialType = PBRMaterialType::RelicCyberGold;
+    ent.GetMesh().Emissive = 0.8f;
+
+    ent.AddPointLight(PointLightComponent());
+    ent.GetPointLight().Color = {0.2f, 0.9f, 1.0f};
+    ent.GetPointLight().Intensity = 3.5f;
+
+    const std::string tmpPrefab = "assets/prefabs/test_beacon.hela_prefab";
+    CHECK(SceneSerializer::SavePrefab(tmpPrefab, ent, scene));
+    CHECK(std::filesystem::exists(tmpPrefab));
+
+    // Instantiate prefab at a new position
+    Entity spawned = SceneSerializer::InstantiatePrefab(tmpPrefab, scene, {15.0f, 0.0f, -8.0f}, {0.0f, 90.0f, 0.0f});
+    CHECK(spawned.IsValid());
+    CHECK(spawned.GetID() != ent.GetID());
+    CHECK(spawned.GetTag().Tag == "Ancient Beacon");
+    CHECK(spawned.GetTransform().Position.x == 15.0f);
+    CHECK(spawned.GetTransform().Position.y == 0.0f);
+    CHECK(spawned.GetTransform().Position.z == -8.0f);
+    CHECK(spawned.GetTransform().Rotation.y == 90.0f);
+    CHECK(spawned.HasMesh());
+    CHECK(spawned.GetMesh().Shape == MeshShape::Cube);
+    CHECK(spawned.GetMesh().Emissive == 0.8f);
+    CHECK(spawned.HasPointLight());
+    CHECK(spawned.GetPointLight().Intensity == 3.5f);
+
+    std::error_code ec;
+    std::filesystem::remove(tmpPrefab, ec);
+    std::filesystem::remove(tmpPrefab + ".meta", ec);
+}
+
+static void TestAnimationMontageAndNotifies() {
+    using namespace Hela;
+    AnimationController controller;
+    controller.InitializeDefaultHumanoidRig();
+
+    auto testClip = std::make_shared<AnimationClip>("AttackMontage", 1.0f, 30.0f);
+    testClip->AddNotify("HitFrame", 0.5f);
+    CHECK(testClip->Notifies.size() == 1);
+    CHECK(testClip->Notifies[0].Name == "HitFrame");
+
+    controller.AddClip(testClip);
+
+    bool notifyTriggered = false;
+    controller.SetNotifyCallback([&](const std::string& clip, const std::string& notify) {
+        if (clip == "AttackMontage" && notify == "HitFrame") {
+            notifyTriggered = true;
+        }
+    });
+
+    bool montageCompleted = false;
+    controller.SetMontageCompleteCallback([&](const std::string& name) {
+        if (name == "AttackMontage") {
+            montageCompleted = true;
+        }
+    });
+
+    controller.PlayMontage("AttackMontage", 0.05f, 0.05f, 1.0f);
+    CHECK(controller.IsPlayingMontage());
+    CHECK(controller.GetActiveMontageName() == "AttackMontage");
+
+    // Advance controller past notify (0.5s)
+    controller.Update(0.6f);
+    CHECK(notifyTriggered);
+
+    // Advance controller past duration (1.0s)
+    controller.Update(0.5f);
+    CHECK(montageCompleted);
+    CHECK(!controller.IsPlayingMontage());
+}
+
+static void TestAudioBusesAndDucking() {
+    using namespace Hela;
+    AudioEngine audio;
+    audio.SetBusVolume(AudioBus::SFX, 0.80f);
+    audio.SetBusVolume(AudioBus::Music, 0.65f);
+    audio.SetBusVolume(AudioBus::Dialogue, 0.90f);
+    audio.SetBusVolume(AudioBus::Master, 0.95f);
+
+    CHECK(audio.GetBusVolume(AudioBus::SFX) == 0.80f);
+    CHECK(audio.GetBusVolume(AudioBus::Music) == 0.65f);
+    CHECK(audio.GetBusVolume(AudioBus::Dialogue) == 0.90f);
+    CHECK(audio.GetBusVolume(AudioBus::Master) == 0.95f);
+
+    // Test ducking trigger
+    CHECK(!audio.IsDucking());
+    audio.TriggerDucking(0.30f, 1.5f);
+    CHECK(audio.IsDucking());
+}
+
+static void TestGameplayManagerDecoupling() {
+    using namespace Hela;
+    GameplayManager manager;
+    CHECK(manager.Initialize());
+
+    CHECK(manager.GetCombatSystem() != nullptr);
+    CHECK(manager.GetRogueGuardian() != nullptr);
+    CHECK(manager.GetBattleRoyale() != nullptr);
+    CHECK(manager.GetSurvivalSystem() != nullptr);
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -1028,6 +1142,10 @@ int main(int argc, char** argv) {
     run("visualflow", TestVisualFlow);
     run("registry", TestAssetRegistry);
     run("character", TestCharacterProfile);
+    run("prefab", TestPrefabSystem);
+    run("montage", TestAnimationMontageAndNotifies);
+    run("audiobus", TestAudioBusesAndDucking);
+    run("gameplaymgr", TestGameplayManagerDecoupling);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

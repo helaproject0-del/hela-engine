@@ -75,6 +75,17 @@ public:
     void StartDemo(Camera3D& camera, Renderer3D& renderer, Scene& scene);
     void StartStory(Camera3D& camera, Renderer3D& renderer, Scene& scene);
     void StartTLOUStory(Camera3D& camera, Renderer3D& renderer, Scene& scene);
+
+    // Data-driven cutscene sequence (.hela_seq) system
+    bool LoadSequence(const std::string& filepath);
+    bool SaveSequence(const std::string& filepath, const std::string& name = "") const;
+    bool StartSequence(const std::string& filepath, Camera3D& camera, Renderer3D& renderer, Scene& scene);
+
+    [[nodiscard]] const std::vector<CinematicShot>& GetShots() const noexcept { return m_Shots; }
+    void SetShots(const std::vector<CinematicShot>& shots) { m_Shots = shots; }
+    void AddShot(const CinematicShot& shot) { m_Shots.push_back(shot); }
+    void ClearShots() { m_Shots.clear(); }
+    [[nodiscard]] float GetSequenceProgress() const noexcept;
     [[nodiscard]] StoryKind GetStoryKind() const noexcept { return m_StoryKind; }
     void StopDemo(Camera3D& camera);
     void ToggleDemo(Camera3D& camera, Renderer3D& renderer, Scene& scene);

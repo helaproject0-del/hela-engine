@@ -4,9 +4,19 @@
 #include <vector>
 #include <unordered_map>
 #include <memory>
+#include <functional>
 #include "../Math/HelaMath.h"
 
 namespace Hela {
+
+// =============================================================================
+// Animation Notify & Montage System
+// =============================================================================
+struct AnimNotify {
+    std::string Name;            // e.g. "HitFrame", "Footstep_R", "SpellCast"
+    float NormalizedTime = 0.5f; // 0.0 to 1.0 within clip
+    bool Triggered = false;
+};
 
 // =============================================================================
 // Skeletal Bone & Joint Representation
@@ -70,10 +80,15 @@ public:
     float Duration = 1.0f;        // in seconds
     float TicksPerSecond = 30.0f;
     std::vector<BoneTrack> Tracks;
+    std::vector<AnimNotify> Notifies;
 
     AnimationClip() = default;
     AnimationClip(const std::string& name, float duration, float tps = 30.0f)
         : Name(name), Duration(duration), TicksPerSecond(tps) {}
+
+    void AddNotify(const std::string& name, float normalizedTime) {
+        Notifies.push_back({name, std::clamp(normalizedTime, 0.0f, 1.0f), false});
+    }
 
     void SamplePose(float time, Skeleton& skeleton) const;
 };
@@ -99,7 +114,18 @@ private:
     bool m_IsPlaying = true;
     bool m_Loop = true;
 
+    // Montage & Anim Notifies
+    bool m_IsPlayingMontage = false;
+    std::string m_ActiveMontageClip;
+    std::string m_PreviousBaseClip;
+    float m_MontageBlendOut = 0.15f;
+    std::function<void(const std::string&, const std::string&)> m_NotifyCallback;
+    std::function<void(const std::string&)> m_MontageCompleteCallback;
+
 public:
+    using NotifyCallback = std::function<void(const std::string& clipName, const std::string& notifyName)>;
+    using MontageCallback = std::function<void(const std::string& montageName)>;
+
     AnimationController() = default;
 
     void InitializeDefaultHumanoidRig();
@@ -110,6 +136,14 @@ public:
     [[nodiscard]] const std::vector<std::shared_ptr<AnimationClip>>& GetClips() const noexcept { return m_Clips; }
 
     void Play(const std::string& name, float fadeDuration = 0.25f);
+    void PlayMontage(const std::string& name, float blendIn = 0.1f, float blendOut = 0.15f, float playRate = 1.0f);
+    void StopMontage(float blendOut = 0.15f);
+    [[nodiscard]] bool IsPlayingMontage() const noexcept { return m_IsPlayingMontage; }
+    [[nodiscard]] const std::string& GetActiveMontageName() const noexcept { return m_ActiveMontageClip; }
+
+    void SetNotifyCallback(NotifyCallback cb) { m_NotifyCallback = std::move(cb); }
+    void SetMontageCompleteCallback(MontageCallback cb) { m_MontageCompleteCallback = std::move(cb); }
+
     void Update(float deltaTime);
 
     void SetPlaybackSpeed(float speed) noexcept { m_PlaybackSpeed = speed; }

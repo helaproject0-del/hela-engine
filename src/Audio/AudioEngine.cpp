@@ -125,6 +125,9 @@ struct AudioEngine::Impl {
 
     ma_sound customMusicSound;
     bool hasCustomMusic = false;
+    float customMusicBaseVol = 0.70f;
+    ma_sound dialogueSound;
+    bool hasDialogue = false;
     static constexpr int CUSTOM_SFX_POOL_SIZE = 8;
     ma_sound customSfxPool[CUSTOM_SFX_POOL_SIZE];
     bool customSfxActive[CUSTOM_SFX_POOL_SIZE] = {false};
@@ -844,8 +847,25 @@ void AudioEngine::Update(const Camera3D& camera, float deltaTime, float timeOfDa
         windPitch *= 0.92f;
     }
 
+    // Real-Time Audio Ducking Update
+    if (m_DuckingActive) {
+        m_DuckTimer -= deltaTime;
+        if (m_DuckTimer <= 0.0f) {
+            m_DuckingActive = false;
+        }
+    }
+    float targetDuck = m_DuckingActive ? m_DuckAmount : 1.0f;
+    m_CurrentDuckMultiplier += (targetDuck - m_CurrentDuckMultiplier) * std::clamp(deltaTime * 5.0f, 0.0f, 1.0f);
+
+    // Apply ducking to wind and custom music track
+    windVol *= (0.4f + 0.6f * m_CurrentDuckMultiplier);
     ma_sound_set_pitch(&m_Impl->windSound, windPitch);
     ma_sound_set_volume(&m_Impl->windSound, m_Muted ? 0.0f : windVol * m_MasterVolume);
+
+    if (m_Impl->hasCustomMusic) {
+        float effectiveMusicVol = m_Muted ? 0.0f : (m_Impl->customMusicBaseVol * m_AmbianceVolume * m_MasterVolume * m_CurrentDuckMultiplier);
+        ma_sound_set_volume(&m_Impl->customMusicSound, effectiveMusicVol);
+    }
 }
 
 void AudioEngine::PlayFootstep(const Vec3& pos, SurfaceMaterial material, bool isSprinting, bool isLeftFoot) {
@@ -1180,8 +1200,9 @@ bool AudioEngine::PlayMusicFile(const std::string& filepath, float volume, bool 
         return false;
     }
     m_Impl->hasCustomMusic = true;
+    m_Impl->customMusicBaseVol = std::clamp(volume, 0.0f, 2.0f);
     ma_sound_set_looping(&m_Impl->customMusicSound, loop ? MA_TRUE : MA_FALSE);
-    ma_sound_set_volume(&m_Impl->customMusicSound, m_Muted ? 0.0f : (std::clamp(volume, 0.0f, 2.0f) * m_AmbianceVolume * m_MasterVolume));
+    ma_sound_set_volume(&m_Impl->customMusicSound, m_Muted ? 0.0f : (m_Impl->customMusicBaseVol * m_AmbianceVolume * m_MasterVolume * m_CurrentDuckMultiplier));
     ma_sound_start(&m_Impl->customMusicSound);
     return true;
 }
@@ -1211,6 +1232,69 @@ void AudioEngine::SetRelicPosition(const Vec3& pos) {
     }
 }
 
+bool AudioEngine::PlayDialogue(const std::string& filepath, float volume, bool duckMusic) {
+    if (!m_Impl || !m_Impl->initialized || filepath.empty()) return false;
+    if (!std::filesystem::exists(filepath)) return false;
+
+    if (m_Impl->hasDialogue) {
+        ma_sound_stop(&m_Impl->dialogueSound);
+        ma_sound_uninit(&m_Impl->dialogueSound);
+        m_Impl->hasDialogue = false;
+    }
+
+    if (ma_sound_init_from_file(&m_Impl->engine, filepath.c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, nullptr, &m_Impl->dialogueSound) != MA_SUCCESS) {
+        return false;
+    }
+    m_Impl->hasDialogue = true;
+    ma_sound_set_volume(&m_Impl->dialogueSound, m_Muted ? 0.0f : (std::clamp(volume, 0.0f, 2.0f) * m_DialogueVolume * m_MasterVolume));
+    ma_sound_start(&m_Impl->dialogueSound);
+
+    if (duckMusic) {
+        float lengthInSec = 3.0f;
+        ma_uint64 lengthFrames = 0;
+        if (ma_sound_get_length_in_pcm_frames(&m_Impl->dialogueSound, &lengthFrames) == MA_SUCCESS) {
+            ma_uint32 sampleRate = 0;
+            if (ma_sound_get_data_format(&m_Impl->dialogueSound, nullptr, nullptr, &sampleRate, nullptr, 0) == MA_SUCCESS && sampleRate > 0) {
+                lengthInSec = static_cast<float>(lengthFrames) / static_cast<float>(sampleRate);
+            }
+        }
+        TriggerDucking(0.35f, lengthInSec + 0.5f);
+    }
+    return true;
+}
+
+void AudioEngine::SetBusVolume(AudioBus bus, float volume) {
+    switch (bus) {
+        case AudioBus::Master:   SetMasterVolume(volume); break;
+        case AudioBus::SFX:      SetSFXVolume(volume); break;
+        case AudioBus::Music:    SetAmbianceVolume(volume); break;
+        case AudioBus::Dialogue: SetDialogueVolume(volume); break;
+    }
+}
+
+float AudioEngine::GetBusVolume(AudioBus bus) const noexcept {
+    switch (bus) {
+        case AudioBus::Master:   return m_MasterVolume;
+        case AudioBus::SFX:      return m_SFXVolume;
+        case AudioBus::Music:    return m_AmbianceVolume;
+        case AudioBus::Dialogue: return m_DialogueVolume;
+    }
+    return 1.0f;
+}
+
+void AudioEngine::SetDialogueVolume(float volume) {
+    m_DialogueVolume = std::clamp(volume, 0.0f, 1.0f);
+    if (m_Impl && m_Impl->hasDialogue) {
+        ma_sound_set_volume(&m_Impl->dialogueSound, m_Muted ? 0.0f : (m_DialogueVolume * m_MasterVolume));
+    }
+}
+
+void AudioEngine::TriggerDucking(float duckAmount, float duration) {
+    m_DuckAmount = std::clamp(duckAmount, 0.05f, 1.0f);
+    m_DuckTimer = std::max(duration, 0.1f);
+    m_DuckingActive = true;
+}
+
 void AudioEngine::SetMasterVolume(float volume) {
     m_MasterVolume = std::clamp(volume, 0.0f, 1.0f);
     if (m_Impl->initialized) {
@@ -1235,6 +1319,10 @@ void AudioEngine::SetMuted(bool muted) {
 
 void AudioEngine::Shutdown() {
     if (m_Impl && m_Impl->initialized) {
+        if (m_Impl->hasDialogue) {
+            ma_sound_uninit(&m_Impl->dialogueSound);
+            m_Impl->hasDialogue = false;
+        }
         if (m_Impl->hasCustomMusic) {
             ma_sound_uninit(&m_Impl->customMusicSound);
             m_Impl->hasCustomMusic = false;

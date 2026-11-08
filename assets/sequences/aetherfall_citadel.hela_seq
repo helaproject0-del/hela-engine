@@ -1,0 +1,35 @@
+[SEQUENCE]
+Name=AetherfallCitadel
+ShotCount=2
+
+[SHOT]
+Chapter=PROLOGUE
+Title=AETHERFALL CITADEL
+Subtitle=The ancient fortress stands silent under the twilight skies
+TechBadge=VOLUMETRIC ATMOSPHERE // 60 FPS
+Duration=6.0
+StartPos=0.0, 6.0, 20.0
+EndPos=0.0, 3.0, 10.0
+StartYaw=-90.0
+EndYaw=-90.0
+StartPitch=-15.0
+EndPitch=-5.0
+StartTimeOfDay=17.2
+EndTimeOfDay=17.8
+FogDensity=0.012
+
+[SHOT]
+Chapter=CHAPTER I
+Title=INNER SANCTUM
+Subtitle=Prepare for the trial of ascension
+TechBadge=SSR REFLECTIONS // DYNAMIC PBR
+Duration=6.5
+StartPos=0.0, 2.5, 8.0
+EndPos=0.0, 1.8, 2.0
+StartYaw=-90.0
+EndYaw=-90.0
+StartPitch=-5.0
+EndPitch=0.0
+StartTimeOfDay=17.8
+EndTimeOfDay=18.4
+FogDensity=0.016
