@@ -353,20 +353,37 @@ void Model::AutoDetectTextures() {
 
     if (m_AlbedoMap) {
         m_HasCustomTextures = true;
+        for (auto& sub : m_Submeshes) {
+            if (!sub.AlbedoMap) sub.AlbedoMap = m_AlbedoMap;
+            if (!sub.NormalMap) sub.NormalMap = m_NormalMap;
+            if (!sub.ORMMap) sub.ORMMap = m_RoughnessMap;
+        }
         std::cout << "[HELA MODEL] Auto-detected PBR Textures for '" << m_Name << "' (Albedo: " << m_AlbedoMap->GetWidth() << "x" << m_AlbedoMap->GetHeight() << ")!" << std::endl;
     }
 }
 
 void Model::BindCustomTextures() const {
-    if (m_AlbedoMap && m_AlbedoMap->GetRendererID() != 0) {
-        m_AlbedoMap->Bind(0);
+    auto alb = m_AlbedoMap;
+    if (!alb) {
+        for (const auto& sub : m_Submeshes) {
+            if (sub.AlbedoMap) { alb = sub.AlbedoMap; break; }
+        }
+    }
+    if (alb && alb->GetRendererID() != 0) {
+        alb->Bind(0);
     } else {
         auto defWhite = Texture2D::GetDefaultWhite();
         if (defWhite) defWhite->Bind(0);
     }
 
-    if (m_NormalMap && m_NormalMap->GetRendererID() != 0) {
-        m_NormalMap->Bind(1);
+    auto nrm = m_NormalMap;
+    if (!nrm) {
+        for (const auto& sub : m_Submeshes) {
+            if (sub.NormalMap) { nrm = sub.NormalMap; break; }
+        }
+    }
+    if (nrm && nrm->GetRendererID() != 0) {
+        nrm->Bind(1);
     } else {
         auto defNormal = Texture2D::GetDefaultFlatNormal();
         if (defNormal) defNormal->Bind(1);
@@ -387,16 +404,20 @@ void Model::Draw(unsigned int shaderProgram) const {
 
     bool boundSubmeshORM = false;
     for (const auto& sub : m_Submeshes) {
-        if (albedoLocation >= 0 && sub.AlbedoMap && sub.AlbedoMap->GetRendererID() != 0) {
-            sub.AlbedoMap->Bind(0);
-            if (sub.NormalMap && sub.NormalMap->GetRendererID() != 0) {
-                sub.NormalMap->Bind(1);
+        auto alb = (sub.AlbedoMap && sub.AlbedoMap->GetRendererID() != 0) ? sub.AlbedoMap : m_AlbedoMap;
+        auto nrm = (sub.NormalMap && sub.NormalMap->GetRendererID() != 0) ? sub.NormalMap : m_NormalMap;
+        auto orm = (sub.ORMMap && sub.ORMMap->GetRendererID() != 0) ? sub.ORMMap : m_RoughnessMap;
+
+        if (albedoLocation >= 0 && alb && alb->GetRendererID() != 0) {
+            alb->Bind(0);
+            if (nrm && nrm->GetRendererID() != 0) {
+                nrm->Bind(1);
             } else if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) {
                 flatNorm->Bind(1);
             }
             if (useORMLocation >= 0) {
-                if (sub.ORMMap && sub.ORMMap->GetRendererID() != 0) {
-                    sub.ORMMap->Bind(5);
+                if (orm && orm->GetRendererID() != 0) {
+                    orm->Bind(5);
                     glUniform1f(useORMLocation, 1.0f);
                     boundSubmeshORM = true;
                 } else {
@@ -645,6 +666,11 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
             AutoDetectTextures();
         } else {
             m_HasCustomTextures = true;
+        }
+        for (auto& s : m_Submeshes) {
+            if (!s.AlbedoMap) s.AlbedoMap = m_AlbedoMap;
+            if (!s.NormalMap) s.NormalMap = m_NormalMap;
+            if (!s.ORMMap) s.ORMMap = m_RoughnessMap;
         }
     }
     std::cout << "[HELA OK] glTF 3D Model Loaded: '" << m_Name << "' (" << m_TotalTriangles << " Tris, " << m_TotalVertices << " Verts) from " << filepath << std::endl;

@@ -128,10 +128,34 @@ public:
         m_HasCustomTextures = (m_AlbedoMap != nullptr);
     }
 
-    [[nodiscard]] bool HasCustomTextures() const noexcept { return m_HasCustomTextures; }
-    [[nodiscard]] Texture2D* GetAlbedoMap() const noexcept { return m_AlbedoMap.get(); }
-    [[nodiscard]] Texture2D* GetNormalMap() const noexcept { return m_NormalMap.get(); }
-    [[nodiscard]] Texture2D* GetRoughnessMap() const noexcept { return m_RoughnessMap.get(); }
+    [[nodiscard]] bool HasCustomTextures() const noexcept {
+        if (m_HasCustomTextures || m_AlbedoMap != nullptr) return true;
+        for (const auto& sub : m_Submeshes) {
+            if (sub.AlbedoMap != nullptr) return true;
+        }
+        return false;
+    }
+    [[nodiscard]] Texture2D* GetAlbedoMap() const noexcept {
+        if (m_AlbedoMap) return m_AlbedoMap.get();
+        for (const auto& sub : m_Submeshes) {
+            if (sub.AlbedoMap) return sub.AlbedoMap.get();
+        }
+        return nullptr;
+    }
+    [[nodiscard]] Texture2D* GetNormalMap() const noexcept {
+        if (m_NormalMap) return m_NormalMap.get();
+        for (const auto& sub : m_Submeshes) {
+            if (sub.NormalMap) return sub.NormalMap.get();
+        }
+        return nullptr;
+    }
+    [[nodiscard]] Texture2D* GetRoughnessMap() const noexcept {
+        if (m_RoughnessMap) return m_RoughnessMap.get();
+        for (const auto& sub : m_Submeshes) {
+            if (sub.ORMMap) return sub.ORMMap.get();
+        }
+        return nullptr;
+    }
 
     [[nodiscard]] bool IsLoaded() const noexcept { return m_Loaded; }
     [[nodiscard]] const std::string& GetFilePath() const noexcept { return m_FilePath; }

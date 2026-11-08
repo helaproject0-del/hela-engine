@@ -503,6 +503,28 @@ static void TestMaterials() {
     CHECK(std::abs(loadedMat.Metallic - 0.8f) < 1e-4f);
     std::error_code ec;
     std::filesystem::remove("assets/materials/test_neon.hela_mat", ec);
+
+    // CustomModel native texture preservation roundtrip test
+    {
+        Hela::Scene modelScene;
+        auto customEntity = modelScene.CreateEntity("CustomPolyHavenEntity");
+        Hela::MeshComponent mesh;
+        mesh.Shape = Hela::MeshShape::CustomModel;
+        mesh.ModelPath = "assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf";
+        mesh.MaterialType = Hela::PBRMaterialType::PillarMarble;
+        mesh.MaterialAssetPath = "";
+        customEntity.AddMesh(mesh);
+
+        CHECK(Hela::SceneSerializer::Save("hela_t_custom_model.hela", modelScene));
+        Hela::Scene loadedModelScene;
+        CHECK(Hela::SceneSerializer::Load("hela_t_custom_model.hela", loadedModelScene));
+        CHECK(loadedModelScene.GetEntities().size() == 1);
+        const auto& loadedMesh = loadedModelScene.GetEntities()[0].Mesh;
+        CHECK(loadedMesh.Shape == Hela::MeshShape::CustomModel);
+        CHECK(loadedMesh.ModelPath == "assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf");
+        CHECK(loadedMesh.MaterialAssetPath.empty());
+        std::filesystem::remove("hela_t_custom_model.hela");
+    }
 }
 
 static void TestAudioAndCamera() {

@@ -1400,10 +1400,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     std::string batchKey;
                     batchKey.reserve(64);
                     batchKey += (entity.Mesh.Shape == MeshShape::Cylinder ? "CYL:" : "CUB:");
-                    if (!effMatPath.empty()) {
-                        batchKey += "MAT:" + effMatPath;
+                    if (!entity.Mesh.MaterialAssetPath.empty()) {
+                        batchKey += "MAT:" + entity.Mesh.MaterialAssetPath;
                     } else if (!entity.Mesh.AlbedoTexturePath.empty()) {
                         batchKey += "TEX:" + entity.Mesh.AlbedoTexturePath + ":" + entity.Mesh.NormalTexturePath + ":" + entity.Mesh.RoughnessTexturePath;
+                    } else if (!effMatPath.empty()) {
+                        batchKey += "MAT:" + effMatPath;
                     } else {
                         batchKey += "PBR:" + std::to_string(static_cast<int>(entity.Mesh.MaterialType));
                     }
@@ -1414,8 +1416,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         PrimitiveBatch b;
                         b.Shape = entity.Mesh.Shape;
                         b.MaterialType = entity.Mesh.MaterialType;
-                        b.MaterialAssetPath = effMatPath;
-                        b.MatAsset = (!isShadowPass && !effMatPath.empty()) ? MaterialManager::GetOrLoad(effMatPath) : nullptr;
+                        b.MaterialAssetPath = !entity.Mesh.MaterialAssetPath.empty() ? entity.Mesh.MaterialAssetPath : (entity.Mesh.AlbedoTexturePath.empty() ? effMatPath : "");
+                        b.MatAsset = (!isShadowPass && !b.MaterialAssetPath.empty()) ? MaterialManager::GetOrLoad(b.MaterialAssetPath) : nullptr;
                         if (!isShadowPass && !entity.Mesh.AlbedoTexturePath.empty()) {
                             b.CustomAlbedo = Texture2D::GetOrLoad(entity.Mesh.AlbedoTexturePath, true);
                             if (!entity.Mesh.NormalTexturePath.empty()) b.CustomNormal = Texture2D::GetOrLoad(entity.Mesh.NormalTexturePath);
@@ -1446,14 +1448,47 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     glBindVertexArray(m_CubeVAO);
                 }
 
-                std::string effMatPath = entity.Mesh.GetEffectiveMaterialPath();
-                std::shared_ptr<MaterialAsset> matAsset = (!isShadowPass && !effMatPath.empty())
-                    ? MaterialManager::GetOrLoad(effMatPath) : nullptr;
-
                 const bool hasImportedAlbedo = customModel && customModel->HasCustomTextures();
                 std::shared_ptr<Texture2D> customEntityTex = nullptr;
                 if (!isShadowPass && !entity.Mesh.AlbedoTexturePath.empty()) {
                     customEntityTex = Texture2D::GetOrLoad(entity.Mesh.AlbedoTexturePath, true);
+                }
+
+                // Determine MaterialAsset:
+                // For primitives (Cube, Cylinder): use explicit MaterialAssetPath or fall back to GetEffectiveMaterialPath()
+                // For CustomModel:
+                //   - If the model has imported textures (Poly Haven gltf/glb/fbx), do NOT let default fallback presets override it
+                //   - Honor explicit non-default MaterialAssetPath if user configured one
+                //   - If untextured CustomModel with no custom entity textures, fall back to GetEffectiveMaterialPath()
+                std::shared_ptr<MaterialAsset> matAsset = nullptr;
+                if (!isShadowPass) {
+                    const bool isDefaultPreset = (entity.Mesh.MaterialAssetPath == "assets/materials/cobblestone.hela_mat" ||
+                                                  entity.Mesh.MaterialAssetPath == "assets/materials/marble.hela_mat" ||
+                                                  entity.Mesh.MaterialAssetPath == "assets/materials/teak_wood.hela_mat" ||
+                                                  entity.Mesh.MaterialAssetPath == "assets/materials/cyber_gold.hela_mat");
+
+                    if (entity.Mesh.Shape == MeshShape::CustomModel) {
+                        if (!entity.Mesh.MaterialAssetPath.empty()) {
+                            if (!(hasImportedAlbedo && isDefaultPreset)) {
+                                matAsset = MaterialManager::GetOrLoad(entity.Mesh.MaterialAssetPath);
+                            }
+                        } else if (!hasImportedAlbedo && !customEntityTex) {
+                            std::string effMatPath = entity.Mesh.GetEffectiveMaterialPath();
+                            if (!effMatPath.empty()) {
+                                matAsset = MaterialManager::GetOrLoad(effMatPath);
+                            }
+                        }
+                    } else {
+                        // Primitive shape (Cube, Cylinder)
+                        if (!entity.Mesh.MaterialAssetPath.empty()) {
+                            matAsset = MaterialManager::GetOrLoad(entity.Mesh.MaterialAssetPath);
+                        } else if (entity.Mesh.AlbedoTexturePath.empty()) {
+                            std::string effMatPath = entity.Mesh.GetEffectiveMaterialPath();
+                            if (!effMatPath.empty()) {
+                                matAsset = MaterialManager::GetOrLoad(effMatPath);
+                            }
+                        }
+                    }
                 }
                 if (matAsset && !isShadowPass) {
                     matAsset->BindTextures(0, 1, 5, 3);

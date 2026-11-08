@@ -36,12 +36,14 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
     if (entity.HasMesh) {
         file << "  MESH_SHAPE " << static_cast<int>(entity.Mesh.Shape) << "\n";
         file << "  MESH_MAT " << static_cast<int>(entity.Mesh.MaterialType) << "\n";
-        file << "  MESH_MAT_ASSET " << entity.Mesh.GetEffectiveMaterialPath() << "\n";
         if (!entity.Mesh.MaterialAssetPath.empty()) {
+            file << "  MESH_MAT_ASSET " << entity.Mesh.MaterialAssetPath << "\n";
             UUID matUUID = AssetRegistry::Get().RegisterAsset(entity.Mesh.MaterialAssetPath, AssetType::Material);
             if (matUUID.IsValid()) {
                 file << "  MESH_MAT_UUID " << matUUID.Get() << "\n";
             }
+        } else if (entity.Mesh.Shape != MeshShape::CustomModel) {
+            file << "  MESH_MAT_ASSET " << entity.Mesh.GetEffectiveMaterialPath() << "\n";
         }
         file << "  MESH_EMISSIVE " << entity.Mesh.Emissive << "\n";
         file << "  MESH_TRIPLANAR " << (entity.Mesh.UseTriplanar ? 1 : 0) << "\n";
@@ -318,7 +320,7 @@ static void ParseEntityField(const std::string& token,
         ss >> mat;
         if (currentEntity.HasMesh()) {
             currentEntity.GetMesh().MaterialType = static_cast<PBRMaterialType>(mat);
-            if (currentEntity.GetMesh().MaterialAssetPath.empty()) {
+            if (currentEntity.GetMesh().Shape != MeshShape::CustomModel && currentEntity.GetMesh().MaterialAssetPath.empty()) {
                 currentEntity.GetMesh().MaterialAssetPath = currentEntity.GetMesh().GetEffectiveMaterialPath();
             }
         }
@@ -338,6 +340,16 @@ static void ParseEntityField(const std::string& token,
         std::string path = RestOfLine(ss);
         if (currentEntity.HasMesh()) {
             currentEntity.GetMesh().ModelPath = (path == "none" ? "" : path);
+            if (!currentEntity.GetMesh().ModelPath.empty()) {
+                currentEntity.GetMesh().Shape = MeshShape::CustomModel;
+                const auto& matPath = currentEntity.GetMesh().MaterialAssetPath;
+                if (matPath == "assets/materials/cobblestone.hela_mat" ||
+                    matPath == "assets/materials/marble.hela_mat" ||
+                    matPath == "assets/materials/teak_wood.hela_mat" ||
+                    matPath == "assets/materials/cyber_gold.hela_mat") {
+                    currentEntity.GetMesh().MaterialAssetPath = "";
+                }
+            }
         }
     } else if (token == "MESH_MODEL_UUID") {
         uint64_t uuidVal = 0;
@@ -361,7 +373,21 @@ static void ParseEntityField(const std::string& token,
         if (currentEntity.HasMesh()) currentEntity.GetMesh().RoughnessTexturePath = (texPath == "none" ? "" : texPath);
     } else if (token == "MESH_MAT_ASSET") {
         std::string matPath = RestOfLine(ss);
-        if (currentEntity.HasMesh()) currentEntity.GetMesh().MaterialAssetPath = (matPath == "none" ? "" : matPath);
+        if (currentEntity.HasMesh()) {
+            if (currentEntity.GetMesh().Shape == MeshShape::CustomModel) {
+                const bool isDefaultPreset = (matPath == "assets/materials/cobblestone.hela_mat" ||
+                                              matPath == "assets/materials/marble.hela_mat" ||
+                                              matPath == "assets/materials/teak_wood.hela_mat" ||
+                                              matPath == "assets/materials/cyber_gold.hela_mat");
+                if (isDefaultPreset) {
+                    currentEntity.GetMesh().MaterialAssetPath = "";
+                } else {
+                    currentEntity.GetMesh().MaterialAssetPath = (matPath == "none" ? "" : matPath);
+                }
+            } else {
+                currentEntity.GetMesh().MaterialAssetPath = (matPath == "none" ? "" : matPath);
+            }
+        }
     } else if (token == "MESH_MAT_UUID") {
         uint64_t uuidVal = 0;
         ss >> uuidVal;
