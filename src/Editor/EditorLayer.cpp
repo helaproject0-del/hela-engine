@@ -7074,6 +7074,21 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                     glfwSwapInterval(m_VSyncSetting ? 1 : 0);
                 }
 
+                const char* fpsLimitOptions[] = { "60 FPS (Silent & Cool)", "120 FPS", "144 FPS", "240 FPS", "Unlimited (Uncapped)" };
+                int currentFpsIdx = 0;
+                if (m_TargetFPS == 60) currentFpsIdx = 0;
+                else if (m_TargetFPS == 120) currentFpsIdx = 1;
+                else if (m_TargetFPS == 144) currentFpsIdx = 2;
+                else if (m_TargetFPS == 240) currentFpsIdx = 3;
+                else if (m_TargetFPS == 0) currentFpsIdx = 4;
+                if (ImGui::Combo("Max Framerate", &currentFpsIdx, fpsLimitOptions, IM_ARRAYSIZE(fpsLimitOptions))) {
+                    if (currentFpsIdx == 0) m_TargetFPS = 60;
+                    else if (currentFpsIdx == 1) m_TargetFPS = 120;
+                    else if (currentFpsIdx == 2) m_TargetFPS = 144;
+                    else if (currentFpsIdx == 3) m_TargetFPS = 240;
+                    else if (currentFpsIdx == 4) m_TargetFPS = 0;
+                }
+
                 if (ImGui::Button("Toggle Fullscreen (F11)", ImVec2(220.0f, 30.0f))) {
                     ToggleFullscreen();
                 }
@@ -7098,6 +7113,12 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                 }
                 if (ImGui::SliderFloat("Ambiance / Music", &m_MusicVolumeSetting, 0.0f, 1.0f, "%.2f")) {
                     if (audio) audio->SetAmbianceVolume(m_MusicVolumeSetting);
+                }
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Checkbox("Mute Gameplay Ambiance in Editor Mode", &m_MuteInEditor);
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Silences procedural ambient wind and fire loops when editing in Studio so you can work quietly.");
                 }
                 ImGui::EndTabItem();
             }
@@ -9887,6 +9908,8 @@ void EditorLayer::SaveEngineSettings(const std::string& path) {
     out << "Language=" << Hela::Localization::Get().GetLanguage() << "\n";
     out << "Quality=" << m_GraphicsQualityIndex << "\n";
     out << "VSync=" << (m_VSyncSetting ? "1" : "0") << "\n";
+    out << "TargetFPS=" << m_TargetFPS << "\n";
+    out << "MuteInEditor=" << (m_MuteInEditor ? "1" : "0") << "\n";
     out << "MasterVolume=" << m_MasterVolumeSetting << "\n";
     out << "SFXVolume=" << m_SFXVolumeSetting << "\n";
     out << "MusicVolume=" << m_MusicVolumeSetting << "\n";
@@ -9920,6 +9943,10 @@ void EditorLayer::LoadEngineSettings(const std::string& path, Renderer3D* render
         } else if (k == "VSync") {
             m_VSyncSetting = (v == "1");
             if (m_Window) glfwSwapInterval(m_VSyncSetting ? 1 : 0);
+        } else if (k == "TargetFPS") {
+            try { m_TargetFPS = std::stoi(v); } catch (...) {}
+        } else if (k == "MuteInEditor") {
+            m_MuteInEditor = (v == "1");
         } else if (k == "MasterVolume") {
             try {
                 m_MasterVolumeSetting = std::stof(v);

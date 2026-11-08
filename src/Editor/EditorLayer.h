@@ -58,6 +58,8 @@ private:
     bool m_InvertYSetting = false;
     int m_GraphicsQualityIndex = 2;     // 0: Low, 1: Medium, 2: High
     bool m_VSyncSetting = true;
+    int m_TargetFPS = 60;               // 0: Unlimited, 30, 60, 120, 144, 240
+    bool m_MuteInEditor = true;         // Silence gameplay loops (wind, fire, relic) in Edit mode
     bool m_StandaloneGameMode = false;  // True when booted via game.manifest or --game
     std::string m_StandaloneGameTitle = "HELA STANDALONE GAME";
 
@@ -459,6 +461,12 @@ public:
     void SetMainMenu(bool show) noexcept { m_ShowMainMenu = show; }
     [[nodiscard]] bool IsMainMenuOpen() const noexcept { return m_ShowMainMenu; }
     void ToggleMainMenu() noexcept { m_ShowMainMenu = !m_ShowMainMenu; }
+
+    [[nodiscard]] int GetTargetFPS() const noexcept { return m_TargetFPS; }
+    void SetTargetFPS(int fps) noexcept { m_TargetFPS = fps; }
+
+    [[nodiscard]] bool IsMuteInEditor() const noexcept { return m_MuteInEditor; }
+    void SetMuteInEditor(bool mute) noexcept { m_MuteInEditor = mute; }
 
     void SetStandaloneMode(bool standalone, const std::string& title = "") {
         m_StandaloneGameMode = standalone;

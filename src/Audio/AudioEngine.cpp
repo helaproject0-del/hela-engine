@@ -675,12 +675,12 @@ bool AudioEngine::Initialize() {
     ma_sound_set_position(&m_Impl->relicSound, 0.0f, 1.4f, 0.0f);
     ma_sound_set_min_distance(&m_Impl->relicSound, 1.0f);
     ma_sound_set_max_distance(&m_Impl->relicSound, 12.0f);
-    ma_sound_set_volume(&m_Impl->relicSound, 0.65f);
+    ma_sound_set_volume(&m_Impl->relicSound, 0.0f);
     ma_sound_start(&m_Impl->relicSound);
 
     // 4. Initialize Atmospheric Ambient Wind
     initBuffer(m_Impl->windSamples, m_Impl->windBuffer, m_Impl->windSound, false, true);
-    ma_sound_set_volume(&m_Impl->windSound, m_AmbianceVolume * 0.65f);
+    ma_sound_set_volume(&m_Impl->windSound, 0.0f);
     ma_sound_start(&m_Impl->windSound);
 
     // 5. Initialize 3D Spatial Footsteps & Landings
@@ -837,30 +837,38 @@ void AudioEngine::Update(const Camera3D& camera, float deltaTime, float timeOfDa
     ma_engine_listener_set_world_up(&m_Impl->engine, 0, 0.0f, 1.0f, 0.0f);
 
     // 2. Modulate Wind Ambiance by Movement Speed & Altitude
-    float speed = camera.GetMovementSpeed();
-    float windPitch = 1.0f + speed * 0.035f;
-    float windVol = m_AmbianceVolume * (0.55f + speed * 0.06f);
-
-    // Night time has hollower whistle
-    if (timeOfDay > 19.5f || timeOfDay < 5.5f) {
-        windVol *= 1.25f;
-        windPitch *= 0.92f;
-    }
-
-    // Real-Time Audio Ducking Update
-    if (m_DuckingActive) {
-        m_DuckTimer -= deltaTime;
-        if (m_DuckTimer <= 0.0f) {
-            m_DuckingActive = false;
+    if (!m_AmbianceEnabled || m_Muted) {
+        ma_sound_set_volume(&m_Impl->windSound, 0.0f);
+        ma_sound_set_volume(&m_Impl->relicSound, 0.0f);
+        for (int i = 0; i < 4; ++i) {
+            ma_sound_set_volume(&m_Impl->fireSounds[i], 0.0f);
         }
-    }
-    float targetDuck = m_DuckingActive ? m_DuckAmount : 1.0f;
-    m_CurrentDuckMultiplier += (targetDuck - m_CurrentDuckMultiplier) * std::clamp(deltaTime * 5.0f, 0.0f, 1.0f);
+    } else {
+        float speed = camera.GetMovementSpeed();
+        float windPitch = 1.0f + speed * 0.035f;
+        float windVol = m_AmbianceVolume * (0.55f + speed * 0.06f);
 
-    // Apply ducking to wind and custom music track
-    windVol *= (0.4f + 0.6f * m_CurrentDuckMultiplier);
-    ma_sound_set_pitch(&m_Impl->windSound, windPitch);
-    ma_sound_set_volume(&m_Impl->windSound, m_Muted ? 0.0f : windVol * m_MasterVolume);
+        // Night time has hollower whistle
+        if (timeOfDay > 19.5f || timeOfDay < 5.5f) {
+            windVol *= 1.25f;
+            windPitch *= 0.92f;
+        }
+
+        // Real-Time Audio Ducking Update
+        if (m_DuckingActive) {
+            m_DuckTimer -= deltaTime;
+            if (m_DuckTimer <= 0.0f) {
+                m_DuckingActive = false;
+            }
+        }
+        float targetDuck = m_DuckingActive ? m_DuckAmount : 1.0f;
+        m_CurrentDuckMultiplier += (targetDuck - m_CurrentDuckMultiplier) * std::clamp(deltaTime * 5.0f, 0.0f, 1.0f);
+
+        // Apply ducking to wind and custom music track
+        windVol *= (0.4f + 0.6f * m_CurrentDuckMultiplier);
+        ma_sound_set_pitch(&m_Impl->windSound, windPitch);
+        ma_sound_set_volume(&m_Impl->windSound, windVol * m_MasterVolume);
+    }
 
     if (m_Impl->hasCustomMusic) {
         float effectiveMusicVol = m_Muted ? 0.0f : (m_Impl->customMusicBaseVol * m_AmbianceVolume * m_MasterVolume * m_CurrentDuckMultiplier);
@@ -1219,7 +1227,7 @@ void AudioEngine::SetBrazierLit(int index, bool lit) {
     if (index >= 0 && index < 4) {
         m_Impl->brazierLitState[index] = lit;
         if (m_Impl->initialized) {
-            float vol = (lit && !m_Muted) ? (0.75f * m_SFXVolume * m_MasterVolume) : 0.0f;
+            float vol = (lit && !m_Muted && m_AmbianceEnabled) ? (0.75f * m_SFXVolume * m_MasterVolume) : 0.0f;
             ma_sound_set_volume(&m_Impl->fireSounds[index], vol);
         }
     }
@@ -1229,6 +1237,8 @@ void AudioEngine::SetRelicPosition(const Vec3& pos) {
     m_Impl->relicPos = pos;
     if (m_Impl->initialized) {
         ma_sound_set_position(&m_Impl->relicSound, pos.x, pos.y, pos.z);
+        float vol = (!m_Muted && m_AmbianceEnabled) ? (0.65f * m_SFXVolume * m_MasterVolume) : 0.0f;
+        ma_sound_set_volume(&m_Impl->relicSound, vol);
     }
 }
 
@@ -1308,6 +1318,18 @@ void AudioEngine::SetSFXVolume(float volume) {
 
 void AudioEngine::SetAmbianceVolume(float volume) {
     m_AmbianceVolume = std::clamp(volume, 0.0f, 1.0f);
+}
+
+void AudioEngine::SetAmbianceEnabled(bool enabled) {
+    m_AmbianceEnabled = enabled;
+    if (!m_Impl || !m_Impl->initialized) return;
+    if (!m_AmbianceEnabled) {
+        ma_sound_set_volume(&m_Impl->windSound, 0.0f);
+        ma_sound_set_volume(&m_Impl->relicSound, 0.0f);
+        for (int i = 0; i < 4; ++i) {
+            ma_sound_set_volume(&m_Impl->fireSounds[i], 0.0f);
+        }
+    }
 }
 
 void AudioEngine::SetMuted(bool muted) {

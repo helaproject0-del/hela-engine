@@ -42,6 +42,9 @@ public:
     void SetTitle(const std::string& title);
     void ToggleFullscreen(EditorLayer* editor = nullptr);
 
+    bool IsFocused() const;
+    bool IsMinimized() const;
+
     void SetCamera(Camera3D* camera);
     Camera3D* GetCamera() const { return m_ActiveCamera; }
 

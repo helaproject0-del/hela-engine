@@ -25,6 +25,7 @@ private:
     float m_AmbianceVolume = 0.70f;
     float m_DialogueVolume = 1.0f;
     bool m_Muted = false;
+    bool m_AmbianceEnabled = true;
 
     // Footstep cadence timing
     float m_StepTimer = 0.0f;
@@ -87,6 +88,9 @@ public:
 
     void SetAmbianceVolume(float volume);
     [[nodiscard]] float GetAmbianceVolume() const noexcept { return m_AmbianceVolume; }
+
+    void SetAmbianceEnabled(bool enabled);
+    [[nodiscard]] bool IsAmbianceEnabled() const noexcept { return m_AmbianceEnabled; }
 
     void SetDialogueVolume(float volume);
     [[nodiscard]] float GetDialogueVolume() const noexcept { return m_DialogueVolume; }

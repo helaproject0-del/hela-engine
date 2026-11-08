@@ -495,7 +495,8 @@ namespace Hela {
                 }
             }
 
-            auto currentTime = std::chrono::high_resolution_clock::now();
+            auto frameStart = std::chrono::high_resolution_clock::now();
+            auto currentTime = frameStart;
             float deltaTime = std::chrono::duration<float, std::chrono::seconds::period>(currentTime - lastTime).count();
             lastTime = currentTime;
             deltaTime = std::clamp(deltaTime, 0.001f, 0.05f);
@@ -748,6 +749,12 @@ namespace Hela {
             }
 
             if (!m_RuntimeInitInProgress && m_Audio) {
+                bool isGameplayPlaying = (m_Scene && m_Scene->IsPlaying() && m_Editor &&
+                                          !m_Editor->IsProjectManagerOpen() &&
+                                          !m_Editor->IsSplashScreenActive() &&
+                                          !m_Editor->IsPauseMenuOpen());
+                bool editorAudioEnabled = m_Editor ? !m_Editor->IsMuteInEditor() : false;
+                m_Audio->SetAmbianceEnabled(isGameplayPlaying || editorAudioEnabled);
                 m_Audio->Update(m_Camera, dt, m_Renderer->GetTimeOfDay());
                 m_Audio->SetRelicPosition(m_Renderer->GetRelicPosition());
             }
@@ -825,6 +832,26 @@ namespace Hela {
                     !m_Editor->GetCinematicSequencer()->IsRecording()) {
                     m_Running = false;
                     break;
+                }
+            }
+
+            // Intelligent Frame Rate Pacing / Limiter (Prevents GPU Coil Whine & Fan Roar)
+            int targetFPS = m_Editor ? m_Editor->GetTargetFPS() : 60;
+            if (m_Window && (!m_Window->IsFocused() || m_Window->IsMinimized())) {
+                targetFPS = 30; // Reduce power draw when unfocused or background
+            }
+            if (targetFPS > 0) {
+                float targetMs = 1000.0f / static_cast<float>(targetFPS);
+                auto frameNow = std::chrono::high_resolution_clock::now();
+                float elapsedMs = std::chrono::duration<float, std::milli>(frameNow - frameStart).count();
+                if (elapsedMs < targetMs) {
+                    float sleepMs = targetMs - elapsedMs;
+                    if (sleepMs > 2.0f) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(sleepMs - 1.0f)));
+                    }
+                    while (std::chrono::duration<float, std::milli>(std::chrono::high_resolution_clock::now() - frameStart).count() < targetMs) {
+                        std::this_thread::yield();
+                    }
                 }
             }
         }

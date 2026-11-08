@@ -326,6 +326,14 @@ namespace Hela {
         }
     }
 
+    bool Window::IsFocused() const {
+        return m_Window ? (glfwGetWindowAttrib(m_Window, GLFW_FOCUSED) == GLFW_TRUE) : true;
+    }
+
+    bool Window::IsMinimized() const {
+        return m_Window ? (glfwGetWindowAttrib(m_Window, GLFW_ICONIFIED) == GLFW_TRUE) : false;
+    }
+
     static void ProcessGameplayCombatInput(GLFWwindow* window, float deltaTime, Renderer3D* renderer, AudioEngine* audio, Scene* scene, Camera3D& camera) {
         if (!window || !scene || !scene->AreWeaponsEnabled()) return;
         static int s_ActiveWeapon = 0;
