@@ -4,6 +4,7 @@
 #include "../Audio/AudioEngine.h"
 #include "../Scene/Scene.h"
 #include "../Combat/CombatSystem.h"
+#include "../Combat/RogueGuardian.h"
 #include <glad/glad.h>
 #include <iostream>
 #include <cmath>

@@ -1,0 +1,13 @@
+HELA_LANG 1.0
+LANG en_US
+NAME English
+
+MENU_NEW_GAME = New Game
+MENU_CONTINUE = Continue
+MENU_LOAD_GAME = Load Game
+MENU_OPTIONS = Options
+MENU_EXIT = Exit Game
+PROMPT_INTERACT = Press [E] to Interact
+PROMPT_SPEAK = Press [E] to Speak
+QUEST_OBJECTIVE_COMPLETED = Objective Completed!
+QUEST_LOG = Quest Log

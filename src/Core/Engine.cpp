@@ -210,6 +210,7 @@ namespace Hela {
             Logger::Log(LogLevel::Error, "EditorLayer initialization failed!");
             return;
         }
+        m_Editor->SetScriptEngine(&m_Scripts);
         m_Scripts.SetCinematicSequencer(m_Editor->GetCinematicSequencer());
         m_Scripts.SetAnimationController(m_Renderer ? m_Renderer->GetAnimationController() : nullptr);
         if (m_GameplayManager) {

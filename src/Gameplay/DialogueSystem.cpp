@@ -1,6 +1,7 @@
 #include "DialogueSystem.h"
 #include "QuestSystem.h"
 #include "../Audio/AudioEngine.h"
+#include <imgui.h>
 
 #include <fstream>
 #include <sstream>
@@ -303,6 +304,79 @@ void DialogueManager::JumpToNode(const std::string& nodeId, QuestManager* questM
     if (OnNodeChanged) {
         OnNodeChanged(node->Speaker, node->Text);
     }
+}
+
+void DialogueManager::RenderHUD(int screenWidth, int screenHeight, QuestManager* questMgr) {
+    if (!m_IsActive) return;
+    const auto* node = GetCurrentNode();
+    if (!node) return;
+
+    float W = static_cast<float>(screenWidth);
+    float H = static_cast<float>(screenHeight);
+
+    float boxW = std::min(840.0f, W - 60.0f);
+    auto choices = GetAvailableChoices(questMgr);
+    float boxH = choices.empty() ? 135.0f : (140.0f + static_cast<float>(choices.size()) * 32.0f);
+    float boxX = (W - boxW) * 0.5f;
+    float boxY = H - boxH - 45.0f;
+
+    ImGui::SetNextWindowPos(ImVec2(boxX, boxY), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(boxW, boxH), ImGuiCond_Always);
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                             ImGuiWindowFlags_NoSavedSettings;
+
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.09f, 0.12f, 0.92f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.25f, 0.65f, 0.95f, 0.65f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
+
+    if (ImGui::Begin("##HelaDialogueHUD", nullptr, flags)) {
+        // Speaker Header
+        if (!node->Speaker.empty()) {
+            ImGui::TextColored(ImVec4(0.98f, 0.78f, 0.25f, 1.0f), "◆ %s", node->Speaker.c_str());
+            ImGui::Separator();
+            ImGui::Spacing();
+        }
+
+        // Subtitle Text
+        ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + boxW - 36.0f);
+        ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.97f, 1.0f), "%s", node->Text.c_str());
+        ImGui::PopTextWrapPos();
+
+        ImGui::Spacing();
+
+        // Choices or Advance Prompt
+        if (!choices.empty()) {
+            ImGui::Separator();
+            ImGui::TextDisabled("CHOOSE AN OPTION (Click or press 1-%d):", static_cast<int>(choices.size()));
+            for (size_t i = 0; i < choices.size(); ++i) {
+                char btnLabel[256];
+                snprintf(btnLabel, sizeof(btnLabel), " [%d] %s ", static_cast<int>(i + 1), choices[i].Text.c_str());
+                if (ImGui::Button(btnLabel, ImVec2(-1.0f, 26.0f))) {
+                    SelectChoice(i, questMgr);
+                    break;
+                }
+                if (i < 9) {
+                    ImGuiKey key = static_cast<ImGuiKey>(ImGuiKey_1 + i);
+                    if (ImGui::IsKeyPressed(key, false)) {
+                        SelectChoice(i, questMgr);
+                        break;
+                    }
+                }
+            }
+        } else {
+            ImGui::Separator();
+            ImGui::TextDisabled("Press [Space], [E], or [Enter] to continue...");
+            if (ImGui::IsKeyPressed(ImGuiKey_Space, false) || ImGui::IsKeyPressed(ImGuiKey_E, false) || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
+                Advance(questMgr);
+            }
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
 }
 
 } // namespace Hela

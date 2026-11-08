@@ -17,10 +17,6 @@
 #include "SpellSystem.h"
 #include "Model.h"
 #include "PostProcessing.h"
-#include "../Combat/CombatSystem.h"
-#include "../Combat/RogueGuardian.h"
-#include "../Combat/BattleRoyaleSystem.h"
-#include "../Combat/SurvivalSystem.h"
 #include "Water.h"
 #include "Terrain.h"
 #include "../Physics/PhysicsEngine.h"
@@ -33,6 +29,10 @@ namespace Hela {
 
 class Scene;
 class GameplayManager;
+class CombatSystem;
+class RogueGuardian;
+class BattleRoyaleSystem;
+class TheLastOfUsSystem;
 
 struct Vertex3D {
     Vec3 Position;
@@ -268,6 +268,10 @@ public:
     bool Initialize(LinearArena& frameArena);
     void DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio = nullptr,
                    float vpX = 0.0f, float vpY = 0.0f, float vpW = -1.0f, float vpH = -1.0f);
+
+    // Live Shader Pipeline & Hot-Reload
+    bool ReloadShaders();
+    void SetupShaderUniformLocations();
 
     // Combat & Arcane Spells
     void CastSpell(Camera3D& camera, AudioEngine* audio = nullptr);

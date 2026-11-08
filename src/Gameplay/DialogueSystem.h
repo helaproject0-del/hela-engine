@@ -84,6 +84,9 @@ public:
 
     [[nodiscard]] const DialogueAsset& GetCurrentAsset() const noexcept { return m_CurrentAsset; }
 
+    // Built-in cinematic subtitle & branching choice HUD overlay
+    void RenderHUD(int screenWidth, int screenHeight, QuestManager* questMgr = nullptr);
+
 private:
     void JumpToNode(const std::string& nodeId, QuestManager* questMgr = nullptr);
 

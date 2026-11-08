@@ -1,6 +1,10 @@
 #include "Renderer.h"
 #include "../Audio/AudioEngine.h"
 #include "../Gameplay/GameplayManager.h"
+#include "../Combat/CombatSystem.h"
+#include "../Combat/RogueGuardian.h"
+#include "../Combat/BattleRoyaleSystem.h"
+#include "../Combat/SurvivalSystem.h"
 #include <cstdlib>
 #include <cmath>
 #include <unordered_set>
@@ -685,6 +689,140 @@ std::string Renderer3D::GetTimeString() const {
     return ss.str();
 }
 
+void Renderer3D::SetupShaderUniformLocations() {
+    if (!m_ShaderProgram) return;
+    m_LocModel = glGetUniformLocation(m_ShaderProgram, "uModel");
+    m_LocView = glGetUniformLocation(m_ShaderProgram, "uView");
+    m_LocProjection = glGetUniformLocation(m_ShaderProgram, "uProjection");
+    m_LocLightSpaceMatrixNear = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixNear");
+    m_LocLightSpaceMatrixMid  = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixMid");
+    m_LocLightSpaceMatrixFar  = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixFar");
+    m_LocLightSpaceMatrix     = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrix");
+    m_LocLightDir = glGetUniformLocation(m_ShaderProgram, "uLightDir");
+    m_LocLightColor = glGetUniformLocation(m_ShaderProgram, "uLightColor");
+    m_LocAmbientColor = glGetUniformLocation(m_ShaderProgram, "uAmbientColor");
+    m_LocViewPos = glGetUniformLocation(m_ShaderProgram, "uViewPos");
+    m_LocUVScale = glGetUniformLocation(m_ShaderProgram, "uUVScale");
+    m_LocResolution = glGetUniformLocation(m_ShaderProgram, "uResolution");
+    m_LocUseTriplanar = glGetUniformLocation(m_ShaderProgram, "uUseTriplanar");
+    m_LocTriplanarScale = glGetUniformLocation(m_ShaderProgram, "uTriplanarScale");
+    m_LocUseInstancing = glGetUniformLocation(m_ShaderProgram, "uUseInstancing");
+
+    m_LocBaseColor = glGetUniformLocation(m_ShaderProgram, "uBaseColor");
+    m_LocEmissiveColor = glGetUniformLocation(m_ShaderProgram, "uEmissiveColor");
+    m_LocMetallic = glGetUniformLocation(m_ShaderProgram, "uMetallic");
+    m_LocRoughness = glGetUniformLocation(m_ShaderProgram, "uRoughness");
+    m_LocAO = glGetUniformLocation(m_ShaderProgram, "uAO");
+    m_LocEmissive = glGetUniformLocation(m_ShaderProgram, "uEmissive");
+
+    m_LocAlbedoMap = glGetUniformLocation(m_ShaderProgram, "uAlbedoMap");
+    m_LocNormalMap = glGetUniformLocation(m_ShaderProgram, "uNormalMap");
+    m_LocMetallicRoughnessMap = glGetUniformLocation(m_ShaderProgram, "uMetallicRoughnessMap");
+    m_LocUseMetallicRoughnessMap = glGetUniformLocation(m_ShaderProgram, "uUseMetallicRoughnessMap");
+    m_LocShadowMapNear = glGetUniformLocation(m_ShaderProgram, "uShadowMapNear");
+    m_LocShadowMapMid  = glGetUniformLocation(m_ShaderProgram, "uShadowMapMid");
+    m_LocShadowMapFar  = glGetUniformLocation(m_ShaderProgram, "uShadowMapFar");
+    m_LocShadowMap     = glGetUniformLocation(m_ShaderProgram, "uShadowMap");
+
+    m_LocLumenBounceIntensity = glGetUniformLocation(m_ShaderProgram, "uLumenBounceIntensity");
+    m_LocLumenGroundBounce    = glGetUniformLocation(m_ShaderProgram, "uLumenGroundBounce");
+    m_LocLumenWallBleed       = glGetUniformLocation(m_ShaderProgram, "uLumenWallBleed");
+    m_LocShadowSoftness       = glGetUniformLocation(m_ShaderProgram, "uShadowSoftness");
+    m_LocVolumetricRayIntensity = glGetUniformLocation(m_ShaderProgram, "uVolumetricRayIntensity");
+    m_LocAtmosphericFogDensity = glGetUniformLocation(m_ShaderProgram, "uAtmosphericFogDensity");
+    m_LocFogHeightFalloff     = glGetUniformLocation(m_ShaderProgram, "uFogHeightFalloff");
+    m_LocFogBaseHeight        = glGetUniformLocation(m_ShaderProgram, "uFogBaseHeight");
+    m_LocGodRayMieG           = glGetUniformLocation(m_ShaderProgram, "uGodRayMieG");
+    m_LocGodRayMaxDistance    = glGetUniformLocation(m_ShaderProgram, "uGodRayMaxDistance");
+    m_LocFogCustomTint        = glGetUniformLocation(m_ShaderProgram, "uFogCustomTint");
+    m_LocUseCustomFogTint     = glGetUniformLocation(m_ShaderProgram, "uUseCustomFogTint");
+
+    for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
+        std::string base = "uPointLights[" + std::to_string(i) + "].";
+        m_LocPointLightPos[i] = glGetUniformLocation(m_ShaderProgram, (base + "position").c_str());
+        m_LocPointLightCol[i] = glGetUniformLocation(m_ShaderProgram, (base + "color").c_str());
+        m_LocPointLightInt[i] = glGetUniformLocation(m_ShaderProgram, (base + "intensity").c_str());
+        m_LocPointLightRad[i] = glGetUniformLocation(m_ShaderProgram, (base + "radius").c_str());
+    }
+}
+
+static std::string ReadShaderFile(const std::string& path) {
+    std::ifstream file(path);
+    if (!file.is_open()) return "";
+    std::stringstream ss;
+    ss << file.rdbuf();
+    return ss.str();
+}
+
+bool Renderer3D::ReloadShaders() {
+    if (!glCreateShader || !glCreateProgram) {
+        return false;
+    }
+
+    std::string vsSrc = ReadShaderFile("assets/shaders/pbr_vertex.glsl");
+    std::string fsSrc = ReadShaderFile("assets/shaders/pbr_fragment.glsl");
+    if (vsSrc.empty()) vsSrc = s_VertexShaderSource;
+    if (fsSrc.empty()) fsSrc = s_FragmentShaderSource;
+
+    const char* vsCStr = vsSrc.c_str();
+    const char* fsCStr = fsSrc.c_str();
+
+    auto checkShader = [](GLuint shader, const char* name) -> bool {
+        GLint success;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+        if (!success) {
+            char infoLog[1024];
+            glGetShaderInfoLog(shader, sizeof(infoLog), nullptr, infoLog);
+            std::cerr << "[HELA SHADER ERROR] " << name << " compilation failed:\n" << infoLog << std::endl;
+            return false;
+        }
+        return true;
+    };
+
+    unsigned int vs = glCreateShader(GL_VERTEX_SHADER);
+    glShaderSource(vs, 1, &vsCStr, nullptr);
+    glCompileShader(vs);
+    if (!checkShader(vs, "VertexShader")) {
+        glDeleteShader(vs);
+        return false;
+    }
+
+    unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(fs, 1, &fsCStr, nullptr);
+    glCompileShader(fs);
+    if (!checkShader(fs, "FragmentShader")) {
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        return false;
+    }
+
+    GLuint newProg = glCreateProgram();
+    glAttachShader(newProg, vs);
+    glAttachShader(newProg, fs);
+    glLinkProgram(newProg);
+
+    GLint linkSuccess;
+    glGetProgramiv(newProg, GL_LINK_STATUS, &linkSuccess);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+
+    if (!linkSuccess) {
+        char infoLog[1024];
+        glGetProgramInfoLog(newProg, sizeof(infoLog), nullptr, infoLog);
+        std::cerr << "[HELA SHADER ERROR] Program linking failed:\n" << infoLog << std::endl;
+        glDeleteProgram(newProg);
+        return false;
+    }
+
+    if (m_ShaderProgram) {
+        glDeleteProgram(m_ShaderProgram);
+    }
+    m_ShaderProgram = newProg;
+    SetupShaderUniformLocations();
+    std::cout << "[HELA SHADER] Shaders loaded/hot-reloaded successfully from assets/shaders/!" << std::endl;
+    return true;
+}
+
 bool Renderer3D::Initialize(LinearArena& frameArena) {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
@@ -816,101 +954,11 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     glBindVertexArray(0);
 
     // =========================================================================
-    // 3. Compile Shaders
+    // 3. Compile Shaders (Disk files with embedded fallback & live hot-reload)
     // =========================================================================
-    auto checkShader = [](GLuint shader, const char* name) {
-        GLint success;
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
-        if (!success) {
-            char infoLog[1024];
-            glGetShaderInfoLog(shader, sizeof(infoLog), nullptr, infoLog);
-            std::cerr << "[HELA GLSL ERROR] " << name << " compilation failed:\n" << infoLog << std::endl;
-        }
-    };
-
-    auto checkProgram = [](GLuint program, const char* name) {
-        GLint success;
-        glGetProgramiv(program, GL_LINK_STATUS, &success);
-        if (!success) {
-            char infoLog[1024];
-            glGetProgramInfoLog(program, sizeof(infoLog), nullptr, infoLog);
-            std::cerr << "[HELA GLSL ERROR] " << name << " linking failed:\n" << infoLog << std::endl;
-        }
-    };
-
-    {
-        unsigned int vs = glCreateShader(GL_VERTEX_SHADER);
-        glShaderSource(vs, 1, &s_VertexShaderSource, nullptr);
-        glCompileShader(vs);
-        checkShader(vs, "VertexShader");
-
-        unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER);
-        glShaderSource(fs, 1, &s_FragmentShaderSource, nullptr);
-        glCompileShader(fs);
-        checkShader(fs, "FragmentShader");
-
-        m_ShaderProgram = glCreateProgram();
-        glAttachShader(m_ShaderProgram, vs);
-        glAttachShader(m_ShaderProgram, fs);
-        glLinkProgram(m_ShaderProgram);
-        checkProgram(m_ShaderProgram, "ShaderProgram");
-
-        glDeleteShader(vs);
-        glDeleteShader(fs);
-
-        m_LocModel = glGetUniformLocation(m_ShaderProgram, "uModel");
-        m_LocView = glGetUniformLocation(m_ShaderProgram, "uView");
-        m_LocProjection = glGetUniformLocation(m_ShaderProgram, "uProjection");
-        m_LocLightSpaceMatrixNear = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixNear");
-        m_LocLightSpaceMatrixMid  = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixMid");
-        m_LocLightSpaceMatrixFar  = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrixFar");
-        m_LocLightSpaceMatrix     = glGetUniformLocation(m_ShaderProgram, "uLightSpaceMatrix");
-        m_LocLightDir = glGetUniformLocation(m_ShaderProgram, "uLightDir");
-        m_LocLightColor = glGetUniformLocation(m_ShaderProgram, "uLightColor");
-        m_LocAmbientColor = glGetUniformLocation(m_ShaderProgram, "uAmbientColor");
-        m_LocViewPos = glGetUniformLocation(m_ShaderProgram, "uViewPos");
-        m_LocUVScale = glGetUniformLocation(m_ShaderProgram, "uUVScale");
-        m_LocResolution = glGetUniformLocation(m_ShaderProgram, "uResolution");
-        m_LocUseTriplanar = glGetUniformLocation(m_ShaderProgram, "uUseTriplanar");
-        m_LocTriplanarScale = glGetUniformLocation(m_ShaderProgram, "uTriplanarScale");
-        m_LocUseInstancing = glGetUniformLocation(m_ShaderProgram, "uUseInstancing");
-
-        m_LocBaseColor = glGetUniformLocation(m_ShaderProgram, "uBaseColor");
-        m_LocEmissiveColor = glGetUniformLocation(m_ShaderProgram, "uEmissiveColor");
-        m_LocMetallic = glGetUniformLocation(m_ShaderProgram, "uMetallic");
-        m_LocRoughness = glGetUniformLocation(m_ShaderProgram, "uRoughness");
-        m_LocAO = glGetUniformLocation(m_ShaderProgram, "uAO");
-        m_LocEmissive = glGetUniformLocation(m_ShaderProgram, "uEmissive");
-
-        m_LocAlbedoMap = glGetUniformLocation(m_ShaderProgram, "uAlbedoMap");
-        m_LocNormalMap = glGetUniformLocation(m_ShaderProgram, "uNormalMap");
-        m_LocMetallicRoughnessMap = glGetUniformLocation(m_ShaderProgram, "uMetallicRoughnessMap");
-        m_LocUseMetallicRoughnessMap = glGetUniformLocation(m_ShaderProgram, "uUseMetallicRoughnessMap");
-        m_LocShadowMapNear = glGetUniformLocation(m_ShaderProgram, "uShadowMapNear");
-        m_LocShadowMapMid  = glGetUniformLocation(m_ShaderProgram, "uShadowMapMid");
-        m_LocShadowMapFar  = glGetUniformLocation(m_ShaderProgram, "uShadowMapFar");
-        m_LocShadowMap     = glGetUniformLocation(m_ShaderProgram, "uShadowMap");
-
-        m_LocLumenBounceIntensity = glGetUniformLocation(m_ShaderProgram, "uLumenBounceIntensity");
-        m_LocLumenGroundBounce    = glGetUniformLocation(m_ShaderProgram, "uLumenGroundBounce");
-        m_LocLumenWallBleed       = glGetUniformLocation(m_ShaderProgram, "uLumenWallBleed");
-        m_LocShadowSoftness       = glGetUniformLocation(m_ShaderProgram, "uShadowSoftness");
-        m_LocVolumetricRayIntensity = glGetUniformLocation(m_ShaderProgram, "uVolumetricRayIntensity");
-        m_LocAtmosphericFogDensity = glGetUniformLocation(m_ShaderProgram, "uAtmosphericFogDensity");
-        m_LocFogHeightFalloff     = glGetUniformLocation(m_ShaderProgram, "uFogHeightFalloff");
-        m_LocFogBaseHeight        = glGetUniformLocation(m_ShaderProgram, "uFogBaseHeight");
-        m_LocGodRayMieG           = glGetUniformLocation(m_ShaderProgram, "uGodRayMieG");
-        m_LocGodRayMaxDistance    = glGetUniformLocation(m_ShaderProgram, "uGodRayMaxDistance");
-        m_LocFogCustomTint        = glGetUniformLocation(m_ShaderProgram, "uFogCustomTint");
-        m_LocUseCustomFogTint     = glGetUniformLocation(m_ShaderProgram, "uUseCustomFogTint");
-
-        for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
-            std::string base = "uPointLights[" + std::to_string(i) + "].";
-            m_LocPointLightPos[i] = glGetUniformLocation(m_ShaderProgram, (base + "position").c_str());
-            m_LocPointLightCol[i] = glGetUniformLocation(m_ShaderProgram, (base + "color").c_str());
-            m_LocPointLightInt[i] = glGetUniformLocation(m_ShaderProgram, (base + "intensity").c_str());
-            m_LocPointLightRad[i] = glGetUniformLocation(m_ShaderProgram, (base + "radius").c_str());
-        }
+    if (!ReloadShaders()) {
+        std::cerr << "[HELA SHADER ERROR] Initial shader compilation failed!" << std::endl;
+        return false;
     }
 
     // Compile Shadow Shader

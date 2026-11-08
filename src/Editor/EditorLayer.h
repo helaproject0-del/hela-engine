@@ -25,6 +25,7 @@ class Renderer3D;
 class Camera3D;
 class AudioEngine;
 class Scene;
+class ScriptEngine;
 
 enum class SelectedActorType {
     None,
@@ -153,6 +154,7 @@ private:
     bool m_ShowAssetHubWindow = false;
     std::unique_ptr<GeminiBlueprintSystem> m_GeminiAI;
     std::unique_ptr<CinematicSequencer> m_CinematicSequencer;
+    ScriptEngine* m_ScriptEngine = nullptr;
     char m_GeminiPromptBuffer[512] = "Create an ancient Greek boss arena with pillars, altar, and fire torches";
     char m_GeminiKeyBuffer[128] = "";
     bool m_ShowGeminiBlueprintModal = false;
@@ -544,6 +546,8 @@ public:
     [[nodiscard]] AssetHub* GetAssetHub() noexcept { return m_AssetHub.get(); }
     [[nodiscard]] GeminiBlueprintSystem* GetGeminiAI() noexcept { return m_GeminiAI.get(); }
     [[nodiscard]] CinematicSequencer* GetCinematicSequencer() noexcept { return m_CinematicSequencer.get(); }
+    [[nodiscard]] ScriptEngine* GetScriptEngine() noexcept { return m_ScriptEngine; }
+    void SetScriptEngine(ScriptEngine* scriptEngine) noexcept { m_ScriptEngine = scriptEngine; }
     void SetSelectedEntityID(uint32_t id) noexcept { m_SelectedEntityID = id; }
 
     void DuplicateEntity(Scene* scene);

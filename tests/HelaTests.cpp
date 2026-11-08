@@ -7,6 +7,8 @@
 #include "Scene/SceneSerializer.h"
 #include "Scripting/ScriptEngine.h"
 #include "Renderer/Camera.h"
+#include "Renderer/Renderer.h"
+#include "Core/Localization.h"
 #include "Animation/MotionMatching.h"
 #include "Scripting/VisualFlow.h"
 #include "Core/UUID.h"
@@ -1241,6 +1243,52 @@ static void TestCutsceneTimelineEnhancements() {
     CHECK(seq.GetSequenceTime() == 3.5f);
 }
 
+static void TestLocalization() {
+    using namespace Hela;
+    auto& loc = Localization::Get();
+    loc.Clear();
+    loc.ScanLocales("assets/locales");
+
+    auto langs = loc.GetAvailableLanguages();
+    CHECK(!langs.empty());
+
+    loc.SetLanguage("en_US");
+    CHECK(loc.GetLanguage() == "en_US");
+    CHECK(loc.Translate("MENU_NEW_GAME") == "New Game");
+    CHECK(loc.Translate("MENU_CONTINUE") == "Continue");
+    CHECK(loc.Translate("NON_EXISTENT_KEY", "Fallback") == "Fallback");
+
+    loc.SetLanguage("si_LK");
+    CHECK(loc.GetLanguage() == "si_LK");
+    CHECK(loc.Translate("MENU_NEW_GAME") == "නව ක්‍රීඩාව");
+    CHECK(loc.Translate("QUEST_OBJECTIVE_COMPLETED") == "ඉලක්කය සම්පූර්ණයි!");
+
+    // Custom runtime file load
+    const std::string customPath = "assets/locales/test_custom.hela_lang";
+    {
+        std::ofstream out(customPath);
+        out << "HELA_LANG 1.0\nLANG es_ES\nNAME Spanish\nTEST_KEY = Hola Mundo\n";
+    }
+    CHECK(loc.LoadLanguageFile("es_ES", customPath));
+    loc.SetLanguage("es_ES");
+    CHECK(loc.Translate("TEST_KEY") == "Hola Mundo");
+    std::error_code ec;
+    std::filesystem::remove(customPath, ec);
+}
+
+static void TestShaderPipeline() {
+    // Check that disk shaders exist and are readable
+    CHECK(std::filesystem::exists("assets/shaders/pbr_vertex.glsl"));
+    CHECK(std::filesystem::exists("assets/shaders/pbr_fragment.glsl"));
+    CHECK(std::filesystem::file_size("assets/shaders/pbr_vertex.glsl") > 100);
+    CHECK(std::filesystem::file_size("assets/shaders/pbr_fragment.glsl") > 1000);
+
+    // Renderer3D without active GL context handles reload gracefully
+    Hela::Renderer3D ren;
+    bool reloaded = ren.ReloadShaders();
+    (void)reloaded;
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -1272,6 +1320,8 @@ int main(int argc, char** argv) {
     run("dialogue", TestDialogueSystem);
     run("quest", TestQuestSystem);
     run("cutscene_timeline", TestCutsceneTimelineEnhancements);
+    run("localization", TestLocalization);
+    run("shaders", TestShaderPipeline);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

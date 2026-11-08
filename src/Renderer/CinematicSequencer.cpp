@@ -1,4 +1,6 @@
 #include "CinematicSequencer.h"
+#include "../Combat/RogueGuardian.h"
+#include "../Combat/SurvivalSystem.h"
 #include <glad/glad.h>
 #include <imgui.h>
 #include <iostream>

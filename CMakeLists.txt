@@ -71,6 +71,7 @@ add_library(HelaCore STATIC
     src/Core/Window.cpp
     src/Core/Input.cpp
     src/Core/KeyBindings.cpp
+    src/Core/Localization.cpp
     src/Renderer/Renderer.cpp
     src/Renderer/Texture.cpp
     src/Renderer/Skybox.cpp

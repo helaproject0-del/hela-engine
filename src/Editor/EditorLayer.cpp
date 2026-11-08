@@ -1,5 +1,10 @@
 #include "EditorLayer.h"
+#include "../Combat/CombatSystem.h"
+#include "../Combat/RogueGuardian.h"
 #include "../Audio/AudioEngine.h"
+#include "../Core/Localization.h"
+#include "../Gameplay/DialogueSystem.h"
+#include "../Gameplay/QuestSystem.h"
 #include "../Scripting/VisualFlow.h"
 #include "../Scripting/ScriptEngine.h"
 #include "../Scene/Scene.h"
@@ -874,6 +879,15 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         }
 
         if (ImGui::BeginMenu("Build")) {
+            if (ImGui::MenuItem("Hot-Reload Disk Shaders", "F5")) {
+                if (renderer.ReloadShaders()) {
+                    ShowStatusMessage("Hot-reloaded PBR shaders from assets/shaders/ (F5)");
+                    AddLog("OK", "Hot-reloaded PBR shaders from assets/shaders/ (F5)", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+                } else {
+                    ShowStatusMessage("Shader reload failed - check log for compile errors.");
+                    AddLog("ERROR", "Shader reload failed - kept previous shader pipeline.", ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+                }
+            }
             if (ImGui::MenuItem("Rebuild Shaders & PBR Pipelines")) {
                 ShowStatusMessage("PBR Shaders, PCSS Shadows & SSAO up to date.");
                 AddLog("OK", "Rebuilt Shaders & Pipelines.", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
@@ -6786,6 +6800,29 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                 ImGui::BulletText("F10 - Toggle Studio Editor View");
                 ImGui::EndTabItem();
             }
+
+            // TAB 4: Language & Localization (i18n)
+            if (ImGui::BeginTabItem("Language")) {
+                ImGui::Spacing();
+                auto& loc = Hela::Localization::Get();
+                std::string currentLang = loc.GetLanguage();
+                const char* langItems[] = { "English (en_US)", "Sinhala / Sinhala (si_LK)" };
+                int currentIdx = (currentLang == "si_LK") ? 1 : 0;
+                if (ImGui::Combo("Select Language", &currentIdx, langItems, IM_ARRAYSIZE(langItems))) {
+                    if (currentIdx == 0) loc.SetLanguage("en_US");
+                    else loc.SetLanguage("si_LK");
+                    ShowStatusMessage(std::string("Language set to: ") + loc.GetLanguage());
+                }
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::TextDisabled("Preview Translations (.hela_lang):");
+                ImGui::BulletText("New Game: %s", loc.Translate("MENU_NEW_GAME").c_str());
+                ImGui::BulletText("Continue: %s", loc.Translate("MENU_CONTINUE").c_str());
+                ImGui::BulletText("Options: %s", loc.Translate("MENU_OPTIONS").c_str());
+                ImGui::BulletText("Interact: %s", loc.Translate("PROMPT_INTERACT").c_str());
+                ImGui::BulletText("Objective Completed: %s", loc.Translate("QUEST_OBJECTIVE_COMPLETED").c_str());
+                ImGui::EndTabItem();
+            }
             ImGui::EndTabBar();
         }
 
@@ -8920,6 +8957,12 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     DrawHUD(renderer, camera, scene);
 
+    // Draw built-in cinematic dialogue & subtitle HUD overlay
+    if (m_ScriptEngine && m_ScriptEngine->GetDialogueManager() && m_ScriptEngine->GetDialogueManager()->IsActive()) {
+        ImGuiIO& io = ImGui::GetIO();
+        m_ScriptEngine->GetDialogueManager()->RenderHUD(static_cast<int>(io.DisplaySize.x), static_cast<int>(io.DisplaySize.y), m_ScriptEngine->GetQuestManager());
+    }
+
     // Update Active Gemini AI Dynamic Blueprint Systems (Physics, Oscillators & Proximity Sensors)
     if (scene && m_GeminiAI) {
         m_GeminiAI->Update(deltaTime, *scene, camera, audio, renderer.GetParticleSystem());
@@ -9056,6 +9099,15 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
             if (ImGui::IsKeyPressed(ImGuiKey_R)) { m_Gizmo.SetOperation(GizmoOperation::Scale);     ShowStatusMessage("Gizmo Mode: Scale / Resize (R)"); }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_F)) FocusOnEntity(scene, camera);
+        if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
+            if (renderer.ReloadShaders()) {
+                ShowStatusMessage("Hot-reloaded PBR shaders from assets/shaders/ (F5)");
+                AddLog("OK", "Hot-reloaded PBR shaders from assets/shaders/ (F5)", ImVec4(0.3f, 0.95f, 0.45f, 1.0f));
+            } else {
+                ShowStatusMessage("Shader reload failed - check log for compile errors.");
+                AddLog("ERROR", "Shader reload failed - kept previous shader pipeline.", ImVec4(1.0f, 0.3f, 0.3f, 1.0f));
+            }
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
             ToggleFullscreen();
         }

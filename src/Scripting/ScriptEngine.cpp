@@ -13,6 +13,7 @@
 #include "../Animation/AnimationSystem.h"
 #include "../Gameplay/DialogueSystem.h"
 #include "../Gameplay/QuestSystem.h"
+#include "../Core/Localization.h"
 #include "../Core/Engine.h"
 
 extern "C" {
@@ -1590,6 +1591,37 @@ int H_IsQuestCompleted(lua_State* L) { // hela.is_quest_completed(quest_id) -> b
     return 1;
 }
 
+// ---- Localization (i18n) Bindings (.hela_lang) ------------------------------
+int H_Translate(lua_State* L) { // hela.tr(key [, fallback]) -> string
+    const std::string key = luaL_checkstring(L, 1);
+    const std::string fallback = (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) ? luaL_checkstring(L, 2) : "";
+    std::string result = Localization::Get().Translate(key, fallback);
+    lua_pushstring(L, result.c_str());
+    return 1;
+}
+
+int H_SetLanguage(lua_State* L) { // hela.set_language(code)
+    const std::string code = luaL_checkstring(L, 1);
+    Localization::Get().SetLanguage(code);
+    return 0;
+}
+
+int H_GetLanguage(lua_State* L) { // hela.get_language() -> string
+    lua_pushstring(L, Localization::Get().GetLanguage().c_str());
+    return 1;
+}
+
+int H_ReloadShaders(lua_State* L) { // hela.reload_shaders() -> bool
+    Renderer3D* renderer = Engine::Get().GetRenderer();
+    if (!renderer) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    bool ok = renderer->ReloadShaders();
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
 
 
 const luaL_Reg kEntityMethods[] = {
@@ -1659,6 +1691,9 @@ const luaL_Reg kHelaFunctions[] = {
     {"advance_quest", H_AdvanceQuest}, {"complete_quest", H_CompleteQuest},
     {"fail_quest", H_FailQuest}, {"get_quest_status", H_GetQuestStatus},
     {"is_quest_active", H_IsQuestActive}, {"is_quest_completed", H_IsQuestCompleted},
+    {"tr", H_Translate}, {"localize", H_Translate},
+    {"set_language", H_SetLanguage}, {"get_language", H_GetLanguage},
+    {"reload_shaders", H_ReloadShaders},
     {"save_data", H_SaveData}, {"load_data", H_LoadData}, {"clear_save_data", H_ClearSaveData},
     {"set_save_slot", H_SetSaveSlot}, {"get_save_slot", H_GetSaveSlot},
     {"set_global", H_SetGlobal}, {"get_global", H_GetGlobal},
