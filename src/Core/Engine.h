@@ -42,6 +42,9 @@ public:
     bool IsRunning() const { return m_Running; }
     void Stop() { m_Running = false; }
 
+    void LaunchProjectWithSplash(const std::string& path, const std::string& title, int focusID = -1);
+    void LaunchTemplateWithSplash(int templateIdx, const std::string& projectName, const std::string& fullPath);
+
 private:
     bool InitializeRuntime();
 

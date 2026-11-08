@@ -195,6 +195,9 @@ private:
     float m_SplashScreenTimer = 3.5f;
     float m_SplashScreenTotalTime = 3.5f;
     bool m_SplashAudioTriggered = false;
+    float m_SplashProgressOverride = -1.0f;
+    std::string m_SplashStatusOverride;
+    std::string m_SplashProjectTitle;
 
     // Standalone Game Exporter (Windows & Android)
     bool m_ShowPackageGameDialog = false;
@@ -358,16 +361,16 @@ private:
     void DrawSceneDialog(Scene* scene);
     void DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Camera3D& camera);
     void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
-    void DrawSplashScreen(float deltaTime, AudioEngine* audio = nullptr);
     void DrawAboutDialog();
     void DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3D& camera);
     void DrawProjectPreferencesDialog();
     void DrawPackageGameDialog(Scene* scene);
     bool ExecutePackageWindows(Scene* scene);
     bool ExecutePackageAndroid(Scene* scene);
-    void RememberProjectPath(const std::string& scenePath);
 
 public:
+    void DrawSplashScreen(float deltaTime, AudioEngine* audio = nullptr);
+    void RememberProjectPath(const std::string& scenePath);
     EditorLayer() = default;
     ~EditorLayer() = default;
 
@@ -463,8 +466,29 @@ public:
         m_RuntimeLoading = loading;
         m_RuntimeLoadingLabel = label;
     }
-    void OpenSplashScreen() noexcept { m_ShowSplashScreen = true; m_SplashScreenTimer = m_SplashScreenTotalTime; m_SplashAudioTriggered = false; }
-    void CloseSplashScreen() noexcept { m_ShowSplashScreen = false; }
+    void OpenSplashScreen(const std::string& projectTitle = "", float duration = 2.5f) noexcept {
+        m_ShowSplashScreen = true;
+        m_SplashScreenTotalTime = duration > 0.0f ? duration : 2.5f;
+        m_SplashScreenTimer = m_SplashScreenTotalTime;
+        m_SplashAudioTriggered = false;
+        m_SplashProgressOverride = -1.0f;
+        m_SplashStatusOverride.clear();
+        m_SplashProjectTitle = projectTitle;
+    }
+    void SetSplashProgress(float progress, const std::string& status = "") noexcept {
+        m_ShowSplashScreen = true;
+        m_SplashProgressOverride = std::clamp(progress, 0.0f, 1.0f);
+        if (!status.empty()) m_SplashStatusOverride = status;
+    }
+    void SetSplashProjectTitle(const std::string& title) {
+        m_SplashProjectTitle = title;
+    }
+    void CloseSplashScreen() noexcept {
+        m_ShowSplashScreen = false;
+        m_SplashProgressOverride = -1.0f;
+        m_SplashStatusOverride.clear();
+        m_SplashProjectTitle.clear();
+    }
     [[nodiscard]] bool IsSplashScreenActive() const noexcept { return m_ShowSplashScreen; }
 
     void SetEditorMode(int mode);
