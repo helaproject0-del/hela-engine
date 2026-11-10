@@ -7355,6 +7355,17 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                 ImGui::BulletText("Active Draw Calls: %zu", renderer.GetDrawCallCount());
                 ImGui::BulletText("Drawn Entities: %zu", renderer.GetDrawnEntityCount());
                 ImGui::BulletText("Frustum Culled: %zu", renderer.GetCulledEntityCount());
+                ImGui::BulletText("Rendered Polygons: %zu", renderer.GetRenderedTriangles());
+                if (renderer.GetSavedLODTriangles() > 0) {
+                    float reduction = (float)renderer.GetSavedLODTriangles() / (float)(renderer.GetRenderedTriangles() + renderer.GetSavedLODTriangles()) * 100.0f;
+                    ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "Auto-LOD Saved: %zu Tris (%.1f%%)", renderer.GetSavedLODTriangles(), reduction);
+                }
+
+                const char* lodOptions[] = { "Dynamic Auto-LOD (Nanite)", "Force LOD 0 (100% Detail)", "Force LOD 1 (50% Tris)", "Force LOD 2 (25% Tris)", "Force LOD 3 (10% Tris)" };
+                int currentLodChoice = renderer.GetForcedLODLevel() + 1;
+                if (ImGui::Combo("Mesh Optimization", &currentLodChoice, lodOptions, IM_ARRAYSIZE(lodOptions))) {
+                    renderer.SetForcedLODLevel(currentLodChoice - 1);
+                }
                 ImGui::EndTabItem();
             }
 

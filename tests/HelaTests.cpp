@@ -22,6 +22,7 @@
 #include "Gameplay/DialogueSystem.h"
 #include "Gameplay/QuestSystem.h"
 #include "Asset/SketchfabBridge.h"
+#include "Renderer/MeshOptimizer.h"
 #include <imgui.h>
 #include <cstdio>
 #include <cstring>
@@ -1110,7 +1111,7 @@ static void TestCharacterProfile() {
     CHECK(loadedScene.GetSettings().CharacterProfilePath == "assets/characters/yaksha_ranger.hela_char");
     std::filesystem::remove(tmpSceneFile, ec);
 
-    // Universal Animation Library [Standard] integration & UE5 Manny retargeting check
+    // Universal Animation Library [Standard] integration & Manny retargeting check
     CHECK(std::filesystem::exists("assets/animations/quaternius/UAL1_Standard.fbx"));
     CHECK(std::filesystem::exists("assets/animations/quaternius/UAL1_Standard_RM.fbx"));
     CHECK(std::filesystem::exists("assets/animations/quaternius/UAL1_Standard.glb"));
@@ -1782,6 +1783,70 @@ static void TestJoltPhysicsIntegration() {
     pe.Raycast(ray, 50.0f, hit);
 }
 
+static void TestMeshOptimizerAndLOD() {
+    using namespace Hela;
+
+    // Generate a subdivided parametric sphere with 1,800 triangles
+    std::vector<ModelVertex> verts;
+    std::vector<uint32_t> indices;
+
+    const int rings = 30;
+    const int sectors = 30;
+    const float R = 1.0f;
+
+    for (int r = 0; r <= rings; ++r) {
+        float phi = PI * (float)r / (float)rings;
+        for (int s = 0; s <= sectors; ++s) {
+            float theta = 2.0f * PI * (float)s / (float)sectors;
+            ModelVertex v;
+            v.Position = { R * std::sin(phi) * std::cos(theta), R * std::cos(phi), R * std::sin(phi) * std::sin(theta) };
+            v.Normal = v.Position.Normalized();
+            v.TexCoord = { (float)s / (float)sectors, (float)r / (float)rings };
+            verts.push_back(v);
+        }
+    }
+
+    for (int r = 0; r < rings; ++r) {
+        for (int s = 0; s < sectors; ++s) {
+            uint32_t cur = r * (sectors + 1) + s;
+            uint32_t next = cur + sectors + 1;
+            indices.push_back(cur);
+            indices.push_back(next);
+            indices.push_back(cur + 1);
+
+            indices.push_back(cur + 1);
+            indices.push_back(next);
+            indices.push_back(next + 1);
+        }
+    }
+
+    const size_t origTris = indices.size() / 3;
+    CHECK(origTris >= 900);
+
+    // Test 50% decimation
+    std::vector<uint32_t> lod1 = MeshOptimizer::SimplifyMesh(verts, indices, 0.50f, 0.05f);
+    CHECK(!lod1.empty());
+    CHECK(lod1.size() < indices.size());
+    CHECK(lod1.size() / 3 <= (origTris * 70 / 100)); // Well reduced from original
+
+    // Test full 4-level LOD chain generation
+    std::vector<std::vector<uint32_t>> lodChain;
+    MeshOptimizer::GenerateLODLevels(verts, indices, lodChain);
+    CHECK(lodChain.size() == 3);
+    CHECK(lodChain[0].size() < indices.size());
+    CHECK(lodChain[1].size() <= lodChain[0].size());
+    CHECK(lodChain[2].size() <= lodChain[1].size());
+
+    // Test distance metric
+    CHECK(MeshOptimizer::CalculateOptimalLOD(5.0f, 1.0f, false) == 0);   // Close: LOD 0
+    CHECK(MeshOptimizer::CalculateOptimalLOD(25.0f, 1.0f, false) == 1);  // Mid: LOD 1
+    CHECK(MeshOptimizer::CalculateOptimalLOD(55.0f, 1.0f, false) == 2);  // Far: LOD 2
+    CHECK(MeshOptimizer::CalculateOptimalLOD(120.0f, 1.0f, false) == 3); // Distant: LOD 3
+
+    // Shadow pass should bias to lower detail
+    CHECK(MeshOptimizer::CalculateOptimalLOD(25.0f, 1.0f, true) >= 1);
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -1821,6 +1886,7 @@ int main(int argc, char** argv) {
     run("runtime_ui", TestRuntimeUIFramework);
     run("ai_controller", TestAIBehaviorController);
     run("jolt_physics", TestJoltPhysicsIntegration);
+    run("mesh_optimizer", TestMeshOptimizerAndLOD);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

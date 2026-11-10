@@ -1,4 +1,5 @@
 #include "Model.h"
+#include "MeshOptimizer.h"
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -33,6 +34,56 @@ struct IndexTripletHash {
         return h1 ^ (h2 << 1) ^ (h3 << 2);
     }
 };
+
+static void BuildSubmeshLODs(Submesh& sub, const std::vector<ModelVertex>& vertices, const std::vector<uint32_t>& indices) {
+    if (indices.size() < 2400 || vertices.empty()) return; // Meshes with < 800 triangles do not need LODs
+
+    std::vector<std::vector<uint32_t>> lodIndexBuffers;
+    MeshOptimizer::GenerateLODLevels(vertices, indices, lodIndexBuffers);
+
+    for (size_t i = 0; i < lodIndexBuffers.size(); ++i) {
+        const auto& lodIndices = lodIndexBuffers[i];
+        if (lodIndices.empty() || lodIndices.size() >= indices.size()) continue;
+
+        SubmeshLOD lod;
+        lod.IndexCount = lodIndices.size();
+        lod.TargetRatio = (i == 0) ? 0.50f : ((i == 1) ? 0.25f : 0.10f);
+
+        if (glGenVertexArrays != nullptr) {
+            glGenVertexArrays(1, &lod.VAO);
+            glGenBuffers(1, &lod.EBO);
+
+            glBindVertexArray(lod.VAO);
+            glBindBuffer(GL_ARRAY_BUFFER, sub.VBO);
+
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, lod.EBO);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, lodIndices.size() * sizeof(uint32_t), lodIndices.data(), GL_STATIC_DRAW);
+
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Position));
+            glEnableVertexAttribArray(1);
+            glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Normal));
+            glEnableVertexAttribArray(2);
+            glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Color));
+            glEnableVertexAttribArray(3);
+            glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, TexCoord));
+            glEnableVertexAttribArray(4);
+            glVertexAttribPointer(4, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, Tangent));
+
+            if (sub.SkinInfluenceVBO != 0) {
+                glBindBuffer(GL_ARRAY_BUFFER, sub.SkinInfluenceVBO);
+                glEnableVertexAttribArray(5);
+                glVertexAttribIPointer(5, 4, GL_UNSIGNED_INT, sizeof(SkinInfluence), (void*)offsetof(SkinInfluence, JointIndices));
+                glEnableVertexAttribArray(6);
+                glVertexAttribPointer(6, 4, GL_FLOAT, GL_FALSE, sizeof(SkinInfluence), (void*)offsetof(SkinInfluence, Weights));
+            }
+
+            glBindVertexArray(0);
+        }
+
+        sub.LODs.push_back(lod);
+    }
+}
 
 bool Model::LoadFromOBJ(const std::string& filepath) {
     m_FilePath = filepath;
@@ -282,6 +333,7 @@ bool Model::LoadFromOBJ(const std::string& filepath) {
 
     glBindVertexArray(0);
 
+    BuildSubmeshLODs(submesh, uniqueVertices, indices);
     m_Submeshes.push_back(submesh);
     m_TotalVertices = uniqueVertices.size();
     m_TotalTriangles = indices.size() / 3;
@@ -474,7 +526,7 @@ void Model::BindCustomTextures() const {
     }
 }
 
-void Model::Draw(unsigned int shaderProgram) const {
+void Model::Draw(unsigned int shaderProgram, int lodLevel) const {
     if (!m_Loaded) return;
 
     const bool modelHasSkin = shaderProgram != 0 && std::any_of(m_Submeshes.begin(), m_Submeshes.end(), [](const Submesh& sub) {
@@ -525,9 +577,23 @@ void Model::Draw(unsigned int shaderProgram) const {
             glActiveTexture(GL_TEXTURE10);
             glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
         }
-        glBindVertexArray(sub.VAO);
+
+        // Determine VAO and index count for the requested LOD level
+        unsigned int drawVAO = sub.VAO;
+        size_t drawIndexCount = sub.IndexCount;
+
+        if (lodLevel > 0 && !sub.LODs.empty()) {
+            size_t lodIdx = static_cast<size_t>(lodLevel - 1); // lod 1 is LODs[0], lod 2 is LODs[1], etc.
+            if (lodIdx >= sub.LODs.size()) lodIdx = sub.LODs.size() - 1;
+            if (sub.LODs[lodIdx].VAO != 0 && sub.LODs[lodIdx].IndexCount > 0) {
+                drawVAO = sub.LODs[lodIdx].VAO;
+                drawIndexCount = sub.LODs[lodIdx].IndexCount;
+            }
+        }
+
+        glBindVertexArray(drawVAO);
         if (sub.HasIndices) {
-            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(sub.IndexCount), GL_UNSIGNED_INT, nullptr);
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(drawIndexCount), GL_UNSIGNED_INT, nullptr);
         } else {
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(sub.VertexCount));
         }
@@ -542,6 +608,46 @@ void Model::Draw(unsigned int shaderProgram) const {
         glActiveTexture(GL_TEXTURE0);
     }
     glBindVertexArray(0);
+}
+
+void Model::DrawLOD(unsigned int shaderProgram, float distanceToCamera, float boundingRadius, bool isShadowPass) const {
+    int lod = CalculateLOD(distanceToCamera, boundingRadius, isShadowPass);
+    Draw(shaderProgram, lod);
+}
+
+int Model::CalculateLOD(float distanceToCamera, float boundingRadius, bool isShadowPass) const {
+    int maxLOD = GetMaxLODLevel();
+    if (maxLOD <= 0) return 0;
+    return MeshOptimizer::CalculateOptimalLOD(distanceToCamera, boundingRadius, isShadowPass, maxLOD);
+}
+
+int Model::GetMaxLODLevel() const noexcept {
+    int maxLOD = 0;
+    for (const auto& sub : m_Submeshes) {
+        if (!sub.LODs.empty()) {
+            maxLOD = std::max(maxLOD, static_cast<int>(sub.LODs.size()));
+        }
+    }
+    return maxLOD;
+}
+
+size_t Model::GetLODTriangleCount(int lodLevel) const {
+    if (lodLevel <= 0) return m_TotalTriangles;
+    size_t count = 0;
+    for (const auto& sub : m_Submeshes) {
+        if (sub.LODs.empty()) {
+            count += sub.IndexCount / 3;
+        } else {
+            size_t lodIdx = static_cast<size_t>(lodLevel - 1);
+            if (lodIdx >= sub.LODs.size()) lodIdx = sub.LODs.size() - 1;
+            count += sub.LODs[lodIdx].IndexCount / 3;
+        }
+    }
+    return count;
+}
+
+void Model::GenerateLODChain() {
+    // LOD levels are automatically generated on model import/load per submesh
 }
 
 bool Model::LoadFromGLTF(const std::string& filepath) {
@@ -796,6 +902,7 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
             if (sub.NormalMap && !m_NormalMap) m_NormalMap = sub.NormalMap;
             if (sub.ORMMap && !m_RoughnessMap) m_RoughnessMap = sub.ORMMap;
 
+            BuildSubmeshLODs(sub, vertices, indices);
             m_Submeshes.push_back(sub);
 
             m_TotalVertices += vertices.size();
@@ -1428,6 +1535,7 @@ bool Model::LoadFromFBX(const std::string& filepath) {
                 }
             }
         }
+        BuildSubmeshLODs(sub, vertices, indices);
         m_Submeshes.push_back(sub);
 
         m_TotalVertices += vertices.size();
@@ -2278,6 +2386,10 @@ Model::~Model() {
     m_FBXAnimationSources.clear();
     for (auto& sub : m_Submeshes) {
         if (glDeleteVertexArrays != nullptr) {
+            for (auto& lod : sub.LODs) {
+                if (lod.VAO) glDeleteVertexArrays(1, &lod.VAO);
+                if (lod.EBO) glDeleteBuffers(1, &lod.EBO);
+            }
             if (sub.VAO) glDeleteVertexArrays(1, &sub.VAO);
             if (sub.VBO) glDeleteBuffers(1, &sub.VBO);
             if (sub.EBO) glDeleteBuffers(1, &sub.EBO);
@@ -2557,6 +2669,7 @@ bool Model::LoadFromEMM(const std::string& filepath) {
                      GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
         glBindTexture(GL_TEXTURE_2D, 0);
 
+        BuildSubmeshLODs(sub, vertices, meshIndices);
         m_Submeshes.push_back(std::move(sub));
         m_TotalVertices += vertices.size();
         m_TotalTriangles += meshIndices.size() / 3;

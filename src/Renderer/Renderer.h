@@ -415,11 +415,18 @@ public:
     [[nodiscard]] size_t GetDrawCallCount() const noexcept { return m_DrawCallCount; }
     [[nodiscard]] size_t GetCulledEntityCount() const noexcept { return m_CulledEntityCount; }
     [[nodiscard]] size_t GetDrawnEntityCount() const noexcept { return m_DrawnEntityCount; }
+    [[nodiscard]] size_t GetRenderedTriangles() const noexcept { return m_RenderedTriangles; }
+    [[nodiscard]] size_t GetSavedLODTriangles() const noexcept { return m_SavedLODTriangles; }
+    [[nodiscard]] int GetForcedLODLevel() const noexcept { return m_ForcedLODLevel; }
+    void SetForcedLODLevel(int lod) noexcept { m_ForcedLODLevel = lod; }
 
 private:
     size_t m_DrawCallCount = 0;
     size_t m_CulledEntityCount = 0;
     size_t m_DrawnEntityCount = 0;
+    size_t m_RenderedTriangles = 0;
+    size_t m_SavedLODTriangles = 0;
+    int m_ForcedLODLevel = -1; // -1 = Dynamic Nanite/LOD auto-selection, 0..3 = forced LOD
 };
 
 } // namespace Hela

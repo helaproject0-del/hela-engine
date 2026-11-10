@@ -36,6 +36,13 @@ struct AnimPose {
     [[nodiscard]] size_t NodeCount() const noexcept { return Data.size() / 10; }
 };
 
+struct SubmeshLOD {
+    unsigned int VAO = 0;
+    unsigned int EBO = 0;
+    size_t IndexCount = 0;
+    float TargetRatio = 1.0f;
+};
+
 struct Submesh {
     unsigned int VAO = 0;
     unsigned int VBO = 0;
@@ -54,6 +61,9 @@ struct Submesh {
     std::shared_ptr<Texture2D> AlbedoMap;
     std::shared_ptr<Texture2D> NormalMap;
     std::shared_ptr<Texture2D> ORMMap;
+
+    // Multi-LOD Support (LOD 1, LOD 2, LOD 3)
+    std::vector<SubmeshLOD> LODs;
 };
 
 class Model {
@@ -129,7 +139,12 @@ public:
     bool UpdateAnimation(double timeSeconds, size_t animationIndex = 0, float blendWeight = 1.0f);
     void AutoDetectTextures();
     void BindCustomTextures() const;
-    void Draw(unsigned int shaderProgram = 0) const;
+    void Draw(unsigned int shaderProgram = 0, int lodLevel = -1) const;
+    void DrawLOD(unsigned int shaderProgram, float distanceToCamera, float boundingRadius, bool isShadowPass = false) const;
+    [[nodiscard]] int CalculateLOD(float distanceToCamera, float boundingRadius, bool isShadowPass = false) const;
+    [[nodiscard]] size_t GetLODTriangleCount(int lodLevel) const;
+    [[nodiscard]] int GetMaxLODLevel() const noexcept;
+    void GenerateLODChain();
 
     void SetTextures(std::shared_ptr<Texture2D> albedo, std::shared_ptr<Texture2D> normal = nullptr, std::shared_ptr<Texture2D> roughness = nullptr) {
         m_AlbedoMap = albedo;

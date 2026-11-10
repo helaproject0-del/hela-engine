@@ -1610,14 +1610,21 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 if (disableCull) glDisable(GL_CULL_FACE);
 
                 if (entity.Mesh.Shape == MeshShape::CustomModel) {
-                    customModel->Draw(shaderProgram);
+                    const int lod = (m_ForcedLODLevel >= 0) ? m_ForcedLODLevel : customModel->CalculateLOD(dist, radius, isShadowPass);
+                    customModel->Draw(shaderProgram, lod);
                     ++m_DrawCallCount;
+                    const size_t baseTris = customModel->GetLODTriangleCount(0);
+                    const size_t actualTris = customModel->GetLODTriangleCount(lod);
+                    m_RenderedTriangles += actualTris;
+                    m_SavedLODTriangles += (baseTris > actualTris ? (baseTris - actualTris) : 0);
                 } else if (entity.Mesh.Shape == MeshShape::Cylinder) {
                     glDrawArrays(GL_TRIANGLES, 0, m_CylinderVertexCount);
                     ++m_DrawCallCount;
+                    m_RenderedTriangles += m_CylinderVertexCount / 3;
                 } else {
                     glDrawArrays(GL_TRIANGLES, 0, 36);
                     ++m_DrawCallCount;
+                    m_RenderedTriangles += 12;
                 }
                 ++m_DrawnEntityCount;
 
@@ -1630,9 +1637,9 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 const float distSq = (worldPos - m_CameraPos).LengthSquared();
                 if (isShadowPass && distSq > (110.0f * 110.0f)) continue;
 
+                const Vec3 scl = entity.Transform.Scale;
+                const float maxScale = std::max({scl.x, scl.y, scl.z});
                 if (viewProj) {
-                    const Vec3 scl = entity.Transform.Scale;
-                    const float maxScale = std::max({scl.x, scl.y, scl.z});
                     if (!SphereInFrustum(frustum, worldPos, 2.2f * maxScale)) {
                         ++m_CulledEntityCount;
                         continue;
@@ -1697,9 +1704,15 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         }
                     }
                     glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
-                    skelModel->Draw(shaderProgram);
+                    const float skelDist = std::sqrt(distSq);
+                    const int lod = (m_ForcedLODLevel >= 0) ? m_ForcedLODLevel : skelModel->CalculateLOD(skelDist, 2.2f * maxScale, isShadowPass);
+                    skelModel->Draw(shaderProgram, lod);
                     ++m_DrawCallCount;
                     ++m_DrawnEntityCount;
+                    const size_t baseTris = skelModel->GetLODTriangleCount(0);
+                    const size_t actualTris = skelModel->GetLODTriangleCount(lod);
+                    m_RenderedTriangles += actualTris;
+                    m_SavedLODTriangles += (baseTris > actualTris ? (baseTris - actualTris) : 0);
                 }
             }
         }
@@ -1772,6 +1785,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
             if (disableCull) glDisable(GL_CULL_FACE);
 
             const size_t totalInstances = batch.Transforms.size();
+            m_RenderedTriangles += totalInstances * (vertCount / 3);
             if (totalInstances == 1) {
                 if (locUseInstancing >= 0) glUniform1i(locUseInstancing, 0);
                 glUniformMatrix4fv(locModel, 1, GL_FALSE, batch.Transforms[0].Data());
@@ -2108,6 +2122,8 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     m_DrawCallCount = 0;
     m_CulledEntityCount = 0;
     m_DrawnEntityCount = 0;
+    m_RenderedTriangles = 0;
+    m_SavedLODTriangles = 0;
 
     // 0. Update Gameplay Systems (Delegated to GameplayManager if running in fallback mode)
     if (m_DefaultGameplay) {

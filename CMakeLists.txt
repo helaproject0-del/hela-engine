@@ -82,6 +82,7 @@ add_library(HelaCore STATIC
     src/Renderer/SpellSystem.cpp
     src/Renderer/Water.cpp
     src/Renderer/Model.cpp
+    src/Renderer/MeshOptimizer.cpp
     src/Renderer/PostProcessing.cpp
     src/Renderer/CinematicSequencer.cpp
     src/Renderer/Terrain.cpp
