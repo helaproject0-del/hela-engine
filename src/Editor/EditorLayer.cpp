@@ -2216,31 +2216,16 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                             ImGui::TextColored(ImVec4(0.40f, 0.85f, 0.55f, 1.0f), "Active Hero Model & Rig:");
 
                             const char* playerModelNames[] = {
-                                "Character (Mixamo Crimson)",
-                                "Android Rigged (Cybernetic)",
-                                "Sci-Fi Soldier (Armored)",
-                                "Stylized Mannequin (Rigged)",
-                                "Man Base (Realistic Human)",
-                                "X-Bot (Mixamo Robot)",
+                                "Sci-Fi Soldier (Armored, Default)",
                                 "UE5 Manny (Motorica Rig)"
                             };
                             const char* playerModelPaths[] = {
-                                "assets/models/player/character/character.fbx",
-                                "assets/models/player/android_rigged/android-rigged.fbx",
                                 "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx",
-                                "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx",
-                                "assets/models/player/man_base/man-base-character.fbx",
-                                "assets/models/player/x_bot/X_Bot.fbx",
                                 "assets/models/player/ue5_manny/manny.emm"
                             };
                             const char* playerProfilePaths[] = {
-                                "assets/characters/default_mannequin.hela_char",
-                                "assets/characters/android_rigged.hela_char",
                                 "assets/characters/scifi_soldier.hela_char",
-                                "assets/characters/stylized_mannequin.hela_char",
-                                "assets/characters/man_base.hela_char",
-                                "assets/characters/default_mannequin.hela_char",
-                                "assets/characters/yaksha_ranger.hela_char"
+                                "assets/characters/default_mannequin.hela_char"
                             };
 
                             int currentModelIdx = 0;
@@ -2373,12 +2358,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                                 };
 
                                 if (isPlayerActor) {
-                                    setModelPreset("Android", "assets/models/player/android_rigged/android-rigged.fbx"); ImGui::SameLine();
-                                    setModelPreset("Sci-Fi", "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx"); ImGui::SameLine();
-                                    setModelPreset("Stylized", "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx"); ImGui::SameLine();
-                                    setModelPreset("Man Base", "assets/models/player/man_base/man-base-character.fbx");
-                                    setModelPreset("Character", "assets/models/player/character/character.fbx"); ImGui::SameLine();
-                                    setModelPreset("X-Bot", "assets/models/player/x_bot/X_Bot.fbx"); ImGui::SameLine();
+                                    setModelPreset("Sci-Fi Soldier (Default)", "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx"); ImGui::SameLine();
                                     setModelPreset("UE5 Manny", "assets/models/player/ue5_manny/manny.emm");
                                 } else {
                                     if (ImGui::SmallButton("Mannequin Rig")) selected->Mesh.ModelPath = "assets/models/mannequin.obj";
@@ -3041,31 +3021,16 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                         ImGui::TextColored(ImVec4(0.40f, 0.85f, 0.55f, 1.0f), "Switch Global Player Character:");
 
                         const char* playerModelNames[] = {
-                            "Character (Mixamo Crimson)",
-                            "Android Rigged (Cybernetic)",
-                            "Sci-Fi Soldier (Armored)",
-                            "Stylized Mannequin (Rigged)",
-                            "Man Base (Realistic Human)",
-                            "X-Bot (Mixamo Robot)",
+                            "Sci-Fi Soldier (Armored, Default)",
                             "UE5 Manny (Motorica Rig)"
                         };
                         const char* playerModelPaths[] = {
-                            "assets/models/player/character/character.fbx",
-                            "assets/models/player/android_rigged/android-rigged.fbx",
                             "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx",
-                            "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx",
-                            "assets/models/player/man_base/man-base-character.fbx",
-                            "assets/models/player/x_bot/X_Bot.fbx",
                             "assets/models/player/ue5_manny/manny.emm"
                         };
                         const char* playerProfilePaths[] = {
-                            "assets/characters/default_mannequin.hela_char",
-                            "assets/characters/android_rigged.hela_char",
                             "assets/characters/scifi_soldier.hela_char",
-                            "assets/characters/stylized_mannequin.hela_char",
-                            "assets/characters/man_base.hela_char",
-                            "assets/characters/default_mannequin.hela_char",
-                            "assets/characters/yaksha_ranger.hela_char"
+                            "assets/characters/default_mannequin.hela_char"
                         };
 
                         int currentModelIdx = 0;
@@ -3498,20 +3463,12 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
 
                     static int profilePreset = 0;
                     const char* profileNames[] = {
-                        "Default Mannequin (Full Arsenal)",
-                        "Android Rigged (Cybernetic)",
-                        "Sci-Fi Soldier (Armored)",
-                        "Stylized Mannequin (Rigged)",
-                        "Man Base (Realistic Human)",
+                        "Sci-Fi Soldier (Armored, Default)",
                         "Armored Ranger (Royal Cape)",
                         "Unarmed Explorer (Adventure/Horror)"
                     };
                     const char* profilePaths[] = {
-                        "assets/characters/default_mannequin.hela_char",
-                        "assets/characters/android_rigged.hela_char",
                         "assets/characters/scifi_soldier.hela_char",
-                        "assets/characters/stylized_mannequin.hela_char",
-                        "assets/characters/man_base.hela_char",
                         "assets/characters/yaksha_ranger.hela_char",
                         "assets/characters/unarmed_explorer.hela_char"
                     };

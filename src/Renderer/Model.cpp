@@ -1158,11 +1158,11 @@ bool Model::LoadFromFBX(const std::string& filepath) {
                 glBindTexture(GL_TEXTURE_2D, 0);
             }
         } else if (m_FilePath.find("models/player/") != std::string::npos || m_FilePath.find("models\\player\\") != std::string::npos) {
-            // Auto-rig unrigged humanoid character meshes (e.g., man-base-character.fbx) by transferring
-            // artist skin weights from the matching 1.80m A-pose donor rig (stylized-mannequin-rigged.fbx).
-            std::filesystem::path donorPath = "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx";
+            // Auto-rig unrigged humanoid character meshes by transferring
+            // artist skin weights from the matching 1.80m A-pose donor rig (sci-fi-soldier-rigged.fbx).
+            std::filesystem::path donorPath = "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx";
             if (!std::filesystem::exists(donorPath)) {
-                donorPath = "../assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx";
+                donorPath = "../assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx";
             }
             if (std::filesystem::exists(donorPath)) {
                 ufbx_error dErr = {};

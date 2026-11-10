@@ -1198,7 +1198,7 @@ static void TestCharacterProfile() {
         }
     }
 
-    // Verify 4 New Player Character FBX models (Android, Sci-Fi Soldier, Stylized Mannequin, Man Base)
+    // Verify Sci-Fi Soldier Player Character FBX model
     struct NewCharDef {
         const char* Path;
         const char* ProfilePath;
@@ -1207,10 +1207,7 @@ static void TestCharacterProfile() {
         const char* HandName;
     };
     const NewCharDef newChars[] = {
-        { "assets/models/player/android_rigged/android-rigged.fbx", "assets/characters/android_rigged.hela_char", "Hips", "Head", "LeftHand" },
-        { "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx", "assets/characters/scifi_soldier.hela_char", "Hips", "Head", "LeftHand" },
-        { "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx", "assets/characters/stylized_mannequin.hela_char", "Hips", "Head", "LeftHand" },
-        { "assets/models/player/man_base/man-base-character.fbx", "assets/characters/man_base.hela_char", "Hips", "Head", "LeftHand" }
+        { "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx", "assets/characters/scifi_soldier.hela_char", "Hips", "Head", "LeftHand" }
     };
 
     for (const auto& ch : newChars) {

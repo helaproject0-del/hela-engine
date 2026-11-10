@@ -186,9 +186,9 @@ bool CharacterProfile::SaveToFile(const std::string& filepath) const {
 CharacterProfile CharacterProfile::CreateDefaultMannequin() {
     CharacterProfile p;
     p.Name = "Default Mannequin";
-    p.Description = "Authentic High-Poly Mannequin with Full Weapon Arsenal";
+    p.Description = "Authentic High-Poly Sci-Fi Soldier with Full Weapon Arsenal";
     p.MeshMode = "CustomPlayerModel";
-    p.ModelPath = "assets/models/player/character/character.fbx";
+    p.ModelPath = "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx";
     p.AnimationSourceFBX = "assets/animations/quaternius/UAL1_Standard.fbx";
     p.MotoricaModelPath = "";
     p.ModelScale = 1.0f;

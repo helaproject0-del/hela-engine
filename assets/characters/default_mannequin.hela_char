@@ -2,10 +2,10 @@
 ; Universal Data-Driven Player Archetype
 
 [Character]
-Name = Cyber Hero
-Description = High-Fidelity Custom Character with Full Weapon Arsenal
+Name = Sci-Fi Soldier
+Description = Armored Sci-Fi Tactical Soldier with Full Ballistic Loadout
 MeshMode = CustomPlayerModel
-ModelPath = assets/models/player/character/character.fbx
+ModelPath = assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx
 AnimationSourceFBX = assets/animations/quaternius/UAL1_Standard.fbx
 MotoricaModelPath = 
 Scale = 1.000000

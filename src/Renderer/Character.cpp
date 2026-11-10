@@ -906,7 +906,9 @@ bool CharacterModel::Initialize() {
     std::cout << "[HELA OK] Authentic High-Poly Unreal Engine 4 SK_Mannequin Rig Initialized ("
               << totalTris << " Triangles across 16 Anatomical Joints)!" << std::endl;
 
-    const std::string defaultCharProfile = "assets/characters/default_mannequin.hela_char";
+    const std::string defaultCharProfile = std::filesystem::exists("assets/characters/scifi_soldier.hela_char")
+        ? "assets/characters/scifi_soldier.hela_char"
+        : "assets/characters/default_mannequin.hela_char";
     if (!std::filesystem::exists(defaultCharProfile)) {
         CharacterProfile::CreateDefaultMannequin().SaveToFile(defaultCharProfile);
         CharacterProfile::CreateYakshaRanger().SaveToFile("assets/characters/yaksha_ranger.hela_char");
