@@ -1413,15 +1413,16 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     m_ActiveElement = activeElement;
     m_CastRecoil = spellRecoil;
 
-    bool isMoving = camera.IsMoving();
-    bool isSprinting = camera.IsSprinting();
-    bool isGrounded = camera.IsGrounded();
-    bool isCasting = spellRecoil > 0.02f;
+    const bool isFly = camera.IsFlyMode();
+    bool isMoving = !isFly && camera.IsMoving();
+    bool isSprinting = !isFly && camera.IsSprinting();
+    bool isGrounded = isFly || camera.IsGrounded();
+    bool isCasting = !isFly && (spellRecoil > 0.02f);
 
     // Smooth state blending weights
     float targetWalk = (isMoving && isGrounded) ? 1.0f : 0.0f;
     float targetSprint = (isSprinting && isMoving && isGrounded) ? 1.0f : 0.0f;
-    float targetJump = (!isGrounded) ? 1.0f : 0.0f;
+    float targetJump = (!isFly && !isGrounded) ? 1.0f : 0.0f;
     float targetCast = isCasting ? 1.0f : 0.0f;
 
     m_WalkWeight   += (targetWalk - m_WalkWeight) * std::min(deltaTime * 10.0f, 1.0f);
@@ -1441,14 +1442,18 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     }
 
     // Landing impact detection (Transition from Airborne to Grounded)
-    const bool justLanded = (!m_WasGrounded && isGrounded);
+    const bool justLanded = (!isFly && !m_WasGrounded && isGrounded);
     if (justLanded) {
         m_LandAnimTimer = 0.35f; // 350ms cushioned landing
         m_JumpTakeoffTimer = 0.0f;
     }
 
     // Determine Active Hero Action State (Strict Locomotion: Walk, Run/Sprint, Jump, Idle)
-    if (!isGrounded) {
+    if (isFly) {
+        m_CurrentState = HeroAnimState::Idle;
+        m_LandAnimTimer = 0.0f;
+        m_JumpTakeoffTimer = 0.0f;
+    } else if (!isGrounded) {
         if (camera.GetVelocityY() > 1.2f || m_JumpTakeoffTimer > 0.0f) {
             m_CurrentState = HeroAnimState::JumpStart;
         } else {
@@ -1465,11 +1470,13 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     }
 
     // Realistic Movement Direction Heading & Smooth Turning (AAA 3rd Person)
-    Vec3 moveDir = camera.GetMoveDirection();
-    if (camera.IsMoving() && moveDir.LengthSquared() > 0.001f) {
-        m_TargetYaw = ToDegrees(std::atan2(moveDir.x, moveDir.z));
-    } else if (camera.IsAiming()) {
-        m_TargetYaw = ToDegrees(std::atan2(camera.GetFront().x, camera.GetFront().z));
+    if (!isFly) {
+        Vec3 moveDir = camera.GetMoveDirection();
+        if (camera.IsMoving() && moveDir.LengthSquared() > 0.001f) {
+            m_TargetYaw = ToDegrees(std::atan2(moveDir.x, moveDir.z));
+        } else if (camera.IsAiming()) {
+            m_TargetYaw = ToDegrees(std::atan2(camera.GetFront().x, camera.GetFront().z));
+        }
     }
 
     const bool emmMotoricaReady = m_CustomPlayerModel && m_CustomPlayerModel->IsEMMModel() &&
@@ -1539,7 +1546,7 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
             while (yawDelta > 180.0f) yawDelta -= 360.0f;
             while (yawDelta < -180.0f) yawDelta += 360.0f;
 
-            if (!isMoving && std::abs(yawDelta) > 15.0f) {
+            if (!isFly && !isMoving && std::abs(yawDelta) > 15.0f) {
                 const bool turningLeft = yawDelta > 0.0f;
                 size_t candidate = turningLeft ? m_CustomTurnLeftAnimationIndex : m_CustomTurnRightAnimationIndex;
                 if (candidate == invalidIndex) {
@@ -1555,7 +1562,7 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
                         directionalOneShot = true;
                     }
                 }
-            } else if (isMoving && m_CurrentState == HeroAnimState::Walk &&
+            } else if (!isFly && isMoving && m_CurrentState == HeroAnimState::Walk &&
                        (m_CustomStrafeLeftAnimationIndex != invalidIndex || m_CustomStrafeRightAnimationIndex != invalidIndex)) {
                 const Vec3 lateralDir = camera.GetMoveDirection();
                 const float facingRad = ToRadians(m_CharacterYaw);
@@ -1684,19 +1691,21 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
         float cadence = (cycleStrideLen > 0.01f) ? ((2.0f * PI * speed) / cycleStrideLen) : 7.5f;
         cadence = std::clamp(cadence, 4.0f, 22.0f);
         m_StrideTimer += deltaTime * cadence;
-    } else if (!isMoving && isGrounded && std::abs(diff) > 15.0f) {
+    } else if (!isMoving && isGrounded && !isFly && std::abs(diff) > 15.0f) {
         // Step cadence while turning in place with feet
         m_StrideTimer += deltaTime * 5.5f;
         m_WalkWeight = std::min(m_WalkWeight + deltaTime * 6.0f, 0.85f);
     } else {
-        // When stopping, smoothly settle the planted feet to the nearest stride rest phase
+        // When stopping or flying, smoothly settle the planted feet to the nearest stride rest phase
         float targetStride = std::round(m_StrideTimer / PI) * PI;
         m_StrideTimer += (targetStride - m_StrideTimer) * std::min(deltaTime * 8.0f, 1.0f);
     }
 
-    // Smooth shortest-path angular interpolation with natural step-paced turn speed
-    float turnSpeed = isSprinting ? 14.0f : (isMoving ? 10.5f : 6.0f);
-    m_CharacterYaw += diff * std::min(deltaTime * turnSpeed, 1.0f);
+    if (!isFly) {
+        // Smooth shortest-path angular interpolation with natural step-paced turn speed
+        float turnSpeed = isSprinting ? 14.0f : (isMoving ? 10.5f : 6.0f);
+        m_CharacterYaw += diff * std::min(deltaTime * turnSpeed, 1.0f);
+    }
 
     if (m_CustomPlayerModel && m_CustomPlayerModel->IsEMMModel() && motionMatching && motionMatching->IsEnabled() && motionMatching->HasMotorica()) {
         m_MotoricaYawRad = motionMatching->GetMotoricaCharacterYawRad();
@@ -1711,7 +1720,7 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     }
 
     // Dynamic Turning Bank / Lean into Curves
-    float targetBank = std::clamp(diff / 45.0f, -1.0f, 1.0f) * (isSprinting ? 0.14f : 0.06f);
+    float targetBank = isFly ? 0.0f : (std::clamp(diff / 45.0f, -1.0f, 1.0f) * (isSprinting ? 0.14f : 0.06f));
     m_TurnLeanAngle += (targetBank - m_TurnLeanAngle) * std::min(deltaTime * 10.0f, 1.0f);
 
     // Sample MoCap Poses
@@ -1811,7 +1820,7 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     Vec3 right = {std::cos(yawRad), 0.0f, -std::sin(yawRad)};
 
     // 1. Landing Impact Detection (Transition from Airborne to Grounded)
-    if (justLanded) {
+    if (justLanded && !isFly) {
         m_LandTimer = 0.28f; // 280ms dynamic landing spring compression!
         SurfaceMaterial landMat = camera.GetSurfaceMaterial(playerBase.x, playerBase.z, playerBase.y);
         if (audio) {
@@ -1822,7 +1831,9 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
             particles->SpawnFootstepPuff(playerBase, Vec3(0, 0, 0), true, landMat);
         }
     }
-    m_WasGrounded = isGrounded;
+    if (!isFly) {
+        m_WasGrounded = isGrounded;
+    }
 
     // Heavy Landing Spring Compression Recovery
     if (m_LandTimer > 0.0f) {
@@ -1836,7 +1847,7 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     }
 
     // 2. Biomechanical Heel-Strike Triggers Synchronized with MoCap Gait Cycle
-    if (isMoving && isGrounded) {
+    if (isMoving && isGrounded && !isFly) {
         const float twoPi = 2.0f * PI;
         // Right foot heel-strike phase occurs at phi = 0.0 (or 2*PI)
         int prevCycleR = static_cast<int>(std::floor(m_LastStridePhase / twoPi));

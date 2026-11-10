@@ -2268,7 +2268,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         Vec3 inputDir = isEditPreview ? Vec3(0.0f, 0.0f, 0.0f) : camera.GetMoveDirection();
         const ThirdPersonConfig& tpCfg = camera.GetConfig();
         float desiredSpeed = isEditPreview ? 0.0f : (camera.IsSprinting() ? tpCfg.MMSprintSpeed : (camera.IsMoving() ? tpCfg.MMWalkSpeed : 0.0f));
-        float facingYaw = isEditPreview ? -90.0f : camera.GetYaw();
+        float facingYaw = isEditPreview ? (m_Character ? m_Character->GetCharacterYaw() : -90.0f) : camera.GetYaw();
         m_MotionMatching->SetVerticalState(isEditPreview ? true : camera.IsGrounded(), isEditPreview ? 0.0f : camera.GetVelocityY());
         m_MotionMatching->Update(deltaTime, scenePlayerPos, isEditPreview ? Vec3(0.0f, 0.0f, 0.0f) : camera.GetMovementVelocity(),
                                  inputDir, desiredSpeed, facingYaw);

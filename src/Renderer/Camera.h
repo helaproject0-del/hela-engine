@@ -351,6 +351,8 @@ public:
         }
         m_FlyMode = fly;
         m_VelocityY = 0.0f;
+        m_MovementVelocity = {0.0f, 0.0f, 0.0f};
+        m_CurrentSpeed = 0.0f;
         m_HeadBobOffset = 0.0f;
         if (m_FlyMode) {
             m_Position = m_CameraEyePos;
@@ -448,6 +450,8 @@ public:
             m_HeadBobOffset = 0.0f;
             m_IsMoving = (forwardInput != 0.0f || rightInput != 0.0f || flyUp || flyDown);
             m_IsSprinting = isSprinting;
+            m_MovementVelocity = {0.0f, 0.0f, 0.0f};
+            m_CurrentSpeed = 0.0f;
             return;
         }
 

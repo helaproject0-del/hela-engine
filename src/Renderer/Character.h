@@ -312,6 +312,7 @@ public:
     // Inspector Accessors
     [[nodiscard]] HeroAnimState GetCurrentState() const noexcept { return m_CurrentState; }
     [[nodiscard]] const char* GetStateName() const noexcept;
+    [[nodiscard]] float GetCharacterYaw() const noexcept { return m_CharacterYaw; }
     [[nodiscard]] CharacterMeshMode GetMeshMode() const noexcept { return m_MeshMode; }
     void SetMeshMode(CharacterMeshMode mode) noexcept { m_MeshMode = mode; }
     bool SetPlayerModel(const std::string& filepath);
