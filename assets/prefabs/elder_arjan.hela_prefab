@@ -13,7 +13,7 @@ ENTITY_START
   HAS_MESH 1
   MESH_SHAPE 1
   MESH_MAT 1
-  MESH_MODEL_PATH assets/models/player/ue5_manny/manny.emm
+  MESH_MODEL_PATH assets/models/player/x_bot/X_Bot.fbx
   MESH_METALLIC 0.1000
   MESH_ROUGHNESS 0.8000
   MESH_AO 1.0000

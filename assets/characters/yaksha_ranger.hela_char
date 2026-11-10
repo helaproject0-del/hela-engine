@@ -5,9 +5,9 @@
 Name = Yaksha Ranger
 Description = Armored Vanguard Combatant with Royal Cape
 MeshMode = CustomPlayerModel
-ModelPath = assets/animations/quaternius/UAL1_Standard.fbx
-AnimationSourceFBX = assets/animations/quaternius/UAL2_Standard.fbx
-MotoricaModelPath = assets/models/player/ue5_manny/manny.emm
+ModelPath = assets/models/player/x_bot/X_Bot.fbx
+AnimationSourceFBX = assets/animations/quaternius/UAL1_Standard.fbx
+MotoricaModelPath = 
 Scale = 1.050000
 ShowCape = true
 HighPolyParts = true
