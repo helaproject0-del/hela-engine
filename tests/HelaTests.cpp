@@ -1197,6 +1197,75 @@ static void TestCharacterProfile() {
             CHECK(std::abs(footZ1 - footZ0) > 0.20f);
         }
     }
+
+    // Verify 4 New Player Character FBX models (Android, Sci-Fi Soldier, Stylized Mannequin, Man Base)
+    struct NewCharDef {
+        const char* Path;
+        const char* ProfilePath;
+        const char* HipsName;
+        const char* HeadName;
+        const char* HandName;
+    };
+    const NewCharDef newChars[] = {
+        { "assets/models/player/android_rigged/android-rigged.fbx", "assets/characters/android_rigged.hela_char", "Hips", "Head", "LeftHand" },
+        { "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx", "assets/characters/scifi_soldier.hela_char", "Hips", "Head", "LeftHand" },
+        { "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx", "assets/characters/stylized_mannequin.hela_char", "Hips", "Head", "LeftHand" },
+        { "assets/models/player/man_base/man-base-character.fbx", "assets/characters/man_base.hela_char", "Hips", "Head", "LeftHand" }
+    };
+
+    for (const auto& ch : newChars) {
+        if (!std::filesystem::exists(ch.Path)) continue;
+
+        // Profile loading test
+        CharacterProfile prof;
+        CHECK(prof.LoadFromFile(ch.ProfilePath));
+        CHECK(!prof.Name.empty());
+        CHECK(prof.ModelPath == ch.Path);
+
+        // Model loading & auto-rigging / PBR texture verification
+        Model model;
+        CHECK(model.LoadFromFBX(ch.Path));
+        CHECK(model.HasCustomTextures());
+        CHECK(model.GetSubmeshes().size() > 0);
+        CHECK(model.GetSubmeshes()[0].SkinClusterCount > 0);
+
+        // Retargeting verification with Universal Animation Library
+        CHECK(model.AddFBXAnimationSource("assets/animations/quaternius/UAL1_Standard.fbx"));
+        const size_t animCount = model.GetAnimationCount();
+        CHECK(animCount >= 43);
+
+        size_t idleIdx = std::numeric_limits<size_t>::max();
+        for (size_t i = 0; i < animCount; ++i) {
+            std::string nm = model.GetAnimationName(i);
+            if (nm.find("Idle_Loop") != std::string::npos && nm.find("Crouch") == std::string::npos && nm.find("Talking") == std::string::npos) {
+                idleIdx = i;
+                break;
+            }
+        }
+        CHECK(idleIdx < animCount);
+
+        const int hipsIdx = model.FindNodeIndex(ch.HipsName);
+        const int headIdx = model.FindNodeIndex(ch.HeadName);
+        const int handIdx = model.FindNodeIndex(ch.HandName);
+        CHECK(hipsIdx >= 0 && headIdx >= 0 && handIdx >= 0);
+
+        AnimPose pose;
+        CHECK(model.SampleAnimationPose(idleIdx, 0.2, true, pose));
+        std::vector<Mat4> globals;
+        CHECK(model.ComputeGlobalNodeTransforms(pose, globals));
+        if (hipsIdx >= 0 && headIdx >= 0 && handIdx >= 0) {
+            const float hipsY = globals[hipsIdx].m[13];
+            const float headY = globals[headIdx].m[13];
+            const float handX = std::abs(globals[handIdx].m[12]);
+            const float handY = globals[handIdx].m[13];
+            std::printf("[new-char-test] model='%s' hipsY=%.3f headY=%.3f handX=%.3f handY=%.3f\n",
+                        ch.Path, hipsY, headY, handX, handY);
+            CHECK(hipsY > 0.70f && hipsY < 1.30f);
+            CHECK(headY > 1.20f && headY < 1.95f);
+            CHECK(handX < 0.60f);
+            CHECK(handY > 0.60f && handY < 1.30f);
+        }
+    }
 }
 
 static void TestPrefabSystem() {

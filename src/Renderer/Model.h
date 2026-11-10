@@ -71,6 +71,7 @@ private:
         Vec3 SourceBindHipsWorldPos = {0.0f, 0.0f, 0.0f};
         std::vector<Quat> SourceBindWorldRot; // per source node (with Flip180 applied)
         std::vector<Quat> TargetBindWorldRot; // per target node
+        AnimPose TargetBindPose;              // per target node local bind transform (from skin bind_to_world)
     };
 
     // Resolves a global clip index into (scene, anim, retarget source). Returns false if invalid.

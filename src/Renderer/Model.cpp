@@ -1044,14 +1044,158 @@ bool Model::LoadFromFBX(const std::string& filepath) {
                              GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
                 glBindTexture(GL_TEXTURE_2D, 0);
             }
+        } else if (m_FilePath.find("models/player/") != std::string::npos || m_FilePath.find("models\\player\\") != std::string::npos) {
+            // Auto-rig unrigged humanoid character meshes (e.g., man-base-character.fbx) by transferring
+            // artist skin weights from the matching 1.80m A-pose donor rig (stylized-mannequin-rigged.fbx).
+            std::filesystem::path donorPath = "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx";
+            if (!std::filesystem::exists(donorPath)) {
+                donorPath = "../assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx";
+            }
+            if (std::filesystem::exists(donorPath)) {
+                ufbx_error dErr = {};
+                ufbx_scene* donorScene = ufbx_load_file(donorPath.string().c_str(), &opts, &dErr);
+                if (donorScene && donorScene->meshes.count > 0 &&
+                    donorScene->meshes.data[0]->skin_deformers.count > 0) {
+                    ufbx_mesh* dMesh = donorScene->meshes.data[0];
+                    ufbx_skin_deformer* dSkin = dMesh->skin_deformers.data[0];
+                    const size_t dVertCount = std::min(dMesh->vertex_position.values.count, dSkin->vertices.count);
+
+                    struct DonorSample {
+                        Vec3 Pos;
+                        SkinInfluence Inf;
+                    };
+                    std::vector<DonorSample> donorSamples(dVertCount);
+                    constexpr int kSlabs = 36;
+                    std::vector<uint32_t> slabs[kSlabs];
+
+                    for (size_t dv = 0; dv < dVertCount; ++dv) {
+                        const ufbx_vec3 dp = dMesh->vertex_position.values.data[dv];
+                        donorSamples[dv].Pos = Vec3(static_cast<float>(dp.x), static_cast<float>(dp.y), static_cast<float>(dp.z));
+
+                        const ufbx_skin_vertex& sv = dSkin->vertices.data[dv];
+                        SkinInfluence& inf = donorSamples[dv].Inf;
+                        float totalW = 0.0f;
+                        const size_t wCount = std::min<size_t>(4, sv.num_weights);
+                        for (size_t wi = 0; wi < wCount; ++wi) {
+                            const size_t wIdx = static_cast<size_t>(sv.weight_begin) + wi;
+                            if (wIdx >= dSkin->weights.count) break;
+                            const ufbx_skin_weight& sw = dSkin->weights.data[wIdx];
+                            if (sw.cluster_index >= dSkin->clusters.count || sw.weight <= 0.0) continue;
+                            inf.JointIndices[wi] = sw.cluster_index;
+                            inf.Weights[wi] = static_cast<float>(sw.weight);
+                            totalW += inf.Weights[wi];
+                        }
+                        if (totalW > 1e-8f) {
+                            for (float& w : inf.Weights) w /= totalW;
+                        } else {
+                            inf.JointIndices[0] = 0;
+                            inf.Weights[0] = 1.0f;
+                        }
+
+                        int slab = std::clamp(static_cast<int>((donorSamples[dv].Pos.y + 0.05f) / 1.90f * kSlabs), 0, kSlabs - 1);
+                        slabs[slab].push_back(static_cast<uint32_t>(dv));
+                    }
+
+                    const size_t cpCount = mesh->vertex_position.values.count;
+                    std::vector<SkinInfluence> cpInfluences(cpCount);
+                    for (size_t cp = 0; cp < cpCount; ++cp) {
+                        ufbx_vec3 up = mesh->vertex_position.values.data[cp];
+                        if (meshNode) up = ufbx_transform_position(&meshNode->geometry_to_world, up);
+                        const Vec3 p(static_cast<float>(up.x), static_cast<float>(up.y), static_cast<float>(up.z));
+                        const int centerSlab = std::clamp(static_cast<int>((p.y + 0.05f) / 1.90f * kSlabs), 0, kSlabs - 1);
+
+                        uint32_t bestIdx = 0;
+                        float bestDistSq = 1e30f;
+                        for (int s = std::max(0, centerSlab - 2); s <= std::min(kSlabs - 1, centerSlab + 2); ++s) {
+                            for (uint32_t dv : slabs[s]) {
+                                const Vec3& dp = donorSamples[dv].Pos;
+                                if (p.x > 0.02f && dp.x < -0.01f) continue;
+                                if (p.x < -0.02f && dp.x > 0.01f) continue;
+                                const float dx = p.x - dp.x;
+                                const float dy = p.y - dp.y;
+                                const float dz = p.z - dp.z;
+                                const float d2 = dx * dx + dy * dy + dz * dz;
+                                if (d2 < bestDistSq) {
+                                    bestDistSq = d2;
+                                    bestIdx = dv;
+                                }
+                            }
+                        }
+                        if (bestDistSq > 1e20f) {
+                            for (size_t dv = 0; dv < dVertCount; ++dv) {
+                                const Vec3& dp = donorSamples[dv].Pos;
+                                const float d2 = (p - dp).LengthSquared();
+                                if (d2 < bestDistSq) {
+                                    bestDistSq = d2;
+                                    bestIdx = static_cast<uint32_t>(dv);
+                                }
+                            }
+                        }
+                        cpInfluences[cp] = donorSamples[bestIdx].Inf;
+                    }
+
+                    std::vector<SkinInfluence> influences(vertices.size());
+                    for (size_t v = 0; v < influences.size(); ++v) {
+                        const uint32_t corner = sourceVertexIndices[v];
+                        if (corner < mesh->vertex_position.indices.count) {
+                            const uint32_t posIdx = mesh->vertex_position.indices.data[corner];
+                            if (posIdx < cpCount) {
+                                influences[v] = cpInfluences[posIdx];
+                                continue;
+                            }
+                        }
+                        influences[v].JointIndices[0] = 0;
+                        influences[v].Weights[0] = 1.0f;
+                    }
+
+                    sub.FBXMeshIndex = 0;
+                    sub.SkinClusterCount = dSkin->clusters.count;
+                    sub.SkinMatrixData.resize(sub.SkinClusterCount * 16, 0.0f);
+                    for (size_t c = 0; c < sub.SkinClusterCount; ++c) {
+                        Mat4 id = Mat4::Identity();
+                        std::memcpy(&sub.SkinMatrixData[c * 16], id.m, 16 * sizeof(float));
+                    }
+                    sub.PrevSkinMatrixData = sub.SkinMatrixData;
+
+                    if (hasGL) {
+                        glGenBuffers(1, &sub.SkinInfluenceVBO);
+                        glBindVertexArray(sub.VAO);
+                        glBindBuffer(GL_ARRAY_BUFFER, sub.SkinInfluenceVBO);
+                        glBufferData(GL_ARRAY_BUFFER, influences.size() * sizeof(SkinInfluence), influences.data(), GL_STATIC_DRAW);
+                        glEnableVertexAttribArray(5);
+                        glVertexAttribIPointer(5, 4, GL_UNSIGNED_INT, sizeof(SkinInfluence), (void*)offsetof(SkinInfluence, JointIndices));
+                        glEnableVertexAttribArray(6);
+                        glVertexAttribPointer(6, 4, GL_FLOAT, GL_FALSE, sizeof(SkinInfluence), (void*)offsetof(SkinInfluence, Weights));
+                        glBindVertexArray(0);
+
+                        glGenTextures(1, &sub.SkinMatrixTexture);
+                        glActiveTexture(GL_TEXTURE0);
+                        glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 4, static_cast<GLsizei>(sub.SkinClusterCount), 0,
+                                     GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
+                        glBindTexture(GL_TEXTURE_2D, 0);
+                    }
+
+                    m_HasFBXSkinning = true;
+                    ufbx_free_scene(scene);
+                    scene = donorScene;
+                } else if (donorScene) {
+                    ufbx_free_scene(donorScene);
+                }
+            }
         }
         m_Submeshes.push_back(sub);
 
         m_TotalVertices += vertices.size();
         m_TotalTriangles += indices.size() / 3;
+        if (m_HasFBXSkinning && scene->meshes.count == 1) break;
     }
 
-    // Check material textures from FBX scene
+    // Check material textures from FBX scene (and extract embedded textures if missing on disk)
     for (size_t t = 0; t < scene->textures.count; ++t) {
         ufbx_texture* tex = scene->textures.data[t];
         if (!tex) continue;
@@ -1061,9 +1205,19 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         if (!texFile.empty()) {
             std::filesystem::path tp(texFile);
             std::filesystem::path fullTp = std::filesystem::path(filepath).parent_path() / tp.filename();
+            if (!std::filesystem::exists(fullTp) && tex->content.size > 0 && tex->content.data) {
+                std::ofstream outTex(fullTp, std::ios::binary);
+                if (outTex.is_open()) {
+                    outTex.write(reinterpret_cast<const char*>(tex->content.data), static_cast<std::streamsize>(tex->content.size));
+                }
+            }
             if (std::filesystem::exists(fullTp) && !m_AlbedoMap) {
-                m_AlbedoMap = Texture2D::GetOrLoad(fullTp.string());
-                if (m_AlbedoMap) m_HasCustomTextures = true;
+                std::string stemL = fullTp.stem().string();
+                std::transform(stemL.begin(), stemL.end(), stemL.begin(), ::tolower);
+                if (stemL.find("norm") == std::string::npos && stemL.find("rough") == std::string::npos && stemL.find("metal") == std::string::npos) {
+                    m_AlbedoMap = Texture2D::GetOrLoad(fullTp.string(), true);
+                    if (m_AlbedoMap) m_HasCustomTextures = true;
+                }
             }
         }
     }
@@ -1077,7 +1231,17 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         const char* leftArmNames[] = { "mixamorig:LeftArm", "LeftArm", "upperarm_l", "Shoulder L 1" };
         for (const char* la : leftArmNames) {
             if (const ufbx_node* laNode = ufbx_find_node(scene, la)) {
-                if (laNode->node_to_world.m03 > 0.0) {
+                double armX = laNode->node_to_world.m03;
+                if (scene->meshes.count > 0 && scene->meshes.data[0]->skin_deformers.count > 0) {
+                    const ufbx_skin_deformer* sk = scene->meshes.data[0]->skin_deformers.data[0];
+                    for (size_t c = 0; c < sk->clusters.count; ++c) {
+                        if (sk->clusters.data[c]->bone_node == laNode) {
+                            armX = sk->clusters.data[c]->bind_to_world.m03;
+                            break;
+                        }
+                    }
+                }
+                if (armX > 0.0) {
                     m_FacesPositiveZ = true;
                 }
                 break;
@@ -1150,6 +1314,24 @@ Quat ToHelaQuat(const ufbx_quat& q) noexcept {
 
 ufbx_quat ToUfbxQuat(const Quat& q) noexcept {
     return { static_cast<double>(q.x), static_cast<double>(q.y), static_cast<double>(q.z), static_cast<double>(q.w) };
+}
+
+Quat QuatFromToVec(Vec3 u, Vec3 v) noexcept {
+    float lu = u.Length();
+    float lv = v.Length();
+    if (lu < 1e-5f || lv < 1e-5f) return Quat::Identity();
+    u = u * (1.0f / lu);
+    v = v * (1.0f / lv);
+    float d = Vec3::Dot(u, v);
+    if (d >= 0.9999f) return Quat::Identity();
+    if (d <= -0.9999f) {
+        Vec3 axis = Vec3::Cross(Vec3(1.0f, 0.0f, 0.0f), u);
+        if (axis.LengthSquared() < 1e-4f) axis = Vec3::Cross(Vec3(0.0f, 1.0f, 0.0f), u);
+        axis = axis.Normalized();
+        return Quat(0.0f, axis.x, axis.y, axis.z);
+    }
+    Vec3 c = Vec3::Cross(u, v);
+    return Quat(1.0f + d, c.x, c.y, c.z).Normalized();
 }
 
 void ComputeSceneWorldRotsAndPositions(
@@ -1241,10 +1423,10 @@ constexpr RetargetBonePair RETARGET_BONES[] = {
     {"pinky_01_r", "mixamorig:RightHandPinky1"}, {"pinky_02_r", "mixamorig:RightHandPinky2"}, {"pinky_03_r", "mixamorig:RightHandPinky3"},
     {"thumb_01_r", "mixamorig:RightHandThumb1"}, {"thumb_02_r", "mixamorig:RightHandThumb2"}, {"thumb_03_r", "mixamorig:RightHandThumb3"},
 
-    // Unprefixed Mixamo Bone Mappings
+    // Unprefixed Mixamo / Blender Rig Bone Mappings
     {"pelvis", "Hips"},
     {"spine_01", "Spine"}, {"spine_02", "Spine1"}, {"spine_03", "Spine2"},
-    {"neck_01", "Neck"},
+    {"neck_01", "Neck"}, {"neck_01", "neck"},
     {"clavicle_l", "LeftShoulder"}, {"upperarm_l", "LeftArm"}, {"lowerarm_l", "LeftForeArm"}, {"hand_l", "LeftHand"},
     {"clavicle_r", "RightShoulder"}, {"upperarm_r", "RightArm"}, {"lowerarm_r", "RightForeArm"}, {"hand_r", "RightHand"},
     {"thigh_l", "LeftUpLeg"}, {"calf_l", "LeftLeg"}, {"foot_l", "LeftFoot"}, {"ball_l", "LeftToeBase"},
@@ -1296,6 +1478,7 @@ bool Model::AddFBXAnimationSource(const std::string& filepath) {
         source.TargetToSourceNode.resize(m_FBXScene->nodes.count, UINT32_MAX);
         int tgtLeftArm = -1;
         int srcLeftArm = -1;
+        const bool hasReversedNumberedSpine = (ufbx_find_node(m_FBXScene, "Spine02") != nullptr);
 
         for (size_t n = 0; n < m_FBXScene->nodes.count; ++n) {
             const ufbx_node* targetNode = m_FBXScene->nodes.data[n];
@@ -1310,6 +1493,12 @@ bool Model::AddFBXAnimationSource(const std::string& filepath) {
             const ufbx_node* srcNode = ufbx_find_node(scene, rawTgt.c_str());
             if (!srcNode && cleanTgt != rawTgt) {
                 srcNode = ufbx_find_node(scene, cleanTgt.c_str());
+            }
+
+            if (!srcNode && hasReversedNumberedSpine) {
+                if (cleanTgt == "Spine02") srcNode = ufbx_find_node(scene, "spine_01");
+                else if (cleanTgt == "Spine01") srcNode = ufbx_find_node(scene, "spine_02");
+                else if (cleanTgt == "Spine") srcNode = ufbx_find_node(scene, "spine_03");
             }
 
             if (!srcNode) {
@@ -1360,19 +1549,50 @@ bool Model::AddFBXAnimationSource(const std::string& filepath) {
             }
         }
 
-        // Detect 180-degree Y facing difference between source and target skeletons
-        if (tgtLeftArm >= 0 && srcLeftArm >= 0) {
-            const double tgtX = m_FBXScene->nodes.data[tgtLeftArm]->node_to_world.m03;
-            const double srcX = scene->nodes.data[srcLeftArm]->node_to_world.m03;
-            source.Flip180 = (tgtX * srcX < 0.0);
+        // Precompute true bind-pose world matrices from skin->clusters->bind_to_world
+        // (essential for FBX files saved with a non-bind animation frame active in node_to_world)
+        const size_t tgtCount = m_FBXScene->nodes.count;
+        std::vector<ufbx_matrix> tgtBindWorldMat(tgtCount);
+        for (size_t i = 0; i < tgtCount; ++i) {
+            tgtBindWorldMat[i] = m_FBXScene->nodes.data[i]->node_to_world;
         }
-        const Quat qFlip = source.Flip180 ? Quat(0.0f, 0.0f, 1.0f, 0.0f) : Quat::Identity();
+        for (size_t m = 0; m < m_FBXScene->meshes.count; ++m) {
+            const ufbx_mesh* mesh = m_FBXScene->meshes.data[m];
+            if (!mesh || mesh->skin_deformers.count == 0) continue;
+            const ufbx_skin_deformer* skin = mesh->skin_deformers.data[0];
+            for (size_t c = 0; c < skin->clusters.count; ++c) {
+                const ufbx_skin_cluster* cl = skin->clusters.data[c];
+                if (cl->bone_node && cl->bone_node->typed_id < tgtCount) {
+                    tgtBindWorldMat[cl->bone_node->typed_id] = cl->bind_to_world;
+                }
+            }
+        }
 
-        // Precompute bind-pose world rotations and positions for target and source scenes
-        std::vector<ufbx_transform> tgtBindLocals(m_FBXScene->nodes.count);
-        for (size_t i = 0; i < m_FBXScene->nodes.count; ++i) {
-            tgtBindLocals[i] = m_FBXScene->nodes.data[i]->local_transform;
+        std::vector<ufbx_transform> tgtBindLocals(tgtCount);
+        source.TargetBindPose.Data.resize(tgtCount * 10);
+        for (size_t i = 0; i < tgtCount; ++i) {
+            const ufbx_node* node = m_FBXScene->nodes.data[i];
+            if (node && node->parent && node->parent->typed_id < tgtCount) {
+                ufbx_matrix invP = ufbx_matrix_invert(&tgtBindWorldMat[node->parent->typed_id]);
+                ufbx_matrix locM = ufbx_matrix_mul(&invP, &tgtBindWorldMat[i]);
+                tgtBindLocals[i] = ufbx_matrix_to_transform(&locM);
+            } else {
+                tgtBindLocals[i] = ufbx_matrix_to_transform(&tgtBindWorldMat[i]);
+            }
+            const ufbx_transform& t = tgtBindLocals[i];
+            const size_t o = i * 10;
+            source.TargetBindPose.Data[o + 0] = static_cast<float>(t.translation.x);
+            source.TargetBindPose.Data[o + 1] = static_cast<float>(t.translation.y);
+            source.TargetBindPose.Data[o + 2] = static_cast<float>(t.translation.z);
+            source.TargetBindPose.Data[o + 3] = static_cast<float>(t.rotation.x);
+            source.TargetBindPose.Data[o + 4] = static_cast<float>(t.rotation.y);
+            source.TargetBindPose.Data[o + 5] = static_cast<float>(t.rotation.z);
+            source.TargetBindPose.Data[o + 6] = static_cast<float>(t.rotation.w);
+            source.TargetBindPose.Data[o + 7] = static_cast<float>(t.scale.x);
+            source.TargetBindPose.Data[o + 8] = static_cast<float>(t.scale.y);
+            source.TargetBindPose.Data[o + 9] = static_cast<float>(t.scale.z);
         }
+
         std::vector<Vec3> tgtBindWorldPos;
         ComputeSceneWorldRotsAndPositions(m_FBXScene, tgtBindLocals, source.TargetBindWorldRot, tgtBindWorldPos);
 
@@ -1382,17 +1602,64 @@ bool Model::AddFBXAnimationSource(const std::string& filepath) {
         }
         std::vector<Vec3> srcBindWorldPos;
         ComputeSceneWorldRotsAndPositions(scene, srcBindLocals, source.SourceBindWorldRot, srcBindWorldPos);
-        if (source.Flip180) {
-            for (Quat& q : source.SourceBindWorldRot) {
-                q = (qFlip * q).Normalized();
-            }
+
+        // Detect 180-degree Y facing difference between source and target bind skeletons
+        if (tgtLeftArm >= 0 && srcLeftArm >= 0) {
+            const double tgtX = tgtBindWorldPos[tgtLeftArm].x;
+            const double srcX = srcBindWorldPos[srcLeftArm].x;
+            source.Flip180 = (tgtX * srcX < 0.0);
         }
+        const Quat qFlip = source.Flip180 ? Quat(0.0f, 0.0f, 1.0f, 0.0f) : Quat::Identity();
 
         if (source.TargetHipsNode >= 0 && source.SourceHipsNode >= 0) {
             source.SourceBindHipsWorldPos = srcBindWorldPos[source.SourceHipsNode];
             const double tgtHipsY = std::max(0.1f, tgtBindWorldPos[source.TargetHipsNode].y);
             const double srcHipsY = std::max(0.1f, srcBindWorldPos[source.SourceHipsNode].y);
             source.HipsScaleRatio = tgtHipsY / srcHipsY;
+        }
+
+        if (source.Flip180) {
+            for (Quat& q : source.SourceBindWorldRot) {
+                q = (qFlip * q).Normalized();
+            }
+            for (Vec3& p : srcBindWorldPos) {
+                p.x = -p.x;
+                p.z = -p.z;
+            }
+        }
+
+        // Align A-pose vs T-pose limb vectors between target and source bind poses
+        struct LimbSeg { const char* ParentSrc; const char* ChildSrc; bool AlignChildAlso; };
+        constexpr LimbSeg kLimbSegs[] = {
+            {"upperarm_l", "lowerarm_l", false},
+            {"lowerarm_l", "hand_l",     true},
+            {"upperarm_r", "lowerarm_r", false},
+            {"lowerarm_r", "hand_r",     true},
+            {"thigh_l",    "calf_l",     false},
+            {"calf_l",     "foot_l",     false},
+            {"thigh_r",    "calf_r",     false},
+            {"calf_r",     "foot_r",     false},
+        };
+        auto findTgtNodeForSrc = [&](uint32_t srcId) -> int {
+            for (size_t i = 0; i < source.TargetToSourceNode.size(); ++i) {
+                if (source.TargetToSourceNode[i] == srcId) return static_cast<int>(i);
+            }
+            return -1;
+        };
+        for (const auto& seg : kLimbSegs) {
+            const ufbx_node* sP = ufbx_find_node(scene, seg.ParentSrc);
+            const ufbx_node* sC = ufbx_find_node(scene, seg.ChildSrc);
+            if (!sP || !sC) continue;
+            const int tP = findTgtNodeForSrc(sP->typed_id);
+            const int tC = findTgtNodeForSrc(sC->typed_id);
+            if (tP < 0 || tC < 0) continue;
+            const Vec3 vSrc = srcBindWorldPos[sC->typed_id] - srcBindWorldPos[sP->typed_id];
+            const Vec3 vTgt = tgtBindWorldPos[tC] - tgtBindWorldPos[tP];
+            const Quat qAlign = QuatFromToVec(vTgt, vSrc);
+            source.TargetBindWorldRot[tP] = (qAlign * source.TargetBindWorldRot[tP]).Normalized();
+            if (seg.AlignChildAlso) {
+                source.TargetBindWorldRot[tC] = (qAlign * source.TargetBindWorldRot[tC]).Normalized();
+            }
         }
     }
 
@@ -1486,8 +1753,17 @@ bool Model::SampleAnimationPose(size_t index, double timeSeconds, bool loop, Ani
 
         std::vector<Quat> tgtAnimWorldRots(nodeCount, Quat::Identity());
         std::vector<ufbx_transform> tgtOutLocals(nodeCount);
+        const bool hasBindPose = (source->TargetBindPose.NodeCount() == nodeCount);
         for (size_t n = 0; n < nodeCount; ++n) {
-            tgtOutLocals[n] = m_FBXScene->nodes.data[n]->local_transform;
+            if (hasBindPose) {
+                const size_t o = n * 10;
+                const auto& d = source->TargetBindPose.Data;
+                tgtOutLocals[n].translation = { static_cast<double>(d[o + 0]), static_cast<double>(d[o + 1]), static_cast<double>(d[o + 2]) };
+                tgtOutLocals[n].rotation    = { static_cast<double>(d[o + 3]), static_cast<double>(d[o + 4]), static_cast<double>(d[o + 5]), static_cast<double>(d[o + 6]) };
+                tgtOutLocals[n].scale       = { static_cast<double>(d[o + 7]), static_cast<double>(d[o + 8]), static_cast<double>(d[o + 9]) };
+            } else {
+                tgtOutLocals[n] = m_FBXScene->nodes.data[n]->local_transform;
+            }
         }
 
         std::vector<uint8_t> done(nodeCount, 0);
@@ -1661,9 +1937,10 @@ bool Model::ApplyAnimationPose(const AnimPose& pose) {
         m_EvaluatedNodeTransforms[node->name.data] = mat;
     }
 
+    const bool hasGL = (glGenVertexArrays != nullptr);
     bool changed = false;
     for (Submesh& sub : m_Submeshes) {
-        if (sub.FBXMeshIndex >= evaluated->meshes.count || sub.SkinMatrixTexture == 0) continue;
+        if (sub.FBXMeshIndex >= evaluated->meshes.count || (hasGL && sub.SkinMatrixTexture == 0)) continue;
         ufbx_mesh* mesh = evaluated->meshes.data[sub.FBXMeshIndex];
         if (!mesh || mesh->skin_deformers.count == 0) continue;
         ufbx_skin_deformer* skin = mesh->skin_deformers.data[0];
@@ -1691,13 +1968,17 @@ bool Model::ApplyAnimationPose(const AnimPose& pose) {
             sub.SkinMatrixData[offset + 15] = 1.0f;
         }
 
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, static_cast<GLsizei>(sub.SkinClusterCount),
-                        GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
+        if (hasGL && sub.SkinMatrixTexture != 0) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, sub.SkinMatrixTexture);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, static_cast<GLsizei>(sub.SkinClusterCount),
+                            GL_RGBA, GL_FLOAT, sub.SkinMatrixData.data());
+        }
         changed = true;
     }
-    glBindTexture(GL_TEXTURE_2D, 0);
+    if (hasGL) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
     ufbx_free_scene(evaluated);
     if (changed) {
         m_LastAppliedPoseData = pose.Data;

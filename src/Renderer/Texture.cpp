@@ -131,7 +131,9 @@ std::shared_ptr<Texture2D> Texture2D::GetDefaultWhite() {
 void Texture2D::ReleaseGLResources() {
     auto release = [](Texture2D* texture) {
         if (!texture || texture->m_RendererID == 0) return;
-        glDeleteTextures(1, &texture->m_RendererID);
+        if (glDeleteTextures != nullptr && glfwGetCurrentContext() != nullptr) {
+            glDeleteTextures(1, &texture->m_RendererID);
+        }
         texture->m_RendererID = 0;
     };
     for (auto& [key, texture] : s_TextureCache) {
@@ -156,7 +158,7 @@ std::shared_ptr<Texture2D> Texture2D::GetDefaultFlatNormal() {
 
 Texture2D::~Texture2D() {
     if (m_RendererID != 0) {
-        if (glfwGetCurrentContext() != nullptr) {
+        if (glDeleteTextures != nullptr && glfwGetCurrentContext() != nullptr) {
             glDeleteTextures(1, &m_RendererID);
         }
         m_RendererID = 0;
@@ -175,7 +177,9 @@ Texture2D::Texture2D(Texture2D&& other) noexcept
 Texture2D& Texture2D::operator=(Texture2D&& other) noexcept {
     if (this != &other) {
         if (m_RendererID != 0) {
-            glDeleteTextures(1, &m_RendererID);
+            if (glDeleteTextures != nullptr && glfwGetCurrentContext() != nullptr) {
+                glDeleteTextures(1, &m_RendererID);
+            }
         }
         m_RendererID = other.m_RendererID;
         m_ImGuiTextureHandle = other.m_ImGuiTextureHandle;
@@ -193,12 +197,19 @@ Texture2D& Texture2D::operator=(Texture2D&& other) noexcept {
 bool Texture2D::LoadFromMemory(int width, int height, const uint8_t* rgbaData, bool sRGB) {
     m_ImGuiTextureHandle = 0;
     if (m_RendererID != 0) {
-        glDeleteTextures(1, &m_RendererID);
+        if (glDeleteTextures != nullptr && glfwGetCurrentContext() != nullptr) {
+            glDeleteTextures(1, &m_RendererID);
+        }
         m_RendererID = 0;
     }
 
     m_Width = width;
     m_Height = height;
+
+    if (glGenTextures == nullptr) {
+        m_RendererID = 1;
+        return true;
+    }
 
     glGenTextures(1, &m_RendererID);
     glBindTexture(GL_TEXTURE_2D, m_RendererID);
@@ -232,11 +243,13 @@ bool Texture2D::LoadFromMemory(int width, int height, const uint8_t* rgbaData, b
 }
 
 void Texture2D::Bind(unsigned int slot) const {
+    if (glBindTexture == nullptr || glActiveTexture == nullptr) return;
     glActiveTexture(GL_TEXTURE0 + slot);
     glBindTexture(GL_TEXTURE_2D, m_RendererID);
 }
 
 void Texture2D::Unbind() const {
+    if (glBindTexture == nullptr) return;
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 

@@ -30,6 +30,9 @@ bool CharacterModel::SetPlayerModel(const std::string& filepath) {
 
     m_CustomPlayerModel = std::move(loaded);
     m_CustomPlayerModelPath = filepath;
+    m_Profile.ModelPath = filepath;
+    m_Profile.MeshMode = "CustomPlayerModel";
+    m_EMMFallbackActive = false;
     m_CustomAnimationIndex = 0;
     m_CustomIdleAnimationIndex = std::numeric_limits<size_t>::max();
     m_CustomSprintAnimationIndex = std::numeric_limits<size_t>::max();
@@ -46,6 +49,12 @@ bool CharacterModel::SetPlayerModel(const std::string& filepath) {
         if (std::filesystem::exists(ual2)) m_CustomPlayerModel->AddFBXAnimationSource(ual2);
     }
     ConfigurePlayerAnimationSet();
+    if (m_CustomIdleAnimationIndex < m_CustomPlayerModel->GetAnimationCount() &&
+        m_CustomPlayerModel->SampleAnimationPose(m_CustomIdleAnimationIndex, 0.0, true, m_CurrentBlendedPose)) {
+        m_CustomPlayerModel->ApplyAnimationPose(m_CurrentBlendedPose);
+        m_PrevClipPose = m_CurrentBlendedPose;
+        m_TargetClipPose = m_CurrentBlendedPose;
+    }
     return true;
 }
 

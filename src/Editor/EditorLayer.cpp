@@ -2205,6 +2205,95 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     ImGui::Separator();
 
                     // ---------------------------------------------------------
+                    // SECTION: PLAYER CHARACTER & RIG SELECTOR (Unreal / Godot Hero Inspector)
+                    // ---------------------------------------------------------
+                    const bool isPlayerActor = selected->IsPlayer || IsPlayerEntity(*selected) ||
+                                               selected->Tag.Tag.find("Player") != std::string::npos ||
+                                               selected->Tag.Tag.find("Hero") != std::string::npos;
+                    if (isPlayerActor) {
+                        ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.08f, 0.35f, 0.72f, 0.85f));
+                        if (ImGui::CollapsingHeader(ICON_FA_USER " Player Character (Hero Model & Rig)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                            ImGui::TextColored(ImVec4(0.40f, 0.85f, 0.55f, 1.0f), "Active Hero Model & Rig:");
+
+                            const char* playerModelNames[] = {
+                                "Character (Mixamo Crimson)",
+                                "Android Rigged (Cybernetic)",
+                                "Sci-Fi Soldier (Armored)",
+                                "Stylized Mannequin (Rigged)",
+                                "Man Base (Realistic Human)",
+                                "X-Bot (Mixamo Robot)",
+                                "UE5 Manny (Motorica Rig)"
+                            };
+                            const char* playerModelPaths[] = {
+                                "assets/models/player/character/character.fbx",
+                                "assets/models/player/android_rigged/android-rigged.fbx",
+                                "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx",
+                                "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx",
+                                "assets/models/player/man_base/man-base-character.fbx",
+                                "assets/models/player/x_bot/X_Bot.fbx",
+                                "assets/models/player/ue5_manny/manny.emm"
+                            };
+                            const char* playerProfilePaths[] = {
+                                "assets/characters/default_mannequin.hela_char",
+                                "assets/characters/android_rigged.hela_char",
+                                "assets/characters/scifi_soldier.hela_char",
+                                "assets/characters/stylized_mannequin.hela_char",
+                                "assets/characters/man_base.hela_char",
+                                "assets/characters/default_mannequin.hela_char",
+                                "assets/characters/yaksha_ranger.hela_char"
+                            };
+
+                            int currentModelIdx = 0;
+                            std::string curPath = (renderer.GetCharacter() && !renderer.GetCharacter()->GetPlayerModelPath().empty())
+                                ? renderer.GetCharacter()->GetPlayerModelPath() : selected->Mesh.ModelPath;
+                            for (int i = 0; i < IM_ARRAYSIZE(playerModelPaths); ++i) {
+                                if (curPath == playerModelPaths[i]) { currentModelIdx = i; break; }
+                            }
+
+                            if (ImGui::Combo("Character Model##Details", &currentModelIdx, playerModelNames, IM_ARRAYSIZE(playerModelNames))) {
+                                const char* chosenPath = playerModelPaths[currentModelIdx];
+                                if (renderer.GetCharacter()) {
+                                    renderer.GetCharacter()->SetPlayerModel(chosenPath);
+                                    renderer.GetCharacter()->LoadProfile(playerProfilePaths[currentModelIdx]);
+                                }
+                                selected->Mesh.Shape = MeshShape::CustomModel;
+                                selected->Mesh.ModelPath = chosenPath;
+                                ShowStatusMessage(std::string("Switched Player Character to: ") + playerModelNames[currentModelIdx]);
+                            }
+
+                            ImGui::TextDisabled("Quick Character Presets:");
+                            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
+                            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 2.0f));
+
+                            auto switchBtn = [&](const char* label, int idx) {
+                                if (ImGui::Button(label)) {
+                                    const char* chosenPath = playerModelPaths[idx];
+                                    if (renderer.GetCharacter()) {
+                                        renderer.GetCharacter()->SetPlayerModel(chosenPath);
+                                        renderer.GetCharacter()->LoadProfile(playerProfilePaths[idx]);
+                                    }
+                                    selected->Mesh.Shape = MeshShape::CustomModel;
+                                    selected->Mesh.ModelPath = chosenPath;
+                                    ShowStatusMessage(std::string("Switched Player Character to: ") + playerModelNames[idx]);
+                                }
+                            };
+
+                            switchBtn("Android", 1); ImGui::SameLine();
+                            switchBtn("Sci-Fi Soldier", 2); ImGui::SameLine();
+                            switchBtn("Stylized", 3); ImGui::SameLine();
+                            switchBtn("Man Base", 4);
+                            switchBtn("Character", 0); ImGui::SameLine();
+                            switchBtn("X-Bot", 5); ImGui::SameLine();
+                            switchBtn("UE5 Manny", 6);
+
+                            ImGui::PopStyleVar(3);
+                            ImGui::Separator();
+                        }
+                        ImGui::PopStyleColor();
+                    }
+
+                    // ---------------------------------------------------------
                     // SECTION: TRANSFORM (Unreal Engine 5 Property Grid)
                     // ---------------------------------------------------------
                     if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -2264,6 +2353,9 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                                 pathBuf[sizeof(pathBuf) - 1] = '\0';
                                 if (ImGui::InputText("Model Path", pathBuf, sizeof(pathBuf))) {
                                     selected->Mesh.ModelPath = pathBuf;
+                                    if (isPlayerActor && renderer.GetCharacter()) {
+                                        renderer.GetCharacter()->SetPlayerModel(selected->Mesh.ModelPath);
+                                    }
                                 }
 
                                 ImGui::TextDisabled("Fast Presets:");
@@ -2271,15 +2363,34 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
                                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 0.0f));
 
-                                if (ImGui::SmallButton("Mannequin Rig")) selected->Mesh.ModelPath = "assets/models/mannequin.obj";
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Arcane Blade")) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Obelisk")) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Urn")) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
-                                ImGui::SameLine();
-                                if (ImGui::SmallButton("Target Dummy")) selected->Mesh.ModelPath = "assets/models/target_dummy.obj";
+                                auto setModelPreset = [&](const char* label, const char* pth) {
+                                    if (ImGui::SmallButton(label)) {
+                                        selected->Mesh.ModelPath = pth;
+                                        if (isPlayerActor && renderer.GetCharacter()) {
+                                            renderer.GetCharacter()->SetPlayerModel(pth);
+                                        }
+                                    }
+                                };
+
+                                if (isPlayerActor) {
+                                    setModelPreset("Android", "assets/models/player/android_rigged/android-rigged.fbx"); ImGui::SameLine();
+                                    setModelPreset("Sci-Fi", "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx"); ImGui::SameLine();
+                                    setModelPreset("Stylized", "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx"); ImGui::SameLine();
+                                    setModelPreset("Man Base", "assets/models/player/man_base/man-base-character.fbx");
+                                    setModelPreset("Character", "assets/models/player/character/character.fbx"); ImGui::SameLine();
+                                    setModelPreset("X-Bot", "assets/models/player/x_bot/X_Bot.fbx"); ImGui::SameLine();
+                                    setModelPreset("UE5 Manny", "assets/models/player/ue5_manny/manny.emm");
+                                } else {
+                                    if (ImGui::SmallButton("Mannequin Rig")) selected->Mesh.ModelPath = "assets/models/mannequin.obj";
+                                    ImGui::SameLine();
+                                    if (ImGui::SmallButton("Arcane Blade")) selected->Mesh.ModelPath = "assets/models/arcane_blade.obj";
+                                    ImGui::SameLine();
+                                    if (ImGui::SmallButton("Obelisk")) selected->Mesh.ModelPath = "assets/models/crystal_obelisk.obj";
+                                    ImGui::SameLine();
+                                    if (ImGui::SmallButton("Urn")) selected->Mesh.ModelPath = "assets/models/ancient_urn.obj";
+                                    ImGui::SameLine();
+                                    if (ImGui::SmallButton("Target Dummy")) selected->Mesh.ModelPath = "assets/models/target_dummy.obj";
+                                }
                                 ImGui::PopStyleVar(3);
 
                                 auto model = ModelManager::GetOrLoadModel(selected->Mesh.ModelPath);
@@ -2922,6 +3033,86 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     }
                 } else {
                     ImGui::TextDisabled("Select a Node in the Scene Tree to inspect its properties.");
+                    ImGui::Spacing();
+                    ImGui::Separator();
+
+                    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.08f, 0.35f, 0.72f, 0.85f));
+                    if (ImGui::CollapsingHeader(ICON_FA_USER " Active Player Character (Hero Skin)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                        ImGui::TextColored(ImVec4(0.40f, 0.85f, 0.55f, 1.0f), "Switch Global Player Character:");
+
+                        const char* playerModelNames[] = {
+                            "Character (Mixamo Crimson)",
+                            "Android Rigged (Cybernetic)",
+                            "Sci-Fi Soldier (Armored)",
+                            "Stylized Mannequin (Rigged)",
+                            "Man Base (Realistic Human)",
+                            "X-Bot (Mixamo Robot)",
+                            "UE5 Manny (Motorica Rig)"
+                        };
+                        const char* playerModelPaths[] = {
+                            "assets/models/player/character/character.fbx",
+                            "assets/models/player/android_rigged/android-rigged.fbx",
+                            "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx",
+                            "assets/models/player/stylized_mannequin/stylized-mannequin-rigged.fbx",
+                            "assets/models/player/man_base/man-base-character.fbx",
+                            "assets/models/player/x_bot/X_Bot.fbx",
+                            "assets/models/player/ue5_manny/manny.emm"
+                        };
+                        const char* playerProfilePaths[] = {
+                            "assets/characters/default_mannequin.hela_char",
+                            "assets/characters/android_rigged.hela_char",
+                            "assets/characters/scifi_soldier.hela_char",
+                            "assets/characters/stylized_mannequin.hela_char",
+                            "assets/characters/man_base.hela_char",
+                            "assets/characters/default_mannequin.hela_char",
+                            "assets/characters/yaksha_ranger.hela_char"
+                        };
+
+                        int currentModelIdx = 0;
+                        std::string curPath = (renderer.GetCharacter() && !renderer.GetCharacter()->GetPlayerModelPath().empty())
+                            ? renderer.GetCharacter()->GetPlayerModelPath() : playerModelPaths[0];
+                        for (int i = 0; i < IM_ARRAYSIZE(playerModelPaths); ++i) {
+                            if (curPath == playerModelPaths[i]) { currentModelIdx = i; break; }
+                        }
+
+                        auto applyCharSelection = [&](int idx) {
+                            const char* chosenPath = playerModelPaths[idx];
+                            if (renderer.GetCharacter()) {
+                                renderer.GetCharacter()->SetPlayerModel(chosenPath);
+                                renderer.GetCharacter()->LoadProfile(playerProfilePaths[idx]);
+                            }
+                            if (scene) {
+                                for (auto& ent : scene->GetEntities()) {
+                                    if (ent.IsPlayer || IsPlayerEntity(ent)) {
+                                        ent.Mesh.Shape = MeshShape::CustomModel;
+                                        ent.Mesh.ModelPath = chosenPath;
+                                        break;
+                                    }
+                                }
+                            }
+                            ShowStatusMessage(std::string("Switched Player Character to: ") + playerModelNames[idx]);
+                        };
+
+                        if (ImGui::Combo("Character Model##DetailsGlobal", &currentModelIdx, playerModelNames, IM_ARRAYSIZE(playerModelNames))) {
+                            applyCharSelection(currentModelIdx);
+                        }
+
+                        ImGui::TextDisabled("Quick Character Presets:");
+                        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+                        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 2.0f));
+
+                        if (ImGui::Button("Android")) applyCharSelection(1); ImGui::SameLine();
+                        if (ImGui::Button("Sci-Fi Soldier")) applyCharSelection(2); ImGui::SameLine();
+                        if (ImGui::Button("Stylized")) applyCharSelection(3); ImGui::SameLine();
+                        if (ImGui::Button("Man Base")) applyCharSelection(4);
+                        if (ImGui::Button("Character")) applyCharSelection(0); ImGui::SameLine();
+                        if (ImGui::Button("X-Bot")) applyCharSelection(5); ImGui::SameLine();
+                        if (ImGui::Button("UE5 Manny")) applyCharSelection(6);
+
+                        ImGui::PopStyleVar(3);
+                    }
+                    ImGui::PopStyleColor();
                 }
                 ImGui::EndTabItem();
             }
@@ -3308,17 +3499,34 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     static int profilePreset = 0;
                     const char* profileNames[] = {
                         "Default Mannequin (Full Arsenal)",
+                        "Android Rigged (Cybernetic)",
+                        "Sci-Fi Soldier (Armored)",
+                        "Stylized Mannequin (Rigged)",
+                        "Man Base (Realistic Human)",
                         "Armored Ranger (Royal Cape)",
                         "Unarmed Explorer (Adventure/Horror)"
                     };
                     const char* profilePaths[] = {
                         "assets/characters/default_mannequin.hela_char",
+                        "assets/characters/android_rigged.hela_char",
+                        "assets/characters/scifi_soldier.hela_char",
+                        "assets/characters/stylized_mannequin.hela_char",
+                        "assets/characters/man_base.hela_char",
                         "assets/characters/yaksha_ranger.hela_char",
                         "assets/characters/unarmed_explorer.hela_char"
                     };
                     if (ImGui::Combo("Character Archetype", &profilePreset, profileNames, IM_ARRAYSIZE(profileNames))) {
                         hero->LoadProfile(profilePaths[profilePreset]);
-                        if (scene) scene->GetSettings().CharacterProfilePath = profilePaths[profilePreset];
+                        if (scene) {
+                            scene->GetSettings().CharacterProfilePath = profilePaths[profilePreset];
+                            for (auto& ent : scene->GetEntities()) {
+                                if (ent.IsPlayer || IsPlayerEntity(ent)) {
+                                    ent.Mesh.Shape = MeshShape::CustomModel;
+                                    ent.Mesh.ModelPath = hero->GetProfile().ModelPath;
+                                    break;
+                                }
+                            }
+                        }
                     }
                     ImGui::Separator();
 
