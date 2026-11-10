@@ -51,6 +51,10 @@ public:
                            float deltaTime);
 
     // Configuration
+    void SetEnabled(bool enabled) noexcept;
+    [[nodiscard]] bool IsEnabled() const noexcept { return m_Enabled; }
+    void ToggleEnabled() noexcept { SetEnabled(!m_Enabled); }
+
     void SetQualityMode(FSR3QualityMode mode) noexcept;
     [[nodiscard]] FSR3QualityMode GetQualityMode() const noexcept { return m_QualityMode; }
 
@@ -74,6 +78,8 @@ private:
     void DestroyBuffers();
     bool CompileShaders();
 
+    bool m_Enabled = false;
+    FSR3QualityMode m_ActiveQualityMode = FSR3QualityMode::Quality;
     FSR3QualityMode m_QualityMode = FSR3QualityMode::Off;
     float m_Sharpness = 0.85f;
     bool m_EnableFrameGeneration = false;

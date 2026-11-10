@@ -1886,10 +1886,30 @@ static void TestFSR3Integration() {
 
     // 4. Lifecycle & Stats Check
     FSRSystem fsr;
+    CHECK(!fsr.IsEnabled());
     CHECK(fsr.GetQualityMode() == FSR3QualityMode::Off);
-    fsr.SetQualityMode(FSR3QualityMode::Quality);
+
+    // Toggle on
+    fsr.SetEnabled(true);
+    CHECK(fsr.IsEnabled());
     CHECK(fsr.GetQualityMode() == FSR3QualityMode::Quality);
     CHECK(std::abs(fsr.GetRenderScale() - 0.67f) < 1e-4f);
+
+    // Toggle off
+    fsr.ToggleEnabled();
+    CHECK(!fsr.IsEnabled());
+    CHECK(fsr.GetQualityMode() == FSR3QualityMode::Off);
+
+    // Toggle back on
+    fsr.ToggleEnabled();
+    CHECK(fsr.IsEnabled());
+    CHECK(fsr.GetQualityMode() == FSR3QualityMode::Quality);
+
+    fsr.SetQualityMode(FSR3QualityMode::Performance);
+    CHECK(fsr.IsEnabled());
+    CHECK(fsr.GetQualityMode() == FSR3QualityMode::Performance);
+    CHECK(std::abs(fsr.GetRenderScale() - 0.50f) < 1e-4f);
+
     fsr.SetSharpness(0.90f);
     CHECK(std::abs(fsr.GetSharpness() - 0.90f) < 1e-4f);
     fsr.SetEnableFrameGeneration(true);

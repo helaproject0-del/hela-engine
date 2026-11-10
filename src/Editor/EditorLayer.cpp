@@ -7369,23 +7369,34 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
 
                 ImGui::Spacing();
                 ImGui::Separator();
-                ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.2f, 1.0f), "AMD FidelityFX Super Resolution 3 (FSR 3)");
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.2f, 1.0f), "AMD FidelityFX Super Resolution 3 (FSR 3)");
 
                 if (auto* fsr = renderer.GetFSRSystem()) {
-                    const char* fsrModes[] = {
-                        "Off (Native 100%)",
-                        "Ultra Quality (77% Scale)",
-                        "Quality (67% Scale)",
-                        "Balanced (58% Scale)",
-                        "Performance (50% Scale)",
-                        "Ultra Performance (33% Scale)"
-                    };
-                    int currentFsrChoice = static_cast<int>(fsr->GetQualityMode());
-                    if (ImGui::Combo("FSR 3 Quality", &currentFsrChoice, fsrModes, IM_ARRAYSIZE(fsrModes))) {
-                        fsr->SetQualityMode(static_cast<FSR3QualityMode>(currentFsrChoice));
+                    bool fsrEnabled = fsr->IsEnabled();
+                    if (ImGui::Checkbox("Enable AMD FSR 3 (Hotkey: F9)", &fsrEnabled)) {
+                        fsr->SetEnabled(fsrEnabled);
+                    }
+                    ImGui::SameLine();
+                    if (fsrEnabled) {
+                        ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "%s", "[ON - Active]");
+                    } else {
+                        ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "%s", "[OFF - Native 100%]");
                     }
 
-                    if (fsr->GetQualityMode() != FSR3QualityMode::Off) {
+                    if (fsrEnabled) {
+                        const char* fsrModes[] = {
+                            "Ultra Quality (77% Scale)",
+                            "Quality (67% Scale)",
+                            "Balanced (58% Scale)",
+                            "Performance (50% Scale)",
+                            "Ultra Performance (33% Scale)"
+                        };
+                        int currentFsrChoice = static_cast<int>(fsr->GetQualityMode()) - 1;
+                        if (currentFsrChoice < 0) currentFsrChoice = 1; // default to Quality
+                        if (ImGui::Combo("Quality Preset", &currentFsrChoice, fsrModes, IM_ARRAYSIZE(fsrModes))) {
+                            fsr->SetQualityMode(static_cast<FSR3QualityMode>(currentFsrChoice + 1));
+                        }
+
                         float sharpness = fsr->GetSharpness();
                         if (ImGui::SliderFloat("RCAS Sharpness", &sharpness, 0.0f, 1.0f, "%.2f")) {
                             fsr->SetSharpness(sharpness);
@@ -7410,6 +7421,8 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                         } else {
                             ImGui::Text("FSR Effective FPS: %.1f FPS (%.2f ms)", stats.EffectiveFPS, stats.FrameLatencyMs);
                         }
+                    } else {
+                        ImGui::TextDisabled("%s", "FSR 3 is currently OFF. Rendering at full 100% native resolution.");
                     }
                 }
                 ImGui::EndTabItem();

@@ -2828,7 +2828,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         // -------------------------------------------------------------------------
         const int displayW = renderW;
         const int displayH = renderH;
-        const bool useFSR = (m_FSRSystem && m_FSRSystem->GetQualityMode() != FSR3QualityMode::Off);
+        const bool useFSR = (m_FSRSystem && m_FSRSystem->IsEnabled() && m_FSRSystem->GetQualityMode() != FSR3QualityMode::Off);
         int internalRenderW = displayW;
         int internalRenderH = displayH;
         if (useFSR) {

@@ -434,8 +434,27 @@ bool FSRSystem::CompileShaders() {
     return true;
 }
 
+void FSRSystem::SetEnabled(bool enabled) noexcept {
+    m_Enabled = enabled;
+    if (enabled) {
+        if (m_ActiveQualityMode == FSR3QualityMode::Off) {
+            m_ActiveQualityMode = FSR3QualityMode::Quality;
+        }
+        m_QualityMode = m_ActiveQualityMode;
+    } else {
+        m_QualityMode = FSR3QualityMode::Off;
+    }
+    m_HasPrevFrame = false;
+}
+
 void FSRSystem::SetQualityMode(FSR3QualityMode mode) noexcept {
     m_QualityMode = mode;
+    if (mode != FSR3QualityMode::Off) {
+        m_ActiveQualityMode = mode;
+        m_Enabled = true;
+    } else {
+        m_Enabled = false;
+    }
     m_HasPrevFrame = false;
 }
 

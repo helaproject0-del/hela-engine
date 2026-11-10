@@ -669,6 +669,22 @@ namespace Hela {
             f8WasPressed = false;
         }
 
+        static bool f9WasPressed = false;
+        if (glfwGetKey(m_Window, GLFW_KEY_F9) == GLFW_PRESS) {
+            if (!f9WasPressed && renderer && renderer->GetFSRSystem()) {
+                renderer->GetFSRSystem()->ToggleEnabled();
+                const bool enabled = renderer->GetFSRSystem()->IsEnabled();
+                if (editor) {
+                    std::string msg = enabled ? "AMD FSR 3: ENABLED [ON]" : "AMD FSR 3: DISABLED [OFF - Native 100%]";
+                    editor->ShowStatusMessage(msg);
+                    editor->AddLog("INFO", msg, enabled ? ImVec4(0.2f, 1.0f, 0.4f, 1.0f) : ImVec4(1.0f, 0.7f, 0.2f, 1.0f));
+                }
+                f9WasPressed = true;
+            }
+        } else {
+            f9WasPressed = false;
+        }
+
         bool altPressed = (glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
         static bool playKeyWasPressed = false;
         if (!isStandalone && ((altPressed && glfwGetKey(m_Window, GLFW_KEY_P) == GLFW_PRESS) || glfwGetKey(m_Window, GLFW_KEY_F5) == GLFW_PRESS)) {
