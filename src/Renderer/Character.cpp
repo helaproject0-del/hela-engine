@@ -75,22 +75,43 @@ void CharacterModel::ConfigurePlayerAnimationSet() {
 
     m_NodeUpperArmR = m_CustomPlayerModel->FindNodeIndex("upperarm_r");
     if (m_NodeUpperArmR < 0) m_NodeUpperArmR = m_CustomPlayerModel->FindNodeIndex("Shoulder R 1");
+    if (m_NodeUpperArmR < 0) m_NodeUpperArmR = m_CustomPlayerModel->FindNodeIndex("mixamorig:RightArm");
+    if (m_NodeUpperArmR < 0) m_NodeUpperArmR = m_CustomPlayerModel->FindNodeIndex("RightArm");
+
     m_NodeLowerArmR = m_CustomPlayerModel->FindNodeIndex("lowerarm_r");
     if (m_NodeLowerArmR < 0) m_NodeLowerArmR = m_CustomPlayerModel->FindNodeIndex("Hand R 0");
+    if (m_NodeLowerArmR < 0) m_NodeLowerArmR = m_CustomPlayerModel->FindNodeIndex("mixamorig:RightForeArm");
+    if (m_NodeLowerArmR < 0) m_NodeLowerArmR = m_CustomPlayerModel->FindNodeIndex("RightForeArm");
+
     m_NodeHandR     = m_CustomPlayerModel->FindNodeIndex("hand_r");
     if (m_NodeHandR < 0) m_NodeHandR = m_CustomPlayerModel->FindNodeIndex("Hand R 1");
+    if (m_NodeHandR < 0) m_NodeHandR = m_CustomPlayerModel->FindNodeIndex("mixamorig:RightHand");
+    if (m_NodeHandR < 0) m_NodeHandR = m_CustomPlayerModel->FindNodeIndex("RightHand");
 
     m_NodeUpperArmL = m_CustomPlayerModel->FindNodeIndex("upperarm_l");
     if (m_NodeUpperArmL < 0) m_NodeUpperArmL = m_CustomPlayerModel->FindNodeIndex("Shoulder L 1");
+    if (m_NodeUpperArmL < 0) m_NodeUpperArmL = m_CustomPlayerModel->FindNodeIndex("mixamorig:LeftArm");
+    if (m_NodeUpperArmL < 0) m_NodeUpperArmL = m_CustomPlayerModel->FindNodeIndex("LeftArm");
+
     m_NodeLowerArmL = m_CustomPlayerModel->FindNodeIndex("lowerarm_l");
     if (m_NodeLowerArmL < 0) m_NodeLowerArmL = m_CustomPlayerModel->FindNodeIndex("Hand L 0");
+    if (m_NodeLowerArmL < 0) m_NodeLowerArmL = m_CustomPlayerModel->FindNodeIndex("mixamorig:LeftForeArm");
+    if (m_NodeLowerArmL < 0) m_NodeLowerArmL = m_CustomPlayerModel->FindNodeIndex("LeftForeArm");
+
     m_NodeHandL     = m_CustomPlayerModel->FindNodeIndex("hand_l");
     if (m_NodeHandL < 0) m_NodeHandL = m_CustomPlayerModel->FindNodeIndex("Hand L 1");
+    if (m_NodeHandL < 0) m_NodeHandL = m_CustomPlayerModel->FindNodeIndex("mixamorig:LeftHand");
+    if (m_NodeHandL < 0) m_NodeHandL = m_CustomPlayerModel->FindNodeIndex("LeftHand");
 
     m_NodeClavicleR = m_CustomPlayerModel->FindNodeIndex("clavicle_r");
     if (m_NodeClavicleR < 0) m_NodeClavicleR = m_CustomPlayerModel->FindNodeIndex("Shoulder R 0");
+    if (m_NodeClavicleR < 0) m_NodeClavicleR = m_CustomPlayerModel->FindNodeIndex("mixamorig:RightShoulder");
+    if (m_NodeClavicleR < 0) m_NodeClavicleR = m_CustomPlayerModel->FindNodeIndex("RightShoulder");
+
     m_NodeClavicleL = m_CustomPlayerModel->FindNodeIndex("clavicle_l");
     if (m_NodeClavicleL < 0) m_NodeClavicleL = m_CustomPlayerModel->FindNodeIndex("Shoulder L 0");
+    if (m_NodeClavicleL < 0) m_NodeClavicleL = m_CustomPlayerModel->FindNodeIndex("mixamorig:LeftShoulder");
+    if (m_NodeClavicleL < 0) m_NodeClavicleL = m_CustomPlayerModel->FindNodeIndex("LeftShoulder");
 
     for (size_t i = 0; i < animationCount; ++i) {
         std::string name = m_CustomPlayerModel->GetAnimationName(i);

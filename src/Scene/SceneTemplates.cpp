@@ -1,4 +1,4 @@
-﻿#include "Scene.h"
+#include "Scene.h"
 #include "Entity.h"
 #include "SceneSerializer.h"
 #include "../Renderer/Renderer.h"
@@ -471,7 +471,7 @@ void Scene::CreateFirstPersonStarterTemplate() {
         if (auto* playerRec = FindRecord(player.GetID())) playerRec->IsPlayer = true;
         player.GetTransform().Position = {0.0f, 0.0f, 12.0f};
         player.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
-        player.AddMesh(MeshComponent("assets/models/player/ue5_manny/manny.emm", PBRMaterialType::PillarMarble));
+        player.AddMesh(MeshComponent("assets/models/player/x_bot/X_Bot.fbx", PBRMaterialType::PillarMarble));
     }
 
     // 1. Broad Tactical Shooting Range Floor (48m x 52m, solid walkable surface)
@@ -999,7 +999,7 @@ void Scene::CreateThirdPersonStarterTemplate() {
         if (auto* playerRec = FindRecord(player.GetID())) playerRec->IsPlayer = true;
         player.GetTransform().Position = {0.0f, 0.0f, 0.0f};
         player.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
-        player.AddMesh(MeshComponent("assets/models/player/ue5_manny/manny.emm", PBRMaterialType::PillarMarble));
+        player.AddMesh(MeshComponent("assets/models/player/x_bot/X_Bot.fbx", PBRMaterialType::PillarMarble));
     }
 
     // 1. Broad Arena Platform Floor (48m x 48m, solid walkable surface)

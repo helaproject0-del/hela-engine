@@ -2,12 +2,12 @@
 ; Universal Data-Driven Player Archetype
 
 [Character]
-Name = Default Mannequin
-Description = Authentic High-Poly Mannequin with Full Weapon Arsenal
+Name = X-Bot Cyber Champion
+Description = Authentic Sci-Fi Android Player Archetype with Full Weapon Arsenal
 MeshMode = CustomPlayerModel
-ModelPath = assets/animations/quaternius/UAL1_Standard.fbx
-AnimationSourceFBX = assets/animations/quaternius/UAL2_Standard.fbx
-MotoricaModelPath = assets/models/player/ue5_manny/manny.emm
+ModelPath = assets/models/player/x_bot/X_Bot.fbx
+AnimationSourceFBX = assets/animations/quaternius/UAL1_Standard.fbx
+MotoricaModelPath = 
 Scale = 1.000000
 ShowCape = false
 HighPolyParts = true

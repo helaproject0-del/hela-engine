@@ -1129,7 +1129,30 @@ constexpr RetargetBonePair RETARGET_BONES[] = {
     {"middle_01_r", "Hand brush R 03"}, {"middle_02_r", "Hand brush R 04"}, {"middle_03_r", "Hand brush R 05"},
     {"ring_01_r", "Hand brush R 06"}, {"ring_02_r", "Hand brush R 07"}, {"ring_03_r", "Hand brush R 08"},
     {"pinky_01_r", "Hand brush R 09"}, {"pinky_02_r", "Hand brush R 10"}, {"pinky_03_r", "Hand brush R 11"},
-    {"thumb_01_r", "Hand brush R 12"}, {"thumb_02_r", "Hand brush R 13"}, {"thumb_03_r", "Hand brush R 14"}
+    {"thumb_01_r", "Hand brush R 12"}, {"thumb_02_r", "Hand brush R 13"}, {"thumb_03_r", "Hand brush R 14"},
+
+    // Mixamo / X-Bot Bone Mappings
+    {"mixamorig:Hips", "Root Group"}, {"mixamorig:Hips", "Root"},
+    {"mixamorig:Spine", "Spine 00"}, {"mixamorig:Spine1", "Spine 01"}, {"mixamorig:Spine2", "Spine 02"},
+    {"mixamorig:Neck", "Head neck"}, {"mixamorig:Head", "Head"},
+    {"mixamorig:LeftShoulder", "Shoulder L 0"}, {"mixamorig:LeftArm", "Shoulder L 1"},
+    {"mixamorig:LeftForeArm", "Hand L 0"}, {"mixamorig:LeftHand", "Hand L 1"},
+    {"mixamorig:RightShoulder", "Shoulder R 0"}, {"mixamorig:RightArm", "Shoulder R 1"},
+    {"mixamorig:RightForeArm", "Hand R 0"}, {"mixamorig:RightHand", "Hand R 1"},
+    {"mixamorig:LeftUpLeg", "Leg L 0"}, {"mixamorig:LeftLeg", "Leg L 1"}, {"mixamorig:LeftFoot", "Leg L 2"}, {"mixamorig:LeftToeBase", "Leg L 3"},
+    {"mixamorig:RightUpLeg", "Leg R 0"}, {"mixamorig:RightLeg", "Leg R 1"}, {"mixamorig:RightFoot", "Leg R 2"}, {"mixamorig:RightToeBase", "Leg R 3"},
+
+    // Reverse Mixamo Mapping (if source animation uses mixamorig and target is standard)
+    {"Root Group", "mixamorig:Hips"}, {"Root", "mixamorig:Hips"},
+    {"pelvis", "mixamorig:Hips"}, {"root", "mixamorig:Hips"},
+    {"spine_01", "mixamorig:Spine"}, {"spine_02", "mixamorig:Spine1"}, {"spine_03", "mixamorig:Spine2"},
+    {"neck_01", "mixamorig:Neck"}, {"head", "mixamorig:Head"},
+    {"clavicle_l", "mixamorig:LeftShoulder"}, {"upperarm_l", "mixamorig:LeftArm"},
+    {"lowerarm_l", "mixamorig:LeftForeArm"}, {"hand_l", "mixamorig:LeftHand"},
+    {"clavicle_r", "mixamorig:RightShoulder"}, {"upperarm_r", "mixamorig:RightArm"},
+    {"lowerarm_r", "mixamorig:RightForeArm"}, {"hand_r", "mixamorig:RightHand"},
+    {"thigh_l", "mixamorig:LeftUpLeg"}, {"calf_l", "mixamorig:LeftLeg"}, {"foot_l", "mixamorig:LeftFoot"}, {"ball_l", "mixamorig:LeftToeBase"},
+    {"thigh_r", "mixamorig:RightUpLeg"}, {"calf_r", "mixamorig:RightLeg"}, {"foot_r", "mixamorig:RightFoot"}, {"ball_r", "mixamorig:RightToeBase"}
 };
 }
 
