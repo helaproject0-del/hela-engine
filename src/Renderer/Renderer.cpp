@@ -2716,6 +2716,8 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
         glUniform2f(m_LocUVScale, 1.0f, 1.0f);
         glUniform1f(m_LocUseTriplanar, 0.0f);
+        glUniform3f(m_LocBaseColor, 1.0f, 1.0f, 1.0f);
+        glUniform3f(m_LocEmissiveColor, 0.0f, 0.0f, 0.0f);
 
         if (m_Character) {
             m_Character->Render(m_ShaderProgram, m_LocModel, m_LocMetallic, m_LocRoughness, m_LocAO, m_LocEmissive, m_LocUseTriplanar, camera);

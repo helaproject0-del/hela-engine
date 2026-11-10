@@ -307,7 +307,16 @@ void Model::AutoDetectTextures() {
         searchDirs.push_back(dir.parent_path() / "textures");
     }
 
-    std::vector<std::filesystem::path> candidateImages;
+    std::filesystem::path albedoPath;
+    std::filesystem::path normalPath;
+    std::filesystem::path roughnessPath;
+    std::filesystem::path metallicPath;
+    std::filesystem::path aoPath;
+    std::filesystem::path ormPath;
+    std::vector<std::filesystem::path> fallbackImages;
+
+    std::string modelStem = modelPath.stem().string();
+    std::transform(modelStem.begin(), modelStem.end(), modelStem.begin(), ::tolower);
 
     for (const auto& d : searchDirs) {
         if (!std::filesystem::exists(d) || !std::filesystem::is_directory(d)) continue;
@@ -322,33 +331,95 @@ void Model::AutoDetectTextures() {
             std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
             if (ext != ".jpg" && ext != ".png" && ext != ".jpeg" && ext != ".tga" && ext != ".bmp") continue;
 
-            candidateImages.push_back(entry.path());
+            fallbackImages.push_back(entry.path());
 
-            std::string stemLower = entry.path().stem().string();
-            std::transform(stemLower.begin(), stemLower.end(), stemLower.begin(), ::tolower);
+            std::string stem = entry.path().stem().string();
+            std::transform(stem.begin(), stem.end(), stem.begin(), ::tolower);
 
-            if (!m_AlbedoMap && (stemLower == "t_m_sk_mannequin" || stemLower.find("diff") != std::string::npos || stemLower.find("albedo") != std::string::npos ||
-                                 stemLower.find("basecolor") != std::string::npos || stemLower.find("col") != std::string::npos ||
-                                 stemLower.find("color") != std::string::npos || stemLower.find("d_1k") != std::string::npos)) {
-                m_AlbedoMap = Texture2D::GetOrLoad(entry.path().string(), true);
-            } else if (!m_NormalMap && (stemLower == "t_ue4_mannequin" || stemLower.find("nor") != std::string::npos || stemLower.find("normal") != std::string::npos || stemLower.find("nrm") != std::string::npos)) {
-                m_NormalMap = Texture2D::GetOrLoad(entry.path().string());
-            } else if (!m_RoughnessMap && (stemLower.find("rough") != std::string::npos || stemLower.find("arm") != std::string::npos || stemLower.find("metal") != std::string::npos || stemLower.find("rgh") != std::string::npos)) {
-                m_RoughnessMap = Texture2D::GetOrLoad(entry.path().string());
+            // Albedo / Diffuse / BaseColor
+            if (albedoPath.empty()) {
+                if (stem.find("basecolor") != std::string::npos || stem.find("albedo") != std::string::npos ||
+                    stem.find("diff") != std::string::npos || stem == "image_0" ||
+                    stem.find("color") != std::string::npos || stem.find("d_1k") != std::string::npos ||
+                    stem == "t_m_sk_mannequin") {
+                    albedoPath = entry.path();
+                }
+            }
+
+            // Normal Map
+            if (normalPath.empty()) {
+                if (stem.find("normal") != std::string::npos || stem.find("norm") != std::string::npos ||
+                    stem.find("nrm") != std::string::npos || stem == "image_2" ||
+                    stem == "t_ue4_mannequin") {
+                    normalPath = entry.path();
+                }
+            }
+
+            // Packed ORM / ARM
+            if (ormPath.empty()) {
+                if (stem.find("_orm") != std::string::npos || stem.find("_arm") != std::string::npos ||
+                    (stem.find("metallic") != std::string::npos && stem.find("roughness") != std::string::npos &&
+                     stem.find("_metallic") == std::string::npos && stem.find("_roughness") == std::string::npos)) {
+                    ormPath = entry.path();
+                }
+            }
+
+            // Separate Roughness
+            if (roughnessPath.empty()) {
+                if (stem.find("roughness") != std::string::npos || stem.find("rough") != std::string::npos ||
+                    stem.find("rgh") != std::string::npos || stem.find("image_1_roughness") != std::string::npos) {
+                    roughnessPath = entry.path();
+                }
+            }
+
+            // Separate Metallic
+            if (metallicPath.empty()) {
+                if (stem.find("metallic") != std::string::npos || stem.find("metal") != std::string::npos ||
+                    stem.find("met") != std::string::npos || stem.find("image_1_metallic") != std::string::npos) {
+                    metallicPath = entry.path();
+                }
+            }
+
+            // Ambient Occlusion
+            if (aoPath.empty()) {
+                if (stem.find("_ao") != std::string::npos || stem.find("occlusion") != std::string::npos ||
+                    stem.find("ambient") != std::string::npos) {
+                    aoPath = entry.path();
+                }
             }
         }
     }
 
     // Fallback: If no albedo map matched by name but images exist, take the first non-normal image
-    if (!m_AlbedoMap && !candidateImages.empty()) {
-        for (const auto& p : candidateImages) {
+    if (albedoPath.empty() && !fallbackImages.empty()) {
+        for (const auto& p : fallbackImages) {
             std::string stem = p.stem().string();
             std::transform(stem.begin(), stem.end(), stem.begin(), ::tolower);
-            if (stem.find("nor") == std::string::npos && stem.find("rough") == std::string::npos && stem.find("arm") == std::string::npos) {
-                m_AlbedoMap = Texture2D::GetOrLoad(p.string(), true);
+            if (stem.find("norm") == std::string::npos && stem.find("rough") == std::string::npos &&
+                stem.find("metal") == std::string::npos && stem.find("arm") == std::string::npos &&
+                stem.find("orm") == std::string::npos) {
+                albedoPath = p;
                 break;
             }
         }
+    }
+
+    if (!albedoPath.empty()) {
+        m_AlbedoMap = Texture2D::GetOrLoad(albedoPath.string(), true);
+    }
+    if (!normalPath.empty()) {
+        m_NormalMap = Texture2D::GetOrLoad(normalPath.string(), false);
+    }
+
+    // Load or synthesize packed ORM
+    if (!ormPath.empty()) {
+        m_RoughnessMap = Texture2D::GetOrLoad(ormPath.string(), false);
+    } else if (!roughnessPath.empty() || !metallicPath.empty() || !aoPath.empty()) {
+        m_RoughnessMap = Texture2D::GetOrLoadPackedORM(
+            aoPath.empty() ? "" : aoPath.string(),
+            roughnessPath.empty() ? "" : roughnessPath.string(),
+            metallicPath.empty() ? "" : metallicPath.string()
+        );
     }
 
     if (m_AlbedoMap) {
@@ -358,7 +429,10 @@ void Model::AutoDetectTextures() {
             if (!sub.NormalMap) sub.NormalMap = m_NormalMap;
             if (!sub.ORMMap) sub.ORMMap = m_RoughnessMap;
         }
-        std::cout << "[HELA MODEL] Auto-detected PBR Textures for '" << m_Name << "' (Albedo: " << m_AlbedoMap->GetWidth() << "x" << m_AlbedoMap->GetHeight() << ")!" << std::endl;
+        std::cout << "[HELA MODEL] Auto-detected PBR Textures for '" << m_Name << "': Albedo ("
+                  << m_AlbedoMap->GetWidth() << "x" << m_AlbedoMap->GetHeight() << ")"
+                  << (m_NormalMap ? " + Normal" : "")
+                  << (m_RoughnessMap ? " + Packed ORM" : "") << std::endl;
     }
 }
 
@@ -388,6 +462,16 @@ void Model::BindCustomTextures() const {
         auto defNormal = Texture2D::GetDefaultFlatNormal();
         if (defNormal) defNormal->Bind(1);
     }
+
+    auto orm = m_RoughnessMap;
+    if (!orm) {
+        for (const auto& sub : m_Submeshes) {
+            if (sub.ORMMap) { orm = sub.ORMMap; break; }
+        }
+    }
+    if (orm && orm->GetRendererID() != 0) {
+        orm->Bind(5);
+    }
 }
 
 void Model::Draw(unsigned int shaderProgram) const {
@@ -399,8 +483,13 @@ void Model::Draw(unsigned int shaderProgram) const {
     const GLint skinEnabledLocation = modelHasSkin ? glGetUniformLocation(shaderProgram, "uSkinningEnabled") : -1;
     const GLint skinTextureLocation = modelHasSkin ? glGetUniformLocation(shaderProgram, "uSkinMatrixTexture") : -1;
     const GLint albedoLocation = shaderProgram != 0 ? glGetUniformLocation(shaderProgram, "uAlbedoMap") : -1;
+    const GLint normalLocation = shaderProgram != 0 ? glGetUniformLocation(shaderProgram, "uNormalMap") : -1;
+    const GLint ormLocation = shaderProgram != 0 ? glGetUniformLocation(shaderProgram, "uMetallicRoughnessMap") : -1;
     const GLint useORMLocation = shaderProgram != 0 ? glGetUniformLocation(shaderProgram, "uUseMetallicRoughnessMap") : -1;
     if (skinTextureLocation >= 0) glUniform1i(skinTextureLocation, 10);
+    if (albedoLocation >= 0) glUniform1i(albedoLocation, 0);
+    if (normalLocation >= 0) glUniform1i(normalLocation, 1);
+    if (ormLocation >= 0) glUniform1i(ormLocation, 5);
 
     bool boundSubmeshORM = false;
     for (const auto& sub : m_Submeshes) {
@@ -408,21 +497,25 @@ void Model::Draw(unsigned int shaderProgram) const {
         auto nrm = (sub.NormalMap && sub.NormalMap->GetRendererID() != 0) ? sub.NormalMap : m_NormalMap;
         auto orm = (sub.ORMMap && sub.ORMMap->GetRendererID() != 0) ? sub.ORMMap : m_RoughnessMap;
 
-        if (albedoLocation >= 0 && alb && alb->GetRendererID() != 0) {
+        if (alb && alb->GetRendererID() != 0) {
             alb->Bind(0);
-            if (nrm && nrm->GetRendererID() != 0) {
-                nrm->Bind(1);
-            } else if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) {
-                flatNorm->Bind(1);
-            }
-            if (useORMLocation >= 0) {
-                if (orm && orm->GetRendererID() != 0) {
-                    orm->Bind(5);
-                    glUniform1f(useORMLocation, 1.0f);
-                    boundSubmeshORM = true;
-                } else {
-                    glUniform1f(useORMLocation, 0.0f);
-                }
+        } else if (auto defWhite = Texture2D::GetDefaultWhite()) {
+            defWhite->Bind(0);
+        }
+
+        if (nrm && nrm->GetRendererID() != 0) {
+            nrm->Bind(1);
+        } else if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) {
+            flatNorm->Bind(1);
+        }
+
+        if (useORMLocation >= 0) {
+            if (orm && orm->GetRendererID() != 0) {
+                orm->Bind(5);
+                glUniform1f(useORMLocation, 1.0f);
+                boundSubmeshORM = true;
+            } else {
+                glUniform1f(useORMLocation, 0.0f);
             }
         }
 
@@ -800,6 +893,25 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         return false;
     }
 
+    // Extract embedded material textures from FBX scene if missing on disk (before any donor rig substitution)
+    for (size_t t = 0; t < scene->textures.count; ++t) {
+        ufbx_texture* tex = scene->textures.data[t];
+        if (!tex) continue;
+        std::string texFile;
+        if (tex->filename.length > 0) texFile = tex->filename.data;
+        else if (tex->relative_filename.length > 0) texFile = tex->relative_filename.data;
+        if (!texFile.empty()) {
+            std::filesystem::path tp(texFile);
+            std::filesystem::path fullTp = std::filesystem::path(filepath).parent_path() / tp.filename();
+            if (!std::filesystem::exists(fullTp) && tex->content.size > 0 && tex->content.data) {
+                std::ofstream outTex(fullTp, std::ios::binary);
+                if (outTex.is_open()) {
+                    outTex.write(reinterpret_cast<const char*>(tex->content.data), static_cast<std::streamsize>(tex->content.size));
+                }
+            }
+        }
+    }
+
     Vec3 minPos(1e9f, 1e9f, 1e9f);
     Vec3 maxPos(-1e9f, -1e9f, -1e9f);
 
@@ -884,7 +996,8 @@ bool Model::LoadFromFBX(const std::string& filepath) {
                     vert.Tangent = Vec3(0.0f, 0.0f, 0.0f);
                 }
 
-                vert.Color = meshBaseColor;
+                vert.Color = (m_FilePath.find("models/player") != std::string::npos || m_FilePath.find("models\\player") != std::string::npos)
+                             ? Vec3(1.0f, 1.0f, 1.0f) : meshBaseColor;
 
                 minPos.x = std::min(minPos.x, static_cast<float>(boundPosition.x));
                 minPos.y = std::min(minPos.y, static_cast<float>(boundPosition.y));
@@ -1064,16 +1177,19 @@ bool Model::LoadFromFBX(const std::string& filepath) {
                         Vec3 Pos;
                         SkinInfluence Inf;
                     };
-                    std::vector<DonorSample> donorSamples(dVertCount);
+                    constexpr size_t kDonorStride = 4;
+                    const size_t sampledCount = (dVertCount + kDonorStride - 1) / kDonorStride;
+                    std::vector<DonorSample> donorSamples(sampledCount);
                     constexpr int kSlabs = 36;
                     std::vector<uint32_t> slabs[kSlabs];
 
-                    for (size_t dv = 0; dv < dVertCount; ++dv) {
+                    size_t sIdx = 0;
+                    for (size_t dv = 0; dv < dVertCount; dv += kDonorStride) {
                         const ufbx_vec3 dp = dMesh->vertex_position.values.data[dv];
-                        donorSamples[dv].Pos = Vec3(static_cast<float>(dp.x), static_cast<float>(dp.y), static_cast<float>(dp.z));
+                        donorSamples[sIdx].Pos = Vec3(static_cast<float>(dp.x), static_cast<float>(dp.y), static_cast<float>(dp.z));
 
                         const ufbx_skin_vertex& sv = dSkin->vertices.data[dv];
-                        SkinInfluence& inf = donorSamples[dv].Inf;
+                        SkinInfluence& inf = donorSamples[sIdx].Inf;
                         float totalW = 0.0f;
                         const size_t wCount = std::min<size_t>(4, sv.num_weights);
                         for (size_t wi = 0; wi < wCount; ++wi) {
@@ -1092,8 +1208,9 @@ bool Model::LoadFromFBX(const std::string& filepath) {
                             inf.Weights[0] = 1.0f;
                         }
 
-                        int slab = std::clamp(static_cast<int>((donorSamples[dv].Pos.y + 0.05f) / 1.90f * kSlabs), 0, kSlabs - 1);
-                        slabs[slab].push_back(static_cast<uint32_t>(dv));
+                        int slab = std::clamp(static_cast<int>((donorSamples[sIdx].Pos.y + 0.05f) / 1.90f * kSlabs), 0, kSlabs - 1);
+                        slabs[slab].push_back(static_cast<uint32_t>(sIdx));
+                        ++sIdx;
                     }
 
                     const size_t cpCount = mesh->vertex_position.values.count;
@@ -1122,7 +1239,7 @@ bool Model::LoadFromFBX(const std::string& filepath) {
                             }
                         }
                         if (bestDistSq > 1e20f) {
-                            for (size_t dv = 0; dv < dVertCount; ++dv) {
+                            for (size_t dv = 0; dv < sampledCount; ++dv) {
                                 const Vec3& dp = donorSamples[dv].Pos;
                                 const float d2 = (p - dp).LengthSquared();
                                 if (d2 < bestDistSq) {
@@ -1195,32 +1312,7 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         if (m_HasFBXSkinning && scene->meshes.count == 1) break;
     }
 
-    // Check material textures from FBX scene (and extract embedded textures if missing on disk)
-    for (size_t t = 0; t < scene->textures.count; ++t) {
-        ufbx_texture* tex = scene->textures.data[t];
-        if (!tex) continue;
-        std::string texFile;
-        if (tex->filename.length > 0) texFile = tex->filename.data;
-        else if (tex->relative_filename.length > 0) texFile = tex->relative_filename.data;
-        if (!texFile.empty()) {
-            std::filesystem::path tp(texFile);
-            std::filesystem::path fullTp = std::filesystem::path(filepath).parent_path() / tp.filename();
-            if (!std::filesystem::exists(fullTp) && tex->content.size > 0 && tex->content.data) {
-                std::ofstream outTex(fullTp, std::ios::binary);
-                if (outTex.is_open()) {
-                    outTex.write(reinterpret_cast<const char*>(tex->content.data), static_cast<std::streamsize>(tex->content.size));
-                }
-            }
-            if (std::filesystem::exists(fullTp) && !m_AlbedoMap) {
-                std::string stemL = fullTp.stem().string();
-                std::transform(stemL.begin(), stemL.end(), stemL.begin(), ::tolower);
-                if (stemL.find("norm") == std::string::npos && stemL.find("rough") == std::string::npos && stemL.find("metal") == std::string::npos) {
-                    m_AlbedoMap = Texture2D::GetOrLoad(fullTp.string(), true);
-                    if (m_AlbedoMap) m_HasCustomTextures = true;
-                }
-            }
-        }
-    }
+
 
     m_BoundingBox.min = minPos;
     m_BoundingBox.max = maxPos;

@@ -1226,6 +1226,9 @@ static void TestCharacterProfile() {
         Model model;
         CHECK(model.LoadFromFBX(ch.Path));
         CHECK(model.HasCustomTextures());
+        CHECK(model.GetAlbedoMap() != nullptr);
+        CHECK(model.GetNormalMap() != nullptr);
+        CHECK(model.GetRoughnessMap() != nullptr);
         CHECK(model.GetSubmeshes().size() > 0);
         CHECK(model.GetSubmeshes()[0].SkinClusterCount > 0);
 

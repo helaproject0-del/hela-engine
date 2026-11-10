@@ -2226,8 +2226,15 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
 
         if (m_CustomPlayerModel->HasCustomTextures()) {
             m_CustomPlayerModel->BindCustomTextures();
-            if (locMetallic >= 0) glUniform1f(locMetallic, 0.48f);
-            if (locRoughness >= 0) glUniform1f(locRoughness, 0.27f);
+            const GLint locBaseColor = glGetUniformLocation(shaderProgram, "uBaseColor");
+            if (locBaseColor >= 0) glUniform3f(locBaseColor, 1.0f, 1.0f, 1.0f);
+            const GLint locEmissiveColor = glGetUniformLocation(shaderProgram, "uEmissiveColor");
+            if (locEmissiveColor >= 0) glUniform3f(locEmissiveColor, 0.0f, 0.0f, 0.0f);
+            const GLint locUVScale = glGetUniformLocation(shaderProgram, "uUVScale");
+            if (locUVScale >= 0) glUniform2f(locUVScale, 1.0f, 1.0f);
+            if (locUseTriplanar >= 0) glUniform1f(locUseTriplanar, 0.0f);
+            if (locMetallic >= 0) glUniform1f(locMetallic, 0.0f);
+            if (locRoughness >= 0) glUniform1f(locRoughness, 0.5f);
             if (locAO >= 0) glUniform1f(locAO, 1.0f);
             if (locEmissive >= 0) glUniform1f(locEmissive, 0.0f);
         } else {
