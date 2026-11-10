@@ -24,6 +24,7 @@
 #include "../Animation/MotionMatching.h"
 #include "../AI/Navigation.h"
 #include "../VR/VRSystem.h"
+#include "FSRSystem.h"
 
 namespace Hela {
 
@@ -215,6 +216,7 @@ private:
     SurvivalSystem* m_SurvivalSystem = nullptr;
     std::unique_ptr<GameplayManager> m_DefaultGameplay;
     std::unique_ptr<PostProcessing> m_PostProcessing;
+    std::unique_ptr<FSRSystem> m_FSRSystem;
     std::unique_ptr<VRSystem> m_VRSystem;
     std::unique_ptr<Terrain> m_Terrain;
     // One runtime Terrain per scene entity that owns a TerrainComponent (the first one aliases
@@ -289,6 +291,7 @@ public:
     [[nodiscard]] SurvivalSystem* GetSurvivalSystem() const noexcept { return m_SurvivalSystem; }
     [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
+    [[nodiscard]] FSRSystem* GetFSRSystem() const noexcept { return m_FSRSystem.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
     [[nodiscard]] FoliageSystem* GetFoliageSystem() const noexcept { return m_Foliage.get(); }
     [[nodiscard]] WaterSystem* GetWaterSystem() const noexcept { return m_Water.get(); }

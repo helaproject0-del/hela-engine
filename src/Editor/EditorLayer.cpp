@@ -7366,6 +7366,52 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                 if (ImGui::Combo("Mesh Optimization", &currentLodChoice, lodOptions, IM_ARRAYSIZE(lodOptions))) {
                     renderer.SetForcedLODLevel(currentLodChoice - 1);
                 }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.2f, 1.0f), "AMD FidelityFX Super Resolution 3 (FSR 3)");
+
+                if (auto* fsr = renderer.GetFSRSystem()) {
+                    const char* fsrModes[] = {
+                        "Off (Native 100%)",
+                        "Ultra Quality (77% Scale)",
+                        "Quality (67% Scale)",
+                        "Balanced (58% Scale)",
+                        "Performance (50% Scale)",
+                        "Ultra Performance (33% Scale)"
+                    };
+                    int currentFsrChoice = static_cast<int>(fsr->GetQualityMode());
+                    if (ImGui::Combo("FSR 3 Quality", &currentFsrChoice, fsrModes, IM_ARRAYSIZE(fsrModes))) {
+                        fsr->SetQualityMode(static_cast<FSR3QualityMode>(currentFsrChoice));
+                    }
+
+                    if (fsr->GetQualityMode() != FSR3QualityMode::Off) {
+                        float sharpness = fsr->GetSharpness();
+                        if (ImGui::SliderFloat("RCAS Sharpness", &sharpness, 0.0f, 1.0f, "%.2f")) {
+                            fsr->SetSharpness(sharpness);
+                        }
+
+                        bool frameGen = fsr->IsFrameGenerationEnabled();
+                        if (ImGui::Checkbox("FSR 3 Frame Generation (Fluid Motion Frames)", &frameGen)) {
+                            fsr->SetEnableFrameGeneration(frameGen);
+                        }
+
+                        const auto& stats = fsr->GetStats();
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.3f, 0.9f, 1.0f, 1.0f), "Internal: %dx%d -> Display: %dx%d (Saved Fillrate: %.1f%%)",
+                                           stats.RenderWidth, stats.RenderHeight,
+                                           stats.DisplayWidth, stats.DisplayHeight,
+                                           stats.SavedFillratePct);
+
+                        if (stats.FrameGenActive) {
+                            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f),
+                                               "Frame Gen: ACTIVE | Display FPS: %.1f FPS (Base: %.1f FPS)",
+                                               stats.EffectiveFPS, stats.BaseFPS);
+                        } else {
+                            ImGui::Text("FSR Effective FPS: %.1f FPS (%.2f ms)", stats.EffectiveFPS, stats.FrameLatencyMs);
+                        }
+                    }
+                }
                 ImGui::EndTabItem();
             }
 

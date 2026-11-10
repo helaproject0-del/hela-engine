@@ -786,6 +786,13 @@ void PostProcessing::DestroyBuffers() {
         m_HDRDepthTexture = 0;
     }
 
+    if (m_CompositeFBO != 0) {
+        glDeleteFramebuffers(1, &m_CompositeFBO);
+        glDeleteTextures(1, &m_CompositeTexture);
+        m_CompositeFBO = 0;
+        m_CompositeTexture = 0;
+    }
+
     if (m_SSAOFBO != 0) {
         glDeleteFramebuffers(1, &m_SSAOFBO);
         glDeleteTextures(1, &m_SSAOColorTexture);
@@ -947,6 +954,13 @@ void PostProcessing::CreateHDRFramebuffer(int width, int height) {
         m_HDRDepthTexture = 0;
     }
 
+    if (m_CompositeFBO != 0) {
+        glDeleteFramebuffers(1, &m_CompositeFBO);
+        glDeleteTextures(1, &m_CompositeTexture);
+        m_CompositeFBO = 0;
+        m_CompositeTexture = 0;
+    }
+
     glGenFramebuffers(1, &m_HDRFBO);
     glBindFramebuffer(GL_FRAMEBUFFER, m_HDRFBO);
 
@@ -986,6 +1000,25 @@ void PostProcessing::CreateHDRFramebuffer(int width, int height) {
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         std::cerr << "[HELA ERROR] Failed to create HDR MRT Framebuffer with Depth Texture!" << std::endl;
     }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    // Intermediate Composite Target (for FSR 3 Upscaling & Post-Processing Pipeline)
+    if (m_CompositeFBO != 0) {
+        glDeleteFramebuffers(1, &m_CompositeFBO);
+        glDeleteTextures(1, &m_CompositeTexture);
+        m_CompositeFBO = 0;
+        m_CompositeTexture = 0;
+    }
+    glGenFramebuffers(1, &m_CompositeFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_CompositeFBO);
+    glGenTextures(1, &m_CompositeTexture);
+    glBindTexture(GL_TEXTURE_2D, m_CompositeTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_CompositeTexture, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
@@ -1240,7 +1273,8 @@ void PostProcessing::BeginScene(float r, float g, float b, float a) {
 void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projection, const Mat4& view,
                                           int targetWindowWidth, int targetWindowHeight,
                                           float vpX, float vpY, float vpW, float vpH,
-                                          const Vec3& sunDir, const Vec3& sunColor) {
+                                          const Vec3& sunDir, const Vec3& sunColor,
+                                          bool renderToCompositeTexture) {
     glBindVertexArray(m_EmptyVAO);
 
     // Calculate Sun Screen-Space Position for Anamorphic Lens Flare
@@ -1438,24 +1472,29 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     }
 
     // -------------------------------------------------------------------------
-    // PASS 3: Final Composite Pass onto Target Framebuffer (Screen 0)
+    // PASS 3: Final Composite Pass onto Target Framebuffer (Screen 0 or Composite FBO)
     // -------------------------------------------------------------------------
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
-    if (targetWindowWidth > 0 && targetWindowHeight > 0 && vpW > 0.0f && vpH > 0.0f) {
-        // Clear entire window buffer to dark slate background
-        glViewport(0, 0, targetWindowWidth, targetWindowHeight);
-        glClearColor(0.07f, 0.08f, 0.10f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-
-        // Map top-left (vpX, vpY) to OpenGL bottom-left
-        int glX = static_cast<int>(vpX);
-        int glY = static_cast<int>(targetWindowHeight - vpY - vpH);
-        int glW = static_cast<int>(vpW);
-        int glH = static_cast<int>(vpH);
-        glViewport(glX, glY, glW, glH);
-    } else {
+    if (renderToCompositeTexture && m_CompositeFBO != 0) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_CompositeFBO);
         glViewport(0, 0, m_Width, m_Height);
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+        if (targetWindowWidth > 0 && targetWindowHeight > 0 && vpW > 0.0f && vpH > 0.0f) {
+            // Clear entire window buffer to dark slate background
+            glViewport(0, 0, targetWindowWidth, targetWindowHeight);
+            glClearColor(0.07f, 0.08f, 0.10f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+
+            // Map top-left (vpX, vpY) to OpenGL bottom-left
+            int glX = static_cast<int>(vpX);
+            int glY = static_cast<int>(targetWindowHeight - vpY - vpH);
+            int glW = static_cast<int>(vpW);
+            int glH = static_cast<int>(vpH);
+            glViewport(glX, glY, glW, glH);
+        } else {
+            glViewport(0, 0, m_Width, m_Height);
+        }
     }
 
     glDisable(GL_DEPTH_TEST);

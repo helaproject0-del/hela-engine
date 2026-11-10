@@ -1118,6 +1118,12 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         return false;
     }
 
+    // Initialize AMD FidelityFX Super Resolution 3 (FSR 3) Subsystem
+    m_FSRSystem = std::make_unique<FSRSystem>();
+    if (!m_FSRSystem->Initialize(1280, 720)) {
+        std::cerr << "[HELA WARN] FSR 3 Subsystem initialization failed (falling back to native)." << std::endl;
+    }
+
     // Initialize VR/XR Stereoscopic Subsystem (OpenXR & 3D Dual-Eye Rig)
     m_VRSystem = std::make_unique<VRSystem>();
     if (!m_VRSystem->Initialize(1280, 720)) {
@@ -2818,13 +2824,24 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         }
     } else {
         // -------------------------------------------------------------------------
-        // Standard Monoscopic Render into HDR FBO
+        // Standard Monoscopic Render into HDR FBO with Optional AMD FSR 3 Upscaling
         // -------------------------------------------------------------------------
+        const int displayW = renderW;
+        const int displayH = renderH;
+        const bool useFSR = (m_FSRSystem && m_FSRSystem->GetQualityMode() != FSR3QualityMode::Off);
+        int internalRenderW = displayW;
+        int internalRenderH = displayH;
+        if (useFSR) {
+            const float scale = m_FSRSystem->GetRenderScale();
+            internalRenderW = std::max(static_cast<int>(displayW * scale), 32);
+            internalRenderH = std::max(static_cast<int>(displayH * scale), 32);
+        }
+
         if (m_PostProcessing) {
-            m_PostProcessing->Resize(renderW, renderH);
+            m_PostProcessing->Resize(internalRenderW, internalRenderH);
             m_PostProcessing->BeginScene(0.0f, 0.0f, 0.0f, 1.0f);
         } else {
-            glViewport(0, 0, renderW, renderH);
+            glViewport(0, 0, internalRenderW, internalRenderH);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         }
 
@@ -2832,7 +2849,24 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
         // Post-Processing Composite (SSAO, Dual-Filter Bloom, ACES Tonemapping, Vignette & Chromatic Aberration)
         if (m_PostProcessing) {
-            m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view, windowWidth, windowHeight, vpX, vpY, vpW, vpH, sunDir, lightColor);
+            if (useFSR) {
+                m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view,
+                                                       windowWidth, windowHeight, vpX, vpY, vpW, vpH,
+                                                       sunDir, lightColor, true);
+
+                m_FSRSystem->Resize(displayW, displayH, internalRenderW, internalRenderH);
+                Mat4 currViewProj = projection * view;
+                Mat4 invCurrViewProj = currViewProj.Inverse();
+                m_FSRSystem->ProcessAndPresent(m_PostProcessing->GetCompositeTexture(),
+                                               m_PostProcessing->GetHDRDepthTexture(),
+                                               currViewProj, invCurrViewProj,
+                                               windowWidth, windowHeight, vpX, vpY, vpW, vpH,
+                                               deltaTime);
+            } else {
+                m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view,
+                                                       windowWidth, windowHeight, vpX, vpY, vpW, vpH,
+                                                       sunDir, lightColor, false);
+            }
         }
     }
 

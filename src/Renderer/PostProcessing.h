@@ -82,6 +82,10 @@ private:
     unsigned int m_HDRNormalTexture = 0; // GL_RGBA16F (Attachment 1)
     unsigned int m_HDRDepthTexture = 0;  // GL_DEPTH24_STENCIL8 (Depth Attachment)
 
+    // Intermediate Composite Target for FSR 3 Upscaling Pipeline
+    unsigned int m_CompositeFBO = 0;
+    unsigned int m_CompositeTexture = 0;
+
     // Screen-Space Ambient Occlusion (SSAO) Subsystem
     unsigned int m_SSAOFBO = 0;
     unsigned int m_SSAOColorTexture = 0;
@@ -231,7 +235,8 @@ public:
     void EndSceneAndComposite(float cameraTrauma = 0.0f, const Mat4& projection = Mat4::Identity(), const Mat4& view = Mat4::Identity(),
                               int targetWindowWidth = -1, int targetWindowHeight = -1,
                               float vpX = 0.0f, float vpY = 0.0f, float vpW = -1.0f, float vpH = -1.0f,
-                              const Vec3& sunDir = Vec3(0.0f, 1.0f, 0.0f), const Vec3& sunColor = Vec3(1.0f, 1.0f, 1.0f));
+                              const Vec3& sunDir = Vec3(0.0f, 1.0f, 0.0f), const Vec3& sunColor = Vec3(1.0f, 1.0f, 1.0f),
+                              bool renderToCompositeTexture = false);
 
     [[nodiscard]] PostProcessSettings& GetSettings() noexcept { return m_Settings; }
     [[nodiscard]] const PostProcessSettings& GetSettings() const noexcept { return m_Settings; }
@@ -245,6 +250,9 @@ public:
     [[nodiscard]] unsigned int GetHDRFBO() const noexcept { return m_HDRFBO; }
     [[nodiscard]] int GetWidth() const noexcept { return m_Width; }
     [[nodiscard]] int GetHeight() const noexcept { return m_Height; }
+    [[nodiscard]] unsigned int GetCompositeFBO() const noexcept { return m_CompositeFBO; }
+    [[nodiscard]] unsigned int GetCompositeTexture() const noexcept { return m_CompositeTexture; }
+    [[nodiscard]] unsigned int GetHDRDepthTexture() const noexcept { return m_HDRDepthTexture; }
 };
 
 } // namespace Hela

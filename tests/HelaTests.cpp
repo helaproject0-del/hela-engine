@@ -23,6 +23,7 @@
 #include "Gameplay/QuestSystem.h"
 #include "Asset/SketchfabBridge.h"
 #include "Renderer/MeshOptimizer.h"
+#include "Renderer/FSRSystem.h"
 #include <imgui.h>
 #include <cstdio>
 #include <cstring>
@@ -1847,6 +1848,54 @@ static void TestMeshOptimizerAndLOD() {
     CHECK(MeshOptimizer::CalculateOptimalLOD(25.0f, 1.0f, true) >= 1);
 }
 
+static void TestFSR3Integration() {
+    using namespace Hela;
+
+    // 1. Resolution Scaling Factor Checks
+    CHECK(std::abs(FSRSystem::CalculateRenderScale(FSR3QualityMode::Off) - 1.0f) < 1e-4f);
+    CHECK(std::abs(FSRSystem::CalculateRenderScale(FSR3QualityMode::UltraQuality) - 0.77f) < 1e-4f);
+    CHECK(std::abs(FSRSystem::CalculateRenderScale(FSR3QualityMode::Quality) - 0.67f) < 1e-4f);
+    CHECK(std::abs(FSRSystem::CalculateRenderScale(FSR3QualityMode::Balanced) - 0.58f) < 1e-4f);
+    CHECK(std::abs(FSRSystem::CalculateRenderScale(FSR3QualityMode::Performance) - 0.50f) < 1e-4f);
+    CHECK(std::abs(FSRSystem::CalculateRenderScale(FSR3QualityMode::UltraPerformance) - 0.333f) < 1e-4f);
+
+    // 2. RCAS Negative Lobe Weight Verification
+    // High contrast edge: weight should be negative and limited to avoid haloing
+    float wHighContrast = FSRSystem::ComputeRCASWeight(0.1f, 0.9f, 0.85f);
+    CHECK(wHighContrast < 0.0f);
+    CHECK(wHighContrast >= -0.25f);
+
+    // Flat region: difference is near 0, weight should remain bounded
+    float wFlat = FSRSystem::ComputeRCASWeight(0.5f, 0.501f, 0.85f);
+    CHECK(wFlat <= 0.0f);
+
+    // Zero sharpness should produce zero sharpening weight
+    float wZero = FSRSystem::ComputeRCASWeight(0.2f, 0.8f, 0.0f);
+    CHECK(std::abs(wZero) < 1e-5f);
+
+    // 3. Motion Vector Computation for Frame Generation
+    Mat4 id = Mat4::Identity();
+    Vec2 stationary = FSRSystem::ComputeMotionVector(Vec2(0.5f, 0.5f), 0.5f, id, id);
+    CHECK(std::abs(stationary.x) < 1e-4f && std::abs(stationary.y) < 1e-4f);
+
+    // Translated camera in X
+    Mat4 prevView = Mat4::Translation(Vec3(1.0f, 0.0f, 0.0f));
+    Vec2 moving = FSRSystem::ComputeMotionVector(Vec2(0.5f, 0.5f), 0.5f, id, prevView);
+    // Non-zero displacement
+    CHECK(std::abs(moving.x) > 1e-4f);
+
+    // 4. Lifecycle & Stats Check
+    FSRSystem fsr;
+    CHECK(fsr.GetQualityMode() == FSR3QualityMode::Off);
+    fsr.SetQualityMode(FSR3QualityMode::Quality);
+    CHECK(fsr.GetQualityMode() == FSR3QualityMode::Quality);
+    CHECK(std::abs(fsr.GetRenderScale() - 0.67f) < 1e-4f);
+    fsr.SetSharpness(0.90f);
+    CHECK(std::abs(fsr.GetSharpness() - 0.90f) < 1e-4f);
+    fsr.SetEnableFrameGeneration(true);
+    CHECK(fsr.IsFrameGenerationEnabled());
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -1887,6 +1936,7 @@ int main(int argc, char** argv) {
     run("ai_controller", TestAIBehaviorController);
     run("jolt_physics", TestJoltPhysicsIntegration);
     run("mesh_optimizer", TestMeshOptimizerAndLOD);
+    run("fsr3", TestFSR3Integration);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

@@ -83,6 +83,7 @@ add_library(HelaCore STATIC
     src/Renderer/Water.cpp
     src/Renderer/Model.cpp
     src/Renderer/MeshOptimizer.cpp
+    src/Renderer/FSRSystem.cpp
     src/Renderer/PostProcessing.cpp
     src/Renderer/CinematicSequencer.cpp
     src/Renderer/Terrain.cpp
