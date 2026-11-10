@@ -39,7 +39,7 @@ bool CharacterModel::SetPlayerModel(const std::string& filepath) {
     m_CustomAnimationTime = 0.0;
     m_CustomLastAnimationSample = -1.0;
     m_MeshMode = CharacterMeshMode::CustomPlayerModel;
-    if (extension == ".fbx" && m_CustomPlayerModel->GetAnimationCount() == 0) {
+    if (extension == ".fbx" && m_CustomPlayerModel->GetAnimationCount() <= 2) {
         const char* ual1 = "assets/animations/quaternius/UAL1_Standard.fbx";
         const char* ual2 = "assets/animations/quaternius/UAL2_Standard.fbx";
         if (std::filesystem::exists(ual1)) m_CustomPlayerModel->AddFBXAnimationSource(ual1);

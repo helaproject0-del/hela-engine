@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "" FORCE)
 project(HelaEngine VERSION 0.4.0 LANGUAGES CXX C)
 
 # Single-configuration generators otherwise produce an unoptimized editor when
