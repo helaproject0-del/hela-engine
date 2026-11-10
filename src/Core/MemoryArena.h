@@ -10,7 +10,7 @@ namespace Hela {
 /**
  * @brief High-Performance Cache-Aligned Linear Memory Arena.
  * 
- * Inspired by Naughty Dog's memory architecture:
+ * High-performance linear memory architecture:
  * - Zero dynamic heap allocations during runtime frames.
  * - Zero memory fragmentation.
  * - 64-byte cache-line alignment for SIMD / AVX hardware acceleration.

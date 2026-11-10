@@ -445,12 +445,16 @@ void PhysicsEngine::UpdateCharacterVirtual(const Vec3& horizontalVelocity, bool 
     if (onGround) {
         currentVel.SetY(groundVel.GetY());
     } else {
-        currentVel += m_Impl->system.GetGravity() * dt;
+        float gravY = m_Impl->system.GetGravity().GetY();
+        if (currentVel.GetY() < 0.0f) {
+            gravY *= 1.25f; // Extra downward pull when falling for snappy, grounded game feel
+        }
+        currentVel.SetY(currentVel.GetY() + gravY * dt);
     }
 
     // Vertical Jump Impulse
     if (jump && onGround) {
-        currentVel.SetY(groundVel.GetY() + 6.2f);
+        currentVel.SetY(groundVel.GetY() + 8.4f);
     }
 
     // Decay external impulse (dodge-roll, knockback, Lua push)

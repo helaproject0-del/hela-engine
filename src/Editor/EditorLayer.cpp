@@ -41,14 +41,14 @@
 
 namespace Hela {
 
-void EditorLayer::ApplyGodotStudioTheme() {
+void EditorLayer::ApplyStudioTheme() {
     ImGuiStyle& style = ImGui::GetStyle();
     ImVec4* colors = style.Colors;
 
     // -------------------------------------------------------------------------
-    // HELA STUDIO // UNREAL ENGINE 5 PROFESSIONAL SLATE PALETTE
+    // HELA STUDIO // PROFESSIONAL SLATE PALETTE
     // A single restrained accent colour, neutral grays, hairline borders and
-    // flat surfaces â€” no gradients, no noise, no competing hues.
+    // flat surfaces - no gradients, no noise, no competing hues.
     // -------------------------------------------------------------------------
     const ImVec4 c_WindowBg        = ImVec4(0.070f, 0.073f, 0.078f, 1.00f); // #121314 Panel surface
     const ImVec4 c_ChildBg         = ImVec4(0.098f, 0.102f, 0.110f, 1.00f); // #191A1C Card surface
@@ -58,8 +58,8 @@ void EditorLayer::ApplyGodotStudioTheme() {
     const ImVec4 c_InputHovered    = ImVec4(0.078f, 0.083f, 0.092f, 1.00f);
     const ImVec4 c_InputActive     = ImVec4(0.105f, 0.112f, 0.124f, 1.00f);
 
-    // Single sapphire accent â€” the only saturated colour in the interface
-    const ImVec4 c_Accent          = ImVec4(0.055f, 0.420f, 0.850f, 1.00f); // #0E6BD9 Unreal selection blue
+    // Single sapphire accent - the only saturated colour in the interface
+    const ImVec4 c_Accent          = ImVec4(0.055f, 0.420f, 0.850f, 1.00f); // #0E6BD9 Slate blue
     const ImVec4 c_AccentHovered   = ImVec4(0.110f, 0.510f, 0.940f, 1.00f); // #1C82F0
     const ImVec4 c_AccentActive    = ImVec4(0.040f, 0.330f, 0.690f, 1.00f); // #0A54B0
     const ImVec4 c_AccentMuted     = ImVec4(0.055f, 0.420f, 0.850f, 0.22f);
@@ -629,7 +629,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
-        // Unreal Engine 5 Mode Dropdown Selector
+        // Mode Dropdown Selector
         const char* ue5Modes[] = {
             ICON_FA_CROSSHAIRS "  Selection Mode",
             ICON_FA_MOUNTAIN "  Landscape Mode",
@@ -665,7 +665,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::SameLine();
 
         // ---------------------------------------------------------------------
-        // 2. UNREAL ENGINE 5 STANDARD MENUS: File, Edit, Window, Tools, Build, Help
+        // 2. STANDARD MENUS: File, Edit, Window, Tools, Build, Help
         // ---------------------------------------------------------------------
         if (ImGui::BeginMenu("File")) {
             if (ImGui::MenuItem("New Level: Third Person Template")) {
@@ -788,7 +788,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
 
         if (ImGui::BeginMenu("Window")) {
             if (ImGui::BeginMenu("Layout Presets")) {
-                if (ImGui::MenuItem("Default Unreal Layout")) {
+                if (ImGui::MenuItem("Default Studio Layout")) {
                     m_ShowLeftSidebar = true;
                     m_ShowRightSidebar = true;
                     m_ShowContentDrawer = false;
@@ -797,7 +797,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     m_ContentBrowserFloating = false;
                     m_LeftDockWidth = std::clamp(io.DisplaySize.x * 0.22f, 220.0f, 440.0f);
                     m_RightDockWidth = std::clamp(io.DisplaySize.x * 0.19f, 200.0f, 380.0f);
-                    ShowStatusMessage("Restored Default Unreal Layout");
+                    ShowStatusMessage("Restored Default Studio Layout");
                 }
                 if (ImGui::MenuItem("Wide Viewport (Single Screen / Laptop)")) {
                     m_ShowLeftSidebar = false;
@@ -952,7 +952,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Viewport Navigation Shortcuts")) {
-                AddLog("INFO", "Unreal Navigation: Hold RMB+WASD to fly, Hold RMB+Wheel for speed, Q/E for up/down, F=Focus, W/E/R=Gizmos, G=Game View", ImVec4(0.4f, 0.8f, 1.0f, 1.0f));
+                AddLog("INFO", "Studio Navigation: Hold RMB+WASD to fly, Hold RMB+Wheel for speed, Q/E for up/down, F=Focus, W/E/R=Gizmos, G=Game View", ImVec4(0.4f, 0.8f, 1.0f, 1.0f));
             }
             if (ImGui::MenuItem("Engine Architecture Specs")) {
                 m_ProjectManagerTab = 2;
@@ -1117,7 +1117,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         ImGui::SameLine();
 
         // ---------------------------------------------------------------------
-        // 4. UNREAL ENGINE 5 PLAYBAR CAPSULE: Play In Viewport / Pause / Stop
+        // 4. PLAYBAR CAPSULE: Play In Viewport / Pause / Stop
         // ---------------------------------------------------------------------
         if (scene) {
             bool isPlaying = scene->IsPlaying();
@@ -1267,7 +1267,7 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             }
             ImGui::SameLine();
 
-            // --- Unreal Engine 5 Style Blueprint Node Graph Editor (F7) ---
+            // --- Visual Blueprint Node Graph Editor (F7) ---
             bool bpActive = m_ShowBlueprintCanvas;
             if (bpActive) {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.45f, 0.70f, 1.0f));
@@ -1283,10 +1283,10 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 ShowStatusMessage(m_ShowBlueprintCanvas ? "Opened Blueprint Node Canvas (F7)" : "Closed Blueprint Node Canvas.");
             }
             ImGui::PopStyleColor(3);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Unreal Engine Style Visual Blueprint Node Graph Canvas (F7)");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open Visual Blueprint Node Graph Canvas (F7)");
             ImGui::SameLine();
 
-            // --- Unreal Engine Style Cutscene Sequencer Timeline Editor (F8) ---
+            // --- Cutscene Sequencer Timeline Editor (F8) ---
             bool seqActive = m_ShowCutsceneTimelineEditor;
             if (seqActive) {
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.40f, 0.15f, 1.0f));
@@ -1931,7 +1931,7 @@ void EditorLayer::DrawOutlinerContent(Scene* scene, Camera3D& camera, float delt
                             ImVec2 pMin = ImGui::GetItemRectMin();
                             ImVec2 pMax = ImGui::GetItemRectMax();
                             ImDrawList* dl = ImGui::GetWindowDrawList();
-                            // Unreal Engine 5 iconic electric blue active selection stripe
+                            // Electric sapphire active selection stripe
                             dl->AddRectFilled(ImVec2(pMin.x, pMin.y + 1.0f), ImVec2(pMin.x + 3.5f, pMax.y - 1.0f),
                                               IM_COL32(14, 107, 217, 255), 2.0f);
                         }
@@ -2102,7 +2102,7 @@ void EditorLayer::SetEditorMode(int mode) {
 void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio) {
     if (ImGui::BeginTabBar("UE5LeftTabs", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_TabListPopupButton)) {
             // =================================================================
-            // TAB 1: UNREAL ENGINE 5 DETAILS PANEL
+            // TAB 1: DETAILS PANEL
             // =================================================================
             ImGuiTabItemFlags detailsTabFlags = (m_RequestLeftSidebarTab == 0) ? ImGuiTabItemFlags_SetSelected : 0;
             if (ImGui::BeginTabItem(ICON_FA_SLIDERS_H " Details", nullptr, detailsTabFlags)) {
@@ -2117,7 +2117,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                 }
 
                 if (selected) {
-                    // Modern Unreal Engine 5 Actor Title Card
+                    // Modern Actor Title Card
                     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.090f, 0.098f, 0.118f, 0.95f));
                     ImGui::BeginChild("ActorHeaderCard", ImVec2(0, 96), true, ImGuiWindowFlags_NoScrollbar);
                     const char* typeName = "StaticMeshActor";
@@ -2142,7 +2142,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     ImGui::SameLine();
                     ImGui::TextDisabled("%s #%u", typeName, selected->ID);
 
-                    // Unreal Engine 5 Actor Mobility Selector
+                    // Actor Mobility Selector
                     ImGui::TextDisabled("Mobility:");
                     ImGui::SameLine();
                     auto pushMobilityBtn = [&](int idx, const char* name) {
@@ -2205,7 +2205,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     ImGui::Separator();
 
                     // ---------------------------------------------------------
-                    // SECTION: PLAYER CHARACTER & RIG SELECTOR (Unreal / Godot Hero Inspector)
+                    // SECTION: PLAYER CHARACTER & RIG SELECTOR (Hero Inspector)
                     // ---------------------------------------------------------
                     const bool isPlayerActor = selected->IsPlayer || IsPlayerEntity(*selected) ||
                                                selected->Tag.Tag.find("Player") != std::string::npos ||
@@ -2279,7 +2279,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     }
 
                     // ---------------------------------------------------------
-                    // SECTION: TRANSFORM (Unreal Engine 5 Property Grid)
+                    // SECTION: TRANSFORM (Property Grid)
                     // ---------------------------------------------------------
                     if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
                         ImGui::TextDisabled("Gizmo Mode:");
@@ -2965,7 +2965,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                         }
                     }
 
-                    // Unreal Engine / Godot "+ Add Component" popup
+                    // "+ Add Component" popup
                     ImGui::Spacing();
                     ImGui::Separator();
                     if (ImGui::Button("+ Add Component to Actor", ImVec2(-1, 30))) {
@@ -3083,7 +3083,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
             }
 
             // =================================================================
-            // TAB 2: UNREAL ENGINE 5 WORLD SETTINGS & ATMOSPHERE
+            // TAB 2: WORLD SETTINGS & ATMOSPHERE
             // =================================================================
             if (ImGui::BeginTabItem(ICON_FA_SUN " World Settings")) {
                 ImGui::TextColored(ImVec4(0.24f, 0.54f, 0.96f, 1.0f), "World Settings");
@@ -3254,7 +3254,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                 }
                 ImGui::Separator();
 
-                // 3. Unreal Engine 5 Lumen GI & 3-Cascade PCSS Shadows
+                // 3. Indirect GI & 3-Cascade PCSS Shadows
                 if (ImGui::CollapsingHeader("UE5 Lumen GI & 3-Cascade Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
                     float lumenBounce = renderer.GetLumenBounceIntensity();
                     if (ImGui::SliderFloat("Lumen Indirect GI", &lumenBounce, 0.0f, 3.0f, "%.2f")) {
@@ -3501,9 +3501,9 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                         hero->SetMeshMode(curMeshMode == 0 ? CharacterMeshMode::ArticulatedMoCapRig : CharacterMeshMode::PhotorealImportedMannequin);
                     }
 
-                    // High-Poly Unreal Engine 4 Anatomical Meshes Toggle
+                    // High-Poly Stylized Anatomical Meshes Toggle
                     bool useHighPoly = hero->IsHighPolyMeshesEnabled();
-                    if (ImGui::Checkbox("Authentic Unreal Engine 4 SK_Mannequin Meshes", &useHighPoly)) {
+                    if (ImGui::Checkbox("Authentic High-Poly Stylized Meshes", &useHighPoly)) {
                         hero->SetHighPolyMeshesEnabled(useHighPoly);
                     }
                     if (useHighPoly) {
@@ -3543,10 +3543,10 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     }
 
                     ImGui::Separator();
-                    ImGui::TextDisabled("Unreal Engine Manny Architecture:");
+                    ImGui::TextDisabled("Hela Character Architecture:");
                     ImGui::BulletText("Titanium White Pearlescent Carapace (M:0.20, R:0.28)");
                     ImGui::BulletText("Dark Carbon-Fiber Joint Spheres & Vertebrae Discs (M:0.88, R:0.18)");
-                    ImGui::BulletText("Iconic Glowing Unreal Chest Power Core (Sternum)");
+                    ImGui::BulletText("Glowing Cyan Chest Power Core (Sternum)");
                     ImGui::BulletText("Recessed Visor Housing with Electric Cyan LED Slit");
                     ImGui::BulletText("Dual Ribcage, Shoulder & Knee Cyan Accent Conduits");
                     ImGui::BulletText("Pure Flat Normal Maps (Silky smooth, zero stone bumps)");
@@ -3565,7 +3565,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
 
                     Vec3 grav = physics->GetGravity();
                     float gArr[3] = { grav.x, grav.y, grav.z };
-                    if (ImGui::SliderFloat3("World Gravity (m/s2)", gArr, -25.0f, 25.0f, "%.1f")) {
+                    if (ImGui::SliderFloat3("World Gravity (m/s2)", gArr, -50.0f, 25.0f, "%.1f")) {
                         physics->SetGravity({ gArr[0], gArr[1], gArr[2] });
                     }
 
@@ -3643,10 +3643,10 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
 
                     ImGui::Separator();
                     ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), "Landscape Tool Palette");
-                    // --- Unreal Engine 5 Dev Grid & Layer Display Style ---
+                    // --- HELA Dev Grid & Layer Display Style ---
                     bool useDevGrid = terrain->GetUseDevGrid();
                     ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "Landscape Material Mode:");
-                    if (ImGui::RadioButton(" Unreal Dev Grid (Gray & White Checkers)", useDevGrid)) {
+                    if (ImGui::RadioButton(" HELA Dev Grid (Gray & White Checkers)", useDevGrid)) {
                         terrain->SetUseDevGrid(true);
                     }
                     if (ImGui::RadioButton(" Realistic PBR Textures (Multi-Layer Splats)", !useDevGrid)) {
@@ -3656,7 +3656,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     ImGui::TextDisabled("Quick Ground Presets:");
                     if (ImGui::Button(" Dev Grid ", ImVec2(95.0f, 24.0f))) {
                         terrain->ApplyDefaultGridPreset();
-                        ShowStatusMessage("Applied Unreal Engine 5 Dev Grid Preset");
+                        ShowStatusMessage("Applied HELA Dev Grid Preset");
                     }
                     ImGui::SameLine();
                     if (ImGui::Button(" Overgrown ", ImVec2(105.0f, 24.0f))) {
@@ -4188,7 +4188,7 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 3.0f));
     if (ImGui::Begin("##UE5BottomStatusBar", nullptr, flags)) {
-        // Unreal Engine 5 Content Drawer Toggle Button
+        // Content Drawer Toggle Button
         ImGui::PushStyleColor(ImGuiCol_Button, m_ShowContentDrawer ? ImVec4(0.075f, 0.400f, 0.780f, 1.0f) : ImVec4(0.20f, 0.21f, 0.23f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, m_ShowContentDrawer ? ImVec4(0.10f, 0.470f, 0.880f, 1.0f) : ImVec4(0.26f, 0.27f, 0.30f, 1.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
@@ -4275,7 +4275,7 @@ void EditorLayer::DrawBottomStatusBar(Scene* scene, float deltaTime) {
 
         float rightPadding = 250.0f;
         ImGui::SetCursorPosX(io.DisplaySize.x - rightPadding);
-        ImGui::TextDisabled("Hela Engine // Unreal Architecture");
+        ImGui::TextDisabled("Hela Engine // Core Architecture");
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -4285,7 +4285,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
     if (m_ShowProjectManager) return;
 
     // -------------------------------------------------------------------------
-    // GODOT 4.3 UNIFIED VIEWPORT HEADER RIBBON
+    // HELA UNIFIED VIEWPORT HEADER RIBBON
     // Docked flush across the entire top edge of the 3D viewport canvas
     // Renders as a standard ImGui window so dropdown popups render cleanly above it
     // -------------------------------------------------------------------------
@@ -4302,7 +4302,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
 
-    if (ImGui::Begin("##UE5ViewportHeaderRibbon", nullptr, flags)) {
+    if (ImGui::Begin("##HelaViewportHeaderRibbon", nullptr, flags)) {
         ImDrawList* wndDrawList = ImGui::GetWindowDrawList();
         wndDrawList->AddLine(ImVec2(vx, vy + ribbonH), ImVec2(vx + vw, vy + ribbonH),
                              IM_COL32(32, 35, 42, 255), 1.0f); // 1px Architectural Edge
@@ -4312,7 +4312,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
 
         auto pushActiveTool = [](bool active) {
             if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.075f, 0.400f, 0.780f, 1.0f)); // Unreal selection blue
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.075f, 0.400f, 0.780f, 1.0f)); // Slate selection blue
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.470f, 0.880f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.96f, 0.97f, 0.99f, 1.0f));
             } else {
@@ -4475,7 +4475,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Duplicate Selected Node (Ctrl+D)");
         ImGui::SameLine();
 
-        // 6. Right Aligned: Camera Fly Speed & Maximize (Unreal Engine 5 Navigation Standard)
+        // 6. Right Aligned: Camera Fly Speed & Maximize (Navigation Standard)
         float rightMargin = 225.0f;
         ImGui::SetCursorPosX(vw - rightMargin);
 
@@ -4492,7 +4492,7 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
             ImGui::TextDisabled("Speed Presets (1 - 8):");
             ImGui::Spacing();
 
-            // 8 Unreal Engine Preset Buttons
+            // 8 Speed Preset Buttons
             for (int i = 1; i <= 8; ++i) {
                 char btnId[16];
                 snprintf(btnId, sizeof(btnId), " %d ", i);
@@ -4818,7 +4818,7 @@ void EditorLayer::NavigateContentTo(const std::string& path) {
 }
 
 // =============================================================================
-// Unreal Engine 5 3D Viewport Actor Billboards (Lights, Cameras, Audio, Spawns)
+// 3D Viewport Actor Billboards (Lights, Cameras, Audio, Spawns)
 // =============================================================================
 void EditorLayer::DrawViewportActorBillboards(float vx, float vy, float vw, float vh, const Camera3D& camera, Scene* scene) {
     if (!scene || vw <= 10.0f || vh <= 10.0f) return;
@@ -4907,13 +4907,13 @@ void EditorLayer::DrawViewportActorBillboards(float vx, float vy, float vw, floa
             drawList->AddCircleFilled(screenPos, radius * 2.1f, (haloCol & 0x00FFFFFF) | 0x22000000);
         }
 
-        // 2. Dark circular background chip (Unreal Engine 5 billboard style)
+        // 2. Dark circular background chip (billboard style)
         drawList->AddCircleFilled(screenPos, radius, IM_COL32(20, 24, 30, 235));
 
         // 3. Border ring
         drawList->AddCircle(screenPos, radius, borderCol, 36, isSelected ? 2.2f : (isHovered ? 1.8f : 1.2f));
 
-        // 4. Centered Unreal Engine 5 Crisp Vector Glyph & Font Icon
+        // 4. Centered Crisp Vector Glyph & Font Icon
         if (isPointLight) {
             // Crisp vector lightbulb: bulb sphere + filament core + base + rays
             drawList->AddCircleFilled(ImVec2(screenPos.x, screenPos.y - 1.8f), 4.6f, iconCol);
@@ -5036,7 +5036,7 @@ void EditorLayer::DrawViewportDropTarget(float vx, float vy, float vw, float vh,
 }
 
 // =============================================================================
-// Unreal Engine 5 Next-Gen Content Browser
+// Next-Gen Content Browser
 // =============================================================================
 void EditorLayer::DrawContentBrowser(Scene* scene, const Camera3D& camera) {
     ImGuiIO& io = ImGui::GetIO();
@@ -5051,7 +5051,7 @@ void EditorLayer::DrawContentBrowser(Scene* scene, const Camera3D& camera) {
     if (ImGui::Button(m_ShowFolderTree ? (ICON_FA_LIST " Hide Tree") : (ICON_FA_FOLDER_OPEN " Show Tree"))) {
         m_ShowFolderTree = !m_ShowFolderTree;
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Unreal Folder Hierarchy Tree");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Folder Hierarchy Tree");
     ImGui::SameLine();
 
     // Breadcrumb path buttons
@@ -5138,7 +5138,7 @@ void EditorLayer::DrawContentBrowser(Scene* scene, const Camera3D& camera) {
     float treeW = m_ShowFolderTree ? std::clamp(m_FolderTreeWidth, 140.0f, 300.0f) : 0.0f;
     float gridW = m_ShowFolderTree ? (availW - treeW - 8.0f) : availW;
 
-    // LEFT PANEL: Unreal Engine 5 Folder Hierarchy Tree
+    // LEFT PANEL: Folder Hierarchy Tree
     if (m_ShowFolderTree) {
         ImGui::BeginChild("##CBFolderTreePane", ImVec2(treeW, availH), true);
         ImGui::TextColored(ImVec4(0.7f, 0.75f, 0.85f, 1.0f), ICON_FA_FOLDER_OPEN " CONTENT FOLDERS");
@@ -5185,7 +5185,7 @@ void EditorLayer::DrawContentBrowser(Scene* scene, const Camera3D& camera) {
     std::string searchLower = m_ContentSearchFilter;
     std::transform(searchLower.begin(), searchLower.end(), searchLower.begin(), ::tolower);
 
-    // Lambda to draw an Unreal Engine 5 Styled Asset Tile Card
+    // Lambda to draw an Asset Tile Card
     auto drawUE5Card = [&](const std::string& name, const std::string& typeChip, const std::string& subtext,
                            const char* icon, ImU32 accentCol, const std::string& fullPath,
                            auto onDoubleClick, auto onRightClick) {
@@ -5484,7 +5484,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
 
         if (ImGui::BeginTabBar("UE5ContentDrawerTabs")) {
             // =================================================================
-            // TAB 1: UNREAL ENGINE 5 CONTENT BROWSER
+            // TAB 1: CONTENT BROWSER
             // =================================================================
             ImGuiTabItemFlags tab0Flags = (selectedTab == 0) ? ImGuiTabItemFlags_SetSelected : 0;
             if (ImGui::BeginTabItem(ICON_FA_FOLDER " Content Browser", nullptr, tab0Flags)) {
@@ -6319,7 +6319,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
                                         p0, p1, uv0, uv1
                                     );
 
-                                    // Unreal/Substance style PBR gloss overlay
+                                    // High-fidelity PBR gloss overlay
                                     drawList->AddRectFilledMultiColor(p0, p1,
                                         IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 30),
                                         IM_COL32(0, 0, 0, 95), IM_COL32(0, 0, 0, 50));
@@ -6541,7 +6541,7 @@ void EditorLayer::DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaT
             }
 
             // =================================================================
-            // TAB 4: GODOT 4 ENGINE PROFILER & MONITOR
+            // TAB 4: HELA ENGINE PROFILER & MONITOR
             // =================================================================
             if (ImGui::BeginTabItem("Profiler & Metrics")) {
                 m_AverageFPS = (deltaTime > 0.0f) ? (1.0f / deltaTime) : 60.0f;
@@ -8018,7 +8018,7 @@ void EditorLayer::DrawProjectPreferencesDialog() {
 
             if (ImGui::BeginTabItem(ICON_FA_GAMEPAD " Keyboard Shortcuts")) {
                 ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.24f, 0.54f, 0.96f, 1.0f), "Hela Engine Shortcut Reference (Godot & Unreal Studio Standard)");
+                ImGui::TextColored(ImVec4(0.24f, 0.54f, 0.96f, 1.0f), "Hela Engine Shortcut Reference (Studio Standard)");
                 ImGui::Separator();
                 ImGui::Spacing();
 
@@ -8068,10 +8068,10 @@ void EditorLayer::DrawProjectPreferencesDialog() {
                 ImGui::Spacing();
 
                 ImGui::BulletText("Renderer: Custom Hybrid RHI (DirectX 12 Agility SDK + Vulkan + OpenGL Core 4.5)");
-                ImGui::BulletText("Memory Model: Naughty Dog-style Linear LinearArena - Zero Garbage Collection Latency");
+                ImGui::BulletText("Memory Model: Custom Linear LinearArena - Zero Garbage Collection Latency");
                 ImGui::BulletText("ECS Architecture: Cache-coherent Data-Oriented Entity Component System");
                 ImGui::BulletText("Lighting: Cook-Torrance GGX PBR, 3-Cascade CSM with PCSS Soft Shadows");
-                ImGui::BulletText("Global Illumination: Unreal Engine 5 Lumen-style Real-Time Radiance Bouncing");
+                ImGui::BulletText("Global Illumination: Multi-Lobe Real-Time Radiance Bouncing");
                 ImGui::BulletText("Post-Processing: ACES Filmic Tonemapping, Dual-Filter Bloom Pyramid, Bilateral SSAO");
                 ImGui::BulletText("Portability: Native C++20 Static Linking - Zero 3rd-party runtime DLL dependencies");
 
@@ -8543,15 +8543,15 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.065f, 0.070f, 0.085f, 1.0f)); // UE5 Dark Slate (#111216)
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.065f, 0.070f, 0.085f, 1.0f)); // Dark Slate (#111216)
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.20f, 0.24f, 1.0f));
 
-    if (ImGui::Begin("UnrealProjectBrowser###HelaProjectHub", &m_ShowProjectManager, flags)) {
+    if (ImGui::Begin("HelaProjectBrowser###HelaProjectHub", &m_ShowProjectManager, flags)) {
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         ImVec2 winPos = ImGui::GetWindowPos();
 
         // ---------------------------------------------------------------------
-        // 1. UNREAL ENGINE 5 HEADER BAR (Height: 48px)
+        // 1. HELA STUDIO HEADER BAR (Height: 48px)
         // ---------------------------------------------------------------------
         float headerH = 48.0f;
         drawList->AddRectFilled(winPos, ImVec2(winPos.x + winW, winPos.y + headerH), IM_COL32(18, 20, 26, 255));
@@ -8641,7 +8641,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
         };
 
         // ---------------------------------------------------------------------
-        // PANEL A: LEFT CATEGORIES SIDEBAR (Unreal Engine 5 Style)
+        // PANEL A: LEFT CATEGORIES SIDEBAR
         // ---------------------------------------------------------------------
         drawList->AddRectFilled(ImVec2(winPos.x, winPos.y + headerH),
                                 ImVec2(winPos.x + sidebarW, winPos.y + winH),
@@ -8750,7 +8750,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
         ImGui::EndChild();
 
         // ---------------------------------------------------------------------
-        // 3 CORE TEMPLATES (UNREAL ENGINE 5 STANDARD)
+        // 3 CORE TEMPLATES (STUDIO STANDARD)
         // ---------------------------------------------------------------------
         struct UE5TmplData {
             const char* title;
@@ -8982,7 +8982,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 ImGui::TextDisabled("Select a template to generate a new level, then configure project parameters on the right.");
                 ImGui::Spacing();
 
-                // Clean Unreal Engine 5 3-Column Template Grid (Zero Overlapping, True 16:9)
+                // Clean 3-Column Template Grid (Zero Overlapping, True 16:9)
                 float gridPad = 14.0f;
                 float availW = centerW - 36.0f;
                 const int numCards = 3;
@@ -9047,7 +9047,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         cDraw->AddText(ImVec2(bx1 + 6.0f, by1 + 3.0f), isSelected ? IM_COL32(14, 140, 255, 255) : IM_COL32(220, 225, 235, 255), ue5Templates[tmplIdx].badge);
 
                         if (isSelected) {
-                            // Unreal Engine 5 Selected Checkmark Accent
+                            // Selected Checkmark Accent
                             cDraw->AddCircleFilled(ImVec2(cur.x + 18.0f, cur.y + 18.0f), 10.0f, IM_COL32(14, 112, 232, 255));
                             cDraw->AddText(ImVec2(cur.x + 13.0f, cur.y + 11.0f), IM_COL32(255, 255, 255, 255), ICON_FA_CHECK);
                         }
@@ -9621,7 +9621,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     }
 
     // -------------------------------------------------------------------------
-    // Unreal Engine 5 Camera Speed HUD Overlay (Dynamic on-screen toast)
+    // Camera Speed HUD Overlay (Dynamic on-screen toast)
     // -------------------------------------------------------------------------
     if (m_CameraSpeedToastTimer > 0.0f) {
         m_CameraSpeedToastTimer -= deltaTime;
@@ -9646,7 +9646,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
         float toastY = cy;
         float rounding = 6.0f;
 
-        // Unreal Engine dark glass HUD with sapphire accent
+        // Dark glass HUD with sapphire accent
         drawList->AddRectFilled(ImVec2(toastX, toastY), ImVec2(toastX + toastW, toastY + toastH),
                                 IM_COL32(18, 21, 26, static_cast<int>(238 * alpha)), rounding);
         drawList->AddRect(ImVec2(toastX, toastY), ImVec2(toastX + toastW, toastY + toastH),
@@ -9708,7 +9708,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     const bool isPlayMode = (scene && scene->GetState() == SceneState::Play);
     const bool editingAllowed = !isPlayMode && m_Visible && !m_ShowInGamePauseMenu && !m_StandaloneGameMode;
 
-    // Unreal Engine Mode Hotkeys: Shift+1 (Select), Shift+2 (Landscape), Shift+3 (Foliage), Shift+4 (Modeling), Shift+5 (Animation)
+    // Mode Hotkeys: Shift+1 (Select), Shift+2 (Landscape), Shift+3 (Foliage), Shift+4 (Modeling), Shift+5 (Animation)
     if (!io.WantTextInput && io.KeyShift && !io.KeyCtrl && !io.KeyAlt) {
         if (ImGui::IsKeyPressed(ImGuiKey_1)) { SetEditorMode(0); ShowStatusMessage("Mode: Select (Shift+1)"); }
         else if (ImGui::IsKeyPressed(ImGuiKey_2)) { SetEditorMode(1); ShowStatusMessage("Mode: Landscape (Shift+2)"); }
@@ -9887,7 +9887,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     DrawRightSidebar(scene, camera, deltaTime, &renderer);
     DrawLayoutSplitters(io.DisplaySize.x, io.DisplaySize.y);
 
-    // Unreal-Style Interactive Landscape Sculpt & Paint Brush (strictly disabled in Play Mode)
+    // Interactive Landscape Sculpt & Paint Brush (strictly disabled in Play Mode)
     Terrain* paintTerrain = renderer.GetTerrain();
     const bool landscapeActive = editingAllowed && (m_EditorMode == 1 || m_TerrainPaintMode) && paintTerrain && m_ViewportHovered;
     if (landscapeActive && viewportW > 0.0f && viewportH > 0.0f) {
@@ -10093,14 +10093,14 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
 
     DrawBottomStatusBar(scene, deltaTime);
 
-    // 3. Draw Godot 4 Unified Viewport Header Ribbon & Diagnostics HUD
+    // 3. Draw Unified Viewport Header Ribbon & Diagnostics HUD
     DrawViewportToolbar(viewportX, viewportY, viewportW, viewportH, camera, scene);
 
     // 4. Draw 3D Dynamic Orientation Compass in Top-Right
     DrawViewportOrientationCompass(viewportX, viewportY, viewportW, viewportH, camera);
     DrawViewportDropTarget(viewportX, viewportY, viewportW, viewportH, camera, scene);
 
-    // Draw Unreal-Style Content Drawer
+    // Draw Content Drawer
     if (m_ShowContentDrawer) {
         DrawContentDrawer(scene, camera, deltaTime, audio);
     }
@@ -10114,7 +10114,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Draw About Studio Modal Dialog (Rendered at top-most modal layer)
     DrawAboutDialog();
 
-    // Draw Unreal Engine 5 style 2D Blueprint Node Graph Canvas
+    // Draw Visual Blueprint Node Graph Canvas (F7)
     if (m_ShowBlueprintCanvas) {
         DrawBlueprintCanvasWindow(scene, audio, renderer.GetParticleSystem());
     }
@@ -10124,7 +10124,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
         DrawCutsceneTimelineEditor(camera, renderer, scene, deltaTime);
     }
 
-    // Draw Unreal Engine 5 style Motion Matching Studio & Locomotion Debugger
+    // Draw Motion Matching Studio & Locomotion Debugger
     if (m_ShowMotionMatchingStudio) {
         DrawMotionMatchingStudio(renderer, camera, scene);
     }

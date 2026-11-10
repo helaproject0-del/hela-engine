@@ -352,31 +352,6 @@ namespace Hela {
 
         if (!scene->AreWeaponsEnabled()) {
             camera.SetAiming(false);
-            if (renderer && renderer->GetCharacter()) {
-                renderer->GetCharacter()->SetBlocking(rmb);
-            }
-            if (renderer && renderer->GetMotionMatching()) {
-                auto* mm = renderer->GetMotionMatching();
-                if (rmb) {
-                    mm->PlayMannyAction("Sword_Block", true);
-                } else if (mm->GetActiveMannyAction() == "Sword_Block") {
-                    mm->StopMannyAction(0.16f);
-                }
-            }
-            if (lmb && !attackMouseWasPressed && s_WeaponFireCooldown <= 0.0f) {
-                attackMouseWasPressed = true;
-                s_WeaponFireCooldown = 0.40f;
-                if (renderer && renderer->GetCharacter()) {
-                    renderer->GetCharacter()->TriggerAttack();
-                    if (renderer->GetMotionMatching()) {
-                        int step = renderer->GetCharacter()->GetComboStep();
-                        const char* comboClip = (step == 1) ? "Sword_Regular_A" : ((step == 2) ? "Sword_Regular_B" : "Sword_Regular_C");
-                        renderer->GetMotionMatching()->PlayMannyAction(comboClip, false);
-                    }
-                }
-            } else if (!lmb) {
-                attackMouseWasPressed = false;
-            }
             return;
         }
 
@@ -614,9 +589,6 @@ namespace Hela {
 
         const bool weaponAim = scene && scene->AreWeaponsEnabled();
         camera.SetAiming(weaponAim && rmb);
-        if (renderer && renderer->GetCharacter()) {
-            renderer->GetCharacter()->SetBlocking(rmb && !weaponAim);
-        }
     }
 
     void Window::ProcessInput(float deltaTime, Renderer3D* renderer, AudioEngine* audio, Scene* scene, EditorLayer* editor, ScriptEngine* scripts) {
@@ -1064,54 +1036,7 @@ namespace Hela {
                 spaceWasPressed = false;
             }
 
-            static bool rollWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.CombatRoll) == GLFW_PRESS ||
-                (hasGamepad && gamepad.buttons[GLFW_GAMEPAD_BUTTON_X] == GLFW_PRESS)) {
-                if (!rollWasPressed) {
-                    if (renderer && renderer->GetCharacter() && !renderer->GetCharacter()->IsRolling()) {
-                        renderer->GetCharacter()->TriggerRoll();
-                        if (renderer->GetMotionMatching()) {
-                            if (!renderer->GetMotionMatching()->PlayMannyAction("Roll")) {
-                                renderer->GetMotionMatching()->PlayMannyAction("falling to roll");
-                            }
-                        }
-                        Vec3 dodgeDir = camera.GetMoveDirection();
-                        if (dodgeDir.LengthSquared() < 0.001f) {
-                            dodgeDir = camera.GetFront();
-                            dodgeDir.y = 0.0f;
-                            if (dodgeDir.LengthSquared() > 0.001f) dodgeDir = dodgeDir.Normalized();
-                            else dodgeDir = Vec3(0.0f, 0.0f, -1.0f);
-                        }
-                        camera.ApplyKnockback(dodgeDir * 3.8f);
-                    }
-                    rollWasPressed = true;
-                }
-            } else {
-                rollWasPressed = false;
-            }
-
-            static bool xActionWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.Melee) == GLFW_PRESS) {
-                if (!xActionWasPressed) {
-                    if (renderer && renderer->GetCharacter()) {
-                        renderer->GetCharacter()->TriggerAttack();
-                    }
-                    if (renderer && renderer->GetMotionMatching()) {
-                        static int s_MeleeComboIdx = 0;
-                        static const char* kMeleeClips[] = {
-                            "Sword_Regular_A", "Sword_Regular_B", "Sword_Regular_C", "Punch_Jab", "Punch_Cross"
-                        };
-                        const char* chosen = kMeleeClips[s_MeleeComboIdx % 5];
-                        s_MeleeComboIdx++;
-                        if (!renderer->GetMotionMatching()->PlayMannyAction(chosen)) {
-                            renderer->GetMotionMatching()->PlayMannyAction("Boxing");
-                        }
-                    }
-                    xActionWasPressed = true;
-                }
-            } else {
-                xActionWasPressed = false;
-            }
+            // Combat roll and melee attack actions removed per locomotion-only configuration (Walk, Run, Jump only)
 
             static bool rKeyWasPressed = false;
             if (glfwGetKey(m_Window, g_PlayerKeys.Reload) == GLFW_PRESS) {
@@ -1319,21 +1244,6 @@ namespace Hela {
                         Logger::Log(LogLevel::Info, autoLog.str());
                     }
                 }
-            }
-
-            bool isAttacking = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsAttacking());
-            bool isBlocking = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsBlocking());
-            bool isRolling = (renderer && renderer->GetCharacter() && renderer->GetCharacter()->IsRolling());
-
-            if (isRolling) {
-                forwardInput = 0.0f;
-                rightInput = 0.0f;
-            } else if (isBlocking) {
-                forwardInput *= 0.5f;
-                rightInput *= 0.5f;
-            } else if (isAttacking) {
-                forwardInput *= 0.35f;
-                rightInput *= 0.35f;
             }
 
             if (scene) {

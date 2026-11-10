@@ -150,6 +150,7 @@ private:
     size_t m_CustomIdleAnimationIndex = std::numeric_limits<size_t>::max();
     size_t m_CustomWalkAnimationIndex = std::numeric_limits<size_t>::max();
     size_t m_CustomSprintAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomJogAnimationIndex = std::numeric_limits<size_t>::max();
     size_t m_CustomJumpAnimationIndex = std::numeric_limits<size_t>::max();
     size_t m_CustomJumpStartAnimationIndex = std::numeric_limits<size_t>::max();
     size_t m_CustomJumpLoopAnimationIndex = std::numeric_limits<size_t>::max();
@@ -193,7 +194,7 @@ private:
     bool m_EMMFallbackActive = false;
     Vec3 m_EditPreviewPosition = {0.0f, 0.0f, 0.0f};
 
-    // Authentic High-Poly Unreal Engine 4 SK_Mannequin Anatomical Meshes
+    // Authentic High-Poly Stylized Anatomical Meshes
     std::shared_ptr<Model> m_MeshHead;
     std::shared_ptr<Model> m_MeshChest;
     std::shared_ptr<Model> m_MeshSpine;
@@ -297,16 +298,16 @@ public:
     void SetEditPreviewPosition(const Vec3& pos) noexcept { m_EditPreviewPosition = pos; }
     [[nodiscard]] const Vec3& GetEditPreviewPosition() const noexcept { return m_EditPreviewPosition; }
 
-    // Combat & Agility Action Controls
+    // Locomotion & Agility Action Controls
     void TriggerJump() noexcept;
-    void TriggerRoll() noexcept;
-    void TriggerAttack() noexcept;
-    void SetBlocking(bool blocking) noexcept { m_IsBlocking = blocking; }
-    [[nodiscard]] bool IsBlocking() const noexcept { return m_IsBlocking; }
+    void TriggerRoll() noexcept {}
+    void TriggerAttack() noexcept {}
+    void SetBlocking(bool /*blocking*/) noexcept { m_IsBlocking = false; }
+    [[nodiscard]] bool IsBlocking() const noexcept { return false; }
     void ToggleDance() noexcept { m_IsDancing = !m_IsDancing; }
-    [[nodiscard]] bool IsRolling() const noexcept { return m_RollTimer > 0.0f; }
-    [[nodiscard]] bool IsAttacking() const noexcept { return m_AttackTimer > 0.0f; }
-    [[nodiscard]] int GetComboStep() const noexcept { return m_ComboStep; }
+    [[nodiscard]] bool IsRolling() const noexcept { return false; }
+    [[nodiscard]] bool IsAttacking() const noexcept { return false; }
+    [[nodiscard]] int GetComboStep() const noexcept { return 0; }
 
     // Inspector Accessors
     [[nodiscard]] HeroAnimState GetCurrentState() const noexcept { return m_CurrentState; }

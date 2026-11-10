@@ -232,7 +232,7 @@ void main() {
 )";
 
 // -----------------------------------------------------------------------------
-// Unreal Engine 5 Real-Time Screen-Space Reflections (SSR) Shader
+// Real-Time Screen-Space Reflections (SSR) Shader
 // -----------------------------------------------------------------------------
 static const char* s_SSRFS = R"(
 #version 330 core
@@ -462,7 +462,7 @@ uniform float u_AnamorphicStreak;
 uniform float u_LensGhostIntensity;
 uniform float u_LensStarburst;
 
-// Unreal Cinematic Color Grading & Organic Film Grain
+// Cinematic Color Grading & Organic Film Grain
 uniform bool u_FilmGrainEnabled;
 uniform float u_FilmGrainIntensity;
 uniform bool u_ColorGradeEnabled;
@@ -603,7 +603,7 @@ void main() {
         bloomColor = texture(u_BloomTexture, uv).rgb * u_BloomIntensity;
     }
 
-    // 5. Physically-Based Camera Solar Glare & Veiling Diffusion (Unreal Engine 5 style)
+    // 5. Physically-Based Camera Solar Glare & Veiling Diffusion
     vec3 lensFlareTotal = vec3(0.0);
     if (u_LensFlareEnabled && u_SunOnScreen) {
         vec2 sunUV = u_SunScreenPos;
@@ -1320,7 +1320,7 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     }
 
     // -------------------------------------------------------------------------
-    // PASS 2: Unreal Engine Screen-Space Reflections (SSR) & Bilateral Blur
+    // PASS 2: Screen-Space Reflections (SSR) & Bilateral Blur
     // -------------------------------------------------------------------------
     if (m_Settings.EnableSSR && m_SSRFBO != 0) {
         glDisable(GL_DEPTH_TEST);
@@ -1443,7 +1443,7 @@ void PostProcessing::EndSceneAndComposite(float cameraTrauma, const Mat4& projec
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     if (targetWindowWidth > 0 && targetWindowHeight > 0 && vpW > 0.0f && vpH > 0.0f) {
-        // Clear entire window buffer to dark Unreal slate background
+        // Clear entire window buffer to dark slate background
         glViewport(0, 0, targetWindowWidth, targetWindowHeight);
         glClearColor(0.07f, 0.08f, 0.10f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);

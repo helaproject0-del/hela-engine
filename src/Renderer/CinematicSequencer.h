@@ -32,7 +32,8 @@ class CinematicSequencer {
 public:
     enum class StoryKind {
         Aetherfall,
-        TheLastOfUs
+        AshesOfRuin,
+        TheLastOfUs = AshesOfRuin
     };
 
 private:

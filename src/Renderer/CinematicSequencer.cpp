@@ -291,7 +291,7 @@ void CinematicSequencer::InitStoryShots() {
 }
 
 // =============================================================================
-// THE LAST OF US: OVERGROWN QZ - 10-shot photoreal story sequence
+// ASHES OF RUIN: OVERGROWN QUARANTINE - 10-shot photoreal story sequence
 // =============================================================================
 void CinematicSequencer::InitTLOUShots() {
     m_Shots.clear();
@@ -453,7 +453,7 @@ void CinematicSequencer::InitTLOUShots() {
     {
         CinematicShot s;
         s.Chapter = "EPILOGUE";
-        s.Title = "THE LAST OF US";
+        s.Title = "ASHES OF RUIN";
         s.Subtitle = "The zone is yours to cross - on foot, in the dark";
         s.TechBadge = "HELA ENGINE  //  OVERGROWN QZ  //  DIRECTED BY RISINDU";
         s.Duration = 8.0f;
@@ -649,7 +649,7 @@ void CinematicSequencer::StartDemo(Camera3D& camera, Renderer3D& renderer, Scene
 void CinematicSequencer::StartStory(Camera3D& camera, Renderer3D& renderer, Scene& scene) {
     if (m_IsActive) return;
 
-    // Pick the story that matches the loaded world. The Last of Us QZ gets its
+    // Pick the story that matches the loaded world. Ashes of Ruin gets its
     // own dedicated ten-shot photoreal sequence and survival handoff.
     const std::string& scenePath = scene.GetCurrentScenePath();
     if (scene.GetGameplayMode() == GameplayMode::Survival ||
@@ -738,7 +738,7 @@ void CinematicSequencer::StartTLOUStory(Camera3D& camera, Renderer3D& renderer, 
     m_SequenceTime = 0.0f;
     m_CurrentShotIndex = 0;
 
-    std::cout << "[HELA STORY] The Last of Us: Overgrown QZ cinematic started! Total Duration: "
+    std::cout << "[HELA STORY] Ashes of Ruin: Overgrown Quarantine cinematic started! Total Duration: "
               << GetTotalDuration() << "s (" << m_Shots.size() << " shots)" << std::endl;
 }
 
@@ -746,7 +746,7 @@ void CinematicSequencer::EnterGameplay(Camera3D& camera, Renderer3D& renderer, S
     m_GameplayHandoffPending = true;
 
     // -------------------------------------------------------------------------
-    // THE LAST OF US: drop the player into the QZ in third person with the
+    // ASHES OF RUIN: drop the player into the QZ in third person with the
     // survival layer fully reset (infected, pickups, crew, inventory).
     // -------------------------------------------------------------------------
     if (m_StoryKind == StoryKind::TheLastOfUs) {
@@ -764,13 +764,13 @@ void CinematicSequencer::EnterGameplay(Camera3D& camera, Renderer3D& renderer, S
         scene.SetFogDensity(0.92f);
         scene.SetSunIntensity(0.55f);
         scene.SetObjective("OBJECTIVE  //  Reach the north checkpoint. Scavenge. Survive the infected.");
-        scene.SetNotification("THE LAST OF US // Crouch, listen, scavenge. The zone is yours to cross.", 7.0f);
+        scene.SetNotification("ASHES OF RUIN // Crouch, listen, scavenge. The zone is yours to cross.", 7.0f);
 
         renderer.SetTimeOfDay(17.3f);
         renderer.SetAtmosphericFogDensity(0.92f);
         renderer.SetSunIntensityMultiplier(0.55f);
 
-        if (TheLastOfUsSystem* survival = renderer.GetSurvivalSystem()) {
+        if (SurvivalSystem* survival = renderer.GetSurvivalSystem()) {
             survival->ResetGame(&camera, renderer.GetCombatSystem());
         }
 
@@ -999,7 +999,7 @@ void CinematicSequencer::RenderCinematicHUD(int screenWidth, int screenHeight) {
     // ---- Top header -------------------------------------------------------------
     const bool isTLOUStory = m_IsStoryMode && m_StoryKind == StoryKind::TheLastOfUs;
     const char* headerLeft = m_IsStoryMode
-        ? (isTLOUStory ? "HELA ENGINE  //  THE LAST OF US  //  OVERGROWN QZ"
+        ? (isTLOUStory ? "HELA ENGINE  //  ASHES OF RUIN  //  OVERGROWN QUARANTINE"
                        : "HELA ENGINE  //  AETHERFALL CITADEL")
         : "HELA ENGINE  //  NEXT-GEN GRAPHICS TECH DEMO";
     const char* headerRight = isTLOUStory

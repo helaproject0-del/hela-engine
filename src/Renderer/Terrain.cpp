@@ -795,7 +795,7 @@ Vec3 Terrain::GetNormalAt(float worldX, float worldZ) const noexcept {
 }
 
 // =============================================================================
-// Unreal Engine 5 Dev Grid & Layer Presets
+// HELA Dev Grid & Layer Presets
 // =============================================================================
 void Terrain::SetLayerTexture(int layer, const std::string& albedoPath, const std::string& normalPath) {
     if (layer < 0 || layer >= 4) return;
@@ -1057,7 +1057,7 @@ void Terrain::BuildShaders() {
         uniform sampler2D u_ShadowMapMid;
         uniform sampler2D u_ShadowMapFar;
 
-        // Unreal Dev Grid Mode (1 = UE5 Gray/White Checkers with 1m & 10m lines, 0 = PBR Blended Layers)
+        // HELA Dev Grid Mode (1 = Gray/White Checkers with 1m & 10m lines, 0 = PBR Blended Layers)
         uniform int u_UseDevGrid;
 
         // 4 Multi-Texture PBR Material Layers
@@ -1112,14 +1112,14 @@ void Terrain::BuildShaders() {
 
             if (u_UseDevGrid == 1) {
                 // =========================================================================
-                // UNREAL ENGINE 5 DEV GRID (WorldGridMaterial)
+                // HELA DEV GRID (WorldGridMaterial)
                 // Alternating Slate-Gray & Cool-White 1m Checkers with Anti-Aliased Lines
                 // =========================================================================
                 vec2 worldUV = vFragPos.xz;
                 vec2 checkCoord = floor(worldUV);
                 float check = mod(checkCoord.x + checkCoord.y, 2.0);
-                vec3 darkSlate  = vec3(0.20, 0.21, 0.23); // UE5 Dev Grid Dark Slate
-                vec3 lightSlate = vec3(0.68, 0.70, 0.73); // UE5 Dev Grid Cool Gray/White
+                vec3 darkSlate  = vec3(0.20, 0.21, 0.23); // Dev Grid Dark Slate
+                vec3 lightSlate = vec3(0.68, 0.70, 0.73); // Dev Grid Cool Gray/White
                 vec3 baseCheck = mix(darkSlate, lightSlate, check);
 
                 // Sub-pixel anti-aliased grid lines at 1-meter and 10-meter boundaries
@@ -1202,7 +1202,7 @@ void Terrain::BuildShaders() {
 
             vec3 finalColor = directDiff + directSpec + ambient;
 
-            // Unreal Engine 5 Exponential Atmospheric Height Fog & Solar Forward Scattering
+            // Exponential Atmospheric Height Fog & Solar Forward Scattering
             float heightDensity = exp(-max(vFragPos.y - u_FogBaseHeight, 0.0) * u_FogHeightFalloff);
             float fogDensity = 0.014 * heightDensity * u_AtmosphericFogDensity;
             float maxFog = clamp(0.35 + u_AtmosphericFogDensity * 0.35, 0.0, 0.95);

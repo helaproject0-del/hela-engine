@@ -36,7 +36,7 @@ struct PostProcessSettings {
     float SSAOIntensity = 1.35f;
     float SSAOPower = 1.8f;
 
-    // Screen-Space Reflections (SSR) - Unreal Engine Real-Time Reflections
+    // Screen-Space Reflections (SSR) - Real-Time Screen-Space Reflections
     bool EnableSSR = false;
     float SSRIntensity = 0.0f;
     int SSRMaxSteps = 48;
@@ -44,7 +44,7 @@ struct PostProcessSettings {
     float SSRRayStep = 0.14f;
     float SSRThickness = 0.40f;
 
-    // Cinematic Film Grain & Unreal Color Grading (Disabled by default for 100% crystal-clear visuals)
+    // Cinematic Film Grain & Color Grading (Disabled by default for 100% crystal-clear visuals)
     bool EnableFilmGrain = false;
     float FilmGrainIntensity = 0.0f;
 
@@ -236,7 +236,7 @@ public:
     [[nodiscard]] PostProcessSettings& GetSettings() noexcept { return m_Settings; }
     [[nodiscard]] const PostProcessSettings& GetSettings() const noexcept { return m_Settings; }
 
-    // Custom preset override (set by renderer when a TLOU scene is active).
+    // Custom preset override (set by renderer when a survival scene is active).
     // When active, these values override the corresponding m_Settings fields
     // in the post-processing composite pass, without permanently modifying m_Settings.
     void SetCustomPreset(const PostProcessSettings& settings) noexcept { m_CustomPreset = settings; m_UsingCustomPreset = true; }

@@ -23,7 +23,7 @@ struct TerrainVertex {
 };
 
 // =============================================================================
-// Unreal-Style Landscape PBR Material Layer
+// Landscape PBR Material Layer
 // =============================================================================
 struct TerrainLayer {
     std::string Name = "Layer";
@@ -79,9 +79,9 @@ private:
     int m_LocLightMatrixMid = -1;
     int m_LocLightMatrixFar = -1;
 
-    // Multi-Texture PBR Material Layers & Unreal Dev Grid
+    // Multi-Texture PBR Material Layers & HELA Dev Grid
     TerrainLayer m_Layers[4];
-    bool m_UseDevGrid = true; // Default: Unreal Engine 5 Dev Grid (Checkerboard)
+    bool m_UseDevGrid = true; // Default: HELA Dev Grid (Checkerboard)
 
     int m_LocUseDevGrid = -1;
     int m_LocLayerAlbedo[4] = {-1, -1, -1, -1};
@@ -154,7 +154,7 @@ public:
 
     void RenderShadowPass(unsigned int shadowShader, int locModel, const Camera3D& camera);
 
-    // Unreal Engine 5 Dev Grid & Custom PBR Material Layers
+    // HELA Dev Grid & Custom PBR Material Layers
     [[nodiscard]] bool GetUseDevGrid() const noexcept { return m_UseDevGrid; }
     void SetUseDevGrid(bool devGrid) noexcept { m_UseDevGrid = devGrid; }
     TerrainLayer& GetLayer(int index) { return m_Layers[std::clamp(index, 0, 3)]; }

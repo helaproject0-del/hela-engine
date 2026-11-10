@@ -247,7 +247,7 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
-// Epic Games Unreal Engine Split-Sum EnvBRDF Polynomial Approximation (Karis 2013)
+// Split-Sum EnvBRDF Polynomial Approximation (Karis 2013)
 vec2 EnvBRDFApprox(float roughness, float NoV) {
     const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
     const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
@@ -276,7 +276,7 @@ const vec2 poissonDisk[16] = vec2[](
     vec2(0.14383161, -0.14100790)
 );
 
-// Unreal Engine Level Contact-Hardening Percentage Closer Soft Shadows (PCSS)
+// Contact-Hardening Percentage Closer Soft Shadows (PCSS)
 float SampleCascadeShadowPCSS(sampler2D shadowMap, vec4 lightSpacePos, vec3 normal, vec3 lightDir, float baseRadius) {
     vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w * 0.5 + 0.5;
     if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
@@ -403,7 +403,7 @@ void main() {
         vec4 colZ = texture(uAlbedoMap, uvZ);
         albedo = (colX.rgb * blendWeights.x + colY.rgb * blendWeights.y + colZ.rgb * blendWeights.z) * Color;
 
-        // Unreal Engine 5 Style Macro-Surface Variation (Eliminates obvious tiling on large ground planes)
+        // Macro-Surface Variation (Eliminates obvious tiling on large ground planes)
         float macroWarp = sin(FragPos.x * 0.12 + cos(FragPos.z * 0.16)) * 0.5 + 0.5;
         float macroWash = sin(FragPos.z * 0.08 - sin(FragPos.x * 0.10)) * 0.5 + 0.5;
         vec3 macroTint = mix(vec3(0.94, 0.92, 0.88), vec3(1.04, 1.02, 0.98), macroWarp);
@@ -487,7 +487,7 @@ void main() {
     float totalDirectOcclusion = (1.0 - shadow) * microShadow;
     vec3 directSun = (kD * albedo / PI + specular) * uLightColor * NdotL * totalDirectOcclusion;
 
-    // 3. 8 Local Dynamic Cook-Torrance Point Lights with Unreal Engine 5 Physical Inverse-Square Falloff
+    // 3. 8 Local Dynamic Cook-Torrance Point Lights with Physical Inverse-Square Falloff
     vec3 localLights = vec3(0.0);
     for (int i = 0; i < 16; ++i) {
         if (uPointLights[i].intensity <= 0.001) continue;
@@ -520,7 +520,7 @@ void main() {
         }
     }
 
-    // 4. Epic Games Split-Sum IBL & Hemispheric Diffuse Bounce (Simulating UE5 Lumen GI)
+    // 4. Split-Sum IBL & Hemispheric Diffuse Bounce (Multi-Lobe Indirect GI)
     vec3 refDir = reflect(-V, N);
     float refSkyBlend = clamp(refDir.y * 0.5 + 0.5, 0.0, 1.0);
     vec3 envSkyColor = mix(uAmbientColor * 0.55, uAmbientColor * 2.2 + vec3(0.08, 0.14, 0.22), refSkyBlend);
@@ -532,7 +532,7 @@ void main() {
     vec2 envBRDF = EnvBRDFApprox(rough, NoV);
     vec3 iblSpecular = envRadiance * (F0 * envBRDF.x + vec3(envBRDF.y)) * uAO * cavityAO;
 
-    // Unreal Engine 5 Lumen-Grade Dynamic Multi-Lobe Indirect Global Illumination
+    // Dynamic Multi-Lobe Indirect Global Illumination
     // 1. Hemispheric Sky Dome Diffuse
     float skyHemisphere = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
     vec3 skyLobe = uAmbientColor * mix(vec3(0.42, 0.58, 0.82), vec3(0.95, 0.98, 1.05), skyHemisphere);
@@ -642,7 +642,7 @@ void main() {
         color += clamp(volumetricLight, vec3(0.0), vec3(2.5)) * (uVolumetricRayIntensity * 12.0);
     }
 
-    // 8. Unreal Engine 5 Exponential Atmospheric Height Fog & Solar Depth Haze
+    // 8. Exponential Atmospheric Height Fog & Solar Depth Haze
     float camDist = length(uViewPos - FragPos);
     float fogStart = 3.5; // Immediate hero foreground stays crisp
     float effectiveDist = max(camDist - fogStart, 0.0);
@@ -2438,7 +2438,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     }
 
     // -------------------------------------------------------------------------
-    // CASCADED SHADOW MATRICES: 3-Cascade Progressive Setup (Unreal Engine 5 Standard)
+    // CASCADED SHADOW MATRICES: 3-Cascade Progressive Setup (Industry Standard)
     // Cascade 0: Near Contact Shadows (5.5m sub-centimeter focus around character)
     // Cascade 1: Mid Courtyard Architecture (16.0m radius around focal area)
     // Cascade 2: Far Sanctuary Horizon (42.0m full landscape coverage)

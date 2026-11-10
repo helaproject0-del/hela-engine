@@ -209,7 +209,7 @@ struct PhysicsRaycastHit {
 // =============================================================================
 class PhysicsEngine {
 private:
-    Vec3 m_Gravity = {0.0f, -9.81f, 0.0f};
+    Vec3 m_Gravity = {0.0f, -20.0f, 0.0f}; // Responsive AAA game gravity (prevents floaty/moon-like physics)
     std::vector<std::unique_ptr<RigidBody>> m_Bodies;
     Terrain* m_ActiveTerrain = nullptr;
     float m_Accumulator = 0.0f;

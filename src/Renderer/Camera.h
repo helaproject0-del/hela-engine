@@ -429,11 +429,11 @@ public:
         UpdateCameraFeel(deltaTime, 0.0f);
     }
 
-    // Kinematic Player Update with Gravity, Jumping, and Wall-Sliding Collision (Unreal Engine Navigation Standard)
+    // Kinematic Player Update with Gravity, Jumping, and Wall-Sliding Collision (Industry Standard)
     void Update(float forwardInput, float rightInput, bool isSprinting, bool flyUp, bool flyDown, float deltaTime, bool isSlowDown = false) {
         if (m_FlyMode) {
             // Free 6-DOF Spectator Flight
-            // Unreal Engine 5 Speed Scaling: Base 8.0 m/s, Shift = Boost (2.5x), Ctrl = Precision Creep (0.25x)
+            // Dynamic Speed Scaling: Base 8.0 m/s, Shift = Boost (2.5x), Ctrl = Precision Creep (0.25x)
             float baseSpeed = 8.0f;
             float modifier = isSprinting ? 2.5f : (isSlowDown ? 0.25f : 1.0f);
             float vel = baseSpeed * modifier * deltaTime;

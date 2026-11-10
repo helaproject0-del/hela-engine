@@ -67,6 +67,7 @@ void CharacterModel::ConfigurePlayerAnimationSet() {
     m_CustomIdleAnimationIndex = invalid;
     m_CustomWalkAnimationIndex = invalid;
     m_CustomSprintAnimationIndex = invalid;
+    m_CustomJogAnimationIndex = invalid;
     m_CustomJumpStartAnimationIndex = invalid;
     m_CustomJumpLoopAnimationIndex = invalid;
     m_CustomJumpLandAnimationIndex = invalid;
@@ -137,6 +138,9 @@ void CharacterModel::ConfigurePlayerAnimationSet() {
         }
 
         // 2. Walk Loop
+        if (m_CustomJogAnimationIndex == invalid && name.find("jog_fwd_loop") != std::string::npos) {
+            m_CustomJogAnimationIndex = i;
+        }
         if (walkIndex == invalid && name.find("walk_loop") != std::string::npos &&
             name.find("formal") == std::string::npos && name.find("carry") == std::string::npos &&
             name.find("zombie") == std::string::npos) {
@@ -459,21 +463,6 @@ void CharacterModel::TriggerJump() noexcept {
     m_AnimTransitionDuration = 0.12f;
 }
 
-void CharacterModel::TriggerRoll() noexcept {
-    if (m_RollTimer > 0.0f) return;
-    m_RollTimer = 0.65f;
-    m_IsDancing = false;
-    m_AnimTransitionDuration = 0.12f;
-}
-
-void CharacterModel::TriggerAttack() noexcept {
-    m_ComboStep = (m_ComboStep % 3) + 1; // 1 -> 2 -> 3
-    m_AttackTimer = (m_ComboStep == 3) ? 0.60f : 0.45f;
-    m_ComboResetTimer = 0.90f;
-    m_IsDancing = false;
-    m_AnimTransitionDuration = 0.10f;
-}
-
 float CharacterModel::GetGroundElevation(float x, float z) const noexcept {
     return -0.45f;
 }
@@ -791,7 +780,7 @@ bool CharacterModel::Initialize() {
     m_TexDarkJoint->LoadFromMemory(jointSize, jointSize, jointAlbedo.data());
     m_TexJointNormal = Texture2D::CreateNormalAndRoughness(jointSize, jointSize, jointHeight.data(), jointRough.data(), 2.8f);
 
-    // 3. Unreal Engine Electric Cyan & Sapphire Energy Core (128x128 PBR)
+    // 3. Electric Cyan & Sapphire Energy Core (128x128 PBR)
     const int glowSize = 128;
     std::vector<uint8_t> glowAlbedo(glowSize * glowSize * 4);
     for (int y = 0; y < glowSize; ++y) {
@@ -867,7 +856,7 @@ bool CharacterModel::Initialize() {
     m_TexCapeVelvet->LoadFromMemory(capeSize, capeSize, capeAlbedo.data());
     m_TexCapeNormal = Texture2D::CreateNormalAndRoughness(capeSize, capeSize, capeHeight.data(), capeRough.data(), 2.2f);
 
-    // Load 16 Authentic High-Poly Unreal Engine 4 SK_Mannequin Parts
+    // Load 16 Authentic High-Poly Stylized Mannequin Parts
     m_MeshHead      = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/head.obj");
     m_MeshChest     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/chest.obj");
     m_MeshSpine     = ModelManager::GetOrLoadModel("assets/models/ue4_mannequin/spine.obj");
@@ -903,7 +892,7 @@ bool CharacterModel::Initialize() {
     if (m_MeshCalfR && m_MeshCalfR->IsLoaded()) totalTris += m_MeshCalfR->GetTriangleCount();
     if (m_MeshFootR && m_MeshFootR->IsLoaded()) totalTris += m_MeshFootR->GetTriangleCount();
 
-    std::cout << "[HELA OK] Authentic High-Poly Unreal Engine 4 SK_Mannequin Rig Initialized ("
+    std::cout << "[HELA OK] High-Poly Stylized Mannequin Rig Initialized ("
               << totalTris << " Triangles across 16 Anatomical Joints)!" << std::endl;
 
     const std::string defaultCharProfile = std::filesystem::exists("assets/characters/scifi_soldier.hela_char")
@@ -1452,25 +1441,14 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     }
 
     // Landing impact detection (Transition from Airborne to Grounded)
-    if (!m_WasGrounded && isGrounded) {
+    const bool justLanded = (!m_WasGrounded && isGrounded);
+    if (justLanded) {
         m_LandAnimTimer = 0.35f; // 350ms cushioned landing
         m_JumpTakeoffTimer = 0.0f;
     }
 
-    // Determine Active Hero Action State
-    if (m_RollTimer > 0.0f) {
-        m_CurrentState = HeroAnimState::Roll;
-        m_IsDancing = false;
-    } else if (m_AttackTimer > 0.0f) {
-        if (m_ComboStep == 1)      m_CurrentState = HeroAnimState::AttackA;
-        else if (m_ComboStep == 2) m_CurrentState = HeroAnimState::AttackB;
-        else                       m_CurrentState = HeroAnimState::AttackC;
-        m_IsDancing = false;
-    } else if (isCasting) {
-        m_CurrentState = HeroAnimState::Cast;
-        m_IsDancing = false;
-    } else if (!isGrounded) {
-        m_IsDancing = false;
+    // Determine Active Hero Action State (Strict Locomotion: Walk, Run/Sprint, Jump, Idle)
+    if (!isGrounded) {
         if (camera.GetVelocityY() > 1.2f || m_JumpTakeoffTimer > 0.0f) {
             m_CurrentState = HeroAnimState::JumpStart;
         } else {
@@ -1478,22 +1456,21 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
         }
     } else if (m_LandAnimTimer > 0.0f) {
         m_CurrentState = HeroAnimState::JumpLand;
-    } else if (m_IsBlocking) {
-        m_CurrentState = HeroAnimState::Block;
-        m_IsDancing = false;
-    } else if (m_IsDancing && !isMoving) {
-        m_CurrentState = HeroAnimState::Dance;
     } else if (isSprinting && isMoving) {
         m_CurrentState = HeroAnimState::Sprint;
-        m_IsDancing = false;
     } else if (isMoving) {
         m_CurrentState = HeroAnimState::Walk;
-        m_IsDancing = false;
     } else {
         m_CurrentState = HeroAnimState::Idle;
     }
 
-    m_WasGrounded = isGrounded;
+    // Realistic Movement Direction Heading & Smooth Turning (AAA 3rd Person)
+    Vec3 moveDir = camera.GetMoveDirection();
+    if (camera.IsMoving() && moveDir.LengthSquared() > 0.001f) {
+        m_TargetYaw = ToDegrees(std::atan2(moveDir.x, moveDir.z));
+    } else if (camera.IsAiming()) {
+        m_TargetYaw = ToDegrees(std::atan2(camera.GetFront().x, camera.GetFront().z));
+    }
 
     const bool emmMotoricaReady = m_CustomPlayerModel && m_CustomPlayerModel->IsEMMModel() &&
                                   motionMatching && motionMatching->IsEnabled() && motionMatching->HasMotorica();
@@ -1508,61 +1485,51 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     }
 
     if (emmMotoricaReady) {
-        static HeroAnimState s_LastDispatchedState = HeroAnimState::Idle;
-        if (m_CurrentState != s_LastDispatchedState) {
-            switch (m_CurrentState) {
-                case HeroAnimState::Roll:
-                    motionMatching->PlayMannyAction("Roll", false);
-                    break;
-                case HeroAnimState::AttackA:
-                    motionMatching->PlayMannyAction("Sword_Regular_A", false);
-                    break;
-                case HeroAnimState::AttackB:
-                    motionMatching->PlayMannyAction("Sword_Regular_B", false);
-                    break;
-                case HeroAnimState::AttackC:
-                    motionMatching->PlayMannyAction("Sword_Regular_C", false);
-                    break;
-                case HeroAnimState::Cast:
-                    motionMatching->PlayMannyAction("Spell_Simple_Shoot", false);
-                    break;
-                case HeroAnimState::Block:
-                    motionMatching->PlayMannyAction("Sword_Block", true);
-                    break;
-                case HeroAnimState::Dance:
-                    motionMatching->PlayMannyAction("Dance_Loop", true);
-                    break;
-                default:
-                    if (s_LastDispatchedState == HeroAnimState::Block ||
-                        s_LastDispatchedState == HeroAnimState::Dance) {
-                        const std::string& act = motionMatching->GetActiveMannyAction();
-                        if (act == "Sword_Block" || act == "Dance_Loop") {
-                            motionMatching->StopMannyAction(0.18f);
-                        }
-                    }
-                    break;
-            }
-            s_LastDispatchedState = m_CurrentState;
-        }
         m_CustomPlayerModel->UploadSkinningPalette(motionMatching->GetMannySkinPalette(), &motionMatching->GetMannyBoneGlobals());
     } else if (m_CustomPlayerModel && m_CustomPlayerModel->HasSkeletalAnimation()) {
         size_t animationIndex = m_CustomAnimationIndex;
         bool directionalOneShot = false;
         if (m_CustomAutoLocomotion) {
+            const size_t invalidIndexLocal = std::numeric_limits<size_t>::max();
             switch (m_CurrentState) {
                 case HeroAnimState::Idle:      animationIndex = m_CustomIdleAnimationIndex; break;
-                case HeroAnimState::Walk:      animationIndex = m_CustomWalkAnimationIndex; break;
-                case HeroAnimState::Sprint:    animationIndex = m_CustomSprintAnimationIndex; break;
-                case HeroAnimState::JumpStart: animationIndex = m_CustomJumpStartAnimationIndex; break;
-                case HeroAnimState::JumpLoop:  animationIndex = m_CustomJumpLoopAnimationIndex; break;
-                case HeroAnimState::JumpLand:  animationIndex = m_CustomJumpLandAnimationIndex; break;
-                case HeroAnimState::Roll:      animationIndex = m_CustomRollAnimationIndex; break;
-                case HeroAnimState::AttackA:   animationIndex = m_CustomAttackAAnimationIndex; break;
-                case HeroAnimState::AttackB:   animationIndex = m_CustomAttackBAnimationIndex; break;
-                case HeroAnimState::AttackC:   animationIndex = m_CustomAttackCAnimationIndex; break;
-                case HeroAnimState::Block:     animationIndex = m_CustomBlockAnimationIndex; break;
-                case HeroAnimState::Dance:     animationIndex = m_CustomDanceAnimationIndex; break;
-                case HeroAnimState::Cast:      animationIndex = m_CustomCastAnimationIndex; break;
+                case HeroAnimState::Walk: {
+                    // Pick the gait whose authored speed matches the real speed (walk ~1 m/s,
+                    // jog ~5.4 m/s) with hysteresis; this is what removes foot sliding.
+                    const float spd = camera.GetMovementSpeed();
+                    const bool jogActive = m_CustomActiveAnimationIndex == m_CustomJogAnimationIndex;
+                    const bool useJog = m_CustomJogAnimationIndex != invalidIndexLocal &&
+                                        spd > (jogActive ? 1.4f : 1.8f);
+                    animationIndex = useJog ? m_CustomJogAnimationIndex : m_CustomWalkAnimationIndex;
+                    break;
+                }
+                case HeroAnimState::Sprint: {
+                    animationIndex = (m_CustomSprintAnimationIndex != invalidIndexLocal)
+                                         ? m_CustomSprintAnimationIndex
+                                         : m_CustomJogAnimationIndex;
+                    break;
+                }
+                case HeroAnimState::JumpStart: {
+                    animationIndex = (m_CustomJumpStartAnimationIndex != invalidIndexLocal)
+                                         ? m_CustomJumpStartAnimationIndex
+                                         : m_CustomJumpLoopAnimationIndex;
+                    break;
+                }
+                case HeroAnimState::JumpLoop: {
+                    animationIndex = (m_CustomJumpLoopAnimationIndex != invalidIndexLocal)
+                                         ? m_CustomJumpLoopAnimationIndex
+                                         : m_CustomIdleAnimationIndex;
+                    break;
+                }
+                case HeroAnimState::JumpLand: {
+                    animationIndex = (m_CustomJumpLandAnimationIndex != invalidIndexLocal)
+                                         ? m_CustomJumpLandAnimationIndex
+                                         : m_CustomIdleAnimationIndex;
+                    break;
+                }
+                default:
+                    animationIndex = m_CustomIdleAnimationIndex;
+                    break;
             }
 
             // Directional locomotion: turn-in-place while standing still,
@@ -1572,16 +1539,21 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
             while (yawDelta > 180.0f) yawDelta -= 360.0f;
             while (yawDelta < -180.0f) yawDelta += 360.0f;
 
-            if (!isMoving && std::abs(yawDelta) > 25.0f &&
-                (m_CustomTurnLeftAnimationIndex != invalidIndex || m_CustomTurnRightAnimationIndex != invalidIndex)) {
+            if (!isMoving && std::abs(yawDelta) > 15.0f) {
                 const bool turningLeft = yawDelta > 0.0f;
                 size_t candidate = turningLeft ? m_CustomTurnLeftAnimationIndex : m_CustomTurnRightAnimationIndex;
                 if (candidate == invalidIndex) {
                     candidate = turningLeft ? m_CustomTurnRightAnimationIndex : m_CustomTurnLeftAnimationIndex;
                 }
+                // Fallback: If no dedicated turn-in-place clip, use the walk cycle so the feet step cleanly
+                if (candidate == invalidIndex && m_CustomWalkAnimationIndex != invalidIndex) {
+                    candidate = m_CustomWalkAnimationIndex;
+                }
                 if (candidate != invalidIndex) {
                     animationIndex = candidate;
-                    directionalOneShot = true;
+                    if (candidate != m_CustomWalkAnimationIndex) {
+                        directionalOneShot = true;
+                    }
                 }
             } else if (isMoving && m_CurrentState == HeroAnimState::Walk &&
                        (m_CustomStrafeLeftAnimationIndex != invalidIndex || m_CustomStrafeRightAnimationIndex != invalidIndex)) {
@@ -1604,9 +1576,7 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
             if (m_CustomActiveAnimationIndex != std::numeric_limits<size_t>::max() && m_CurrentBlendedPose.Valid()) {
                 m_PrevClipPose = m_CurrentBlendedPose;
                 m_AnimTransitionTimer = 0.0f;
-                if (m_CurrentState == HeroAnimState::AttackA || m_CurrentState == HeroAnimState::AttackB ||
-                    m_CurrentState == HeroAnimState::AttackC || m_CurrentState == HeroAnimState::Roll ||
-                    m_CurrentState == HeroAnimState::JumpStart) {
+                if (m_CurrentState == HeroAnimState::JumpStart) {
                     m_AnimTransitionDuration = 0.12f;
                 } else {
                     m_AnimTransitionDuration = 0.20f;
@@ -1622,38 +1592,30 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
         float animRate = 1.0f;
         switch (m_CurrentState) {
             case HeroAnimState::Walk: {
-                // Stride-based playback: the reference walk clip is authored for ~1.4 m/s.
-                // The old 1.25x floor forced every slow walk to play fast, which is what
-                // produced visible foot sliding. Scale with the real speed instead.
+                // Stride matching: playback rate = actual speed / speed the clip was authored at.
+                // Walk_Loop ~1.0 m/s, Jog_Fwd_Loop ~5.4 m/s (measured from root motion).
                 float speed = camera.GetMovementSpeed();
-                animRate = std::clamp(speed / 1.4f, 0.70f, 2.40f);
+                const bool jogging = animationIndex == m_CustomJogAnimationIndex;
+                animRate = jogging ? std::clamp(speed / 5.4f, 0.55f, 1.5f)
+                                   : std::clamp(speed / 1.0f, 0.5f, 1.8f);
                 break;
             }
             case HeroAnimState::Sprint: {
                 float speed = camera.GetMovementSpeed();
-                animRate = std::clamp(speed / 5.8f, 0.70f, 1.95f);
+                animRate = std::clamp(speed / 8.2f, 0.6f, 1.3f);
                 break;
             }
             case HeroAnimState::JumpStart: animRate = 1.50f; break; // Snappy coiled spring launch
             case HeroAnimState::JumpLoop:  animRate = 1.20f; break; // Floating apex
             case HeroAnimState::JumpLand:  animRate = 1.35f; break; // Cushioned recovery
-            case HeroAnimState::Roll:      animRate = 1.30f; break; // Acrobatic combat evade
-            case HeroAnimState::AttackA:   animRate = 1.45f; break; // Rapid slash 1
-            case HeroAnimState::AttackB:   animRate = 1.45f; break; // Rapid slash 2
-            case HeroAnimState::AttackC:   animRate = 1.35f; break; // Heavy slash 3
-            case HeroAnimState::Block:     animRate = 1.10f; break; // Solid guard stance
-            case HeroAnimState::Dance:     animRate = 1.00f; break; // Dance emote loop
-            case HeroAnimState::Cast:      animRate = 1.40f; break; // Snappy spell shoot
             case HeroAnimState::Idle:
-            default:                       animRate = 1.05f; break; // Clean breathing
+            default:                       animRate = (!isMoving && animationIndex == m_CustomWalkAnimationIndex) ? 0.95f : 1.05f; break; // Clean breathing (stepping if turning)
         }
 
         bool isLooping = !directionalOneShot && (m_CurrentState == HeroAnimState::Idle ||
                           m_CurrentState == HeroAnimState::Walk ||
                           m_CurrentState == HeroAnimState::Sprint ||
-                          m_CurrentState == HeroAnimState::JumpLoop ||
-                          m_CurrentState == HeroAnimState::Block ||
-                          m_CurrentState == HeroAnimState::Dance);
+                          m_CurrentState == HeroAnimState::JumpLoop);
 
         m_CustomAnimationTime += static_cast<double>(std::max(0.0f, deltaTime * animRate));
         if (m_CustomPlayerModel->SampleAnimationPose(animationIndex, m_CustomAnimationTime, isLooping, m_TargetClipPose)) {
@@ -1710,6 +1672,10 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
 
     // Dynamic Velocity-Locked Stride Cadence (Zero Foot-Sliding / Zero Moonwalking)
     m_IdleTimer += deltaTime;
+    float diff = m_TargetYaw - m_CharacterYaw;
+    while (diff > 180.0f)  diff -= 360.0f;
+    while (diff < -180.0f) diff += 360.0f;
+
     if (isMoving && isGrounded) {
         float speed = camera.GetMovementSpeed();
         // Stride length for one complete 2-step cycle (2 * PI radians of phase)
@@ -1718,25 +1684,18 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
         float cadence = (cycleStrideLen > 0.01f) ? ((2.0f * PI * speed) / cycleStrideLen) : 7.5f;
         cadence = std::clamp(cadence, 4.0f, 22.0f);
         m_StrideTimer += deltaTime * cadence;
+    } else if (!isMoving && isGrounded && std::abs(diff) > 15.0f) {
+        // Step cadence while turning in place with feet
+        m_StrideTimer += deltaTime * 5.5f;
+        m_WalkWeight = std::min(m_WalkWeight + deltaTime * 6.0f, 0.85f);
     } else {
         // When stopping, smoothly settle the planted feet to the nearest stride rest phase
         float targetStride = std::round(m_StrideTimer / PI) * PI;
         m_StrideTimer += (targetStride - m_StrideTimer) * std::min(deltaTime * 8.0f, 1.0f);
     }
 
-    // Realistic Movement Direction Heading & Smooth Turning (AAA 3rd Person)
-    Vec3 moveDir = camera.GetMoveDirection();
-    if (camera.IsMoving() && moveDir.LengthSquared() > 0.001f) {
-        m_TargetYaw = ToDegrees(std::atan2(moveDir.x, moveDir.z));
-    } else if (isCasting || m_AttackTimer > 0.0f || m_IsBlocking) {
-        m_TargetYaw = ToDegrees(std::atan2(camera.GetFront().x, camera.GetFront().z));
-    }
-
-    // Smooth shortest-path angular interpolation
-    float diff = m_TargetYaw - m_CharacterYaw;
-    while (diff > 180.0f)  diff -= 360.0f;
-    while (diff < -180.0f) diff += 360.0f;
-    float turnSpeed = isSprinting ? 14.0f : 10.5f;
+    // Smooth shortest-path angular interpolation with natural step-paced turn speed
+    float turnSpeed = isSprinting ? 14.0f : (isMoving ? 10.5f : 6.0f);
     m_CharacterYaw += diff * std::min(deltaTime * turnSpeed, 1.0f);
 
     if (m_CustomPlayerModel && m_CustomPlayerModel->IsEMMModel() && motionMatching && motionMatching->IsEnabled() && motionMatching->HasMotorica()) {
@@ -1811,8 +1770,8 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
         if (pCalfR >= 0 && pCalfR < static_cast<int>(skel.Bones.size()))   mmPose.RightKnee = skel.Bones[pCalfR].LocalRotation;
         if (pFootR >= 0 && pFootR < static_cast<int>(skel.Bones.size()))   mmPose.RightAnkle = skel.Bones[pFootR].LocalRotation;
 
-        // Masked Upper Body: when aiming, shooting, casting, or attacking, retain tactical weapon stance
-        if (m_WeaponVisible || isCasting || m_AttackTimer > 0.0f || m_IsBlocking) {
+        // Masked Upper Body: when aiming, shooting, or casting, retain tactical weapon stance
+        if (m_WeaponVisible || isCasting) {
             mmPose.LeftClavicle  = baseAnimPose.LeftClavicle;
             mmPose.LeftArm       = baseAnimPose.LeftArm;
             mmPose.LeftForearm   = baseAnimPose.LeftForearm;
@@ -1852,7 +1811,7 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     Vec3 right = {std::cos(yawRad), 0.0f, -std::sin(yawRad)};
 
     // 1. Landing Impact Detection (Transition from Airborne to Grounded)
-    if (!m_WasGrounded && isGrounded) {
+    if (justLanded) {
         m_LandTimer = 0.28f; // 280ms dynamic landing spring compression!
         SurfaceMaterial landMat = camera.GetSurfaceMaterial(playerBase.x, playerBase.z, playerBase.y);
         if (audio) {
@@ -2155,7 +2114,7 @@ void CharacterModel::RenderEquippedWeapon(unsigned int shaderProgram, int locMod
 }
 
 // =============================================================================
-// Render Function: Sleek Unreal Engine 5 Style Anatomical Mannequin
+// Render Function: Sleek Anatomical Mannequin
 // =============================================================================
 void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                             int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera) {
@@ -2375,7 +2334,7 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
     if (m_UseHighPolyMeshes && m_MeshChest && m_MeshChest->IsLoaded()) {
         DrawMeshPart(m_MeshChest, chestMat, locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::WhiteArmor);
 
-        // Iconic Glowing Circular Unreal Chest Power Core (Center Sternum)
+        // Iconic Glowing Circular Chest Power Core (Center Sternum)
         DrawLimb(chestMat * Mat4::Translation({0.0f, 0.11f, 0.155f}), {0.09f, 0.09f, 0.022f},
                  locModel, locMetallic, locRoughness, locAO, locEmissive, MannequinMaterialType::DarkJoint, true);
         DrawLimb(chestMat * Mat4::Translation({0.0f, 0.11f, 0.166f}), {0.06f, 0.06f, 0.016f},

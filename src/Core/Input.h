@@ -76,7 +76,7 @@ struct AxisBinding {
 };
 
 // =============================================================================
-// Unreal-Style Generic Input Manager
+// Studio-Grade Generic Input Manager
 // =============================================================================
 class Input {
 public:

@@ -32,7 +32,8 @@ class GameplayManager;
 class CombatSystem;
 class RogueGuardian;
 class BattleRoyaleSystem;
-class TheLastOfUsSystem;
+class SurvivalSystem;
+using TheLastOfUsSystem = SurvivalSystem;
 
 struct Vertex3D {
     Vec3 Position;
@@ -211,7 +212,7 @@ private:
     CombatSystem* m_CombatSystem = nullptr;
     RogueGuardian* m_RogueGuardian = nullptr;
     BattleRoyaleSystem* m_BattleRoyale = nullptr;
-    TheLastOfUsSystem* m_SurvivalSystem = nullptr;
+    SurvivalSystem* m_SurvivalSystem = nullptr;
     std::unique_ptr<GameplayManager> m_DefaultGameplay;
     std::unique_ptr<PostProcessing> m_PostProcessing;
     std::unique_ptr<VRSystem> m_VRSystem;
@@ -221,7 +222,7 @@ private:
     std::unordered_map<uint32_t, std::unique_ptr<Terrain>> m_SceneTerrains;
     std::unordered_map<uint32_t, uint64_t> m_TerrainSyncedRevisions;
     bool m_SceneHasTerrain = false;
-    bool m_LastTLOUScene = false;  // tracks whether TLOU preset was active last frame
+    bool m_LastTLOUScene = false;  // tracks whether Survival preset was active last frame
     bool m_MSAAEnabled = true;     // 4x MSAA (glEnable(GL_MULTISAMPLE)); off on low/medium presets
     std::string m_QualityPreset = "high";
     std::unique_ptr<PhysicsEngine> m_PhysicsEngine;
@@ -275,7 +276,7 @@ public:
 
     // Combat & Arcane Spells
     void CastSpell(Camera3D& camera, AudioEngine* audio = nullptr);
-    void SetGameplaySystems(CombatSystem* combat, RogueGuardian* guardian, BattleRoyaleSystem* br, TheLastOfUsSystem* survival) noexcept {
+    void SetGameplaySystems(CombatSystem* combat, RogueGuardian* guardian, BattleRoyaleSystem* br, SurvivalSystem* survival) noexcept {
         m_CombatSystem = combat;
         m_RogueGuardian = guardian;
         m_BattleRoyale = br;
@@ -285,7 +286,7 @@ public:
     [[nodiscard]] CombatSystem* GetCombatSystem() const noexcept { return m_CombatSystem; }
     [[nodiscard]] RogueGuardian* GetRogueGuardian() const noexcept { return m_RogueGuardian; }
     [[nodiscard]] BattleRoyaleSystem* GetBattleRoyale() const noexcept { return m_BattleRoyale; }
-    [[nodiscard]] TheLastOfUsSystem* GetSurvivalSystem() const noexcept { return m_SurvivalSystem; }
+    [[nodiscard]] SurvivalSystem* GetSurvivalSystem() const noexcept { return m_SurvivalSystem; }
     [[nodiscard]] CharacterModel* GetCharacter() const noexcept { return m_Character.get(); }
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }

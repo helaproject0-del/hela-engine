@@ -11,7 +11,7 @@ void Input::Initialize(GLFWwindow* window) {
     std::fill(std::begin(s_CurrentMouse), std::end(s_CurrentMouse), false);
     std::fill(std::begin(s_PreviousMouse), std::end(s_PreviousMouse), false);
 
-    // Default Action Mappings (Unreal Engine Standard)
+    // Default Action Mappings (Industry Standard)
     BindAction("Jump", KeyCode::Space);
     BindAction("Sprint", KeyCode::LeftShift);
     BindAction("Crouch", KeyCode::C);

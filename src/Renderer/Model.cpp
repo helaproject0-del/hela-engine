@@ -866,11 +866,84 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
     return m_Loaded;
 }
 
+static void CurlTacticalHandFingers(Vec3& pos, Vec3& norm, Vec3& tan,
+                                    const ufbx_matrix& geomToBone, const ufbx_matrix& boneToGeom,
+                                    bool isRightHand) {
+    ufbx_vec3 p = { pos.x, pos.y, pos.z };
+    ufbx_vec3 n = { norm.x, norm.y, norm.z };
+    ufbx_vec3 t = { tan.x, tan.y, tan.z };
+
+    ufbx_vec3 lp = ufbx_transform_position(&geomToBone, p);
+    ufbx_vec3 ln = ufbx_transform_direction(&geomToBone, n);
+    ufbx_vec3 lt = ufbx_transform_direction(&geomToBone, t);
+
+    const bool isThumb = (lp.y < 0.14 && lp.z < -0.025 && lp.y > 0.035);
+    const bool isFinger = (lp.y >= 0.075 && !isThumb);
+
+    if (isFinger) {
+        const float fanT = std::clamp(static_cast<float>((lp.y - 0.075) / 0.12), 0.0f, 1.0f);
+        const float targetCenterX = isRightHand ? 0.018f : -0.018f;
+        lp.x -= (lp.x - targetCenterX) * 0.38f * fanT;
+
+        const float fy = std::clamp(static_cast<float>((lp.y - 0.075) / 0.125), 0.0f, 1.0f);
+        const float angle = fy * 1.10f; // ~63 degree natural curved tactical grip
+        const float knuckleY = 0.075f;
+        const float knuckleZ = 0.015f;
+
+        const float ry = static_cast<float>(lp.y - knuckleY);
+        const float rz = static_cast<float>(lp.z - knuckleZ);
+        const float cosA = std::cos(angle);
+        const float sinA = std::sin(angle);
+
+        lp.y = knuckleY + (ry * cosA + rz * sinA);
+        lp.z = knuckleZ + (-ry * sinA + rz * cosA);
+
+        const float ny = static_cast<float>(ln.y * cosA + ln.z * sinA);
+        const float nz = static_cast<float>(-ln.y * sinA + ln.z * cosA);
+        ln.y = ny; ln.z = nz;
+
+        const float ty = static_cast<float>(lt.y * cosA + lt.z * sinA);
+        const float tz = static_cast<float>(-lt.y * sinA + lt.z * cosA);
+        lt.y = ty; lt.z = tz;
+    } else if (isThumb) {
+        const float ty = std::clamp(static_cast<float>((lp.y - 0.035) / 0.095), 0.0f, 1.0f);
+        const float angle = ty * 0.55f; // ~31 degree natural thumb opposition
+        const float thumbRootY = 0.035f;
+        const float thumbRootZ = -0.025f;
+
+        const float rty = static_cast<float>(lp.y - thumbRootY);
+        const float rtz = static_cast<float>(lp.z - thumbRootZ);
+        const float cosT = std::cos(angle);
+        const float sinT = std::sin(angle);
+
+        lp.y = thumbRootY + (rty * cosT - rtz * sinT);
+        lp.z = thumbRootZ + (rty * sinT + rtz * cosT) * 0.88f + 0.010f * ty;
+        const float thumbXShift = isRightHand ? -0.012f : 0.012f;
+        lp.x += thumbXShift * ty;
+
+        const float ny = static_cast<float>(ln.y * cosT - ln.z * sinT);
+        const float nz = static_cast<float>(ln.y * sinT + ln.z * cosT);
+        ln.y = ny; ln.z = nz;
+
+        const float ty_rot = static_cast<float>(lt.y * cosT - lt.z * sinT);
+        const float tz_rot = static_cast<float>(lt.y * sinT + lt.z * cosT);
+        lt.y = ty_rot; lt.z = tz_rot;
+    }
+
+    p = ufbx_transform_position(&boneToGeom, lp);
+    n = ufbx_transform_direction(&boneToGeom, ln);
+    t = ufbx_transform_direction(&boneToGeom, lt);
+
+    pos = Vec3(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z));
+    norm = Vec3(static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z)).Normalized();
+    tan = Vec3(static_cast<float>(t.x), static_cast<float>(t.y), static_cast<float>(t.z)).Normalized();
+}
+
 bool Model::LoadFromFBX(const std::string& filepath) {
     m_FilePath = filepath;
     m_Name = std::filesystem::path(filepath).stem().string();
 
-    // If loading UE5 Manny FBX and prebaked manny.emm is available, load via EMM for exact 89-bone skinning + dual PBR materials.
+    // If loading Manny FBX and prebaked manny.emm is available, load via EMM for exact 89-bone skinning + dual PBR materials.
     if (m_Name == "Manny_Unreal_Engine_5" || m_Name == "manny") {
         // Only use the prebaked .emm that sits next to the requested FBX. The old
         // global fallbacks silently replaced any imported Manny FBX with the stock
@@ -983,7 +1056,8 @@ bool Model::LoadFromFBX(const std::string& filepath) {
 
                 if (mesh->vertex_uv.exists) {
                     ufbx_vec2 uv = ufbx_get_vertex_vec2(&mesh->vertex_uv, idx);
-                    vert.TexCoord = Vec2(static_cast<float>(uv.x), static_cast<float>(uv.y));
+                    // FBX UVs are bottom-left origin (V up); textures are uploaded top-row-first, so flip V.
+                    vert.TexCoord = Vec2(static_cast<float>(uv.x), 1.0f - static_cast<float>(uv.y));
                 } else {
                     vert.TexCoord = Vec2(vert.Position.x, vert.Position.z);
                 }
@@ -1047,6 +1121,85 @@ bool Model::LoadFromFBX(const std::string& filepath) {
         }
 
         Submesh sub;
+        std::vector<SkinInfluence> influences;
+        if (hasSkin) {
+            ufbx_skin_deformer* skin = mesh->skin_deformers.data[0];
+            sub.SkinClusterCount = skin->clusters.count;
+            sub.SkinMatrixData.resize(sub.SkinClusterCount * 16, 0.0f);
+            sub.PrevSkinMatrixData.resize(sub.SkinClusterCount * 16, 0.0f);
+            influences.resize(vertices.size());
+            for (size_t vertex = 0; vertex < influences.size(); ++vertex) {
+                const uint32_t corner = sourceVertexIndices[vertex];
+                if (corner >= mesh->vertex_position.indices.count) continue;
+                const uint32_t positionIndex = mesh->vertex_position.indices.data[corner];
+                if (positionIndex >= skin->vertices.count) continue;
+                const ufbx_skin_vertex& sourceInfluence = skin->vertices.data[positionIndex];
+                SkinInfluence& influence = influences[vertex];
+                float totalWeight = 0.0f;
+                const size_t count = std::min<size_t>(4, sourceInfluence.num_weights);
+                for (size_t i = 0; i < count; ++i) {
+                    const size_t weightIndex = static_cast<size_t>(sourceInfluence.weight_begin) + i;
+                    if (weightIndex >= skin->weights.count) break;
+                    const ufbx_skin_weight& weight = skin->weights.data[weightIndex];
+                    if (weight.cluster_index >= sub.SkinClusterCount || weight.weight <= 0.0) continue;
+                    influence.JointIndices[i] = weight.cluster_index;
+                    influence.Weights[i] = static_cast<float>(weight.weight);
+                    totalWeight += influence.Weights[i];
+                }
+                if (totalWeight > 1e-8f) {
+                    for (float& weight : influence.Weights) weight /= totalWeight;
+                } else if (sub.SkinClusterCount > 0) {
+                    influence.JointIndices[0] = 0;
+                    influence.Weights[0] = 1.0f;
+                }
+            }
+
+            // Natural tactical grip: If this model has hand clusters without finger bones,
+            // curl the fingers into a natural relaxed combat grip so they are never left splayed/flat.
+            bool hasFingerBones = false;
+            int lHandCluster = -1;
+            int rHandCluster = -1;
+            for (size_t c = 0; c < skin->clusters.count; ++c) {
+                if (!skin->clusters.data[c]->bone_node) continue;
+                std::string bname = skin->clusters.data[c]->bone_node->name.data;
+                for (char& ch : bname) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (bname.find("thumb") != std::string::npos || bname.find("index") != std::string::npos ||
+                    bname.find("middle") != std::string::npos || bname.find("ring") != std::string::npos ||
+                    bname.find("pinky") != std::string::npos || bname.find("finger") != std::string::npos) {
+                    hasFingerBones = true;
+                }
+                if (bname.find("lefthand") != std::string::npos || bname == "hand_l" || bname == "hand.l" || bname == "hand l 1") {
+                    lHandCluster = static_cast<int>(c);
+                }
+                if (bname.find("righthand") != std::string::npos || bname == "hand_r" || bname == "hand.r" || bname == "hand r 1") {
+                    rHandCluster = static_cast<int>(c);
+                }
+            }
+
+            if (!hasFingerBones && (lHandCluster >= 0 || rHandCluster >= 0)) {
+                ufbx_matrix lG2B = (lHandCluster >= 0) ? skin->clusters.data[lHandCluster]->geometry_to_bone : ufbx_identity_matrix;
+                ufbx_matrix lB2G = (lHandCluster >= 0) ? ufbx_matrix_invert(&lG2B) : ufbx_identity_matrix;
+                ufbx_matrix rG2B = (rHandCluster >= 0) ? skin->clusters.data[rHandCluster]->geometry_to_bone : ufbx_identity_matrix;
+                ufbx_matrix rB2G = (rHandCluster >= 0) ? ufbx_matrix_invert(&rG2B) : ufbx_identity_matrix;
+
+                for (size_t v = 0; v < vertices.size(); ++v) {
+                    const auto& inf = influences[v];
+                    for (size_t w = 0; w < 4; ++w) {
+                        if (inf.Weights[w] > 0.45f) {
+                            int joint = static_cast<int>(inf.JointIndices[w]);
+                            if (joint == lHandCluster || joint == rHandCluster) {
+                                const bool isRight = (joint == rHandCluster);
+                                const ufbx_matrix& g2b = isRight ? rG2B : lG2B;
+                                const ufbx_matrix& b2g = isRight ? rB2G : lB2G;
+                                CurlTacticalHandFingers(vertices[v].Position, vertices[v].Normal, vertices[v].Tangent, g2b, b2g, isRight);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
         const bool hasGL = (glGenVertexArrays != nullptr);
         if (hasGL) {
             glGenVertexArrays(1, &sub.VAO);
@@ -1082,36 +1235,6 @@ bool Model::LoadFromFBX(const std::string& filepath) {
 
         if (hasSkin) {
             ufbx_skin_deformer* skin = mesh->skin_deformers.data[0];
-            sub.SkinClusterCount = skin->clusters.count;
-            sub.SkinMatrixData.resize(sub.SkinClusterCount * 16, 0.0f);
-            sub.PrevSkinMatrixData.resize(sub.SkinClusterCount * 16, 0.0f);
-            std::vector<SkinInfluence> influences(vertices.size());
-            for (size_t vertex = 0; vertex < influences.size(); ++vertex) {
-                const uint32_t corner = sourceVertexIndices[vertex];
-                if (corner >= mesh->vertex_position.indices.count) continue;
-                const uint32_t positionIndex = mesh->vertex_position.indices.data[corner];
-                if (positionIndex >= skin->vertices.count) continue;
-                const ufbx_skin_vertex& sourceInfluence = skin->vertices.data[positionIndex];
-                SkinInfluence& influence = influences[vertex];
-                float totalWeight = 0.0f;
-                const size_t count = std::min<size_t>(4, sourceInfluence.num_weights);
-                for (size_t i = 0; i < count; ++i) {
-                    const size_t weightIndex = static_cast<size_t>(sourceInfluence.weight_begin) + i;
-                    if (weightIndex >= skin->weights.count) break;
-                    const ufbx_skin_weight& weight = skin->weights.data[weightIndex];
-                    if (weight.cluster_index >= sub.SkinClusterCount || weight.weight <= 0.0) continue;
-                    influence.JointIndices[i] = weight.cluster_index;
-                    influence.Weights[i] = static_cast<float>(weight.weight);
-                    totalWeight += influence.Weights[i];
-                }
-                if (totalWeight > 1e-8f) {
-                    for (float& weight : influence.Weights) weight /= totalWeight;
-                } else if (sub.SkinClusterCount > 0) {
-                    influence.JointIndices[0] = 0;
-                    influence.Weights[0] = 1.0f;
-                }
-            }
-
             auto storeClusterMatrix = [](std::vector<float>& data, size_t clusterIndex, const ufbx_matrix& matrix) {
                 const size_t offset = clusterIndex * 16;
                 data[offset + 0] = static_cast<float>(matrix.m00);
