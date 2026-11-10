@@ -4561,12 +4561,15 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
     ImGui::PopStyleColor(2);
 
     // -------------------------------------------------------------------------
-    // Top-Right Viewport Live Diagnostics HUD Pill & Overlays
-    // Guard against drawing foreground overlays while dropdown menus/popups are open
+    // Viewport Overlays (Stats HUD Pill, Navigation Controls Hint, Watermark)
+    // Rendered on the Background Draw List so any overlapping editor windows,
+    // dialogs, inspectors or popups naturally render on top without obstruction.
     // -------------------------------------------------------------------------
     if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) return;
 
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+    ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+    drawList->PushClipRect(ImVec2(vx, vy), ImVec2(vx + vw, vy + vh), true);
+
     if (m_ShowViewportStats) {
         float statW = 340.0f;
         float statH = 30.0f;
@@ -4626,6 +4629,8 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         drawList->AddText(ImVec2(wmX + wmPadX + wmIconSz + 6.0f, wmY + (wmH - txtSz.y) * 0.5f),
                           IM_COL32(220, 225, 235, 220), wmLbl);
     }
+
+    drawList->PopClipRect();
 }
 
 void EditorLayer::DrawViewportOrientationCompass(float vx, float vy, float vw, float vh, const Camera3D& camera) {
