@@ -255,6 +255,19 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
         file << "  UI_CANVAS_NAME " << ui.Canvas.Name << "\n";
     }
 
+    // AI Controller Component
+    file << "  HAS_AI_CONTROLLER " << (entity.HasAIController ? 1 : 0) << "\n";
+    if (entity.HasAIController) {
+        const auto& ai = entity.AIController;
+        file << "  AI_ENABLED " << (ai.Enabled ? 1 : 0) << "\n";
+        file << "  AI_STATE " << static_cast<int>(ai.State) << "\n";
+        file << "  AI_PATROL_SPEED " << ai.PatrolSpeed << "\n";
+        file << "  AI_CHASE_SPEED " << ai.ChaseSpeed << "\n";
+        file << "  AI_ATTACK_RANGE " << ai.AttackRange << "\n";
+        file << "  AI_ATTACK_COOLDOWN " << ai.AttackCooldown << "\n";
+        file << "  AI_BT_NAME " << (ai.BehaviorTreeName.empty() ? "none" : ai.BehaviorTreeName) << "\n";
+    }
+
     file << "ENTITY_END\n\n";
 }
 
@@ -720,6 +733,23 @@ static void ParseEntityField(const std::string& token,
         }
     } else if (token == "UI_CANVAS_NAME") {
         std::string name; ss >> name; if (auto* r = rec()) r->UICanvasComp.Canvas.Name = name;
+    } else if (token == "HAS_AI_CONTROLLER") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasAIController = true; r->AIController = AIControllerComponent(); }
+    } else if (token == "AI_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->AIController.Enabled = (v != 0);
+    } else if (token == "AI_STATE") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->AIController.State = static_cast<AIState>(v);
+    } else if (token == "AI_PATROL_SPEED") {
+        float v = 2.0f; ss >> v; if (auto* r = rec()) r->AIController.PatrolSpeed = v;
+    } else if (token == "AI_CHASE_SPEED") {
+        float v = 4.5f; ss >> v; if (auto* r = rec()) r->AIController.ChaseSpeed = v;
+    } else if (token == "AI_ATTACK_RANGE") {
+        float v = 1.8f; ss >> v; if (auto* r = rec()) r->AIController.AttackRange = v;
+    } else if (token == "AI_ATTACK_COOLDOWN") {
+        float v = 1.2f; ss >> v; if (auto* r = rec()) r->AIController.AttackCooldown = v;
+    } else if (token == "AI_BT_NAME") {
+        std::string name; ss >> name; if (auto* r = rec()) r->AIController.BehaviorTreeName = (name == "none" ? "" : name);
     }
 }
 

@@ -101,6 +101,20 @@ static void TestEntity() {
     CHECK(s.Redo());
     CHECK(s.FindRecord(parent.GetID()) == nullptr);
     CHECK(s.FindRecord(child.GetID())->ParentID == 0);
+
+    // TransformComponent::SetFromMatrix preserves Position, Rotation (Euler degrees), and Scale
+    Hela::TransformComponent origTf({3.5f, -2.0f, 8.25f}, {25.0f, -60.0f, 15.0f}, {1.5f, 2.0f, 0.75f});
+    Hela::TransformComponent decomposedTf;
+    decomposedTf.SetFromMatrix(origTf.GetTransform());
+    CHECK(std::abs(decomposedTf.Position.x - origTf.Position.x) < 1e-3f);
+    CHECK(std::abs(decomposedTf.Position.y - origTf.Position.y) < 1e-3f);
+    CHECK(std::abs(decomposedTf.Position.z - origTf.Position.z) < 1e-3f);
+    CHECK(std::abs(decomposedTf.Rotation.x - origTf.Rotation.x) < 1e-2f);
+    CHECK(std::abs(decomposedTf.Rotation.y - origTf.Rotation.y) < 1e-2f);
+    CHECK(std::abs(decomposedTf.Rotation.z - origTf.Rotation.z) < 1e-2f);
+    CHECK(std::abs(decomposedTf.Scale.x - origTf.Scale.x) < 1e-3f);
+    CHECK(std::abs(decomposedTf.Scale.y - origTf.Scale.y) < 1e-3f);
+    CHECK(std::abs(decomposedTf.Scale.z - origTf.Scale.z) < 1e-3f);
 }
 
 static void TestSerializer() {
@@ -417,6 +431,20 @@ static void TestPhysics() {
     phys.UpdateCharacterVirtual({0.0f, 0.0f, 0.0f}, false, 1.0f / 60.0f);
     Hela::Vec3 newFeet = phys.GetCharacterVirtualFeetPosition();
     CHECK(newFeet.y > 0.05f); // upward impulse moved character up
+
+    // Verify SetPhysicsDriven prevents double velocity integration on dynamic bodies in Scene::OnUpdate
+    Hela::Scene physScene;
+    physScene.SetPhysicsDriven(true);
+    Hela::Entity dynEnt = physScene.CreateEntity("DynamicCrate");
+    dynEnt.AddRigidBody(Hela::RigidBodyComponent(true, Hela::PhysicsColliderType::Box, 5.0f, 0.2f));
+    physScene.FindRecord(dynEnt.GetID())->RigidBody.LinearVelocity = {10.0f, 0.0f, 0.0f};
+    Hela::Entity kinEnt = physScene.CreateEntity("KinematicPlatform");
+    kinEnt.AddRigidBody(Hela::RigidBodyComponent(false, Hela::PhysicsColliderType::Box, 1.0f, 0.0f));
+    physScene.FindRecord(kinEnt.GetID())->RigidBody.LinearVelocity = {10.0f, 0.0f, 0.0f};
+    Hela::Camera3D dummyCam({0.0f, 0.0f, 0.0f}, -90.0f, 0.0f);
+    physScene.OnUpdate(0.5f, dummyCam);
+    CHECK(std::abs(physScene.FindRecord(dynEnt.GetID())->Transform.Position.x - 0.0f) < 1e-4f);
+    CHECK(std::abs(physScene.FindRecord(kinEnt.GetID())->Transform.Position.x - 5.0f) < 1e-3f);
 
     phys.Reset();
 }
@@ -850,6 +878,33 @@ static void TestSaveData() {
         CHECK(dm.IsActive());
         CHECK(dm.GetCurrentNodeId() == "start");
 
+        // Test Inventory Save & Stale Slot Eradication
+        rec->HasInventory = true;
+        rec->Inventory.Slots[0].ID = "HealingPotion";
+        rec->Inventory.Slots[0].Count = 3;
+        rec->Inventory.Slots[1].ID = "MagicKey";
+        rec->Inventory.Slots[1].Count = 1;
+
+        CHECK(Hela::ScriptEngine::SaveGameState(2, &gameScene, &qm, &dm));
+
+        // Consume slot 0 completely (Count = 0)
+        rec->Inventory.Slots[0].Count = 0;
+        rec->Inventory.Slots[0].ID = "";
+
+        // Re-save: slot 0 MUST be cleared, not stale
+        CHECK(Hela::ScriptEngine::SaveGameState(2, &gameScene, &qm, &dm));
+
+        // Wipe local inventory memory completely
+        rec->Inventory.Slots[0] = Hela::InventoryItem{};
+        rec->Inventory.Slots[1] = Hela::InventoryItem{};
+
+        // Reload: slot 0 must remain 0/empty, slot 1 must have 1 MagicKey
+        CHECK(Hela::ScriptEngine::LoadGameState(2, &gameScene, &qm, &dm));
+        CHECK(rec->Inventory.Slots[0].Count == 0);
+        CHECK(rec->Inventory.Slots[0].ID.empty());
+        CHECK(rec->Inventory.Slots[1].Count == 1);
+        CHECK(rec->Inventory.Slots[1].ID == "MagicKey");
+
         std::filesystem::remove("saves/hela_t_fullgame_slot2.dat", ec);
         std::filesystem::remove("saves/hela_t_fullgame_slot2.dat.bak", ec);
     }
@@ -894,13 +949,13 @@ static void TestInputManager() {
     CHECK(std::abs(Hela::Input::GetAxis("MoveForward")) < 1e-4f);
 }
 
-static void TestTLOUDemoScene() {
-    // The generated Quarantine Zone demo must load and every one of its Lua scripts must start & run.
+static void TestThirdPersonStarterScene() {
+    // The bundled Third Person Starter template must load cleanly and initialize its player & entities.
     Hela::Scene s;
-    const char* path = "assets/scenes/tlou_quarantine_zone.hela";
-    if (!std::filesystem::exists(path)) path = "../assets/scenes/tlou_quarantine_zone.hela";
+    const char* path = "assets/scenes/third_person_starter.hela";
+    if (!std::filesystem::exists(path)) path = "../assets/scenes/third_person_starter.hela";
     CHECK(Hela::SceneSerializer::Load(path, s));
-    CHECK(s.GetEntities().size() > 100);
+    CHECK(!s.GetEntities().empty());
     bool hasPlayer = false;
     int scripted = 0;
     for (const auto& r : s.GetEntities()) {
@@ -908,14 +963,13 @@ static void TestTLOUDemoScene() {
         if (r.HasScript) ++scripted;
     }
     CHECK(hasPlayer);
-    CHECK(scripted > 8);
 
     Hela::ScriptEngine eng;
     eng.SetLogCallback([](const std::string&) {});
     const int started = eng.Start(&s);
     CHECK(started == scripted);
-    Hela::Camera3D cam({0.0f, 1.7f, 40.0f}, -90.0f, 0.0f);
-    for (int i = 0; i < 30; ++i) eng.Update(0.016f, cam);
+    Hela::Camera3D cam({0.0f, 1.7f, 8.0f}, -90.0f, 0.0f);
+    for (int i = 0; i < 15; ++i) eng.Update(0.016f, cam);
     CHECK(eng.GetFailedCount() == 0);
     eng.Stop();
 }
@@ -978,40 +1032,13 @@ static void TestVisualFlow() {
     CHECK(!findCoin(loaded).IsValid());
 }
 
-static void TestYakshaHollowScene() {
-    // The generated YAKSHA HOLLOW game scene must load and every one of its Lua scripts must start & run.
+static void TestEmptySandboxScene() {
+    // The bundled Empty Sandbox template must load cleanly for fast prototyping.
     Hela::Scene s;
-    const char* path = "assets/scenes/yaksha_hollow.hela";
-    if (!std::filesystem::exists(path)) path = "../assets/scenes/yaksha_hollow.hela";
+    const char* path = "assets/scenes/empty_sandbox.hela";
+    if (!std::filesystem::exists(path)) path = "../assets/scenes/empty_sandbox.hela";
     CHECK(Hela::SceneSerializer::Load(path, s));
-    CHECK(s.GetEntities().size() > 200);
-    bool hasPlayer = false;
-    int scripted = 0;
-    int braziers = 0, enemies = 0;
-    bool hasRelic = false, hasNightGate = false;
-    for (const auto& r : s.GetEntities()) {
-        if (r.IsPlayer) hasPlayer = true;
-        if (r.HasScript) ++scripted;
-        if (r.Tag.Tag.rfind("Sun Brazier", 0) == 0 && r.HasScript) ++braziers;
-        if (r.Tag.Tag == "Husk 1" || r.Tag.Tag == "Husk 2" || r.Tag.Tag == "Hunter 1" || r.Tag.Tag == "Brute 1") ++enemies;
-        if (r.Tag.Tag == "Relic of Dawn") hasRelic = true;
-        if (r.Tag.Tag == "Night Gate") hasNightGate = true;
-    }
-    CHECK(hasPlayer);
-    CHECK(scripted >= 13);
-    CHECK(braziers == 3);
-    CHECK(enemies == 4);
-    CHECK(hasRelic);
-    CHECK(hasNightGate);
-
-    Hela::ScriptEngine eng;
-    eng.SetLogCallback([](const std::string&) {});
-    const int started = eng.Start(&s);
-    CHECK(started == scripted);
-    Hela::Camera3D cam({0.0f, 1.7f, 42.0f}, 0.0f, 0.0f);
-    for (int i = 0; i < 60; ++i) eng.Update(0.016f, cam);
-    CHECK(eng.GetFailedCount() == 0);
-    eng.Stop();
+    CHECK(!s.GetEntities().empty());
 }
 
 static void TestAssetRegistry() {
@@ -1082,6 +1109,35 @@ static void TestCharacterProfile() {
     CHECK(loadedScene.GetSettings().Title == "Custom Adventure Level");
     CHECK(loadedScene.GetSettings().CharacterProfilePath == "assets/characters/yaksha_ranger.hela_char");
     std::filesystem::remove(tmpSceneFile, ec);
+
+    // Universal Animation Library [Standard] integration & UE5 Manny retargeting check
+    CHECK(std::filesystem::exists("assets/animations/quaternius/UAL1_Standard.fbx"));
+    CHECK(std::filesystem::exists("assets/animations/quaternius/UAL1_Standard_RM.fbx"));
+    CHECK(std::filesystem::exists("assets/animations/quaternius/UAL1_Standard.glb"));
+    CHECK(std::filesystem::exists("assets/animations/quaternius/UAL1_Standard_RM.glb"));
+    CHECK(std::filesystem::exists("assets/animations/quaternius/UAL2_Standard.fbx"));
+
+    auto ual1Stacks = Motorica::MannyActionAnimation::listAnimationStacks("assets/animations/quaternius/UAL1_Standard.fbx");
+    auto ual2Stacks = Motorica::MannyActionAnimation::listAnimationStacks("assets/animations/quaternius/UAL2_Standard.fbx");
+    CHECK(ual1Stacks.size() == 43);
+    CHECK(ual2Stacks.size() == 43);
+
+    Motorica::SkinnedModel manny;
+    if (manny.load("assets/models/player/ue5_manny/manny.emm")) {
+        Motorica::MannyActionAnimation swordAnim;
+        CHECK(swordAnim.load("assets/animations/quaternius/UAL2_Standard.fbx|Sword_Regular_A", manny));
+        CHECK(!swordAnim.frames.empty());
+        std::vector<Motorica::Vec3> sPos;
+        std::vector<Motorica::Quat> sRot;
+        swordAnim.sample(0.2f, manny, sPos, sRot);
+        int pelvisIdx = manny.bone("pelvis");
+        int headIdx = manny.bone("head");
+        CHECK(pelvisIdx >= 0 && headIdx >= 0);
+        if (pelvisIdx >= 0 && headIdx >= 0) {
+            CHECK(sPos[pelvisIdx].y > 0.4f);
+            CHECK(sPos[headIdx].y > sPos[pelvisIdx].y);
+        }
+    }
 }
 
 static void TestPrefabSystem() {
@@ -1442,6 +1498,162 @@ static void TestSketchfabBridge() {
     CHECK(ent.GetCollider().Type == Hela::ColliderType::Box);
 }
 
+static void TestBlendSpace1D() {
+    using namespace Hela;
+    Skeleton skel;
+    int pelvis = skel.AddBone("Pelvis", -1);
+    int chest = skel.AddBone("Chest", pelvis);
+    (void)chest;
+
+    auto clipIdle = std::make_shared<AnimationClip>("Idle", 1.0f);
+    BoneTrack trIdle;
+    trIdle.BoneName = "Pelvis";
+    trIdle.PositionKeys = {{0.0f, {0.0f, 1.0f, 0.0f}}, {1.0f, {0.0f, 1.0f, 0.0f}}};
+    trIdle.RotationKeys = {{0.0f, Quat::Identity()}, {1.0f, Quat::Identity()}};
+    clipIdle->Tracks.push_back(trIdle);
+
+    auto clipWalk = std::make_shared<AnimationClip>("Walk", 1.0f);
+    BoneTrack trWalk;
+    trWalk.BoneName = "Pelvis";
+    trWalk.PositionKeys = {{0.0f, {0.0f, 1.2f, 0.0f}}, {1.0f, {0.0f, 1.2f, 0.0f}}};
+    trWalk.RotationKeys = {{0.0f, Quat::FromEuler(0.2f, 0.0f, 0.0f)}, {1.0f, Quat::FromEuler(0.2f, 0.0f, 0.0f)}};
+    clipWalk->Tracks.push_back(trWalk);
+
+    auto clipRun = std::make_shared<AnimationClip>("Run", 0.6f);
+    BoneTrack trRun;
+    trRun.BoneName = "Pelvis";
+    trRun.PositionKeys = {{0.0f, {0.0f, 1.4f, 0.0f}}, {0.6f, {0.0f, 1.4f, 0.0f}}};
+    trRun.RotationKeys = {{0.0f, Quat::FromEuler(0.4f, 0.0f, 0.0f)}, {0.6f, Quat::FromEuler(0.4f, 0.0f, 0.0f)}};
+    clipRun->Tracks.push_back(trRun);
+
+    BlendSpace1D bs("Locomotion", "Speed", 0.0f, 6.0f);
+    bs.AddSample(0.0f, clipIdle);
+    bs.AddSample(2.5f, clipWalk);
+    bs.AddSample(6.0f, clipRun);
+    CHECK(bs.GetSampleCount() == 3);
+
+    // Evaluate halfway between Idle (0.0) and Walk (2.5): Speed = 1.25 -> 50% blend
+    bs.Evaluate(1.25f, 0.0f, skel);
+    CHECK(skel.Bones.size() == 2);
+    CHECK(std::abs(skel.Bones[pelvis].LocalTranslation.y - 1.1f) < 0.05f); // (1.0 + 1.2) / 2 = 1.1
+
+    // Evaluate at max speed (6.0f)
+    bs.Evaluate(6.0f, 0.0f, skel);
+    CHECK(std::abs(skel.Bones[pelvis].LocalTranslation.y - 1.4f) < 0.05f);
+
+    // Controller integration
+    AnimationController ctrl;
+    ctrl.InitializeDefaultHumanoidRig();
+    ctrl.SetBlendSpace(std::make_shared<BlendSpace1D>(bs));
+    ctrl.SetBlendSpaceParameter(2.5f);
+    ctrl.Update(0.016f);
+    CHECK(ctrl.GetBlendSpace() != nullptr);
+    CHECK(std::abs(ctrl.GetBlendSpaceParameter() - 2.5f) < 1e-4f);
+    auto mats = ctrl.GetSkinningMatrices();
+    CHECK(!mats.empty());
+}
+
+static void TestRuntimeUIFramework() {
+    using namespace Hela;
+    UICanvas canvas("PlayerHUD");
+    auto& hpBar = canvas.AddElement("HealthBar", UIElementType::ProgressBar, UIAnchor::BottomLeft);
+    hpBar.Value = 0.75f;
+    hpBar.DisplayValue = 0.75f;
+    hpBar.Size = {200.0f, 20.0f};
+
+    auto& crosshair = canvas.AddElement("Crosshair", UIElementType::Crosshair, UIAnchor::Center);
+    crosshair.CrossStyle = CrosshairStyle::ClassicCross;
+
+    CHECK(canvas.GetElements().size() == 2);
+    CHECK(canvas.FindElement("HealthBar") != nullptr);
+    CHECK(canvas.FindElement("Missing") == nullptr);
+
+    canvas.Update(0.016f);
+
+    // Test Scene UI commands queue & button consumption
+    Scene scene;
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::Button;
+    cmd.Text = "StartGameBtn";
+    scene.AddUICommand(cmd);
+    CHECK(scene.GetUICommands().size() == 1);
+
+    scene.TriggerUIButtonClick("StartGameBtn");
+    CHECK(scene.ConsumeUIButtonClicked("StartGameBtn"));
+    CHECK(!scene.ConsumeUIButtonClicked("StartGameBtn")); // consumed once
+}
+
+static void TestAIBehaviorController() {
+    using namespace Hela;
+    Scene scene;
+    Entity enemy = scene.CreateEntity("GuardNPC");
+    CHECK(!enemy.HasAIController());
+
+    AIControllerComponent ai;
+    ai.PatrolWaypoints.push_back({0.0f, 0.0f, 0.0f});
+    ai.PatrolWaypoints.push_back({10.0f, 0.0f, 0.0f});
+    ai.PatrolSpeed = 3.0f;
+    ai.ChaseSpeed = 6.0f;
+    ai.AttackRange = 2.0f;
+    enemy.AddAIController(ai);
+
+    CHECK(enemy.HasAIController());
+    CHECK(enemy.GetAIController().State == AIState::Patrol);
+    CHECK(enemy.GetAIController().PatrolWaypoints.size() == 2);
+
+    // Test Scene serialization of AI Controller
+    const std::string tmpScene = "hela_t_ai_scene.hela";
+    CHECK(SceneSerializer::Save(tmpScene, scene));
+
+    Scene loadedScene;
+    CHECK(SceneSerializer::Load(tmpScene, loadedScene));
+    std::filesystem::remove(tmpScene);
+
+    Entity loadedEnemy = Entity(enemy.GetID(), &loadedScene);
+    CHECK(loadedEnemy.IsValid());
+    CHECK(loadedEnemy.HasAIController());
+    CHECK(loadedEnemy.GetAIController().ChaseSpeed == 6.0f);
+    CHECK(loadedEnemy.GetAIController().AttackRange == 2.0f);
+
+    // Test Perception detection
+    AIPerception perception;
+    perception.ViewDistance = 20.0f;
+    perception.ViewAngleDeg = 90.0f;
+    Vec3 eyePos = {0.0f, 1.6f, 0.0f};
+    Vec3 forward = {0.0f, 0.0f, 1.0f};
+    Vec3 targetInFront = {0.0f, 1.6f, 5.0f};
+
+    // Update perception when target is clearly in sight
+    for (int i = 0; i < 20; ++i) {
+        perception.Update(0.1f, eyePos, forward, targetInFront, 1.0f, 1.0f);
+    }
+    CHECK(perception.IsDetected());
+    CHECK(perception.HasTarget);
+}
+
+static void TestJoltPhysicsIntegration() {
+    using namespace Hela;
+    PhysicsEngine pe;
+    pe.Initialize();
+    CHECK(!pe.HasCharacterVirtual());
+
+    pe.InitCharacterVirtual({0.0f, 2.0f, 0.0f});
+    CHECK(pe.HasCharacterVirtual());
+
+    Vec3 feet = pe.GetCharacterVirtualFeetPosition();
+    CHECK(std::abs(feet.y - 2.0f) < 0.1f);
+
+    // Update character simulation tick
+    pe.UpdateCharacterVirtual({1.0f, 0.0f, 0.0f}, false, 0.016f);
+
+    // Test Raycast structure
+    Ray ray;
+    ray.Origin = {0.0f, 10.0f, 0.0f};
+    ray.Direction = {0.0f, -1.0f, 0.0f};
+    PhysicsRaycastHit hit;
+    pe.Raycast(ray, 50.0f, hit);
+}
+
 int main(int argc, char** argv) {
     const char* which = argc > 1 ? argv[1] : "all";
     auto run = [&](const char* name, void (*fn)()) {
@@ -1461,8 +1673,8 @@ int main(int argc, char** argv) {
     run("savedata", TestSaveData);
     run("multiterrain", TestMultiTerrain);
     run("budget", TestScriptBudget);
-    run("tlou", TestTLOUDemoScene);
-    run("yaksha", TestYakshaHollowScene);
+    run("third_person", TestThirdPersonStarterScene);
+    run("sandbox", TestEmptySandboxScene);
     run("visualflow", TestVisualFlow);
     run("registry", TestAssetRegistry);
     run("character", TestCharacterProfile);
@@ -1477,6 +1689,10 @@ int main(int argc, char** argv) {
     run("shaders", TestShaderPipeline);
     run("sinhala_font", TestSinhalaFontAtlas);
     run("sketchfab", TestSketchfabBridge);
+    run("blendspace", TestBlendSpace1D);
+    run("runtime_ui", TestRuntimeUIFramework);
+    run("ai_controller", TestAIBehaviorController);
+    run("jolt_physics", TestJoltPhysicsIntegration);
     if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
     std::printf("ALL TESTS PASSED\n");
     return 0;

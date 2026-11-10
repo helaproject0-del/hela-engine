@@ -114,6 +114,12 @@ public:
     const InventoryComponent& GetInventory() const;
     void AddInventory(const InventoryComponent& inv);
     void RemoveInventory();
+
+    bool HasAIController() const;
+    AIControllerComponent& GetAIController();
+    const AIControllerComponent& GetAIController() const;
+    void AddAIController(const AIControllerComponent& ai = AIControllerComponent());
+    void RemoveAIController();
 };
 
 } // namespace Hela

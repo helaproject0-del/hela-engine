@@ -39,6 +39,12 @@ bool CharacterModel::SetPlayerModel(const std::string& filepath) {
     m_CustomAnimationTime = 0.0;
     m_CustomLastAnimationSample = -1.0;
     m_MeshMode = CharacterMeshMode::CustomPlayerModel;
+    if (extension == ".fbx" && m_CustomPlayerModel->GetAnimationCount() == 0) {
+        const char* ual1 = "assets/animations/quaternius/UAL1_Standard.fbx";
+        const char* ual2 = "assets/animations/quaternius/UAL2_Standard.fbx";
+        if (std::filesystem::exists(ual1)) m_CustomPlayerModel->AddFBXAnimationSource(ual1);
+        if (std::filesystem::exists(ual2)) m_CustomPlayerModel->AddFBXAnimationSource(ual2);
+    }
     ConfigurePlayerAnimationSet();
     return true;
 }
@@ -1382,7 +1388,7 @@ MoCapPose CharacterModel::SampleMoCapCast(float recoil, const Camera3D& camera) 
 // =============================================================================
 void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spellRecoil, SpellElement activeElement,
                            AudioEngine* audio, ParticleSystem* particles,
-                           const MotionMatchingController* motionMatching) {
+                           MotionMatchingController* motionMatching) {
     m_ActiveElement = activeElement;
     m_CastRecoil = spellRecoil;
 
@@ -1470,6 +1476,42 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
     }
 
     if (emmMotoricaReady) {
+        static HeroAnimState s_LastDispatchedState = HeroAnimState::Idle;
+        if (m_CurrentState != s_LastDispatchedState) {
+            switch (m_CurrentState) {
+                case HeroAnimState::Roll:
+                    motionMatching->PlayMannyAction("Roll", false);
+                    break;
+                case HeroAnimState::AttackA:
+                    motionMatching->PlayMannyAction("Sword_Regular_A", false);
+                    break;
+                case HeroAnimState::AttackB:
+                    motionMatching->PlayMannyAction("Sword_Regular_B", false);
+                    break;
+                case HeroAnimState::AttackC:
+                    motionMatching->PlayMannyAction("Sword_Regular_C", false);
+                    break;
+                case HeroAnimState::Cast:
+                    motionMatching->PlayMannyAction("Spell_Simple_Shoot", false);
+                    break;
+                case HeroAnimState::Block:
+                    motionMatching->PlayMannyAction("Sword_Block", true);
+                    break;
+                case HeroAnimState::Dance:
+                    motionMatching->PlayMannyAction("Dance_Loop", true);
+                    break;
+                default:
+                    if (s_LastDispatchedState == HeroAnimState::Block ||
+                        s_LastDispatchedState == HeroAnimState::Dance) {
+                        const std::string& act = motionMatching->GetActiveMannyAction();
+                        if (act == "Sword_Block" || act == "Dance_Loop") {
+                            motionMatching->StopMannyAction(0.18f);
+                        }
+                    }
+                    break;
+            }
+            s_LastDispatchedState = m_CurrentState;
+        }
         m_CustomPlayerModel->UploadSkinningPalette(motionMatching->GetMannySkinPalette(), &motionMatching->GetMannyBoneGlobals());
     } else if (m_CustomPlayerModel && m_CustomPlayerModel->HasSkeletalAnimation()) {
         size_t animationIndex = m_CustomAnimationIndex;

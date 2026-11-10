@@ -464,6 +464,7 @@ public:
 
     [[nodiscard]] int GetTargetFPS() const noexcept { return m_TargetFPS; }
     void SetTargetFPS(int fps) noexcept { m_TargetFPS = fps; }
+    [[nodiscard]] bool GetVSync() const noexcept { return m_VSyncSetting; }
 
     [[nodiscard]] bool IsMuteInEditor() const noexcept { return m_MuteInEditor; }
     void SetMuteInEditor(bool mute) noexcept { m_MuteInEditor = mute; }

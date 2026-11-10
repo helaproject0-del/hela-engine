@@ -428,6 +428,7 @@ void main() {
         N = normalize(worldNormalX * blendWeights.x + worldNormalY * blendWeights.y + worldNormalZ * blendWeights.z);
     } else {
         vec4 colSample = texture(uAlbedoMap, TexCoord);
+        if (colSample.a < 0.25) discard;
         albedo = (length(Color) > 0.05) ? (colSample.rgb * Color) : colSample.rgb;
         cavityAO = clamp(colSample.a, 0.20, 1.0);
 
@@ -1318,7 +1319,14 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
             bool DoubleSided = false;
             std::vector<Mat4> Transforms;
         };
-        std::unordered_map<std::string, PrimitiveBatch> primitiveBatches;
+        static thread_local std::unordered_map<std::string, PrimitiveBatch> primitiveBatches;
+        if (primitiveBatches.size() > 256) {
+            primitiveBatches.clear();
+        } else {
+            for (auto& [k, b] : primitiveBatches) {
+                b.Transforms.clear();
+            }
+        }
 
         for (const auto& entity : m_Scene->GetEntities()) {
             if (!entity.Tag.Active || (!entity.HasMesh && !entity.HasSkeletalMesh)) continue;
@@ -1412,12 +1420,15 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     batchKey += ":" + std::to_string(entity.Mesh.Emissive) + ":" + std::to_string(entity.Mesh.TriplanarScale);
 
                     auto it = primitiveBatches.find(batchKey);
-                    if (it == primitiveBatches.end()) {
-                        PrimitiveBatch b;
+                    if (it == primitiveBatches.end() || it->second.Transforms.empty()) {
+                        PrimitiveBatch& b = primitiveBatches[batchKey];
                         b.Shape = entity.Mesh.Shape;
                         b.MaterialType = entity.Mesh.MaterialType;
                         b.MaterialAssetPath = !entity.Mesh.MaterialAssetPath.empty() ? entity.Mesh.MaterialAssetPath : (entity.Mesh.AlbedoTexturePath.empty() ? effMatPath : "");
                         b.MatAsset = (!isShadowPass && !b.MaterialAssetPath.empty()) ? MaterialManager::GetOrLoad(b.MaterialAssetPath) : nullptr;
+                        b.CustomAlbedo = nullptr;
+                        b.CustomNormal = nullptr;
+                        b.CustomORM = nullptr;
                         if (!isShadowPass && !entity.Mesh.AlbedoTexturePath.empty()) {
                             b.CustomAlbedo = Texture2D::GetOrLoad(entity.Mesh.AlbedoTexturePath, true);
                             if (!entity.Mesh.NormalTexturePath.empty()) b.CustomNormal = Texture2D::GetOrLoad(entity.Mesh.NormalTexturePath);
@@ -1433,7 +1444,6 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         b.TriplanarScale = entity.Mesh.TriplanarScale;
                         b.DoubleSided = (b.MatAsset && b.MatAsset->DoubleSided);
                         b.Transforms.push_back(model);
-                        primitiveBatches.emplace(batchKey, std::move(b));
                     } else {
                         it->second.Transforms.push_back(model);
                     }
@@ -1577,9 +1587,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     }
                 }
 
-                // Only draw lit flames
+                // Only draw lit flames (bounds-checked against legacy 4-brazier array)
                 if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::Brazier) {
-                    if (!m_BrazierLit[entity.Interactive.Index]) {
+                    const bool isLit = (entity.Interactive.Index >= 0 && entity.Interactive.Index < 4)
+                        ? m_BrazierLit[entity.Interactive.Index]
+                        : entity.Interactive.IsLit;
+                    if (!isLit) {
                         continue;
                     }
                 }
@@ -1629,8 +1642,17 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 if (skelModel && skelModel->IsLoaded()) {
                     if (skelModel->HasSkeletalAnimation() && entity.SkeletalMesh.ActiveClipIndex >= 0) {
                         AnimPose pose;
-                        skelModel->SampleAnimationPose(entity.SkeletalMesh.ActiveClipIndex, entity.SkeletalMesh.CurrentTime, entity.SkeletalMesh.Loop, pose);
-                        skelModel->ApplyAnimationPose(pose);
+                        if (!entity.SkeletalMesh.CachedPoseData.empty() &&
+                            entity.SkeletalMesh.CachedClipIndex == entity.SkeletalMesh.ActiveClipIndex &&
+                            std::abs(entity.SkeletalMesh.CachedTime - entity.SkeletalMesh.CurrentTime) <= 1e-6f &&
+                            entity.SkeletalMesh.CachedLoop == entity.SkeletalMesh.Loop) {
+                            pose.Data = entity.SkeletalMesh.CachedPoseData;
+                        } else {
+                            skelModel->SampleAnimationPose(entity.SkeletalMesh.ActiveClipIndex, entity.SkeletalMesh.CurrentTime, entity.SkeletalMesh.Loop, pose);
+                        }
+                        if (pose.Valid()) {
+                            skelModel->ApplyAnimationPose(pose);
+                        }
                     }
 
                     if (!isShadowPass) {
@@ -2205,9 +2227,19 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         for (uint32_t id : staleBodyIDs) m_PhysicsEngine->RemoveBody(id);
 
         if (m_Scene->GetState() == SceneState::Play) {
+            m_Scene->SetPhysicsDriven(true);
             m_PhysicsEngine->StepSimulation(deltaTime);
+            for (auto& e : m_Scene->GetEntities()) {
+                if (e.HasRigidBody && e.RigidBody.IsDynamic) {
+                    if (RigidBody* b = m_PhysicsEngine->GetBodyByEntityID(e.ID)) {
+                        e.Transform.Position = b->Position;
+                        e.RigidBody.LinearVelocity = b->LinearVelocity;
+                    }
+                }
+            }
             m_PhysicsEngine->ResolveCharacterKinematics(camera.GetPlayerPosition(), 0.45f, camera.GetMovementVelocity(), deltaTime);
         } else {
+            m_Scene->SetPhysicsDriven(false);
             m_PhysicsEngine->StepSimulation(0.0f);
         }
     }

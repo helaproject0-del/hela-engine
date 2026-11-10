@@ -857,9 +857,38 @@ void MotionMatchingController::Initialize() {
                         m_MannyActionFiles[stem] = entry.path().string();
                     }
                 }
-                std::cout << "[HELA MOCAP] Indexed " << m_MannyActionFiles.size()
-                          << " AAA mocap action animations for UE5 Manny!" << std::endl;
             }
+
+            // Index Universal Animation Library [Standard] packs (UAL1, UAL2, UAL1_RM) for UE5 Manny
+            size_t ualClipCount = 0;
+            const char* ualPacks[] = {
+                "assets/animations/quaternius/UAL1_Standard.fbx",
+                "assets/animations/quaternius/UAL2_Standard.fbx"
+            };
+            for (const char* packPath : ualPacks) {
+                if (std::filesystem::exists(packPath)) {
+                    auto stacks = Motorica::MannyActionAnimation::listAnimationStacks(packPath);
+                    for (const auto& clipName : stacks) {
+                        m_MannyActionFiles[clipName] = std::string(packPath) + "|" + clipName;
+                        ++ualClipCount;
+                    }
+                }
+            }
+            const char* ualRmPath = "assets/animations/quaternius/UAL1_Standard_RM.fbx";
+            if (std::filesystem::exists(ualRmPath)) {
+                auto rmStacks = Motorica::MannyActionAnimation::listAnimationStacks(ualRmPath);
+                for (const auto& clipName : rmStacks) {
+                    std::string rmKey = clipName + "_RM";
+                    m_MannyActionFiles[rmKey] = std::string(ualRmPath) + "|" + clipName;
+                    if (m_MannyActionFiles.find(clipName) == m_MannyActionFiles.end()) {
+                        m_MannyActionFiles[clipName] = std::string(ualRmPath) + "|" + clipName;
+                    }
+                }
+            }
+
+            std::cout << "[HELA MOCAP] Indexed " << m_MannyActionFiles.size()
+                      << " AAA action animations for UE5 Manny (" << ualClipCount
+                      << " from Universal Animation Library [Standard])!" << std::endl;
 
             std::cout << "[HELA MOTORICA] Loaded Motorica MM Dataset v1 ("
                       << m_MotoricaPack.owned.size() << " clips, "
@@ -911,10 +940,21 @@ bool MotionMatchingController::PlayMannyAction(const std::string& actionName, bo
         for (const auto& [name, path] : m_MannyActionFiles) {
             std::string n = name;
             std::transform(n.begin(), n.end(), n.begin(), ::tolower);
-            if (n == target || n.find(target) != std::string::npos) {
+            if (n == target) {
                 key = name;
                 fileIt = m_MannyActionFiles.find(name);
                 break;
+            }
+        }
+        if (fileIt == m_MannyActionFiles.end()) {
+            for (const auto& [name, path] : m_MannyActionFiles) {
+                std::string n = name;
+                std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+                if (n.find(target) != std::string::npos) {
+                    key = name;
+                    fileIt = m_MannyActionFiles.find(name);
+                    break;
+                }
             }
         }
     }
@@ -1178,8 +1218,20 @@ void MotionMatchingController::FinalizeMotoricaStep(float deltaTime, const Vec3&
     }
 
     if (m_ActionWeight > 0.001f && !m_ActionPos.empty()) {
+        bool useUpperBody = m_ActionIsUpperBody;
+        if (!useUpperBody && (inputDir.x * inputDir.x + inputDir.z * inputDir.z) > 0.01f && targetSpeed > 0.1f) {
+            std::string lowAct = m_ActiveActionName;
+            std::transform(lowAct.begin(), lowAct.end(), lowAct.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (lowAct.find("sword") != std::string::npos ||
+                lowAct.find("attack") != std::string::npos ||
+                lowAct.find("interact") != std::string::npos ||
+                lowAct.find("pickup") != std::string::npos) {
+                useUpperBody = true;
+            }
+        }
         m_MannyRetarget.evaluateWithAction(m_MotoricaRenderPose, m_ActionPos, m_ActionRot,
-                                           m_ActionWeight, m_ActionIsUpperBody,
+                                           m_ActionWeight, useUpperBody,
                                            m_MannySkinPalette, &m_MannyBoneGlobals);
     } else {
         m_MannyRetarget.evaluate(m_MotoricaRenderPose, m_MannySkinPalette, &m_MannyBoneGlobals);

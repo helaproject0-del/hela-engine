@@ -38,10 +38,10 @@ struct ParticleVertex {
 
 class ParticleSystem {
 private:
-    static constexpr size_t NUM_DUST_MOTES = 450;
-    static constexpr size_t NUM_FIRE_EMBERS = 450;
-    static constexpr size_t NUM_DYNAMIC_PARTICLES = 3600;
-    static constexpr size_t MAX_PARTICLES = NUM_DUST_MOTES + NUM_FIRE_EMBERS + NUM_DYNAMIC_PARTICLES; // 4500 total
+    static constexpr size_t NUM_DUST_MOTES = 0;
+    static constexpr size_t NUM_FIRE_EMBERS = 0;
+    static constexpr size_t NUM_DYNAMIC_PARTICLES = 1024;
+    static constexpr size_t MAX_PARTICLES = NUM_DUST_MOTES + NUM_FIRE_EMBERS + NUM_DYNAMIC_PARTICLES;
 
     std::vector<Particle> m_Particles;
     std::vector<ParticleVertex> m_VertexBuffer;

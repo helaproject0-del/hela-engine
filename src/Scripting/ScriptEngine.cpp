@@ -87,8 +87,14 @@ int E_GetRotation(lua_State* L) { auto* r = RecordFromSelf(L, 1); return r ? Pus
 int E_GetScale(lua_State* L)    { auto* r = RecordFromSelf(L, 1); return r ? PushVec3(L, r->Transform.Scale) : 0; }
 
 int E_SetPosition(lua_State* L) {
-    if (auto* r = RecordFromSelf(L, 1))
+    if (auto* r = RecordFromSelf(L, 1)) {
         r->Transform.Position = { (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4) };
+        if (r->HasRigidBody && g_Engine && g_Engine->GetPhysicsEngine()) {
+            if (RigidBody* b = g_Engine->GetPhysicsEngine()->GetBodyByEntityID(r->ID)) {
+                b->Position = r->Transform.Position;
+            }
+        }
+    }
     return 0;
 }
 int E_SetRotation(lua_State* L) {
@@ -106,6 +112,11 @@ int E_Translate(lua_State* L) {
         r->Transform.Position.x += (float)luaL_checknumber(L, 2);
         r->Transform.Position.y += (float)luaL_checknumber(L, 3);
         r->Transform.Position.z += (float)luaL_checknumber(L, 4);
+        if (r->HasRigidBody && g_Engine && g_Engine->GetPhysicsEngine()) {
+            if (RigidBody* b = g_Engine->GetPhysicsEngine()->GetBodyByEntityID(r->ID)) {
+                b->Position = r->Transform.Position;
+            }
+        }
     }
     return 0;
 }
@@ -446,6 +457,11 @@ int E_SetVelocity(lua_State* L) {
             (float)luaL_checknumber(L, 3),
             (float)luaL_checknumber(L, 4)
         };
+        if (g_Engine && g_Engine->GetPhysicsEngine()) {
+            if (RigidBody* b = g_Engine->GetPhysicsEngine()->GetBodyByEntityID(r->ID)) {
+                b->LinearVelocity = r->RigidBody.LinearVelocity;
+            }
+        }
     }
     return 0;
 }
@@ -1774,6 +1790,8 @@ bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, D
     char timeBuf[64];
     std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M", std::localtime(&now_c));
     data["__meta_timestamp"] = timeBuf;
+    data["__meta_save_version"] = "1.1";
+    data["__meta_engine_version"] = "0.4.0";
 
     // 2. Player Entity State
     if (scene) {
@@ -1789,6 +1807,10 @@ bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, D
                 data["__player_health"] = std::to_string(curHp) + " " + std::to_string(maxHp);
 
                 if (ent.HasInventory) {
+                    // Purge previous stale inventory keys so dropped or consumed items are not resurrected
+                    for (size_t s = 0; s < InventoryComponent::MAX_SLOTS; ++s) {
+                        data.erase("__inv_slot_" + std::to_string(s));
+                    }
                     for (size_t s = 0; s < InventoryComponent::MAX_SLOTS; ++s) {
                         const auto& item = ent.Inventory.Slots[s];
                         if (item.Count > 0 && !item.ID.empty()) {
@@ -1887,6 +1909,9 @@ bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests, D
                     }
                 }
                 if (ent.HasInventory) {
+                    for (size_t s = 0; s < InventoryComponent::MAX_SLOTS; ++s) {
+                        ent.Inventory.Slots[s] = InventoryItem{};
+                    }
                     for (size_t s = 0; s < InventoryComponent::MAX_SLOTS; ++s) {
                         auto itSlot = data.find("__inv_slot_" + std::to_string(s));
                         if (itSlot != data.end()) {

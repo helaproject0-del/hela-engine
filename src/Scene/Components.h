@@ -6,6 +6,7 @@
 #include "../Math/HelaMath.h"
 #include "../UI/Canvas.h"
 #include "../Scripting/VisualFlow.h"
+#include "../AI/BehaviorTree.h"
 
 namespace Hela {
 
@@ -48,6 +49,39 @@ struct TransformComponent {
                Mat4::RotateX(ToRadians(Rotation.x)) *
                Mat4::RotateZ(ToRadians(Rotation.z)) *
                Mat4::Scale(Scale);
+    }
+
+    void SetFromMatrix(const Mat4& mat) noexcept {
+        Position = { mat.m[12], mat.m[13], mat.m[14] };
+
+        Vec3 col0 = { mat.m[0], mat.m[1], mat.m[2] };
+        Vec3 col1 = { mat.m[4], mat.m[5], mat.m[6] };
+        Vec3 col2 = { mat.m[8], mat.m[9], mat.m[10] };
+
+        float sx = col0.Length();
+        float sy = col1.Length();
+        float sz = col2.Length();
+        Scale = { sx > 1e-6f ? sx : 1.0f, sy > 1e-6f ? sy : 1.0f, sz > 1e-6f ? sz : 1.0f };
+
+        if (sx > 1e-6f) col0 = col0 / sx;
+        if (sy > 1e-6f) col1 = col1 / sy;
+        if (sz > 1e-6f) col2 = col2 / sz;
+
+        // Decompose R = RotateY(y) * RotateX(x) * RotateZ(z)
+        float sinX = -col2.y;
+        float pitchRad = std::asin(sinX < -1.0f ? -1.0f : (sinX > 1.0f ? 1.0f : sinX));
+        float yawRad = 0.0f;
+        float rollRad = 0.0f;
+
+        if (std::abs(sinX) < 0.9999f) {
+            yawRad  = std::atan2(col2.x, col2.z);
+            rollRad = std::atan2(col0.y, col1.y);
+        } else {
+            yawRad  = std::atan2(-col0.z, col0.x);
+            rollRad = 0.0f;
+        }
+
+        Rotation = { ToDegrees(pitchRad), ToDegrees(yawRad), ToDegrees(rollRad) };
     }
 };
 
@@ -322,6 +356,12 @@ struct SkeletalMeshComponent {
     Vec3 SocketOffsetRot = {0.0f, 0.0f, 0.0f};
     Vec3 SocketOffsetScale = {1.0f, 1.0f, 1.0f};
 
+    // Runtime-cached local-space pose to avoid redundant FBX sampling across shadow cascades
+    std::vector<float> CachedPoseData;
+    int CachedClipIndex = -1;
+    float CachedTime = -1.0f;
+    bool CachedLoop = true;
+
     SkeletalMeshComponent() = default;
     explicit SkeletalMeshComponent(const std::string& modelPath)
         : ModelPath(modelPath) {}
@@ -387,6 +427,34 @@ struct UICanvasComponent {
 
     UICanvasComponent() = default;
     explicit UICanvasComponent(const std::string& name) : Canvas(name) {}
+};
+
+enum class AIState : uint8_t {
+    Idle = 0,
+    Patrol = 1,
+    Alert = 2,
+    Chase = 3,
+    Attack = 4,
+    Flee = 5
+};
+
+struct AIControllerComponent {
+    bool Enabled = true;
+    AIState State = AIState::Patrol;
+    AIPerception Perception;
+    Blackboard BlackboardStore;
+    std::string BehaviorTreeName = "DefaultEnemy_BT";
+
+    // Navigation & Patrol parameters
+    std::vector<Vec3> PatrolWaypoints;
+    size_t CurrentWaypointIndex = 0;
+    float PatrolSpeed = 2.0f;
+    float ChaseSpeed = 4.5f;
+    float AttackRange = 1.8f;
+    float AttackCooldown = 1.2f;
+    float AttackTimer = 0.0f;
+
+    AIControllerComponent() = default;
 };
 
 } // namespace Hela

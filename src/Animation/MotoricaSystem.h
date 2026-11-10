@@ -1506,76 +1506,338 @@ public:
     bool isUpperBodyOnly = false;
     std::vector<BakedActionFrame> frames;
 
-    bool load(const char* filepath, const SkinnedModel& mannyModel) {
+    static ufbx_scene* getOrLoadCachedScene(const std::string& filepath) {
+        static std::unordered_map<std::string, ufbx_scene*> s_SceneCache;
+        auto it = s_SceneCache.find(filepath);
+        if (it != s_SceneCache.end()) return it->second;
+
         ufbx_load_opts opts = {};
         opts.generate_missing_normals = false;
+        opts.ignore_embedded = true;
+        opts.skip_skin_vertices = true;
+        opts.skip_mesh_parts = true;
+        opts.target_axes = ufbx_axes_right_handed_y_up;
+        opts.target_unit_meters = 1.0f;
+
         ufbx_error err = {};
-        ufbx_scene* scene = ufbx_load_file(filepath, &opts, &err);
-        if (!scene || !scene->anim || scene->anim_stacks.count == 0) {
-            if (scene) { ufbx_free_scene(scene); scene = nullptr; }
+        ufbx_scene* sc = ufbx_load_file(filepath.c_str(), &opts, &err);
+        if (sc) {
+            s_SceneCache[filepath] = sc;
+        }
+        return sc;
+    }
+
+    static std::vector<std::string> listAnimationStacks(const char* filepath) {
+        std::vector<std::string> result;
+        if (!filepath) return result;
+        ufbx_scene* scene = getOrLoadCachedScene(filepath);
+        if (!scene) return result;
+        result.reserve(scene->anim_stacks.count);
+        for (size_t i = 0; i < scene->anim_stacks.count; ++i) {
+            ufbx_anim_stack* st = scene->anim_stacks.data[i];
+            if (!st || st->name.length == 0) continue;
+            std::string raw(st->name.data, st->name.length);
+            size_t bar = raw.find_last_of('|');
+            if (bar != std::string::npos) raw = raw.substr(bar + 1);
+            if (!raw.empty()) result.push_back(raw);
+        }
+        return result;
+    }
+
+    bool load(const char* fileSpec, const SkinnedModel& mannyModel) {
+        if (!fileSpec || !fileSpec[0]) return false;
+
+        std::string spec(fileSpec);
+        std::string filepath = spec;
+        std::string requestedStack;
+        const size_t barPos = spec.find('|');
+        const bool isMultiStackSpec = (barPos != std::string::npos);
+        if (isMultiStackSpec) {
+            filepath = spec.substr(0, barPos);
+            requestedStack = spec.substr(barPos + 1);
+        }
+
+        ufbx_scene* scene = nullptr;
+        bool ownsScene = false;
+        if (isMultiStackSpec) {
+            scene = getOrLoadCachedScene(filepath);
+        } else {
+            ufbx_load_opts opts = {};
+            opts.generate_missing_normals = false;
+            opts.ignore_embedded = true;
+            opts.skip_skin_vertices = true;
+            opts.skip_mesh_parts = true;
+            opts.target_axes = ufbx_axes_right_handed_y_up;
+            opts.target_unit_meters = 1.0f;
+            ufbx_error err = {};
+            scene = ufbx_load_file(filepath.c_str(), &opts, &err);
+            ownsScene = true;
+        }
+
+        auto cleanupScene = [&]() {
+            if (ownsScene && scene) {
+                ufbx_free_scene(scene);
+                scene = nullptr;
+            }
+        };
+
+        if (!scene || scene->anim_stacks.count == 0) {
+            cleanupScene();
             return false;
         }
 
-        name = std::filesystem::path(filepath).stem().string();
-        double d = scene->anim->time_end - scene->anim->time_begin;
+        auto iequalsStr = [](const std::string& a, const std::string& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i) {
+                if (std::tolower(static_cast<unsigned char>(a[i])) !=
+                    std::tolower(static_cast<unsigned char>(b[i]))) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        ufbx_anim* targetAnim = scene->anim;
+        if (!requestedStack.empty()) {
+            targetAnim = nullptr;
+            for (size_t i = 0; i < scene->anim_stacks.count; ++i) {
+                ufbx_anim_stack* st = scene->anim_stacks.data[i];
+                if (!st || !st->anim) continue;
+                std::string raw(st->name.data, st->name.length);
+                std::string clean = raw;
+                size_t b = clean.find_last_of('|');
+                if (b != std::string::npos) clean = clean.substr(b + 1);
+                if (clean == requestedStack || raw == requestedStack ||
+                    iequalsStr(clean, requestedStack) || iequalsStr(raw, requestedStack)) {
+                    targetAnim = st->anim;
+                    name = clean;
+                    break;
+                }
+            }
+            if (!targetAnim) {
+                cleanupScene();
+                return false;
+            }
+        } else {
+            name = std::filesystem::path(filepath).stem().string();
+            if (!targetAnim && scene->anim_stacks.count > 0) {
+                targetAnim = scene->anim_stacks.data[0]->anim;
+            }
+        }
+
+        if (!targetAnim) {
+            cleanupScene();
+            return false;
+        }
+
+        double d = targetAnim->time_end - targetAnim->time_begin;
         duration = static_cast<float>(d > 1e-4 ? d : 1.0);
 
         std::string lowerName = name;
-        std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
-        loop = (lowerName.find("idle") != std::string::npos ||
+        std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        loop = (lowerName.find("loop") != std::string::npos ||
+                lowerName.find("idle") != std::string::npos ||
                 lowerName.find("sneak") != std::string::npos ||
-                lowerName.find("climb") != std::string::npos);
+                lowerName.find("climb") != std::string::npos ||
+                lowerName.find("crouch_fwd") != std::string::npos ||
+                lowerName.find("crawl_fwd") != std::string::npos ||
+                lowerName.find("pistol_aim") != std::string::npos);
 
         // Upper body only actions allow simultaneous running / motion matching locomotion
         isUpperBodyOnly = (lowerName.find("reload") != std::string::npos ||
                            lowerName.find("throw") != std::string::npos ||
                            lowerName.find("punch") != std::string::npos ||
-                           lowerName.find("box") != std::string::npos);
+                           lowerName.find("box") != std::string::npos ||
+                           lowerName.find("pistol_shoot") != std::string::npos ||
+                           lowerName.find("pistol_aim") != std::string::npos ||
+                           lowerName.find("spell_simple_shoot") != std::string::npos ||
+                           lowerName.find("consume") != std::string::npos ||
+                           lowerName.find("wave") != std::string::npos ||
+                           lowerName.find("sword_block") != std::string::npos);
 
-        // Map Manny's 89 bones to FBX nodes by name
+        // Map Manny's 89 bones to FBX nodes by name (case-insensitive fallback for Head <-> head)
         size_t nb = mannyModel.bones.size();
         std::vector<int> boneToNode(nb, -1);
         for (size_t b = 0; b < nb; ++b) {
             const std::string& bName = mannyModel.bones[b].name;
             for (size_t n = 0; n < scene->nodes.count; ++n) {
-                if (scene->nodes.data[n]->bone && bName == scene->nodes.data[n]->name.data) {
+                ufbx_node* nd = scene->nodes.data[n];
+                if (nd && nd->bone && bName == nd->name.data) {
                     boneToNode[b] = static_cast<int>(n);
                     break;
                 }
             }
+            if (boneToNode[b] < 0) {
+                for (size_t n = 0; n < scene->nodes.count; ++n) {
+                    ufbx_node* nd = scene->nodes.data[n];
+                    if (!nd || nd->name.length == 0) continue;
+                    std::string ndName(nd->name.data, nd->name.length);
+                    if (iequalsStr(bName, ndName)) {
+                        boneToNode[b] = static_cast<int>(n);
+                        if (nd->bone) break;
+                    }
+                }
+            }
         }
+
+        // Auto-detect whether the FBX rest pose faces +Z (requiring 180-deg Y flip) or -Z (already aligned with Manny)
+        bool flip180 = false;
+        int upperArmLIdx = mannyModel.bone("upperarm_l");
+        if (upperArmLIdx >= 0 && boneToNode[upperArmLIdx] >= 0) {
+            ufbx_node* n = scene->nodes.data[boneToNode[upperArmLIdx]];
+            ufbx_transform tr = ufbx_matrix_to_transform(&n->node_to_world);
+            flip180 = (tr.translation.x > 0.0);
+        }
+
+        const ufbx_quat R180 = {0, 1, 0, 0};
+        std::vector<Vec3> srcBindP(nb, Vec3{0, 0, 0});
+        std::vector<Quat> srcBindR(nb, Quat{0, 0, 0, 1});
+        for (size_t b = 0; b < nb; ++b) {
+            int nodeIdx = boneToNode[b];
+            if (nodeIdx >= 0) {
+                ufbx_node* n = scene->nodes.data[nodeIdx];
+                ufbx_transform tr = ufbx_matrix_to_transform(&n->node_to_world);
+                if (flip180) {
+                    srcBindP[b] = Vec3{-(float)tr.translation.x, (float)tr.translation.y, -(float)tr.translation.z};
+                    ufbx_quat q = ufbx_quat_mul(R180, tr.rotation);
+                    srcBindR[b] = Quat{(float)q.x, (float)q.y, (float)q.z, (float)q.w}.normalized();
+                } else {
+                    srcBindP[b] = Vec3{(float)tr.translation.x, (float)tr.translation.y, (float)tr.translation.z};
+                    srcBindR[b] = Quat{(float)tr.rotation.x, (float)tr.rotation.y, (float)tr.rotation.z, (float)tr.rotation.w}.normalized();
+                }
+            } else {
+                srcBindP[b] = mannyModel.bones[b].pos;
+                srcBindR[b] = mannyModel.bones[b].rot;
+            }
+        }
+
+        int pelvisIdx = mannyModel.bone("pelvis");
+        bool useBindDelta = true;
+        if (pelvisIdx >= 0 && boneToNode[pelvisIdx] >= 0) {
+            const Quat& a = srcBindR[pelvisIdx];
+            const Quat& b = mannyModel.bones[pelvisIdx].rot;
+            float dot = std::abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+            useBindDelta = (dot < 0.95f);
+        }
+
+        std::vector<Quat> qfix(nb, Quat{0, 0, 0, 1});
+        if (useBindDelta) {
+            static const char* kAimPairs[][2] = {
+                {"clavicle_l", "upperarm_l"}, {"upperarm_l", "lowerarm_l"}, {"lowerarm_l", "hand_l"},
+                {"clavicle_r", "upperarm_r"}, {"upperarm_r", "lowerarm_r"}, {"lowerarm_r", "hand_r"},
+                {"thigh_l", "calf_l"}, {"calf_l", "foot_l"}, {"foot_l", "ball_l"},
+                {"thigh_r", "calf_r"}, {"calf_r", "foot_r"}, {"foot_r", "ball_r"},
+                {"pelvis", "spine_01"}, {"spine_01", "spine_02"}, {"spine_02", "spine_03"},
+                {"spine_03", "neck_01"}, {"neck_01", "head"},
+                {"index_01_l", "index_02_l"}, {"index_02_l", "index_03_l"},
+                {"middle_01_l", "middle_02_l"}, {"middle_02_l", "middle_03_l"},
+                {"ring_01_l", "ring_02_l"}, {"ring_02_l", "ring_03_l"},
+                {"pinky_01_l", "pinky_02_l"}, {"pinky_02_l", "pinky_03_l"},
+                {"thumb_01_l", "thumb_02_l"}, {"thumb_02_l", "thumb_03_l"},
+                {"index_01_r", "index_02_r"}, {"index_02_r", "index_03_r"},
+                {"middle_01_r", "middle_02_r"}, {"middle_02_r", "middle_03_r"},
+                {"ring_01_r", "ring_02_r"}, {"ring_02_r", "ring_03_r"},
+                {"pinky_01_r", "pinky_02_r"}, {"pinky_02_r", "pinky_03_r"},
+                {"thumb_01_r", "thumb_02_r"}, {"thumb_02_r", "thumb_03_r"}
+            };
+            for (const auto& pair : kAimPairs) {
+                int b0 = mannyModel.bone(pair[0]);
+                int b1 = mannyModel.bone(pair[1]);
+                if (b0 >= 0 && b1 >= 0 && boneToNode[b0] >= 0 && boneToNode[b1] >= 0) {
+                    Vec3 dirManny = (mannyModel.bones[b1].pos - mannyModel.bones[b0].pos).normalized();
+                    Vec3 dirSrc   = (srcBindP[b1] - srcBindP[b0]).normalized();
+                    Vec3 ax = Cross(dirManny, dirSrc);
+                    float dVal = Dot(dirManny, dirSrc);
+                    if (dVal > -0.999f) {
+                        qfix[b0] = Quat{ax.x, ax.y, ax.z, 1.0f + dVal}.normalized();
+                    }
+                }
+            }
+            static const char* kInheritQfix[][2] = {
+                {"hand_l", "lowerarm_l"}, {"hand_r", "lowerarm_r"},
+                {"head", "neck_01"}, {"ball_l", "foot_l"}, {"ball_r", "foot_r"},
+                {"index_03_l", "index_02_l"}, {"middle_03_l", "middle_02_l"},
+                {"ring_03_l", "ring_02_l"}, {"pinky_03_l", "pinky_02_l"}, {"thumb_03_l", "thumb_02_l"},
+                {"index_03_r", "index_02_r"}, {"middle_03_r", "middle_02_r"},
+                {"ring_03_r", "ring_02_r"}, {"pinky_03_r", "pinky_02_r"}, {"thumb_03_r", "thumb_02_r"}
+            };
+            for (const auto& inh : kInheritQfix) {
+                int dst = mannyModel.bone(inh[0]);
+                int src = mannyModel.bone(inh[1]);
+                if (dst >= 0 && src >= 0) qfix[dst] = qfix[src];
+            }
+        }
+
+        const float hipsScale = (pelvisIdx >= 0 && boneToNode[pelvisIdx] >= 0 && srcBindP[pelvisIdx].y > 0.1f)
+            ? (mannyModel.bones[pelvisIdx].pos.y / srcBindP[pelvisIdx].y)
+            : 1.0f;
 
         fps = 30.0f;
         int numFrames = std::max(2, static_cast<int>(std::ceil(duration * fps)) + 1);
         frames.resize(numFrames);
 
-        const float unit = static_cast<float>(scene->settings.unit_meters > 0.0 ? scene->settings.unit_meters : 0.01);
-        const ufbx_quat R180 = {0, 1, 0, 0};
-
+        Vec3 pelvisOriginXZ{0.0f, 0.0f, 0.0f};
         for (int f = 0; f < numFrames; ++f) {
-            double t = scene->anim->time_begin + (static_cast<double>(f) / fps);
-            if (t > scene->anim->time_end) t = scene->anim->time_end;
-            ufbx_scene* eval_sc = ufbx_evaluate_scene(scene, scene->anim, t, nullptr, nullptr);
+            double t = targetAnim->time_begin + (static_cast<double>(f) / fps);
+            if (t > targetAnim->time_end) t = targetAnim->time_end;
+            ufbx_scene* eval_sc = ufbx_evaluate_scene(scene, targetAnim, t, nullptr, nullptr);
             if (!eval_sc) continue;
 
             frames[f].bones.resize(nb);
             for (size_t b = 0; b < nb; ++b) {
                 int nodeIdx = boneToNode[b];
+                int par = mannyModel.bones[b].parent;
                 if (nodeIdx >= 0 && nodeIdx < static_cast<int>(eval_sc->nodes.count)) {
                     ufbx_node* n = eval_sc->nodes.data[nodeIdx];
                     ufbx_transform tr = ufbx_matrix_to_transform(&n->node_to_world);
-                    frames[f].bones[b].pos = Vec3{-(float)tr.translation.x * unit, (float)tr.translation.y * unit, -(float)tr.translation.z * unit};
-                    ufbx_quat q = ufbx_quat_mul(R180, tr.rotation);
-                    frames[f].bones[b].rot = Quat{(float)q.x, (float)q.y, (float)q.z, (float)q.w}.normalized();
+                    Vec3 animP;
+                    Quat animR;
+                    if (flip180) {
+                        animP = Vec3{-(float)tr.translation.x, (float)tr.translation.y, -(float)tr.translation.z};
+                        ufbx_quat q = ufbx_quat_mul(R180, tr.rotation);
+                        animR = Quat{(float)q.x, (float)q.y, (float)q.z, (float)q.w}.normalized();
+                    } else {
+                        animP = Vec3{(float)tr.translation.x, (float)tr.translation.y, (float)tr.translation.z};
+                        animR = Quat{(float)tr.rotation.x, (float)tr.rotation.y, (float)tr.rotation.z, (float)tr.rotation.w}.normalized();
+                    }
+
+                    if (useBindDelta) {
+                        Quat D = animR * quatConj(srcBindR[b]);
+                        frames[f].bones[b].rot = (D * qfix[b] * mannyModel.bones[b].rot).normalized();
+                    } else {
+                        frames[f].bones[b].rot = animR;
+                    }
+
+                    if (static_cast<int>(b) == pelvisIdx) {
+                        Vec3 scaledP = animP * hipsScale;
+                        if (f == 0) {
+                            pelvisOriginXZ = {scaledP.x, 0.0f, scaledP.z};
+                        }
+                        scaledP.x = Clamp(scaledP.x - pelvisOriginXZ.x, -0.45f, 0.45f);
+                        scaledP.z = Clamp(scaledP.z - pelvisOriginXZ.z, -0.45f, 0.45f);
+                        frames[f].bones[b].pos = scaledP;
+                    } else if (useBindDelta && par >= 0) {
+                        Vec3 localOff = quatConj(mannyModel.bones[par].rot).rotate(mannyModel.bones[b].pos - mannyModel.bones[par].pos);
+                        frames[f].bones[b].pos = frames[f].bones[par].pos + frames[f].bones[par].rot.rotate(localOff);
+                    } else {
+                        frames[f].bones[b].pos = animP;
+                    }
                 } else {
-                    frames[f].bones[b].pos = mannyModel.bones[b].pos;
-                    frames[f].bones[b].rot = mannyModel.bones[b].rot;
+                    if (par >= 0) {
+                        frames[f].bones[b].rot = (frames[f].bones[par].rot * (quatConj(mannyModel.bones[par].rot) * mannyModel.bones[b].rot)).normalized();
+                        Vec3 localOff = quatConj(mannyModel.bones[par].rot).rotate(mannyModel.bones[b].pos - mannyModel.bones[par].pos);
+                        frames[f].bones[b].pos = frames[f].bones[par].pos + frames[f].bones[par].rot.rotate(localOff);
+                    } else {
+                        frames[f].bones[b].pos = mannyModel.bones[b].pos;
+                        frames[f].bones[b].rot = mannyModel.bones[b].rot;
+                    }
                 }
             }
             ufbx_free_scene(eval_sc);
         }
 
-        ufbx_free_scene(scene);
+        cleanupScene();
         return true;
     }
 

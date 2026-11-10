@@ -283,6 +283,7 @@ void main() {
         N = normalize(worldNormalX * blendWeights.x + worldNormalY * blendWeights.y + worldNormalZ * blendWeights.z);
     } else {
         vec4 colSample = texture(uAlbedoMap, TexCoord);
+        if (colSample.a < 0.25) discard;
         albedo = (length(Color) > 0.05) ? (colSample.rgb * Color) : colSample.rgb;
         cavityAO = clamp(colSample.a, 0.20, 1.0);
 

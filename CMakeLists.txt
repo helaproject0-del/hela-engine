@@ -133,7 +133,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(src/Vendor/ufbx.c PROPERTIES COMPILE_OPTIONS "-O3")
 endif()
 
-target_link_libraries(HelaCore PUBLIC glfw glad Jolt lua_core wininet ws2_32 comdlg32 shell32 ole32 d3d12 dxgi dxguid dbghelp)
+target_link_libraries(HelaCore PUBLIC glfw glad Jolt lua_core wininet ws2_32 comdlg32 shell32 ole32 winmm d3d12 dxgi dxguid dbghelp)
 target_include_directories(HelaCore PUBLIC
     src
     src/Vendor/imgui
@@ -165,8 +165,8 @@ add_test(NAME HelaTemplate   COMMAND HelaTests template)
 add_test(NAME HelaSaveData   COMMAND HelaTests savedata)
 add_test(NAME HelaMultiTerrain   COMMAND HelaTests multiterrain)
 add_test(NAME HelaLuaBudget  COMMAND HelaTests budget)
-add_test(NAME HelaTLOU       COMMAND HelaTests tlou)
-add_test(NAME HelaYaksha     COMMAND HelaTests yaksha)
+add_test(NAME HelaThirdPerson COMMAND HelaTests third_person)
+add_test(NAME HelaSandbox     COMMAND HelaTests sandbox)
 add_test(NAME HelaRegistry   COMMAND HelaTests registry)
 add_test(NAME HelaCharacter  COMMAND HelaTests character)
 add_test(NAME HelaDialogue   COMMAND HelaTests dialogue)
@@ -180,14 +180,19 @@ add_test(NAME HelaMontage    COMMAND HelaTests montage)
 add_test(NAME HelaAudioBus   COMMAND HelaTests audiobus)
 add_test(NAME HelaGameplayMgr COMMAND HelaTests gameplaymgr)
 add_test(NAME HelaSketchfab  COMMAND HelaTests sketchfab)
+add_test(NAME HelaBlendSpace COMMAND HelaTests blendspace)
+add_test(NAME HelaRuntimeUI  COMMAND HelaTests runtime_ui)
+add_test(NAME HelaAIController COMMAND HelaTests ai_controller)
+add_test(NAME HelaJoltPhysics COMMAND HelaTests jolt_physics)
 
 # Ensure tests run with CWD set to repository root so assets/... paths resolve accurately
 set_tests_properties(
     HelaArena HelaEntity HelaSerializer HelaScripting HelaPhysics HelaMath
-    HelaTemplate HelaSaveData HelaMultiTerrain HelaLuaBudget HelaTLOU HelaYaksha
+    HelaTemplate HelaSaveData HelaMultiTerrain HelaLuaBudget HelaThirdPerson HelaSandbox
     HelaRegistry HelaCharacter HelaDialogue HelaQuest HelaTimeline
     HelaLocalization HelaShaders HelaSinhalaFont HelaPrefab HelaMontage
     HelaAudioBus HelaGameplayMgr HelaSketchfab
+    HelaBlendSpace HelaRuntimeUI HelaAIController HelaJoltPhysics
     PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 set_tests_properties(HelaLuaBudget PROPERTIES TIMEOUT 60)

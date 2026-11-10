@@ -11,6 +11,18 @@
 #include <algorithm>
 #include <cstring>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
+#endif
+
 namespace Hela {
 
 CinematicSequencer::CinematicSequencer() {
@@ -1093,16 +1105,99 @@ bool CinematicSequencer::StartRecording(const std::string& outputPath, int width
     m_RecordFps = fps;
     m_RecordedFrames = 0;
 
-    std::string cmd = "ffmpeg -y -f rawvideo -vcodec rawvideo -s " + std::to_string(width) + "x" + std::to_string(height)
-                    + " -pix_fmt rgb24 -r " + std::to_string(fps)
-                    + " -i - -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p \"" + outputPath + "\"";
-
-    m_FfmpegPipe = _popen(cmd.c_str(), "wb");
-    if (!m_FfmpegPipe) {
-        std::cerr << "[HELA ERROR] Failed to start ffmpeg pipe for video recording: " << cmd << std::endl;
+    if (width <= 0 || height <= 0 || fps <= 0 || fps > 240 || width > 8192 || height > 8192) {
+        std::cerr << "[HELA ERROR] Invalid recording parameters." << std::endl;
         m_IsRecording = false;
         return false;
     }
+    if (outputPath.empty() || outputPath.find('"') != std::string::npos ||
+        outputPath.find('\n') != std::string::npos || outputPath.find('\r') != std::string::npos) {
+        std::cerr << "[HELA SECURITY] Refusing recording: unsafe output path." << std::endl;
+        m_IsRecording = false;
+        return false;
+    }
+
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    sa.lpSecurityDescriptor = nullptr;
+
+    HANDLE childStdinRead = nullptr;
+    HANDLE childStdinWrite = nullptr;
+    if (!CreatePipe(&childStdinRead, &childStdinWrite, &sa, 0)) {
+        std::cerr << "[HELA ERROR] Failed to create ffmpeg pipe." << std::endl;
+        m_IsRecording = false;
+        return false;
+    }
+    if (!SetHandleInformation(childStdinWrite, HANDLE_FLAG_INHERIT, 0)) {
+        CloseHandle(childStdinRead);
+        CloseHandle(childStdinWrite);
+        std::cerr << "[HELA ERROR] Failed to configure ffmpeg pipe." << std::endl;
+        m_IsRecording = false;
+        return false;
+    }
+
+    std::wstring wOut(outputPath.begin(), outputPath.end());
+    std::wstring cmd = L"ffmpeg -y -f rawvideo -vcodec rawvideo -s " + std::to_wstring(width) + L"x" + std::to_wstring(height)
+                     + L" -pix_fmt rgb24 -r " + std::to_wstring(fps)
+                     + L" -i - -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p \"";
+    cmd += wOut;
+    cmd += L"\"";
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags |= STARTF_USESTDHANDLES;
+    si.hStdInput = childStdinRead;
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+
+    PROCESS_INFORMATION pi{};
+    std::wstring mutableCmd = cmd;
+    if (!CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, TRUE,
+                        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(childStdinRead);
+        CloseHandle(childStdinWrite);
+        std::cerr << "[HELA ERROR] Failed to start ffmpeg (is ffmpeg in PATH?)." << std::endl;
+        m_IsRecording = false;
+        return false;
+    }
+
+    CloseHandle(childStdinRead);
+    CloseHandle(pi.hThread);
+    m_FfmpegProcess = pi.hProcess;
+
+    int fd = _open_osfhandle(reinterpret_cast<intptr_t>(childStdinWrite), _O_BINARY);
+    if (fd == -1) {
+        CloseHandle(childStdinWrite);
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hProcess);
+        m_FfmpegProcess = nullptr;
+        std::cerr << "[HELA ERROR] Failed to wrap ffmpeg stdin handle." << std::endl;
+        m_IsRecording = false;
+        return false;
+    }
+    m_FfmpegStdin = _fdopen(fd, "wb");
+    if (!m_FfmpegStdin) {
+        _close(fd);
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hProcess);
+        m_FfmpegProcess = nullptr;
+        std::cerr << "[HELA ERROR] Failed to open ffmpeg stdin stream." << std::endl;
+        m_IsRecording = false;
+        return false;
+    }
+#else
+    std::string cmd = "ffmpeg -y -f rawvideo -vcodec rawvideo -s " + std::to_string(width) + "x" + std::to_string(height)
+                    + " -pix_fmt rgb24 -r " + std::to_string(fps)
+                    + " -i - -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p \"" + outputPath + "\"";
+    m_FfmpegStdin = popen(cmd.c_str(), "w");
+    if (!m_FfmpegStdin) {
+        std::cerr << "[HELA ERROR] Failed to start ffmpeg pipe for video recording." << std::endl;
+        m_IsRecording = false;
+        return false;
+    }
+#endif
 
     m_IsRecording = true;
     std::cout << "[HELA TECH DEMO] Recording video output to: " << outputPath << " (" << width << "x" << height << " @ " << fps << "fps)" << std::endl;
@@ -1110,7 +1205,7 @@ bool CinematicSequencer::StartRecording(const std::string& outputPath, int width
 }
 
 void CinematicSequencer::CaptureFrame(int width, int height) {
-    if (!m_IsRecording || !m_FfmpegPipe) return;
+    if (!m_IsRecording || !m_FfmpegStdin) return;
 
     size_t bufferSize = static_cast<size_t>(width) * height * 3;
     if (m_PixelBuffer.size() < bufferSize) {
@@ -1125,14 +1220,29 @@ void CinematicSequencer::CaptureFrame(int width, int height) {
         memcpy(&m_FlippedBuffer[y * rowStride], &m_PixelBuffer[(height - 1 - y) * rowStride], rowStride);
     }
 
-    fwrite(m_FlippedBuffer.data(), 1, bufferSize, m_FfmpegPipe);
+    fwrite(m_FlippedBuffer.data(), 1, bufferSize, m_FfmpegStdin);
+    fflush(m_FfmpegStdin);
     m_RecordedFrames++;
 }
 
 void CinematicSequencer::StopRecording() {
-    if (m_FfmpegPipe) {
-        _pclose(m_FfmpegPipe);
-        m_FfmpegPipe = nullptr;
+    if (m_FfmpegStdin) {
+        fflush(m_FfmpegStdin);
+#ifdef _WIN32
+        fclose(m_FfmpegStdin);
+#else
+        pclose(m_FfmpegStdin);
+#endif
+        m_FfmpegStdin = nullptr;
+    }
+#ifdef _WIN32
+    if (m_FfmpegProcess) {
+        WaitForSingleObject(static_cast<HANDLE>(m_FfmpegProcess), 10000);
+        CloseHandle(static_cast<HANDLE>(m_FfmpegProcess));
+        m_FfmpegProcess = nullptr;
+    }
+#endif
+    if (m_IsRecording && m_RecordedFrames > 0) {
         std::cout << "[HELA TECH DEMO] Video recording finished! Saved " << m_RecordedFrames
                   << " frames to: " << m_RecordOutputPath << std::endl;
     }

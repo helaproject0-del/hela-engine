@@ -287,7 +287,7 @@ public:
     void Update(float deltaTime, const Camera3D& camera, float spellRecoil = 0.0f,
                 SpellElement activeElement = SpellElement::CyberArcane,
                 AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr,
-                const MotionMatchingController* motionMatching = nullptr);
+                MotionMatchingController* motionMatching = nullptr);
     void Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                 int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera);
 

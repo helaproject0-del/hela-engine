@@ -114,6 +114,91 @@ void AnimationClip::SamplePose(float time, Skeleton& skeleton) const {
 }
 
 // =============================================================================
+// BlendSpace 1D Implementation
+// =============================================================================
+void BlendSpace1D::AddSample(float paramValue, std::shared_ptr<AnimationClip> clip, float playRate) {
+    if (!clip) return;
+    Samples.push_back({paramValue, std::move(clip), playRate});
+    std::sort(Samples.begin(), Samples.end(), [](const BlendSpaceSample& a, const BlendSpaceSample& b) {
+        return a.ParameterValue < b.ParameterValue;
+    });
+}
+
+void BlendSpace1D::Evaluate(float paramValue, float time, Skeleton& skeleton) const {
+    if (Samples.empty()) return;
+    float clampedParam = std::clamp(paramValue, MinParameter, MaxParameter);
+
+    if (Samples.size() == 1 || clampedParam <= Samples.front().ParameterValue) {
+        if (Samples.front().Clip) {
+            float dur = Samples.front().Clip->Duration;
+            float t = dur > 0.001f ? std::fmod(time * Samples.front().PlayRate, dur) : 0.0f;
+            Samples.front().Clip->SamplePose(t, skeleton);
+            skeleton.ComputeTransforms();
+        }
+        return;
+    }
+
+    if (clampedParam >= Samples.back().ParameterValue) {
+        if (Samples.back().Clip) {
+            float dur = Samples.back().Clip->Duration;
+            float t = dur > 0.001f ? std::fmod(time * Samples.back().PlayRate, dur) : 0.0f;
+            Samples.back().Clip->SamplePose(t, skeleton);
+            skeleton.ComputeTransforms();
+        }
+        return;
+    }
+
+    size_t idxA = 0;
+    for (size_t i = 0; i < Samples.size() - 1; ++i) {
+        if (clampedParam >= Samples[i].ParameterValue && clampedParam <= Samples[i + 1].ParameterValue) {
+            idxA = i;
+            break;
+        }
+    }
+    size_t idxB = idxA + 1;
+    const auto& sA = Samples[idxA];
+    const auto& sB = Samples[idxB];
+    if (!sA.Clip || !sB.Clip) return;
+
+    float range = sB.ParameterValue - sA.ParameterValue;
+    float alpha = range > 1e-5f ? (clampedParam - sA.ParameterValue) / range : 0.0f;
+    alpha = std::clamp(alpha, 0.0f, 1.0f);
+
+    float durA = sA.Clip->Duration > 0.001f ? sA.Clip->Duration : 1.0f;
+    float durB = sB.Clip->Duration > 0.001f ? sB.Clip->Duration : 1.0f;
+    float tA = std::fmod(time * sA.PlayRate, durA);
+    float tB = std::fmod(time * sB.PlayRate, durB);
+
+    Skeleton skelA = skeleton;
+    Skeleton skelB = skeleton;
+    sA.Clip->SamplePose(tA, skelA);
+    sB.Clip->SamplePose(tB, skelB);
+
+    for (size_t i = 0; i < skeleton.Bones.size(); ++i) {
+        Mat4 matA = skelA.Bones[i].LocalTransform;
+        Mat4 matB = skelB.Bones[i].LocalTransform;
+
+        Vec3 posA(matA.m[12], matA.m[13], matA.m[14]);
+        Vec3 posB(matB.m[12], matB.m[13], matB.m[14]);
+        Vec3 blendedPos = Vec3::Lerp(posA, posB, alpha);
+
+        Mat4 blendedMat;
+        for (int k = 0; k < 16; ++k) {
+            blendedMat.m[k] = matA.m[k] + alpha * (matB.m[k] - matA.m[k]);
+        }
+        blendedMat.m[12] = blendedPos.x;
+        blendedMat.m[13] = blendedPos.y;
+        blendedMat.m[14] = blendedPos.z;
+
+        skeleton.Bones[i].LocalTranslation = blendedPos;
+        skeleton.Bones[i].LocalRotation = Quat::Slerp(skelA.Bones[i].LocalRotation, skelB.Bones[i].LocalRotation, alpha);
+        skeleton.Bones[i].LocalScale = Vec3::Lerp(skelA.Bones[i].LocalScale, skelB.Bones[i].LocalScale, alpha);
+        skeleton.Bones[i].LocalTransform = blendedMat;
+    }
+    skeleton.ComputeTransforms();
+}
+
+// =============================================================================
 // Humanoid Rig & Built-in High-Fidelity MoCap Clips
 // =============================================================================
 void AnimationController::InitializeDefaultHumanoidRig() {
@@ -360,7 +445,15 @@ void AnimationController::StopMontage(float blendOut) {
 }
 
 void AnimationController::Update(float deltaTime) {
-    if (!m_IsPlaying || m_CurrentClipIndex < 0 || static_cast<size_t>(m_CurrentClipIndex) >= m_Clips.size()) return;
+    if (!m_IsPlaying) return;
+
+    if (m_ActiveBlendSpace && !m_IsPlayingMontage) {
+        m_BlendSpaceTime += deltaTime * m_PlaybackSpeed;
+        m_ActiveBlendSpace->Evaluate(m_BlendSpaceParameter, m_BlendSpaceTime, m_Skeleton);
+        return;
+    }
+
+    if (m_CurrentClipIndex < 0 || static_cast<size_t>(m_CurrentClipIndex) >= m_Clips.size()) return;
 
     float dt = deltaTime * m_PlaybackSpeed;
     auto currentClip = m_Clips[m_CurrentClipIndex];

@@ -1,4 +1,4 @@
-﻿#include "Scene.h"
+#include "Scene.h"
 #include "Entity.h"
 #include "../Renderer/Renderer.h"
 #include <iostream>
@@ -483,6 +483,36 @@ void Entity::RemoveInventory() {
     }
 }
 
+bool Entity::HasAIController() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec ? rec->HasAIController : false;
+}
+
+AIControllerComponent& Entity::GetAIController() {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->AIController;
+}
+
+const AIControllerComponent& Entity::GetAIController() const {
+    const EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    return rec->AIController;
+}
+
+void Entity::AddAIController(const AIControllerComponent& ai) {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    if (rec) {
+        rec->AIController = ai;
+        rec->HasAIController = true;
+    }
+}
+
+void Entity::RemoveAIController() {
+    EntityRecord* rec = m_Scene->FindRecord(m_ID);
+    if (rec) {
+        rec->HasAIController = false;
+    }
+}
+
 std::vector<AABB> Scene::GetActiveColliders() const {
     std::vector<AABB> colliders;
     colliders.reserve(m_Entities.size() * 2);
@@ -725,7 +755,7 @@ void Scene::DestroyEntity(Entity entity) {
     uint32_t id = entity.GetID();
     for (auto& r : m_Entities) {
         if (r.ParentID == id) {
-            r.Transform.Position = GetWorldPosition(r.ID);
+            r.Transform.SetFromMatrix(GetWorldTransform(r.ID));
             r.ParentID = 0;
         }
     }
@@ -791,6 +821,7 @@ void Scene::RestorePlaySnapshot() {
     m_ClickedUIButtons.clear();
     m_PendingSceneLoadPath.clear();
     m_HasPlaySnapshot = false;
+    m_PhysicsDriven = false;
 }
 
 void Scene::PushUndoState() {
@@ -920,9 +951,11 @@ void Scene::Clear() {
     m_ClickedUIButtons.clear();
     m_PendingSceneLoadPath.clear();
     m_TerrainSnapshot = TerrainSnapshot{};
+    m_PhysicsDriven = false;
 }
 
 void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
+    m_UICommands.clear();
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
 
@@ -956,11 +989,66 @@ void Scene::OnUpdate(float deltaTime, const Camera3D& camera) {
         }
     }
 
+    // Update AI Controllers (BehaviorTree & Perception Loop)
+    if (m_State == SceneState::Play) {
+        Vec3 playerPos = camera.GetPlayerPosition();
+        for (auto& entity : m_Entities) {
+            if (!entity.Tag.Active || !entity.HasAIController || !entity.AIController.Enabled) continue;
+            auto& ai = entity.AIController;
+            Vec3 entityPos = entity.Transform.Position;
+            float yawRad = ToRadians(entity.Transform.Rotation.y);
+            Vec3 forwardDir = { std::sin(yawRad), 0.0f, std::cos(yawRad) };
+            if (forwardDir.LengthSquared() < 0.001f) forwardDir = {0.0f, 0.0f, 1.0f};
+
+            // 1. Update Perception
+            ai.Perception.Update(deltaTime, entityPos + Vec3(0.0f, 1.6f, 0.0f), forwardDir, playerPos, 0.8f, 1.0f, nullptr);
+
+            // 2. Behavior State Transitions
+            if (ai.Perception.IsDetected()) {
+                ai.State = AIState::Chase;
+            } else if (ai.Perception.IsSuspicious()) {
+                ai.State = AIState::Alert;
+            }
+
+            // 3. State Execution
+            if (ai.State == AIState::Chase) {
+                Vec3 toPlayer = playerPos - entityPos;
+                toPlayer.y = 0.0f;
+                float dist = toPlayer.Length();
+                if (dist > ai.AttackRange) {
+                    Vec3 moveDir = toPlayer.Normalized();
+                    entity.Transform.Position = entity.Transform.Position + moveDir * (ai.ChaseSpeed * deltaTime);
+                    entity.Transform.Rotation.y = ToDegrees(std::atan2(moveDir.x, moveDir.z));
+                } else {
+                    ai.State = AIState::Attack;
+                    ai.AttackTimer -= deltaTime;
+                    if (ai.AttackTimer <= 0.0f) {
+                        ai.AttackTimer = ai.AttackCooldown;
+                        ai.BlackboardStore.Set("LastAttackTime", deltaTime);
+                    }
+                }
+            } else if (ai.State == AIState::Patrol && !ai.PatrolWaypoints.empty()) {
+                Vec3 targetWP = ai.PatrolWaypoints[ai.CurrentWaypointIndex];
+                Vec3 toWP = targetWP - entityPos;
+                toWP.y = 0.0f;
+                float dist = toWP.Length();
+                if (dist > 0.6f) {
+                    Vec3 moveDir = toWP.Normalized();
+                    entity.Transform.Position = entity.Transform.Position + moveDir * (ai.PatrolSpeed * deltaTime);
+                    entity.Transform.Rotation.y = ToDegrees(std::atan2(moveDir.x, moveDir.z));
+                } else {
+                    ai.CurrentWaypointIndex = (ai.CurrentWaypointIndex + 1) % ai.PatrolWaypoints.size();
+                }
+            }
+        }
+    }
+
     // Update entity dynamic transforms
     for (auto& entity : m_Entities) {
         if (!entity.Tag.Active) continue;
 
-        if (entity.HasRigidBody && entity.RigidBody.LinearVelocity.LengthSquared() > 1e-6f) {
+        if (entity.HasRigidBody && (!entity.RigidBody.IsDynamic || !m_PhysicsDriven) &&
+            entity.RigidBody.LinearVelocity.LengthSquared() > 1e-6f) {
             entity.Transform.Position = entity.Transform.Position + entity.RigidBody.LinearVelocity * deltaTime;
         }
 
@@ -1050,26 +1138,40 @@ void Scene::UpdateAnimations(float deltaTime) {
                         }
                     }
 
-                    // Evaluate pose for socket calculations
+                    // Evaluate pose once per frame (cached on component) for socket calculations and rendering
                     AnimPose pose;
-                    if (model->SampleAnimationPose(entity.SkeletalMesh.ActiveClipIndex, entity.SkeletalMesh.CurrentTime, entity.SkeletalMesh.Loop, pose)) {
+                    const bool needsSample = entity.SkeletalMesh.CachedPoseData.empty() ||
+                                             entity.SkeletalMesh.CachedClipIndex != entity.SkeletalMesh.ActiveClipIndex ||
+                                             std::abs(entity.SkeletalMesh.CachedTime - entity.SkeletalMesh.CurrentTime) > 1e-6f ||
+                                             entity.SkeletalMesh.CachedLoop != entity.SkeletalMesh.Loop;
+                    if (needsSample) {
+                        if (model->SampleAnimationPose(entity.SkeletalMesh.ActiveClipIndex, entity.SkeletalMesh.CurrentTime, entity.SkeletalMesh.Loop, pose)) {
+                            entity.SkeletalMesh.CachedPoseData = pose.Data;
+                            entity.SkeletalMesh.CachedClipIndex = entity.SkeletalMesh.ActiveClipIndex;
+                            entity.SkeletalMesh.CachedTime = entity.SkeletalMesh.CurrentTime;
+                            entity.SkeletalMesh.CachedLoop = entity.SkeletalMesh.Loop;
+                        }
+                    } else {
+                        pose.Data = entity.SkeletalMesh.CachedPoseData;
+                    }
+                    if (pose.Valid()) {
                         model->ApplyAnimationPose(pose);
                     }
 
-                    // Bone Socket Attachment: glue child actor to target bone
+                    // Bone Socket Attachment: glue child actor (position, rotation & scale) to target bone
                     if (entity.SkeletalMesh.AttachedChildID != 0 && !entity.SkeletalMesh.SocketBoneName.empty()) {
                         EntityRecord* childRec = FindRecord(entity.SkeletalMesh.AttachedChildID);
                         if (childRec && childRec->ID != entity.ID) {
                             Mat4 boneMat = Mat4::Identity();
                             if (model->GetBoneTransform(entity.SkeletalMesh.SocketBoneName, boneMat)) {
-                                Mat4 parentWorld = entity.Transform.GetTransform();
+                                Mat4 parentWorld = (entity.ParentID != 0) ? GetWorldTransform(entity.ID) : entity.Transform.GetTransform();
                                 Mat4 socketOffset = Mat4::Translation(entity.SkeletalMesh.SocketOffsetPos) *
                                                     Mat4::RotateY(ToRadians(entity.SkeletalMesh.SocketOffsetRot.y)) *
                                                     Mat4::RotateX(ToRadians(entity.SkeletalMesh.SocketOffsetRot.x)) *
                                                     Mat4::RotateZ(ToRadians(entity.SkeletalMesh.SocketOffsetRot.z)) *
                                                     Mat4::Scale(entity.SkeletalMesh.SocketOffsetScale);
                                 Mat4 finalSocketMat = parentWorld * boneMat * socketOffset;
-                                childRec->Transform.Position = { finalSocketMat.m[12], finalSocketMat.m[13], finalSocketMat.m[14] };
+                                childRec->Transform.SetFromMatrix(finalSocketMat);
                             }
                         }
                     }

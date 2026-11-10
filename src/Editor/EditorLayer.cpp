@@ -27,6 +27,18 @@
 #include <chrono>
 #include <ctime>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
+#endif
+
 namespace Hela {
 
 void EditorLayer::ApplyGodotStudioTheme() {
@@ -656,27 +668,37 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
         // 2. UNREAL ENGINE 5 STANDARD MENUS: File, Edit, Window, Tools, Build, Help
         // ---------------------------------------------------------------------
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New Level: Blank Playground (No Enemies)")) {
+            if (ImGui::MenuItem("New Level: Third Person Template")) {
+                if (scene) {
+                    scene->CreateThirdPersonStarterTemplate();
+                    scene->SetCurrentScenePath("");
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
+                    m_SelectedEntityID = 4;
+                    ShowStatusMessage("Created Third Person Starter Level!");
+                    AddLog("INFO", "Created New Level (Third Person Template)", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
+                }
+            }
+            if (ImGui::MenuItem("New Level: First Person Template")) {
+                if (scene) {
+                    scene->CreateFirstPersonStarterTemplate();
+                    scene->SetCurrentScenePath("");
+                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
+                    m_SelectedEntityID = 1;
+                    ShowStatusMessage("Created First Person Starter Level!");
+                    AddLog("INFO", "Created New Level (First Person Template)", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
+                }
+            }
+            if (ImGui::MenuItem("New Level: Blank Playground")) {
                 if (scene) {
                     scene->CreateBlankPlaygroundTemplate();
                     scene->SetCurrentScenePath("");
                     if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
                     m_SelectedEntityID = 4;
-                    ShowStatusMessage("Created Blank Playground (Zero Enemies)!");
-                    AddLog("INFO", "Created Blank Playground (Zero Enemies)", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
+                    ShowStatusMessage("Created Blank Playground Level!");
+                    AddLog("INFO", "Created New Level (Blank Playground)", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
-            if (ImGui::MenuItem("New Level: Action RPG Colosseum (With Boss)")) {
-                if (scene) {
-                    scene->CreateActionRPGTemplate();
-                    scene->SetCurrentScenePath("");
-                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
-                    m_SelectedEntityID = 4;
-                    ShowStatusMessage("Created Action RPG Colosseum Level (Peaceful Mode)!");
-                    AddLog("INFO", "Created Action RPG Colosseum Level", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
-                }
-            }
-            if (ImGui::MenuItem("New Level (Empty Minimal Sandbox)", "Ctrl+N")) {
+            if (ImGui::MenuItem("New Level: Empty Minimal Sandbox", "Ctrl+N")) {
                 if (scene) {
                     scene->CreateEmptySandboxScene();
                     scene->SetCurrentScenePath("");
@@ -686,40 +708,14 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                     AddLog("INFO", "Created New Level (Empty Sandbox)", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
                 }
             }
-            if (ImGui::MenuItem("Open Courtyard Benchmark Level")) {
-                if (scene) {
-                    scene->CreateDefaultCourtyardScene();
-                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
-                    m_SelectedEntityID = 4;
-                    ShowStatusMessage("Opened Courtyard Benchmark Level!");
-                    AddLog("INFO", "Loaded Level: Courtyard Benchmark", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
-                }
-            }
-            if (ImGui::MenuItem("Open Monolith Sanctuary Level")) {
-                if (scene) {
-                    scene->CreateMonolithSanctuaryScene();
-                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
-                    m_SelectedEntityID = 6;
-                    ShowStatusMessage("Opened Monolith Sanctuary Level!");
-                    AddLog("INFO", "Loaded Level: Monolith Sanctuary", ImVec4(0.3f, 0.85f, 1.0f, 1.0f));
-                }
-            }
-            if (ImGui::MenuItem("Open Level: Poly Haven Photogrammetry Tech Demo", "F6")) {
-                if (scene) {
-                    scene->CreatePolyHavenTechDemoScene();
-                    if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
-                    m_SelectedEntityID = 1;
-                    ShowStatusMessage("Opened Poly Haven Photogrammetry Tech Demo Level!");
-                    AddLog("OK", "Loaded Level: Poly Haven Tech Demo (30 CC0 Models, Dynamic Lighting)", ImVec4(0.95f, 0.75f, 0.25f, 1.0f));
-                }
-            }
-            if (ImGui::MenuItem("Open Level: Alpine Valley (Physics & Heightmap Terrain)", "F7")) {
+            if (ImGui::MenuItem("New Level: Alpine Terrain & Physics", "F7")) {
                 if (scene) {
                     scene->CreateAlpineValleyTemplate();
+                    scene->SetCurrentScenePath("");
                     if (renderer.GetRogueGuardian()) renderer.GetRogueGuardian()->SetEnabled(false);
                     m_SelectedEntityID = 1;
-                    ShowStatusMessage("Opened Alpine Highlands Valley with Heightmap Terrain & Dynamic Physics!");
-                    AddLog("OK", "Loaded Level: Alpine Valley (Heightmap Terrain, Dynamic Rigid Bodies, Skeletal Rig)", ImVec4(0.35f, 0.95f, 0.45f, 1.0f));
+                    ShowStatusMessage("Created Alpine Terrain & Physics Level!");
+                    AddLog("OK", "Created New Level (Alpine Heightmap Terrain & Jolt Physics)", ImVec4(0.35f, 0.95f, 0.45f, 1.0f));
                 }
             }
             ImGui::Separator();
@@ -914,7 +910,11 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
                 m_ShowPackageGameDialog = true;
             }
             if (ImGui::MenuItem("Open Content Folder (/Game/)")) {
-                system("explorer assets");
+#ifdef _WIN32
+                ShellExecuteW(nullptr, L"explore", L"assets", nullptr, nullptr, SW_SHOWNORMAL);
+#else
+                system("xdg-open assets");
+#endif
             }
             ImGui::EndMenu();
         }
@@ -2520,8 +2520,18 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
 
                             if (!selected->Script.Path.empty()) {
                                 if (ImGui::Button("Open in External Editor", ImVec2(-1, 24))) {
-                                    std::string cmd = "notepad "" + selected->Script.Path + """;
-                                    system(cmd.c_str());
+#ifdef _WIN32
+                                    std::filesystem::path p(selected->Script.Path);
+                                    std::error_code ec;
+                                    if (std::filesystem::exists(p, ec)) {
+                                        ShellExecuteW(nullptr, L"open", p.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                    } else {
+                                        ShowStatusMessage("Script file not found; cannot open in editor.");
+                                    }
+#else
+                                    std::string cmd = "xdg-open "" + selected->Script.Path + """;
+                                    (void)std::system(cmd.c_str());
+#endif
                                 }
                             }
                             if (ImGui::SmallButton("Remove Script")) {
@@ -3298,7 +3308,7 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                     static int profilePreset = 0;
                     const char* profileNames[] = {
                         "Default Mannequin (Full Arsenal)",
-                        "Yaksha Ranger (Armored Cape)",
+                        "Armored Ranger (Royal Cape)",
                         "Unarmed Explorer (Adventure/Horror)"
                     };
                     const char* profilePaths[] = {
@@ -3484,9 +3494,9 @@ void EditorLayer::DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Cam
                         ShowStatusMessage("Applied Unreal Engine 5 Dev Grid Preset");
                     }
                     ImGui::SameLine();
-                    if (ImGui::Button(" TLOU Ground ", ImVec2(105.0f, 24.0f))) {
+                    if (ImGui::Button(" Overgrown ", ImVec2(105.0f, 24.0f))) {
                         terrain->ApplyOvergrownQuarantinePreset();
-                        ShowStatusMessage("Applied The Last of Us Ground Preset");
+                        ShowStatusMessage("Applied Overgrown Mossy Ground Preset");
                     }
                     ImGui::SameLine();
                     if (ImGui::Button(" Wilderness ", ImVec2(100.0f, 24.0f))) {
@@ -6757,6 +6767,87 @@ void EditorLayer::DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene) 
         drawList->AddText(ImVec2(nX + 84.0f, nY + 14.0f), IM_COL32(225, 240, 255, static_cast<int>(alpha * 255.0f)), notifMsg.c_str());
     }
 
+    // 11.5. Dynamic In-Game Runtime UI (Data-Driven Canvas + Lua Script UI Commands)
+    if (scene && scene->GetState() == SceneState::Play) {
+        // Render Scene HUD Canvas (Health/Stamina bars, Crosshair, Minimap panels)
+        if (scene->IsHUDCanvasEnabled()) {
+            scene->GetHUDCanvas().Render(0.0f, 0.0f, io.DisplaySize.x, io.DisplaySize.y, drawList);
+        }
+
+        // Render Entity UICanvas components
+        for (const auto& ent : scene->GetEntities()) {
+            if (ent.Tag.Active && ent.HasUICanvas && ent.UICanvasComp.Enabled) {
+                const_cast<UICanvas&>(ent.UICanvasComp.Canvas).Render(0.0f, 0.0f, io.DisplaySize.x, io.DisplaySize.y, drawList);
+            }
+        }
+
+        // Render Script-Driven GameUICommands (from hela.ui_text, hela.ui_bar, hela.ui_panel, hela.ui_button, etc.)
+        const auto& uiCmds = scene->GetUICommands();
+        const ImVec2 mousePos = io.MousePos;
+        const bool mouseClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+
+        for (const auto& cmd : uiCmds) {
+            float px = (cmd.X <= 1.0f && cmd.X >= 0.0f) ? (cmd.X * io.DisplaySize.x) : cmd.X;
+            float py = (cmd.Y <= 1.0f && cmd.Y >= 0.0f) ? (cmd.Y * io.DisplaySize.y) : cmd.Y;
+            float pw = (cmd.W <= 1.0f && cmd.W > 0.0f)  ? (cmd.W * io.DisplaySize.x) : (cmd.W > 0.0f ? cmd.W : 160.0f);
+            float ph = (cmd.H <= 1.0f && cmd.H > 0.0f)  ? (cmd.H * io.DisplaySize.y) : (cmd.H > 0.0f ? cmd.H : 32.0f);
+
+            ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(cmd.Color.x, cmd.Color.y, cmd.Color.z, cmd.Color.w));
+
+            switch (cmd.Type) {
+                case GameUICommandType::Text: {
+                    drawList->AddText(ImVec2(px + 1.0f, py + 1.0f), IM_COL32(0, 0, 0, 200), cmd.Text.c_str());
+                    drawList->AddText(ImVec2(px, py), col, cmd.Text.c_str());
+                    break;
+                }
+                case GameUICommandType::Bar: {
+                    drawList->AddRectFilled(ImVec2(px, py), ImVec2(px + pw, py + ph), IM_COL32(16, 20, 28, 220), 4.0f);
+                    float fillW = std::clamp(cmd.Value, 0.0f, 1.0f) * pw;
+                    if (fillW > 1.0f) {
+                        drawList->AddRectFilled(ImVec2(px, py), ImVec2(px + fillW, py + ph), col, 4.0f);
+                    }
+                    drawList->AddRect(ImVec2(px, py), ImVec2(px + pw, py + ph), IM_COL32(80, 95, 120, 180), 4.0f, 0, 1.0f);
+                    if (!cmd.Text.empty()) {
+                        ImVec2 tsz = ImGui::CalcTextSize(cmd.Text.c_str());
+                        drawList->AddText(ImVec2(px + (pw - tsz.x) * 0.5f, py + (ph - tsz.y) * 0.5f), IM_COL32(255, 255, 255, 240), cmd.Text.c_str());
+                    }
+                    break;
+                }
+                case GameUICommandType::Panel: {
+                    drawList->AddRectFilled(ImVec2(px, py), ImVec2(px + pw, py + ph), col, 6.0f);
+                    drawList->AddRect(ImVec2(px, py), ImVec2(px + pw, py + ph), IM_COL32(100, 140, 220, 200), 6.0f, 0, 1.2f);
+                    if (!cmd.Text.empty()) {
+                        drawList->AddText(ImVec2(px + 10.0f, py + 8.0f), IM_COL32(255, 255, 255, 255), cmd.Text.c_str());
+                    }
+                    break;
+                }
+                case GameUICommandType::Banner: {
+                    float banW = std::max(pw, 500.0f);
+                    float banH = std::max(ph, 60.0f);
+                    float banX = (io.DisplaySize.x - banW) * 0.5f;
+                    float banY = io.DisplaySize.y * 0.22f;
+                    drawList->AddRectFilled(ImVec2(banX, banY), ImVec2(banX + banW, banY + banH), IM_COL32(12, 16, 24, 230), 8.0f);
+                    drawList->AddRect(ImVec2(banX, banY), ImVec2(banX + banW, banY + banH), col, 8.0f, 0, 1.5f);
+                    ImVec2 tsz = ImGui::CalcTextSize(cmd.Text.c_str());
+                    drawList->AddText(ImVec2(banX + (banW - tsz.x) * 0.5f, banY + (banH - tsz.y) * 0.5f), col, cmd.Text.c_str());
+                    break;
+                }
+                case GameUICommandType::Button: {
+                    bool hovered = (mousePos.x >= px && mousePos.x <= px + pw && mousePos.y >= py && mousePos.y <= py + ph);
+                    ImU32 btnBg = hovered ? IM_COL32(45, 95, 180, 240) : IM_COL32(24, 32, 48, 220);
+                    drawList->AddRectFilled(ImVec2(px, py), ImVec2(px + pw, py + ph), btnBg, 4.0f);
+                    drawList->AddRect(ImVec2(px, py), ImVec2(px + pw, py + ph), col, 4.0f, 0, hovered ? 1.5f : 1.0f);
+                    ImVec2 tsz = ImGui::CalcTextSize(cmd.Text.c_str());
+                    drawList->AddText(ImVec2(px + (pw - tsz.x) * 0.5f, py + (ph - tsz.y) * 0.5f), IM_COL32(255, 255, 255, 255), cmd.Text.c_str());
+                    if (hovered && mouseClicked) {
+                        scene->TriggerUIButtonClick(cmd.Text);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
     // 12. In-Game Standalone Pause Menu Modal [ESC]
     if (m_ShowInGamePauseMenu) {
         float menuW = 380.0f;
@@ -7259,30 +7350,30 @@ void EditorLayer::DrawSceneDialog(Scene* scene) {
         ImGui::EndChild();
 
         ImGui::Separator();
-        ImGui::TextDisabled("Engine World Presets:");
-        if (ImGui::Button("Scene: Empty Sandbox", ImVec2(145, 24))) {
+        ImGui::TextDisabled("Engine World Templates:");
+        if (ImGui::Button("Third Person Starter", ImVec2(150, 24))) {
+            if (scene) {
+                scene->CreateThirdPersonStarterTemplate();
+                m_SelectedEntityID = 4;
+                ShowStatusMessage("Created Third Person Starter Template!");
+                m_ShowSceneDialog = false;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("First Person Starter", ImVec2(150, 24))) {
+            if (scene) {
+                scene->CreateFirstPersonStarterTemplate();
+                m_SelectedEntityID = 1;
+                ShowStatusMessage("Created First Person Starter Template!");
+                m_ShowSceneDialog = false;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Empty Sandbox", ImVec2(120, 24))) {
             if (scene) {
                 scene->CreateEmptySandboxScene();
                 m_SelectedEntityID = 3;
                 ShowStatusMessage("Created Empty Sandbox Scene!");
-                m_ShowSceneDialog = false;
-            }
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Sanctuary Benchmark", ImVec2(165, 24))) {
-            if (scene) {
-                scene->CreateDefaultCourtyardScene();
-                m_SelectedEntityID = 4;
-                ShowStatusMessage("Loaded Benchmark Sanctuary!");
-                m_ShowSceneDialog = false;
-            }
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Monoliths", ImVec2(95, 24))) {
-            if (scene) {
-                scene->CreateMonolithSanctuaryScene();
-                m_SelectedEntityID = 6;
-                ShowStatusMessage("Loaded Monolith Sanctuary!");
                 m_ShowSceneDialog = false;
             }
         }
@@ -7673,8 +7764,18 @@ void EditorLayer::DrawPackageGameDialog(Scene* scene) {
                                "%s", m_PackageBuildStatus.c_str());
             if (m_PackageBuildSuccess) {
                 if (ImGui::Button("Open Export Folder in File Explorer", ImVec2(-1, 28))) {
-                    std::string cmd = "explorer \"" + std::string(m_PackageOutputDir) + "\\" + m_PackageGameName + "\"";
-                    system(cmd.c_str());
+#ifdef _WIN32
+                    std::filesystem::path out = std::filesystem::path(m_PackageOutputDir) / m_PackageGameName;
+                    std::error_code ec;
+                    if (std::filesystem::exists(out, ec)) {
+                        ShellExecuteW(nullptr, L"explore", out.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    } else {
+                        ShowStatusMessage("Export folder not found.");
+                    }
+#else
+                    std::string cmd = "xdg-open "" + std::string(m_PackageOutputDir) + "/" + m_PackageGameName + """;
+                    (void)std::system(cmd.c_str());
+#endif
                 }
             }
         }
@@ -8461,7 +8562,11 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.22f, 0.28f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.85f, 0.88f, 0.94f, 1.0f));
                 if (ImGui::Button("Explore Projects", ImVec2(sidebarW - 32.0f, 20.0f))) {
-                    system("explorer assets\\projects");
+#ifdef _WIN32
+                    ShellExecuteW(nullptr, L"explore", L"assets\\projects", nullptr, nullptr, SW_SHOWNORMAL);
+#else
+                    system("xdg-open assets/projects");
+#endif
                 }
                 ImGui::PopStyleColor(3);
 
@@ -8574,7 +8679,7 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 // Initialize default selection if empty
                 if (m_HubSelectedPath.empty()) {
                     m_HubSelectedPath = "assets/scenes/third_person_starter.hela";
-                    m_HubSelectedTitle = "Third Person Starter Arena";
+                    m_HubSelectedTitle = "Third Person Starter Template";
                 }
 
                 ImGui::BeginChild("RecentProjectsScrollGrid", ImVec2(centerW - 36.0f, bodyH - 110.0f), false);
@@ -8664,70 +8769,43 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                         ImGui::PopID();
                     };
 
-                    drawRecentTile("Third Person Starter Arena",
-                                   "assets/scenes/third_person_starter.hela",
-                                   "Articulated Manny mannequin with third-person spring-arm camera, responsive locomotion & obstacle arena.",
-                                   "[ ACTION ADVENTURE ] [ MOTION MATCHING ]", 4, s_ThumbTP);
-
-                    drawRecentTile("First Person Tactical Arena",
-                                   "assets/scenes/first_person_starter.hela",
-                                   "Tactical shooting range with Manny mannequin, ballistic arsenal (AR-7, Shotgun, Sniper) & target dummies.",
-                                   "[ FPS ] [ WEAPON ARSENAL ]", 1, s_ThumbFP);
-
-                    drawRecentTile("Yaksha Hollow Showcase",
-                                   "assets/scenes/yaksha_hollow.hela",
-                                   "Ancient misty ruins with dramatic cinematic lighting, sacred shrines & volumetric fog.",
-                                   "[ CINEMATIC SHOWCASE ] [ 200+ ACTORS ]", 1, s_ThumbCover);
-
-                    drawRecentTile("Sacred Sanctuary Benchmark",
-                                   "assets/scenes/courtyard_benchmark.hela",
-                                   "AAA ArchViz Courtyard Benchmark with PBR materials, PCSS soft shadows, and 4K skybox.",
-                                   "[ ARCHVIZ ] [ DIRECTX 12 ]", 4, s_ThumbCover);
-
-                    drawRecentTile("Action RPG Spartan Arena",
-                                   "assets/scenes/gemini_spartan_boss_arena.hela",
-                                   "High-intensity Colosseum boss arena with Spartan Rogue Guardian, combat dodges & arcane spells.",
-                                   "[ ACTION RPG ] [ JOLT PHYSICS ]", 4, s_ThumbCover);
-
-                    drawRecentTile("The Last of Us QZ Template",
-                                   "assets/scenes/tlou_quarantine_zone.hela",
-                                   "Post-apocalyptic Quarantine Zone with 300+ actors, volumetric lighting, and urban ruins.",
-                                   "[ CINEMATIC ] [ 300+ ACTORS ]", 1, s_ThumbCover);
-
-                    drawRecentTile("Monolith Sanctuary",
-                                   "assets/scenes/monolith_sanctuary.hela",
-                                   "Atmospheric ancient stone monoliths with volumetric lighting and mystical fog.",
-                                   "[ ATMOSPHERIC ] [ VOLUMETRIC ]", 6, s_ThumbCover);
-
-                    drawRecentTile("Empty C++ Sandbox",
-                                   "assets/scenes/empty_sandbox.hela",
-                                   "Clean minimal sandbox with direction light and infinite 3D grid ready for building.",
-                                   "[ CLEAN SANDBOX ] [ FAST PROTOTYPING ]", 3, s_ThumbBlank);
-
-                    // User saved projects from recent_projects.txt
+                    // User saved projects from recent_projects.txt (verified to exist on disk)
                     std::vector<std::string> seen = {
                         "assets/scenes/third_person_starter.hela",
                         "assets/scenes/first_person_starter.hela",
-                        "assets/scenes/yaksha_hollow.hela",
-                        "assets/scenes/courtyard_benchmark.hela",
-                        "assets/scenes/gemini_spartan_boss_arena.hela",
-                        "assets/scenes/tlou_quarantine_zone.hela",
-                        "assets/scenes/monolith_sanctuary.hela",
                         "assets/scenes/empty_sandbox.hela"
                     };
                     for (const auto& recentPath : m_RecentProjectPaths) {
+                        if (!std::filesystem::exists(recentPath)) continue;
                         bool alreadyInList = false;
                         for (const auto& s : seen) {
                             if (s == recentPath) { alreadyInList = true; break; }
                         }
                         if (alreadyInList) continue;
+                        seen.push_back(recentPath);
 
                         const std::string projectName = std::filesystem::path(recentPath).parent_path().parent_path().filename().string();
-                        const std::string title = projectName.empty() ? "Recent HELA Project" : projectName;
+                        const std::string title = projectName.empty() ? std::filesystem::path(recentPath).stem().string() : projectName;
                         drawRecentTile(title.c_str(), recentPath.c_str(),
-                                       "Your saved project scene. Select Open Project to continue editing.",
+                                       "Your saved HELA Studio project scene. Select Open Project to continue editing.",
                                        "[ USER PROJECT ]", 0, s_ThumbTP);
                     }
+
+                    // Official Engine Starter Templates
+                    drawRecentTile("Third Person Starter Template",
+                                   "assets/scenes/third_person_starter.hela",
+                                   "Articulated Manny mannequin with third-person spring-arm camera, responsive locomotion & obstacle arena.",
+                                   "[ ENGINE TEMPLATE ] [ THIRD PERSON ]", 4, s_ThumbTP);
+
+                    drawRecentTile("First Person Starter Template",
+                                   "assets/scenes/first_person_starter.hela",
+                                   "Tactical training range with Manny mannequin, ballistic arsenal (AR-7, Shotgun, Sniper) & target dummies.",
+                                   "[ ENGINE TEMPLATE ] [ FIRST PERSON ]", 1, s_ThumbFP);
+
+                    drawRecentTile("Empty C++ Sandbox Template",
+                                   "assets/scenes/empty_sandbox.hela",
+                                   "Clean minimal sandbox with directional sunlight and infinite 3D grid ready for building from scratch.",
+                                   "[ ENGINE TEMPLATE ] [ CLEAN SANDBOX ]", 3, s_ThumbBlank);
                 }
                 ImGui::EndChild();
 
@@ -9020,7 +9098,11 @@ void EditorLayer::DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
 
                 if (ImGui::Button(" Explore ", ImVec2(120.0f, 36.0f))) {
-                    system("explorer assets\\scenes");
+#ifdef _WIN32
+                    ShellExecuteW(nullptr, L"explore", L"assets\\scenes", nullptr, nullptr, SW_SHOWNORMAL);
+#else
+                    system("xdg-open assets/scenes");
+#endif
                 }
                 ImGui::PopStyleVar();
                 ImGui::PopStyleColor(3);

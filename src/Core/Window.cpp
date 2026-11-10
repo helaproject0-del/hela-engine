@@ -335,12 +335,50 @@ namespace Hela {
     }
 
     static void ProcessGameplayCombatInput(GLFWwindow* window, float deltaTime, Renderer3D* renderer, AudioEngine* audio, Scene* scene, Camera3D& camera) {
-        if (!window || !scene || !scene->AreWeaponsEnabled()) return;
+        if (!window || !scene) return;
         static int s_ActiveWeapon = 0;
         static float s_WeaponFireCooldown = 0.0f;
         static bool s_Key1Pressed = false, s_Key2Pressed = false, s_Key3Pressed = false, s_Key4Pressed = false;
+        static bool attackMouseWasPressed = false;
 
         s_WeaponFireCooldown = std::max(0.0f, s_WeaponFireCooldown - deltaTime);
+
+        GLFWgamepadstate gamepad;
+        const bool hasGamepad = (glfwJoystickIsGamepad(GLFW_JOYSTICK_1) && glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepad));
+        bool lmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) ||
+                   (hasGamepad && gamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] > 0.3f);
+        bool rmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS) ||
+                   (hasGamepad && gamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] > 0.3f);
+
+        if (!scene->AreWeaponsEnabled()) {
+            camera.SetAiming(false);
+            if (renderer && renderer->GetCharacter()) {
+                renderer->GetCharacter()->SetBlocking(rmb);
+            }
+            if (renderer && renderer->GetMotionMatching()) {
+                auto* mm = renderer->GetMotionMatching();
+                if (rmb) {
+                    mm->PlayMannyAction("Sword_Block", true);
+                } else if (mm->GetActiveMannyAction() == "Sword_Block") {
+                    mm->StopMannyAction(0.16f);
+                }
+            }
+            if (lmb && !attackMouseWasPressed && s_WeaponFireCooldown <= 0.0f) {
+                attackMouseWasPressed = true;
+                s_WeaponFireCooldown = 0.40f;
+                if (renderer && renderer->GetCharacter()) {
+                    renderer->GetCharacter()->TriggerAttack();
+                    if (renderer->GetMotionMatching()) {
+                        int step = renderer->GetCharacter()->GetComboStep();
+                        const char* comboClip = (step == 1) ? "Sword_Regular_A" : ((step == 2) ? "Sword_Regular_B" : "Sword_Regular_C");
+                        renderer->GetMotionMatching()->PlayMannyAction(comboClip, false);
+                    }
+                }
+            } else if (!lmb) {
+                attackMouseWasPressed = false;
+            }
+            return;
+        }
 
         if (glfwGetKey(window, GLFW_KEY_1) == GLFW_PRESS) {
             if (!s_Key1Pressed && s_ActiveWeapon != 0) {
@@ -378,12 +416,6 @@ namespace Hela {
             s_Key4Pressed = true;
         } else { s_Key4Pressed = false; }
 
-        GLFWgamepadstate gamepad;
-        const bool hasGamepad = (glfwJoystickIsGamepad(GLFW_JOYSTICK_1) && glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepad));
-
-        static bool attackMouseWasPressed = false;
-        bool lmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) ||
-                   (hasGamepad && gamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] > 0.3f);
         bool qKey = (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS);
 
         bool wantsToFire = false;
@@ -580,8 +612,6 @@ namespace Hela {
             attackMouseWasPressed = false;
         }
 
-        bool rmb = (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS) ||
-                   (hasGamepad && gamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] > 0.3f);
         const bool weaponAim = scene && scene->AreWeaponsEnabled();
         camera.SetAiming(weaponAim && rmb);
         if (renderer && renderer->GetCharacter()) {
@@ -1041,7 +1071,9 @@ namespace Hela {
                     if (renderer && renderer->GetCharacter() && !renderer->GetCharacter()->IsRolling()) {
                         renderer->GetCharacter()->TriggerRoll();
                         if (renderer->GetMotionMatching()) {
-                            renderer->GetMotionMatching()->PlayMannyAction("falling to roll");
+                            if (!renderer->GetMotionMatching()->PlayMannyAction("Roll")) {
+                                renderer->GetMotionMatching()->PlayMannyAction("falling to roll");
+                            }
                         }
                         Vec3 dodgeDir = camera.GetMoveDirection();
                         if (dodgeDir.LengthSquared() < 0.001f) {
@@ -1061,10 +1093,19 @@ namespace Hela {
             static bool xActionWasPressed = false;
             if (glfwGetKey(m_Window, g_PlayerKeys.Melee) == GLFW_PRESS) {
                 if (!xActionWasPressed) {
+                    if (renderer && renderer->GetCharacter()) {
+                        renderer->GetCharacter()->TriggerAttack();
+                    }
                     if (renderer && renderer->GetMotionMatching()) {
-                        static bool s_PunchToggle = false;
-                        s_PunchToggle = !s_PunchToggle;
-                        renderer->GetMotionMatching()->PlayMannyAction(s_PunchToggle ? "Boxing" : "Zombie Punching");
+                        static int s_MeleeComboIdx = 0;
+                        static const char* kMeleeClips[] = {
+                            "Sword_Regular_A", "Sword_Regular_B", "Sword_Regular_C", "Punch_Jab", "Punch_Cross"
+                        };
+                        const char* chosen = kMeleeClips[s_MeleeComboIdx % 5];
+                        s_MeleeComboIdx++;
+                        if (!renderer->GetMotionMatching()->PlayMannyAction(chosen)) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Boxing");
+                        }
                     }
                     xActionWasPressed = true;
                 }
@@ -1076,7 +1117,9 @@ namespace Hela {
             if (glfwGetKey(m_Window, g_PlayerKeys.Reload) == GLFW_PRESS) {
                 if (!rKeyWasPressed) {
                     if (renderer && renderer->GetMotionMatching()) {
-                        renderer->GetMotionMatching()->PlayMannyAction("Reloading");
+                        if (!renderer->GetMotionMatching()->PlayMannyAction("Pistol_Reload")) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Reloading");
+                        }
                     }
                     rKeyWasPressed = true;
                 }
@@ -1088,7 +1131,9 @@ namespace Hela {
             if (glfwGetKey(m_Window, g_PlayerKeys.Throw) == GLFW_PRESS) {
                 if (!tKeyWasPressed) {
                     if (renderer && renderer->GetMotionMatching()) {
-                        renderer->GetMotionMatching()->PlayMannyAction("Throw");
+                        if (!renderer->GetMotionMatching()->PlayMannyAction("OverhandThrow")) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Throw");
+                        }
                     }
                     tKeyWasPressed = true;
                 }
@@ -1127,7 +1172,9 @@ namespace Hela {
             if (glfwGetKey(m_Window, g_PlayerKeys.Interact) == GLFW_PRESS) {
                 if (!eKeyActionWasPressed) {
                     if (renderer && renderer->GetMotionMatching()) {
-                        renderer->GetMotionMatching()->PlayMannyAction("Grabbing Ammo");
+                        if (!renderer->GetMotionMatching()->PlayMannyAction("Interact")) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Grabbing Ammo");
+                        }
                     }
                     eKeyActionWasPressed = true;
                 }
@@ -1139,7 +1186,9 @@ namespace Hela {
             if (glfwGetKey(m_Window, g_PlayerKeys.OpenDoor) == GLFW_PRESS) {
                 if (!fKeyWasPressed) {
                     if (renderer && renderer->GetMotionMatching()) {
-                        renderer->GetMotionMatching()->PlayMannyAction("Opening Door Inwards");
+                        if (!renderer->GetMotionMatching()->PlayMannyAction("PickUp_Table")) {
+                            renderer->GetMotionMatching()->PlayMannyAction("Opening Door Inwards");
+                        }
                     }
                     fKeyWasPressed = true;
                 }
@@ -1180,15 +1229,21 @@ namespace Hela {
                         const std::string& a = mmCtrl->GetActiveMannyAction();
                         if (a == "left cover sneak" || a == "right cover sneak") mmCtrl->StopMannyAction(0.15f);
                     }
-                } else if (isSlowDown && (forwardInput != 0.0f || rightInput != 0.0f)) {
-                    if (rightInput < -0.1f) mmCtrl->PlayMannyAction("crouched sneaking left", true);
-                    else if (rightInput > 0.1f) mmCtrl->PlayMannyAction("crouched sneaking right", true);
+                } else if (isSlowDown) {
+                    if (forwardInput != 0.0f || rightInput != 0.0f) {
+                        if (rightInput < -0.1f && forwardInput == 0.0f) mmCtrl->PlayMannyAction("crouched sneaking left", true);
+                        else if (rightInput > 0.1f && forwardInput == 0.0f) mmCtrl->PlayMannyAction("crouched sneaking right", true);
+                        else mmCtrl->PlayMannyAction("Crouch_Fwd_Loop", true);
+                    } else {
+                        mmCtrl->PlayMannyAction("Crouch_Idle_Loop", true);
+                    }
                 } else if (s_StrafeMode && (rightInput != 0.0f)) {
                     if (rightInput < -0.1f) mmCtrl->PlayMannyAction(isSprinting ? "left strafe" : "left strafe walking", true);
                     else if (rightInput > 0.1f) mmCtrl->PlayMannyAction(isSprinting ? "right strafe" : "right strafe walking", true);
                 } else if (mmCtrl->IsPlayingMannyAction()) {
                     const std::string& a = mmCtrl->GetActiveMannyAction();
                     if (a == "crouched sneaking left" || a == "crouched sneaking right" ||
+                        a == "Crouch_Fwd_Loop" || a == "Crouch_Idle_Loop" ||
                         a == "left strafe" || a == "right strafe" ||
                         a == "left strafe walking" || a == "right strafe walking") {
                         mmCtrl->StopMannyAction(0.18f);
@@ -1201,6 +1256,15 @@ namespace Hela {
                 if (!danceWasPressed) {
                     if (renderer && renderer->GetCharacter()) {
                         renderer->GetCharacter()->ToggleDance();
+                        if (renderer->GetMotionMatching()) {
+                            if (renderer->GetCharacter()->GetCurrentState() == HeroAnimState::Dance ||
+                                !renderer->GetMotionMatching()->IsPlayingMannyAction() ||
+                                renderer->GetMotionMatching()->GetActiveMannyAction() != "Dance_Loop") {
+                                renderer->GetMotionMatching()->PlayMannyAction("Dance_Loop", true);
+                            } else {
+                                renderer->GetMotionMatching()->StopMannyAction(0.20f);
+                            }
+                        }
                     }
                     danceWasPressed = true;
                 }
@@ -1434,7 +1498,8 @@ namespace Hela {
                             stopAirAction(0.12f);
                             if (mm->IsPlayingMannyAction()) {
                                 const std::string& act = mm->GetActiveMannyAction();
-                                if (act.find("idle") != std::string::npos && act != "falling idle") {
+                                if ((act.find("idle") != std::string::npos && act != "falling idle") ||
+                                    act == "Dance_Loop") {
                                     mm->StopMannyAction(0.12f);
                                 }
                             }

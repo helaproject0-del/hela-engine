@@ -564,11 +564,18 @@ Entity PolyHavenBridge::InstantiateInScene(const PolyHavenAsset& asset, Scene& s
 
     if (std::filesystem::exists(gltfPath)) {
         MeshComponent mesh(gltfPath, asset.DefaultMaterial);
-        std::string diff, nor, arm;
-        AutoDetectTexturesForModel(gltfPath, diff, nor, arm);
-        mesh.AlbedoTexturePath = diff;
-        mesh.NormalTexturePath = nor;
-        mesh.RoughnessTexturePath = arm;
+        auto model = ModelManager::GetOrLoadModel(gltfPath);
+        if (model && model->HasCustomTextures()) {
+            mesh.AlbedoTexturePath = "";
+            mesh.NormalTexturePath = "";
+            mesh.RoughnessTexturePath = "";
+        } else {
+            std::string diff, nor, arm;
+            AutoDetectTexturesForModel(gltfPath, diff, nor, arm);
+            mesh.AlbedoTexturePath = diff;
+            mesh.NormalTexturePath = nor;
+            mesh.RoughnessTexturePath = arm;
+        }
         mesh.Roughness = 0.8f;
         mesh.Metallic = 0.05f;
         e.AddMesh(mesh);
@@ -820,11 +827,18 @@ Entity PolyHavenBridge::ImportCustomModel(const std::string& sourceFilePath, Sce
     e.GetTransform().Scale = {1.0f, 1.0f, 1.0f};
 
     MeshComponent mc(destPath, PBRMaterialType::PillarMarble);
-    std::string diff, nor, arm;
-    AutoDetectTexturesForModel(destPath, diff, nor, arm);
-    mc.AlbedoTexturePath = diff;
-    mc.NormalTexturePath = nor;
-    mc.RoughnessTexturePath = arm;
+    auto model = ModelManager::GetOrLoadModel(destPath);
+    if (model && model->HasCustomTextures()) {
+        mc.AlbedoTexturePath = "";
+        mc.NormalTexturePath = "";
+        mc.RoughnessTexturePath = "";
+    } else {
+        std::string diff, nor, arm;
+        AutoDetectTexturesForModel(destPath, diff, nor, arm);
+        mc.AlbedoTexturePath = diff;
+        mc.NormalTexturePath = nor;
+        mc.RoughnessTexturePath = arm;
+    }
     e.AddMesh(mc);
     e.FitColliderToMesh();
 

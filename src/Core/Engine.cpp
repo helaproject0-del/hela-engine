@@ -41,6 +41,17 @@
 #include <sstream>
 #include <algorithm>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <timeapi.h>
+#endif
+
 namespace Hela {
 
     Engine* Engine::s_Instance = nullptr;
@@ -145,6 +156,9 @@ namespace Hela {
     void Engine::Initialize(bool isGameMode, bool isDemoMode, bool isRecordDemo,
                             bool isStoryMode, bool isRecordStory, bool isTLOUStory,
                             const std::string& customScenePath) {
+#ifdef _WIN32
+        timeBeginPeriod(1);
+#endif
         Logger::Log(LogLevel::Info, "Initializing HELA Engine (HELA-X Next-Gen 3D World)...");
         Logger::Log(LogLevel::Success, "Linear Memory Arena allocated: 16 MB with 64-byte SIMD cache alignment.");
 
@@ -682,7 +696,7 @@ namespace Hela {
                 }
             }
 
-            if (!m_RuntimeInitInProgress && m_Scene) {
+            if (!m_RuntimeInitInProgress && m_Scene && !m_Scene->IsPlaying()) {
                 m_Scene->UpdateAnimations(dt);
             }
 
@@ -836,21 +850,25 @@ namespace Hela {
             }
 
             // Intelligent Frame Rate Pacing / Limiter (Prevents GPU Coil Whine & Fan Roar)
-            int targetFPS = m_Editor ? m_Editor->GetTargetFPS() : 60;
-            if (m_Window && (!m_Window->IsFocused() || m_Window->IsMinimized())) {
-                targetFPS = 30; // Reduce power draw when unfocused or background
-            }
-            if (targetFPS > 0) {
-                float targetMs = 1000.0f / static_cast<float>(targetFPS);
-                auto frameNow = std::chrono::high_resolution_clock::now();
-                float elapsedMs = std::chrono::duration<float, std::milli>(frameNow - frameStart).count();
-                if (elapsedMs < targetMs) {
-                    float sleepMs = targetMs - elapsedMs;
-                    if (sleepMs > 2.0f) {
-                        std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(sleepMs - 1.0f)));
-                    }
-                    while (std::chrono::duration<float, std::milli>(std::chrono::high_resolution_clock::now() - frameStart).count() < targetMs) {
-                        std::this_thread::yield();
+            bool vsyncEnabled = m_Editor ? m_Editor->GetVSync() : true;
+            if (m_Window && m_Window->IsMinimized()) {
+                // Minimize CPU & GPU draw when minimized to taskbar
+                std::this_thread::sleep_for(std::chrono::milliseconds(33));
+            } else if (!vsyncEnabled) {
+                // Only run software frame-rate limiter if hardware VSync is disabled!
+                int targetFPS = m_Editor ? m_Editor->GetTargetFPS() : 60;
+                if (targetFPS > 0) {
+                    float targetMs = 1000.0f / static_cast<float>(targetFPS);
+                    auto frameNow = std::chrono::high_resolution_clock::now();
+                    float elapsedMs = std::chrono::duration<float, std::milli>(frameNow - frameStart).count();
+                    if (elapsedMs < targetMs) {
+                        float sleepMs = targetMs - elapsedMs;
+                        if (sleepMs > 2.0f) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(sleepMs - 1.0f)));
+                        }
+                        while (std::chrono::duration<float, std::milli>(std::chrono::high_resolution_clock::now() - frameStart).count() < targetMs) {
+                            std::this_thread::yield();
+                        }
                     }
                 }
             }
@@ -861,6 +879,15 @@ namespace Hela {
 
     void Engine::Shutdown() {
         Logger::Log(LogLevel::Info, "Shutting down HELA Engine safely...");
+
+        // Auto-save game state on exit (X button, Alt+F4, or termination) if game is currently in Play or Pause mode
+        if (m_Scene && (m_Scene->IsPlaying() || m_Scene->GetState() == SceneState::Play || m_Scene->GetState() == SceneState::Pause)) {
+            ScriptEngine::SaveGameState(ScriptEngine::GetSaveSlot(), m_Scene.get(),
+                                        m_GameplayManager ? m_GameplayManager->GetQuestManager() : nullptr,
+                                        m_GameplayManager ? m_GameplayManager->GetDialogueManager() : nullptr);
+            Logger::Log(LogLevel::Success, "Game state auto-saved on exit.");
+        }
+
         if (m_RuntimeInitTask.valid()) {
             m_RuntimeInitTask.wait();
             try { (void)m_RuntimeInitTask.get(); } catch (...) {}
@@ -883,6 +910,9 @@ namespace Hela {
         m_Window.reset();
         m_FrameArena.Reset();
         m_Running = false;
+#ifdef _WIN32
+        timeEndPeriod(1);
+#endif
         Logger::Log(LogLevel::Success, "HELA Engine Shutdown Complete. Memory Arena purged in O(1).");
     }
 

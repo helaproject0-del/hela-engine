@@ -1,0 +1,1725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>HELA Engine - Official Developer & User Manual</title>
+<style>
+    @page {
+        size: A4;
+        margin: 18mm 16mm 18mm 16mm;
+        @bottom-right {
+            content: "Page " counter(page);
+            font-family: 'Segoe UI', Arial, sans-serif;
+            font-size: 8pt;
+            color: #64748b;
+        }
+        @bottom-left {
+            content: "HELA Engine v0.4.0 • Official User Manual";
+            font-family: 'Segoe UI', Arial, sans-serif;
+            font-size: 8pt;
+            color: #64748b;
+        }
+    }
+
+    @page :first {
+        margin: 0;
+        @bottom-right { content: normal; }
+        @bottom-left { content: normal; }
+    }
+
+    * {
+        box-sizing: border-box;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        color: #1e293b;
+        background-color: #ffffff;
+        line-height: 1.55;
+        font-size: 9.5pt;
+        margin: 0;
+        padding: 0;
+    }
+
+    /* Cover Page */
+    .cover-page {
+        width: 100vw;
+        height: 100vh;
+        min-height: 297mm;
+        background: linear-gradient(135deg, #090d16 0%, #0f172a 50%, #1e1b4b 100%);
+        color: #ffffff;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 28mm 22mm 24mm 22mm;
+        page-break-after: always;
+        break-after: page;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .cover-page::before {
+        content: "";
+        position: absolute;
+        top: -10%;
+        right: -10%;
+        width: 500px;
+        height: 500px;
+        background: radial-gradient(circle, rgba(234, 179, 8, 0.15) 0%, rgba(56, 189, 248, 0.05) 50%, transparent 70%);
+        border-radius: 50%;
+        filter: blur(40px);
+    }
+
+    .cover-header {
+        position: relative;
+        z-index: 2;
+    }
+
+    .cover-badge-row {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 18px;
+    }
+
+    .badge-gold {
+        background: linear-gradient(90deg, #d97706, #b45309);
+        color: #fff;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-size: 8.5pt;
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+    }
+
+    .badge-cyan {
+        background: rgba(14, 165, 233, 0.2);
+        border: 1px solid rgba(56, 189, 248, 0.5);
+        color: #38bdf8;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-size: 8.5pt;
+        font-weight: 600;
+        letter-spacing: 1px;
+    }
+
+    .cover-title {
+        font-size: 38pt;
+        font-weight: 900;
+        letter-spacing: -1px;
+        line-height: 1.1;
+        margin: 0 0 10px 0;
+        background: linear-gradient(135deg, #ffffff 0%, #e2e8f0 40%, #fbbf24 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+
+    .cover-subtitle {
+        font-size: 15pt;
+        color: #94a3b8;
+        font-weight: 400;
+        margin: 0 0 25px 0;
+        line-height: 1.4;
+    }
+
+    .cover-card-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 14px;
+        position: relative;
+        z-index: 2;
+        margin: 20px 0;
+    }
+
+    .cover-card {
+        background: rgba(30, 41, 59, 0.7);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+        padding: 14px 16px;
+    }
+
+    .cover-card h4 {
+        margin: 0 0 5px 0;
+        font-size: 10.5pt;
+        color: #f1f5f9;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .cover-card p {
+        margin: 0;
+        font-size: 8.5pt;
+        color: #94a3b8;
+        line-height: 1.35;
+    }
+
+    .cover-footer {
+        position: relative;
+        z-index: 2;
+        border-top: 1px solid rgba(255, 255, 255, 0.15);
+        padding-top: 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+    }
+
+    .cover-meta {
+        font-size: 8.5pt;
+        color: #94a3b8;
+    }
+
+    .cover-meta strong {
+        color: #f8fafc;
+    }
+
+    /* Headings & Structure */
+    h1 {
+        font-size: 20pt;
+        font-weight: 800;
+        color: #0f172a;
+        margin: 0 0 12px 0;
+        border-bottom: 2.5px solid #d97706;
+        padding-bottom: 6px;
+        letter-spacing: -0.5px;
+    }
+
+    .chapter-tag {
+        font-size: 8pt;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        color: #d97706;
+        font-weight: 800;
+        margin-bottom: 2px;
+    }
+
+    h2 {
+        font-size: 13pt;
+        font-weight: 700;
+        color: #1e293b;
+        margin: 18px 0 8px 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    h3 {
+        font-size: 10.5pt;
+        font-weight: 700;
+        color: #334155;
+        margin: 14px 0 6px 0;
+    }
+
+    p {
+        margin: 0 0 10px 0;
+        text-align: justify;
+    }
+
+    .page-break {
+        page-break-before: always;
+        break-before: page;
+        padding-top: 5mm;
+    }
+
+    /* Tables */
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 8.5pt;
+        margin: 12px 0 16px 0;
+        border-radius: 6px;
+        overflow: hidden;
+        border: 1px solid #cbd5e1;
+    }
+
+    thead {
+        background-color: #0f172a;
+        color: #ffffff;
+    }
+
+    th {
+        padding: 7px 10px;
+        font-weight: 700;
+        text-align: left;
+        letter-spacing: 0.3px;
+    }
+
+    td {
+        padding: 6px 10px;
+        border-bottom: 1px solid #e2e8f0;
+        vertical-align: top;
+    }
+
+    tr:nth-child(even) td {
+        background-color: #f8fafc;
+    }
+
+    tr:last-child td {
+        border-bottom: none;
+    }
+
+    /* Code Blocks */
+    pre {
+        background-color: #0f172a;
+        color: #e2e8f0;
+        font-family: "Cascadia Code", "Fira Code", "Courier New", monospace;
+        font-size: 8pt;
+        line-height: 1.45;
+        padding: 10px 14px;
+        border-radius: 6px;
+        border-left: 4px solid #38bdf8;
+        margin: 8px 0 12px 0;
+        overflow-x: auto;
+    }
+
+    code {
+        font-family: "Cascadia Code", "Fira Code", "Courier New", monospace;
+        font-size: 8.5pt;
+        background-color: #f1f5f9;
+        color: #0369a1;
+        padding: 1px 4px;
+        border-radius: 4px;
+        border: 1px solid #e2e8f0;
+    }
+
+    pre code {
+        background: transparent;
+        color: inherit;
+        padding: 0;
+        border: none;
+    }
+
+    /* Alerts / Callouts */
+    .callout {
+        padding: 10px 14px;
+        border-radius: 6px;
+        margin: 12px 0;
+        font-size: 8.5pt;
+        border-left: 4px solid #3b82f6;
+        background-color: #eff6ff;
+        color: #1e3a8a;
+    }
+
+    .callout.tip {
+        border-left-color: #10b981;
+        background-color: #ecfdf5;
+        color: #065f46;
+    }
+
+    .callout.warning {
+        border-left-color: #f59e0b;
+        background-color: #fffbeb;
+        color: #92400e;
+    }
+
+    .callout.important {
+        border-left-color: #8b5cf6;
+        background-color: #f5f3ff;
+        color: #5b21b6;
+    }
+
+    .callout-title {
+        font-weight: 700;
+        margin-bottom: 3px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        text-transform: uppercase;
+        font-size: 8pt;
+        letter-spacing: 0.5px;
+    }
+
+    /* Two-column layout */
+    .two-col {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+        margin: 10px 0;
+    }
+
+    .three-col {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin: 10px 0;
+    }
+
+    .feature-card {
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        border-radius: 6px;
+        padding: 9px 12px;
+    }
+
+    .feature-card h4 {
+        margin: 0 0 4px 0;
+        color: #0f172a;
+        font-size: 9pt;
+        font-weight: 700;
+    }
+
+    .feature-card p {
+        margin: 0;
+        font-size: 8pt;
+        color: #475569;
+        text-align: left;
+    }
+
+    /* Table of contents styling */
+    .toc-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        padding: 5px 0;
+        border-bottom: 1px dotted #cbd5e1;
+        font-size: 9pt;
+    }
+
+    .toc-title {
+        font-weight: 600;
+        color: #1e293b;
+    }
+
+    .toc-num {
+        font-weight: 700;
+        color: #d97706;
+        margin-right: 8px;
+    }
+
+    .key-badge {
+        display: inline-block;
+        background-color: #f1f5f9;
+        border: 1px solid #94a3b8;
+        border-radius: 4px;
+        box-shadow: 0 1px 1px rgba(0,0,0,0.15);
+        font-family: monospace;
+        font-size: 8pt;
+        padding: 1px 5px;
+        font-weight: 700;
+        color: #0f172a;
+    }
+</style>
+</head>
+<body>
+
+<!-- ========================================================================= -->
+<!-- COVER PAGE                                                                -->
+<!-- ========================================================================= -->
+<div class="cover-page">
+    <div class="cover-header">
+        <div class="cover-badge-row">
+            <span class="badge-gold">C++20 ARCHITECTURE</span>
+            <span class="badge-cyan">JOLT PHYSICS 3D</span>
+            <span class="badge-cyan">D3D12 & OPENGL</span>
+            <span class="badge-cyan">LUA 5.4 ENGINE</span>
+        </div>
+        <div class="cover-title">HELA-X ENGINE</div>
+        <div class="cover-subtitle">Next-Generation 3D Simulation & Game Engine • Official Developer & User Manual</div>
+        <p style="color: #cbd5e1; max-width: 85%; font-size: 9.5pt; text-align: left; line-height: 1.5;">
+            A complete, unbloated, production-grade 3D game engine engineered from the ground up for high-performance physics, multi-sample skeletal animation blending, reactive behavior tree artificial intelligence, human-readable scene serialization, and rapid interactive gameplay creation.
+        </p>
+    </div>
+
+    <div class="cover-card-grid">
+        <div class="cover-card">
+            <h4>⚡ Multi-Backend Modern RHI</h4>
+            <p>Direct3D 12 low-overhead command recording + OpenGL 4.5 Core Profile with runtime live shader hot-reloading.</p>
+        </div>
+        <div class="cover-card">
+            <h4>🏹 Multithreaded Jolt Physics</h4>
+            <p>Integrated Jolt Physics v5.6.0 with CharacterVirtual, 45° slope stepping, continuous collision, and raycasting.</p>
+        </div>
+        <div class="cover-card">
+            <h4>🎭 Locomotion BlendSpace1D</h4>
+            <p>Parameter-driven continuous skeletal animation blending with bone Quat::Slerp and Vec3::Lerp keyframe sampling.</p>
+        </div>
+        <div class="cover-card">
+            <h4>🧠 Modular Behavior Tree AI</h4>
+            <p>Selector, Sequence, and Parallel nodes coupled with conical vision and hearing awareness perception sensors.</p>
+        </div>
+        <div class="cover-card">
+            <h4>🖥️ In-Game Canvas UI & HUD</h4>
+            <p>High-resolution retainable .hela_ui canvas elements, screen anchors, smooth progress bars, and Unicode text.</p>
+        </div>
+        <div class="cover-card">
+            <h4>💾 9-Slot Auto-Save Pipeline</h4>
+            <p>Automated session saving on window close (Alt+F4), stale inventory purging, and versioned save migrations.</p>
+        </div>
+    </div>
+
+    <div class="cover-footer">
+        <div class="cover-meta">
+            Developed in <strong>Ratnapura, Sri Lanka</strong><br>
+            Engine Version: <strong>0.4.0 Core Edition</strong> | Architecture: <strong>Windows x64 Native</strong><br>
+            Build Toolchain: <strong>CMake 3.20+ / Ninja / Zig C++20</strong>
+        </div>
+        <div style="text-align: right;">
+            <div style="font-size: 16pt; font-weight: 900; color: #fbbf24;">HELA ENGINE</div>
+            <div style="font-size: 8pt; color: #94a3b8;">Official Documentation • 2026 Edition</div>
+        </div>
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- TABLE OF CONTENTS                                                         -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">OVERVIEW</div>
+    <h1>Table of Contents</h1>
+    <p>This manual provides an exhaustive, practical reference for developers, technical artists, and game designers building standalone games with the HELA Engine.</p>
+
+    <div style="margin-top: 15px;">
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">01.</span> Engine Architecture & Design Philosophy</span><span>Page 3</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">02.</span> System Hardware Profiles & Building from Source</span><span>Page 5</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">03.</span> Project Hub & Official Starter Templates</span><span>Page 6</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">04.</span> The HELA Editor Workspace & Navigation</span><span>Page 7</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">05.</span> Entity-Component System (ECS) Reference</span><span>Page 9</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">06.</span> Jolt Physics 3D Simulation Pipeline</span><span>Page 11</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">07.</span> Skeletal Animation & BlendSpace1D</span><span>Page 12</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">08.</span> Artificial Intelligence & Perception Sensor</span><span>Page 13</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">09.</span> In-Game Runtime UI Framework (Canvas & HUD)</span><span>Page 14</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">10.</span> Audio Engine, Buses & Dynamic Ducking</span><span>Page 15</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">11.</span> Sandboxed Lua Gameplay Scripting API</span><span>Page 17</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">12.</span> Game Save Pipeline & Level Serialization</span><span>Page 19</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">13.</span> Rendering Pipeline, PBR Shading & RHI</span><span>Page 20</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">14.</span> Keyboard Shortcuts & Hotkey Reference Card</span><span>Page 21</span></div>
+        <div class="toc-item"><span class="toc-title"><span class="toc-num">15.</span> Performance Optimization, Best Practices & FAQ</span><span>Page 22</span></div>
+    </div>
+
+    <div class="callout tip" style="margin-top: 25px;">
+        <div class="callout-title">💡 Fast-Track Recommendation</div>
+        If you are eager to begin creating a gameplay prototype right away, navigate to <strong>Chapter 3</strong> to load an official starter template, inspect <strong>Chapter 4</strong> for camera navigation, and write your first interaction script in <strong>Chapter 11</strong>.
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 1: ENGINE ARCHITECTURE & PHILOSOPHY                               -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 01</div>
+    <h1>Engine Architecture & Design Philosophy</h1>
+
+    <h2>Core Philosophy: Performance, Zero-Bloat, Immediate Iteration</h2>
+    <p>
+        The HELA Engine (HELA-X) was conceived to address the overwhelming bloat, sluggish compilation times, and restrictive licensing of mainstream commercial game engines. Written in modern C++20, HELA focuses on mechanical clarity, modular memory management, and deterministic performance.
+    </p>
+
+    <div class="three-col">
+        <div class="feature-card">
+            <h4>No Heavy Dependencies</h4>
+            <p>Clean upstream submodules: GLFW for cross-platform context, GLAD, Jolt Physics, and Lua 5.4. No bloated runtimes.</p>
+        </div>
+        <div class="feature-card">
+            <h4>Sub-20s Incremental Build</h4>
+            <p>Modular library decoupling (HelaCore, HelaRHI, HelaPhysics, HelaScene, HelaAudio, HelaAnimation, HelaUI).</p>
+        </div>
+        <div class="feature-card">
+            <h4>Data-Driven Gameplay</h4>
+            <p>Engine mechanics operate in native C++ while game designers configure levels in YAML and script in sandboxed Lua.</p>
+        </div>
+    </div>
+
+    <h2>High-Level System Architecture Diagram</h2>
+    <pre>
++-----------------------------------------------------------------------------------------+
+|                                    HELA EDITOR LAYER                                    |
+|   ImGui Docking • Viewport Gizmos • Outliner • Details Panel • Asset Drawer • Console   |
++-----------------------------------------------------------------------------------------+
+                                             │
+                                             ▼
++-----------------------------------------------------------------------------------------+
+|                                     SCENE & ECS CORE                                    |
+|   Entity Graph • Component Pools • Undo/Redo Commands • YAML Serialization • Prefabs   |
++──────────────┬──────────────┬──────────────┬──────────────┬──────────────┬──────────────+
+               │              │              │              │              │
+               ▼              ▼              ▼              ▼              ▼
+        +─────────────+ +─────────────+ +─────────────+ +─────────────+ +─────────────+
+        | JOLT PHYSICS| | ANIM ENGINE | |  AI ENGINE  | |  AUDIO BUS  | |  UI CANVAS  |
+        | Character   | | BlendSpace1D| | BehaviorTree| | 4-Bus Mixer | | Retained HUD|
+        | RigidBody   | | Skeletal IK | | Perception  | | 3D Spatial  | | Anchors     |
+        | Raycast     | | Cross-Fading| | NavGrid A*  | | Ducking     | | .hela_ui    |
+        +─────────────+ +─────────────+ +─────────────+ +─────────────+ +─────────────+
+               │              │              │              │              │
+               └──────────────┴──────────────┴──────────────┴──────────────┘
+                                             │
+                                             ▼
++-----------------------------------------------------------------------------------------+
+|                             RENDER HARDWARE INTERFACE (RHI)                             |
+|         Direct3D 12 Low-Overhead Command Lists   •   OpenGL 4.5 Core Profile            |
++-----------------------------------------------------------------------------------------+
+    </pre>
+
+    <h2>Subsystem Decomposition</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Subsystem</th>
+                <th>Header / Source</th>
+                <th>Primary Responsibility</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>HelaCore</strong></td>
+                <td>src/Core/Engine.h</td>
+                <td>Application lifecycle, high-resolution frame timing, window management, auto-save triggers.</td>
+            </tr>
+            <tr>
+                <td><strong>HelaRHI</strong></td>
+                <td>src/Renderer/RHI/</td>
+                <td>Graphics hardware abstraction supporting both Direct3D 12 and OpenGL 4.5.</td>
+            </tr>
+            <tr>
+                <td><strong>HelaPhysics</strong></td>
+                <td>src/Physics/PhysicsEngine.h</td>
+                <td>Jolt Physics integration, character collision, raycasting, dynamic rigid bodies.</td>
+            </tr>
+            <tr>
+                <td><strong>HelaAnimation</strong></td>
+                <td>src/Animation/AnimationSystem.h</td>
+                <td>Skeletal joint hierarchy, keyframe evaluation, cross-fading, and BlendSpace1D.</td>
+            </tr>
+            <tr>
+                <td><strong>HelaAI</strong></td>
+                <td>src/AI/BehaviorTree.h</td>
+                <td>Hierarchical task execution, sensor cones, blackboard parameters, and patrol paths.</td>
+            </tr>
+            <tr>
+                <td><strong>HelaScripting</strong></td>
+                <td>src/Scripting/ScriptEngine.h</td>
+                <td>Sandboxed Lua 5.4 runtime, event dispatching, entity manipulation, save/load pipeline.</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 2: SYSTEM HARDWARE PROFILES & BUILDING                            -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 02</div>
+    <h1>System Hardware Profiles & Building from Source</h1>
+
+    <h2>Target Hardware Profiles</h2>
+    <p>
+        HELA is specifically tuned to extract peak 60+ FPS performance on mainstream, budget-friendly hardware without sacrificing visual polish. The standard testing and development baseline is verified on the following specification:
+    </p>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Component</th>
+                <th>Recommended Baseline (Tested Specs)</th>
+                <th>Minimum Operational Requirement</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Processor (CPU)</strong></td>
+                <td>AMD Ryzen 5 2600 (6 Cores / 12 Threads @ 3.4 GHz)</td>
+                <td>Quad-Core Intel Core i5 or AMD Ryzen 3</td>
+            </tr>
+            <tr>
+                <td><strong>System RAM</strong></td>
+                <td>16 GB DDR4-3000 MHz</td>
+                <td>8 GB DDR3/DDR4</td>
+            </tr>
+            <tr>
+                <td><strong>Graphics Card (GPU)</strong></td>
+                <td>AMD Radeon RX 580 8GB / NVIDIA GeForce GTX 1060 6GB</td>
+                <td>OpenGL 4.5 capable GPU with 4GB VRAM</td>
+            </tr>
+            <tr>
+                <td><strong>Operating System</strong></td>
+                <td>Windows 10 / 11 64-bit (Version 21H2 or newer)</td>
+                <td>Windows 10 64-bit</td>
+            </tr>
+            <tr>
+                <td><strong>Storage</strong></td>
+                <td>SSD (Solid State Drive) with 2 GB free space</td>
+                <td>Standard 7200 RPM HDD</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Prerequisites & Toolchain Setup</h2>
+    <p>Before compiling HELA Engine from source, ensure your workstation has the following build tools installed and accessible in the system PATH:</p>
+    <ul>
+        <li><strong>CMake 3.20+</strong>: Cross-platform build system generator.</li>
+        <li><strong>Ninja Build</strong>: High-speed parallel build executor.</li>
+        <li><strong>C++20 Compiler</strong>: Microsoft Visual C++ (MSVC v143+), LLVM Clang 16+, or Zig C++ <code>zig c++</code>.</li>
+        <li><strong>Git</strong>: Required to fetch pinned dependencies (Jolt, GLFW, GLAD, Lua) via CMake FetchContent.</li>
+    </ul>
+
+    <h2>Step-by-Step Compilation Commands</h2>
+    <p>Open a PowerShell terminal in the engine root folder and execute:</p>
+
+    <pre>
+# 1. Configure the build system in Release mode using Ninja
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+# 2. Compile all engine modules, editor executable, and unit test suite
+ninja -C build
+
+# 3. Execute the automated regression test suite (CTest)
+ctest --test-dir build --output-on-failure
+
+# 4. Launch the HELA Editor
+./build/HelaEngine.exe
+    </pre>
+
+    <div class="callout tip">
+        <div class="callout-title">⚡ Fast Compilation with Zig C++</div>
+        If you are using the Zig toolchain on Windows, pass <code>-DCMAKE_C_COMPILER="zig;cc" -DCMAKE_CXX_COMPILER="zig;c++"</code> to your CMake configuration for ultra-fast, zero-hassle multi-threaded compilation.
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 3: PROJECT HUB & STARTER TEMPLATES                                -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 03</div>
+    <h1>Project Hub & Official Starter Templates</h1>
+
+    <h2>Clean Engine Architecture</h2>
+    <p>
+        In accordance with modern AAA engine standards, HELA Engine is stripped of bundled monolithic demo games. The engine launches directly into a sleek, professional Project Hub allowing developers to either open an existing game project or initialize a new project from official, verified templates.
+    </p>
+
+    <div class="two-col">
+        <div class="feature-card">
+            <h4>📁 User Projects Directory</h4>
+            <p>All standalone user games reside within <code>Projects/&lt;ProjectName&gt;/</code> with their own isolated scenes, scripts, audio assets, and save files.</p>
+        </div>
+        <div class="feature-card">
+            <h4>✨ Official Templates</h4>
+            <p>Found inside <code>assets/scenes/templates/</code>. These serve as lightweight, robust launching pads for varied game genres.</p>
+        </div>
+    </div>
+
+    <h2>Standard Starter Templates</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Template Name</th>
+                <th>File Location</th>
+                <th>Included Systems & Functionality</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Third Person Starter</strong></td>
+                <td>assets/scenes/templates/third_person_starter.hela</td>
+                <td>
+                    • Pre-rigged skeletal player mannequin actor.<br>
+                    • Smooth orbit spring-arm camera tracking.<br>
+                    • WASD locomotion with BlendSpace1D controller.<br>
+                    • Directional sunlight, ground collision mesh, jump detection.
+                </td>
+            </tr>
+            <tr>
+                <td><strong>First Person Starter</strong></td>
+                <td>assets/scenes/templates/first_person_starter.hela</td>
+                <td>
+                    • FPS camera with pitch and yaw mouse constraints.<br>
+                    • CharacterVirtual capsule collision with 45° slope stepping.<br>
+                    • Raycast weapon interaction with muzzle spark FX.<br>
+                    • Crosshair HUD rendering and footstep audio cadence.
+                </td>
+            </tr>
+            <tr>
+                <td><strong>Empty Sandbox</strong></td>
+                <td>assets/scenes/templates/empty_sandbox.hela</td>
+                <td>
+                    • Pure, distraction-free environment.<br>
+                    • Sky dome with atmospheric scattering.<br>
+                    • Infinite grid ground plane with static collision.<br>
+                    • Single point light and directional sun.
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Creating a New Game from Scratch</h2>
+    <ol>
+        <li>Launch <code>HelaEngine.exe</code>.</li>
+        <li>From the main menu bar, navigate to <strong>File &rarr; New Level</strong> and select your desired template.</li>
+        <li>Customize your scene in the Viewport by adding actors from the <strong>+ Quick Add</strong> menu.</li>
+        <li>Navigate to <strong>File &rarr; Save Level As...</strong> and save your level under your game project folder.</li>
+    </ol>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 4: THE HELA EDITOR WORKSPACE & NAVIGATION                         -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 04</div>
+    <h1>The HELA Editor Workspace & Navigation</h1>
+
+    <h2>Workspace Layout (Unreal Engine 5 Style)</h2>
+    <p>
+        HELA provides a high-density, dark-themed editor interface inspired by Unreal Engine 5. Every panel can be docked, detached, resized, or hidden to maximize viewport real estate.
+    </p>
+
+    <div class="two-col">
+        <div>
+            <h3>1. Main Menu Bar</h3>
+            <p>Access high-level engine operations: File (New/Open/Save Level), Edit (Undo/Redo), Window (Layout presets, show/hide panels), Tools (Project Settings, Physics Debugger), Build (Shader Hot-Reload), and Help.</p>
+
+            <h3>2. Level Editor Modes</h3>
+            <p>Quickly switch between editing contexts: <strong>Select</strong> (default actor picking and manipulation), <strong>Landscape</strong> (heightmap sculpting), <strong>Foliage</strong> (multi-instance vegetation scattering), and <strong>Animation</strong>.</p>
+
+            <h3>3. Central 3D Viewport</h3>
+            <p>Interactive real-time 3D rendered view with interactive transformation gizmos, lighting mode toggles (Lit, Wireframe, Lighting Only), and simulation stats.</p>
+        </div>
+        <div>
+            <h3>4. World Outliner (Top Right)</h3>
+            <p>Hierarchical tree of all entities in the active scene. Supports instant search filtering, entity renaming, parent-child dragging, and visibility eye toggles.</p>
+
+            <h3>5. Details Panel (Bottom Right)</h3>
+            <p>Deep reflection inspector for the selected entity. Real-time controls for Transform, Mesh Renderer, Jolt Physics, Scripts, Audio Sources, and AI Controllers.</p>
+
+            <h3>6. Content Browser (Asset Drawer)</h3>
+            <p>Bottom dockable panel displaying project assets with directory tree, thumbnails, and drag-and-drop instantiation directly into the 3D viewport.</p>
+        </div>
+    </div>
+
+    <h2>Viewport Camera Navigation</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Action</th>
+                <th>Input Combination</th>
+                <th>Behavior</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Fly Camera</strong></td>
+                <td><span class="key-badge">Hold RMB</span> + <span class="key-badge">W</span> <span class="key-badge">A</span> <span class="key-badge">S</span> <span class="key-badge">D</span></td>
+                <td>Standard 6-DOF free fly navigation through the scene.</td>
+            </tr>
+            <tr>
+                <td><strong>Camera Vertical</strong></td>
+                <td><span class="key-badge">Hold RMB</span> + <span class="key-badge">E</span> / <span class="key-badge">Q</span></td>
+                <td>Fly directly Up (<span class="key-badge">E</span>) or Down (<span class="key-badge">Q</span>).</td>
+            </tr>
+            <tr>
+                <td><strong>Camera Speed</strong></td>
+                <td><span class="key-badge">Hold RMB</span> + <span class="key-badge">Mouse Wheel</span></td>
+                <td>Dynamically scale camera flight speed from 1 m/s to 50 m/s.</td>
+            </tr>
+            <tr>
+                <td><strong>Focus Selection</strong></td>
+                <td><span class="key-badge">F</span></td>
+                <td>Frames and centers the camera smoothly onto the currently selected actor.</td>
+            </tr>
+            <tr>
+                <td><strong>Orbit Camera</strong></td>
+                <td><span class="key-badge">Alt</span> + <span class="key-badge">Hold LMB Drag</span></td>
+                <td>Orbits the camera around the active pivot point.</td>
+            </tr>
+            <tr>
+                <td><strong>Pan Camera</strong></td>
+                <td><span class="key-badge">MMB Drag</span> or <span class="key-badge">Alt</span> + <span class="key-badge">MMB Drag</span></td>
+                <td>Pans the camera horizontally and vertically.</td>
+            </tr>
+            <tr>
+                <td><strong>Game View</strong></td>
+                <td><span class="key-badge">G</span></td>
+                <td>Toggles Game View: hides all gizmos, wireframes, and icons to preview exact in-game visuals.</td>
+            </tr>
+            <tr>
+                <td><strong>Gizmo Modes</strong></td>
+                <td><span class="key-badge">W</span> (Translate) | <span class="key-badge">E</span> (Rotate) | <span class="key-badge">R</span> (Scale)</td>
+                <td>Activates 3D transform gizmos for the selected entity.</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 5: ENTITY-COMPONENT SYSTEM (ECS) REFERENCE                        -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 05</div>
+    <h1>Entity-Component System (ECS) Reference</h1>
+
+    <h2>Architectural Overview</h2>
+    <p>
+        HELA adopts a cache-coherent, memory-aligned Entity-Component System. Game objects are represented by lightweight <code>Entity</code> handles containing a unique 32-bit ID and a 128-bit <code>UUID</code>. All data resides in contiguous component arrays inside <code>EntityRecord</code>, guaranteeing high data locality and rapid SIMD traversal.
+    </p>
+
+    <h2>Comprehensive Component Catalog</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Component</th>
+                <th>Key Fields & Data Members</th>
+                <th>Engine Subsystem & Purpose</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>TagComponent</strong></td>
+                <td><code>std::string Tag</code>, <code>UUID ID</code>, <code>bool Active</code></td>
+                <td>Human-readable actor name, immutable global UUID, and active state toggle.</td>
+            </tr>
+            <tr>
+                <td><strong>TransformComponent</strong></td>
+                <td><code>Vec3 Position</code>, <code>Vec3 Rotation</code>, <code>Vec3 Scale</code></td>
+                <td>Local spatial transforms, parent-relative offsets, and cached 4x4 world matrices.</td>
+            </tr>
+            <tr>
+                <td><strong>MeshRendererComponent</strong></td>
+                <td><code>ModelPath</code>, <code>TexturePath</code>, <code>Metallic</code>, <code>Roughness</code>, <code>Emissive</code></td>
+                <td>Visual representation. Loads OBJ/FBX geometry with PBR material parameters and shadow flags.</td>
+            </tr>
+            <tr>
+                <td><strong>DirectionalLightComponent</strong></td>
+                <td><code>Vec3 Direction</code>, <code>Vec3 Color</code>, <code>float Intensity</code></td>
+                <td>Global sunlight / moon source driving cascaded shadow mapping and atmospheric scattering.</td>
+            </tr>
+            <tr>
+                <td><strong>PointLightComponent</strong></td>
+                <td><code>Vec3 Color</code>, <code>float Intensity</code>, <code>float Radius</code></td>
+                <td>Omnidirectional local light source with smooth distance-based inverse-square attenuation.</td>
+            </tr>
+            <tr>
+                <td><strong>RigidBodyComponent</strong></td>
+                <td><code>BodyType (Static/Dynamic)</code>, <code>ColliderShape</code>, <code>Mass</code>, <code>Friction</code></td>
+                <td>Jolt Physics rigid body simulation with mass, velocity, restitution, and gravity scaling.</td>
+            </tr>
+            <tr>
+                <td><strong>CharacterControllerComponent</strong></td>
+                <td><code>CapsuleRadius</code>, <code>CapsuleHeight</code>, <code>StepHeight</code>, <code>SlopeLimit</code></td>
+                <td>Jolt <code>CharacterVirtual</code> controller with 45° slope sliding and 0.40m stair stepping.</td>
+            </tr>
+            <tr>
+                <td><strong>ScriptComponent</strong></td>
+                <td><code>std::string Path</code>, <code>bool Enabled</code></td>
+                <td>Sandboxed Lua gameplay script binding with live reloading and state retention.</td>
+            </tr>
+            <tr>
+                <td><strong>AudioSourceComponent</strong></td>
+                <td><code>AudioClipPath</code>, <code>AudioBus</code>, <code>Volume</code>, <code>Pitch</code>, <code>Is3D</code></td>
+                <td>Spatial sound emitter routed through the engine mixer buses (Master, SFX, Music, Dialogue).</td>
+            </tr>
+            <tr>
+                <td><strong>AnimationComponent</strong></td>
+                <td><code>SkeletalMeshPath</code>, <code>ActiveClip</code>, <code>BlendSpace1D</code>, <code>PlayRate</code></td>
+                <td>Drives bone hierarchy transformations, keyframe interpolation, and continuous locomotion blending.</td>
+            </tr>
+            <tr>
+                <td><strong>AIControllerComponent</strong></td>
+                <td><code>BehaviorTreeState</code>, <code>AIPerception</code>, <code>Waypoints</code>, <code>TargetEntity</code></td>
+                <td>Autonomous agent logic executing vision sensors, hearing awareness, and behavior trees.</td>
+            </tr>
+            <tr>
+                <td><strong>InteractiveComponent</strong></td>
+                <td><code>PromptText</code>, <code>IsLit</code>, <code>Health</code>, <code>MaxHealth</code></td>
+                <td>Interactable game actor parameters (e.g., braziers, chests, destructibles, doors).</td>
+            </tr>
+            <tr>
+                <td><strong>InventoryComponent</strong></td>
+                <td><code>Slots[16] (ID, Count)</code></td>
+                <td>Player / container inventory with automatic save serialization and stack tracking.</td>
+            </tr>
+            <tr>
+                <td><strong>UICanvasComponent</strong></td>
+                <td><code>CanvasFilePath (.hela_ui)</code></td>
+                <td>Binds an in-game HUD layout containing health bars, minimap, objective indicators, and buttons.</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 6: JOLT PHYSICS 3D SIMULATION PIPELINE                            -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 06</div>
+    <h1>Jolt Physics 3D Simulation Pipeline</h1>
+
+    <h2>Why Jolt Physics?</h2>
+    <p>
+        HELA integrates <strong>Jolt Physics v5.6.0</strong>, the state-of-the-art physics engine created by Jorrit Rouwe (used in major AAA games such as <em>Horizon Forbidden West</em>). Jolt delivers exceptional multi-core scalability, rock-solid numerical stability, and robust continuous collision detection (CCD).
+    </p>
+
+    <div class="two-col">
+        <div class="feature-card">
+            <h4>Collision Layers</h4>
+            <p><strong>Static Layer:</strong> Fixed architecture, floors, terrain, and walls.<br>
+            <strong>Dynamic Layer:</strong> Interactive physics props, debris, and barrels.<br>
+            <strong>Character Layer:</strong> Kinematic player and NPC virtual character capsules.</p>
+        </div>
+        <div class="feature-card">
+            <h4>CharacterVirtual Controller</h4>
+            <p><strong>Max Slope Angle:</strong> 45.0 degrees.<br>
+            <strong>Max Step Height:</strong> 0.40 meters (effortless stair climbing).<br>
+            <strong>Ground Snapping:</strong> Eliminates hovering and jitter on uneven slopes.</p>
+        </div>
+    </div>
+
+    <h2>Physics Configuration in C++ & Lua</h2>
+    <p>Rigid bodies and character controllers are initialized via the ECS or driven through Lua scripts:</p>
+
+    <pre>
+-- Example: Raycast from the player camera to detect interactables or targets
+local origin = hela.camera_position()
+local direction = hela.camera_forward()
+local maxDistance = 25.0 -- 25 meters
+
+local hit, entityId, distance, hitX, hitY, hitZ, normalX, normalY, normalZ = hela.raycast(origin, direction, maxDistance)
+
+if hit then
+    hela.log("Physics Raycast intersected Entity ID: " .. tostring(entityId) .. " at distance: " .. tostring(distance) .. "m")
+    -- Spawn impact particles at hit position
+    hela.spawn_sparks(hitX, hitY, hitZ)
+end
+    </pre>
+
+    <h2>Supported Collision Primitive Shapes</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Primitive Shape</th>
+                <th>Parameters</th>
+                <th>Typical Use Cases</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Box</strong></td>
+                <td>Half-extents (X, Y, Z)</td>
+                <td>Crates, architectural columns, platforms, doors, walls.</td>
+            </tr>
+            <tr>
+                <td><strong>Sphere</strong></td>
+                <td>Radius (R)</td>
+                <td>Projectiles, rolling boulders, crystal orbs, fireballs.</td>
+            </tr>
+            <tr>
+                <td><strong>Capsule</strong></td>
+                <td>Radius (R), Half-Height (H)</td>
+                <td>Humanoid characters, creatures, limbs, and vertical props.</td>
+            </tr>
+            <tr>
+                <td><strong>Plane / Mesh</strong></td>
+                <td>Normal, Offset / Convex Hull</td>
+                <td>Infinite ground boundaries and complex static geometry.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="callout tip">
+        <div class="callout-title">💡 Physics Debug Visualizer</div>
+        In the HELA Editor, navigate to <strong>Tools &rarr; Physics Debugger</strong> to overlay real-time wireframe collision hulls, contact manifolds, and surface normal arrows directly in the 3D viewport.
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 7: SKELETAL ANIMATION & BLENDSPACE1D                              -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 07</div>
+    <h1>Skeletal Animation & BlendSpace1D</h1>
+
+    <h2>Skeletal Hierarchy & Joint Transform Blending</h2>
+    <p>
+        The HELA Animation Engine evaluates multi-joint skeletal hierarchies imported from standard FBX or GLTF assets. Joint rotations are interpolated using Spherical Linear Interpolation (<code>Quat::Slerp</code>) and joint positions via Linear Interpolation (<code>Vec3::Lerp</code>), guaranteeing artifact-free deformation without gimbal lock.
+    </p>
+
+    <h2>BlendSpace1D: Continuous Locomotion Blending</h2>
+    <p>
+        Rather than abrupt transitions between distinct animations, <code>BlendSpace1D</code> calculates smooth, continuous bone weights across a single real-time gameplay parameter (typically character movement speed).
+    </p>
+
+    <div style="background: #0f172a; color: #fff; padding: 14px; border-radius: 6px; margin: 12px 0;">
+        <div style="font-weight: 700; margin-bottom: 8px; color: #38bdf8;">BlendSpace1D Locomotion Spectrum (Speed Axis)</div>
+        <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #38bdf8; padding-bottom: 4px; font-size: 8.5pt;">
+            <span>0.0 m/s [Idle Sample]</span>
+            <span>2.5 m/s [Walk Sample]</span>
+            <span>6.0 m/s [Sprint Sample]</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 8pt; color: #94a3b8; margin-top: 4px;">
+            <span>Weight: 100% Idle</span>
+            <span>Blended: 50% Idle / 50% Walk</span>
+            <span>Weight: 100% Sprint</span>
+        </div>
+    </div>
+
+    <h2>Setting up a BlendSpace in C++</h2>
+    <pre>
+#include "Animation/AnimationSystem.h"
+
+// 1. Instantiate a new BlendSpace1D mapped to character Speed
+auto locomotionBS = std::make_shared&lt;Hela::BlendSpace1D&gt;("Player_Locomotion", "Speed", 0.0f, 6.0f);
+
+// 2. Register samples with associated AnimationClip pointers and playback rates
+locomotionBS-&gt;AddSample(0.0f, idleClip, 1.0f);    // Idle at speed 0.0
+locomotionBS-&gt;AddSample(2.5f, walkClip, 1.0f);    // Walk at speed 2.5
+locomotionBS-&gt;AddSample(6.0f, sprintClip, 1.15f); // Sprint at speed 6.0
+
+// 3. Assign to the entity's AnimationController
+animController.SetBlendSpace(locomotionBS);
+
+// 4. Update dynamically each frame from character velocity
+float currentSpeed = playerVelocity.Length();
+animController.SetBlendSpaceParameter(currentSpeed);
+animController.Update(deltaTime);
+    </pre>
+
+    <h2>Animation Montages & Layered Overlays</h2>
+    <p>
+        For non-locomotion actions (such as sword slashes, spell casts, or hit reactions), HELA provides an overlay Montage system. Montages override bone tracks for specific channels (e.g. upper body only) while allowing lower-body locomotion blending to continue uninterrupted.
+    </p>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 8: ARTIFICIAL INTELLIGENCE & PERCEPTION SENSOR                    -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 08</div>
+    <h1>Artificial Intelligence & Perception Sensor</h1>
+
+    <h2>Autonomous Agent Architecture</h2>
+    <p>
+        HELA's AI framework provides reactive, scalable behaviors for enemies, friendly companions, and ambient wildlife. The system pairs a dual-modality perception sensor (vision cone + hearing radius) with a hierarchical, tick-based Behavior Tree.
+    </p>
+
+    <h2>AIPerception Sensor Mechanics</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Perception Channel</th>
+                <th>Parameters</th>
+                <th>Detection Logic</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Vision Cone</strong></td>
+                <td>FOV (e.g. 90°), Radius (15m), Eye Height (1.6m)</td>
+                <td>Evaluates dot product between AI forward vector and direction to target; executes raycast occlusion test.</td>
+            </tr>
+            <tr>
+                <td><strong>Hearing Sensor</strong></td>
+                <td>Audible Radius (8m), Footstep Multiplier</td>
+                <td>Detects player sprinting or spell impacts within sound propagation range regardless of facing angle.</td>
+            </tr>
+            <tr>
+                <td><strong>Awareness State</strong></td>
+                <td>Unaware &rarr; Suspicious &rarr; Alerted &rarr; Combat</td>
+                <td>Smooth awareness gauge (0 to 100%). Awareness decays over time if target exits perception zones.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Modular Behavior Tree Nodes</h2>
+    <div class="two-col">
+        <div class="feature-card">
+            <h4>Composite Nodes</h4>
+            <p><strong>Selector Node (?):</strong> Executes children in order until one succeeds. Ideal for fallback behavior (e.g. Attack &rarr; Chase &rarr; Patrol).<br>
+            <strong>Sequence Node (&rarr;):</strong> Executes children in order until one fails. Ideal for phased actions (e.g. MoveTo &rarr; Aim &rarr; Fire).<br>
+            <strong>Parallel Node:</strong> Runs multiple branches concurrently.</p>
+        </div>
+        <div class="feature-card">
+            <h4>Decorator & Leaf Nodes</h4>
+            <p><strong>Inverter:</strong> Inverts child result (Success &harr; Failure).<br>
+            <strong>Condition Node:</strong> Tests a blackboard boolean (e.g. HasTarget).<br>
+            <strong>Action Node:</strong> Executes a concrete gameplay task.<br>
+            <strong>Wait Node:</strong> Pauses execution for specified seconds.</p>
+        </div>
+    </div>
+
+    <h2>Behavior Tree Visual Hierarchy</h2>
+    <pre>
+                    [Selector: Combat or Ambient]
+                             /        \
+        [Sequence: Attack Target]      [Sequence: Patrol Waypoints]
+          /          |         \                 /             \
+    [HasTarget?] [MoveToTarget] [ExecuteAttack]  [FindNextPoint] [WalkToPoint]
+    </pre>
+
+    <h2>Waypoint Patrol Integration</h2>
+    <p>
+        AI agents can be linked to arbitrary waypoint entities in the level. When in the <strong>Patrol</strong> state, the agent navigates between waypoints using the internal <code>NavGrid</code> pathfinder, pausing at each destination before proceeding to the next node.
+    </p>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 9: IN-GAME RUNTIME UI FRAMEWORK (CANVAS & HUD)                    -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 09</div>
+    <h1>In-Game Runtime UI Framework (Canvas & HUD)</h1>
+
+    <h2>Dual UI Pipeline Architecture</h2>
+    <p>
+        HELA features a dedicated in-game UI system completely decoupled from the developer ImGui editor. It supports both an immediate-mode command stream for quick Lua debug overlays and a retained-mode <strong>UICanvas</strong> system saved to <code>.hela_ui</code> files.
+    </p>
+
+    <div class="three-col">
+        <div class="feature-card">
+            <h4>Screen Anchors</h4>
+            <p>Responsive positioning across all aspect ratios: TopLeft, TopCenter, TopRight, Center, BottomLeft, BottomCenter, BottomRight.</p>
+        </div>
+        <div class="feature-card">
+            <h4>Smooth Interpolation</h4>
+            <p>Progress bars feature lerped fill animations, preventing jarring hit-point jumps when taking heavy damage.</p>
+        </div>
+        <div class="feature-card">
+            <h4>Sinhala & UTF-8 Text</h4>
+            <p>Native rendering of international typography, Unicode glyphs, custom TTF fonts, and drop shadow styling.</p>
+        </div>
+    </div>
+
+    <h2>Retained Canvas Widget Catalog</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Widget Type</th>
+                <th>Attributes & Styling Properties</th>
+                <th>Common Gameplay Use Cases</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>UIPanel</strong></td>
+                <td>Background Color, Border Width, Corner Radius, Padding</td>
+                <td>Inventory windows, dialogue backdrops, minimap frames.</td>
+            </tr>
+            <tr>
+                <td><strong>UIText</strong></td>
+                <td>Font Size, Text Color, Drop Shadow, Alignment</td>
+                <td>Character names, quest objectives, damage numbers, interaction prompts.</td>
+            </tr>
+            <tr>
+                <td><strong>UIProgressBar</strong></td>
+                <td>Fill Percentage (0.0 to 1.0), Bar Color, Glow Intensity</td>
+                <td>Player Health, Mana, Stamina, Boss HP meters, loading screens.</td>
+            </tr>
+            <tr>
+                <td><strong>UIButton</strong></td>
+                <td>Normal/Hover/Pressed Colors, Callback Name, Icon</td>
+                <td>Pause menus, dialogue choice selections, inventory item use.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Driving the HUD from Lua</h2>
+    <pre>
+-- Update HUD widgets in real-time each frame from gameplay state
+function OnUpdate(self, dt)
+    local playerHp = hela.find("Player"):get_health()
+    local maxHp = hela.find("Player"):get_max_health()
+    local hpFraction = math.max(0.0, math.min(1.0, playerHp / maxHp))
+
+    -- Dynamically update retained UI canvas widgets
+    hela.canvas_set_progress("Player_Health_Bar", hpFraction)
+    hela.canvas_set_text("Player_HP_Label", string.format("%d / %d", math.floor(playerHp), math.floor(maxHp)))
+
+    -- Display interactive prompt if near a torch or door
+    if self:distance_to(hela.find("Player")) &lt; 2.5 then
+        hela.ui_text("Press [E] to Commune with Relic", 0.5, 0.75, 18.0, 1.0, 0.85, 0.2)
+    end
+end
+    </pre>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 10: AUDIO ENGINE, BUSES & DYNAMIC DUCKING                         -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 10</div>
+    <h1>Audio Engine, Buses & Dynamic Ducking</h1>
+
+    <h2>Hierarchical 4-Bus Audio Mixer</h2>
+    <p>
+        The HELA Audio Engine provides low-latency, spatial 3D audio mixing. All audio streams route through a hierarchical bus structure, allowing independent volume balancing and dynamic ducking.
+    </p>
+
+    <pre>
++───────────────────────────────────────────────────────────────────────────+
+|                                MASTER BUS                                 |
++─────────────────────┬─────────────────────┬───────────────────────────────+
+                      │                     │
+       ┌──────────────┴───────┐   ┌─────────┴────────────┐
+       ▼                      ▼   ▼                      ▼
+  [ SFX BUS ]            [ MUSIC BUS ]             [ DIALOGUE BUS ]
+  • Footsteps            • Ambient Stems           • Voice Acting
+  • Combat Spells        • Battle Themes           • Quest Narration
+  • Explosions & Hits    (Ducked during dialogue)  (Triggers ducking)
+    </pre>
+
+    <h2>Real-Time Audio Ducking</h2>
+    <p>
+        When critical narrative dialogue or boss battle intros trigger, the engine automatically ducks the <strong>Music Bus</strong> by a configured attenuation percentage (default 35%), smoothly fading the soundtrack back to full volume when the speech completes.
+    </p>
+
+    <h2>Surface-Aware Footstep Cadence System</h2>
+    <p>
+        The engine incorporates an automated cadence timer that emits footsteps synchronized with character velocity. Different audio clips are triggered depending on surface material tags:
+    </p>
+    <ul>
+        <li><strong>Stone:</strong> Sharp, crisp stone surface tap with high acoustic reflectivity.</li>
+        <li><strong>Dirt / Gravel:</strong> Muffled, granular debris rustle.</li>
+        <li><strong>Grass:</strong> Soft foliage compression.</li>
+        <li><strong>Wood:</strong> Hollow resonant plank impact.</li>
+        <li><strong>Water:</strong> Low-frequency splash and droplet resonance.</li>
+    </ul>
+
+    <h2>Audio API in Lua</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Lua Function Call</th>
+                <th>Parameters</th>
+                <th>Behavior</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>hela.play_sound(path)</code></td>
+                <td><code>soundPath</code> (e.g. <code>"assets/audio/hit.wav"</code>)</td>
+                <td>Plays a one-shot SFX on the SFX Bus.</td>
+            </tr>
+            <tr>
+                <td><code>hela.play_music(path)</code></td>
+                <td><code>trackPath</code></td>
+                <td>Streams looped background music on the Music Bus.</td>
+            </tr>
+            <tr>
+                <td><code>hela.stop_music()</code></td>
+                <td>None</td>
+                <td>Smoothly fades out and halts the active music track.</td>
+            </tr>
+            <tr>
+                <td><code>hela.set_audio_bus_volume(bus, vol)</code></td>
+                <td><code>bus</code> (0:Master, 1:SFX, 2:Music, 3:Dialogue), <code>vol</code> (0.0-1.0)</td>
+                <td>Adjusts bus gain in real time.</td>
+            </tr>
+            <tr>
+                <td><code>hela.trigger_audio_ducking(amt, duration)</code></td>
+                <td><code>amt</code> (attenuation fraction), <code>duration</code> (seconds)</td>
+                <td>Temporarily ducks music for high-priority sound events.</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 11: SANDBOXED LUA GAMEPLAY SCRIPTING API                          -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 11</div>
+    <h1>Sandboxed Lua Gameplay Scripting API</h1>
+
+    <h2>The Sandboxed Environment</h2>
+    <p>
+        HELA embeds a high-speed, sandboxed <strong>Lua 5.4</strong> interpreter. For game security and stability, potentially hazardous standard library calls (such as <code>os.execute</code>, <code>io.open</code>, <code>dofile</code>, and <code>loadfile</code>) are strictly purged. All engine interaction occurs through safe <code>hela.*</code> globals and <code>Entity</code> methods.
+    </p>
+
+    <h2>Lifecycle Callback Interface</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Callback Name</th>
+                <th>Invocation Timing</th>
+                <th>Intended Usage</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>OnStart(self)</code></td>
+                <td>Invoked once when the scene enters Play mode.</td>
+                <td>Initialize local variables, query other actors, spawn VFX.</td>
+            </tr>
+            <tr>
+                <td><code>OnUpdate(self, dt)</code></td>
+                <td>Invoked every tick with delta-time in seconds.</td>
+                <td>Locomotion, tracking, timers, combat checks, HUD updates.</td>
+            </tr>
+            <tr>
+                <td><code>OnInteract(self, player)</code></td>
+                <td>Invoked when the player presses the interact key [E] near the actor.</td>
+                <td>Open chests, light braziers, talk to NPCs, trigger cutscenes.</td>
+            </tr>
+            <tr>
+                <td><code>OnTriggerEnter(self, other)</code></td>
+                <td>Invoked when another collider intersects this trigger hull.</td>
+                <td>Traps, zone transition triggers, ambient audio zones.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Core hela.* Global Functions</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Function</th>
+                <th>Signature & Arguments</th>
+                <th>Description</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>hela.find</code></td>
+                <td><code>hela.find(actorName) &rarr; Entity</code></td>
+                <td>Locates an entity in the active scene by its Tag string.</td>
+            </tr>
+            <tr>
+                <td><code>hela.player_position</code></td>
+                <td><code>hela.player_position() &rarr; x, y, z</code></td>
+                <td>Returns the world coordinates of the active player character.</td>
+            </tr>
+            <tr>
+                <td><code>hela.camera_forward</code></td>
+                <td><code>hela.camera_forward() &rarr; x, y, z</code></td>
+                <td>Returns the normalized look vector of the main camera.</td>
+            </tr>
+            <tr>
+                <td><code>hela.camera_shake</code></td>
+                <td><code>hela.camera_shake(intensity, duration)</code></td>
+                <td>Applies traumatic camera vibration for hits or explosions.</td>
+            </tr>
+            <tr>
+                <td><code>hela.spawn_sparks</code></td>
+                <td><code>hela.spawn_sparks(x, y, z)</code></td>
+                <td>Emits directional spark particles at given 3D coordinates.</td>
+            </tr>
+            <tr>
+                <td><code>hela.spawn_explosion</code></td>
+                <td><code>hela.spawn_explosion(x, y, z)</code></td>
+                <td>Spawns radial explosion particle bursts with light flash.</td>
+            </tr>
+            <tr>
+                <td><code>hela.set_time_of_day</code></td>
+                <td><code>hela.set_time_of_day(hour)</code></td>
+                <td>Sets atmospheric sun time (0.0 to 24.0 hours).</td>
+            </tr>
+            <tr>
+                <td><code>hela.save_game</code></td>
+                <td><code>hela.save_game(slot) &rarr; bool</code></td>
+                <td>Serializes game state to disk under specified slot (1-9).</td>
+            </tr>
+            <tr>
+                <td><code>hela.load_game</code></td>
+                <td><code>hela.load_game(slot) &rarr; bool</code></td>
+                <td>Restores player position, health, inventory, and quest progress.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Entity Member Methods</h2>
+    <pre>
+-- Comprehensive entity manipulation examples
+local ent = hela.find("Brazier_01")
+
+local x, y, z = ent:get_position()
+ent:set_position(x, y + 0.5, z)
+ent:set_emissive(1.5)                           -- Set emissive material intensity
+ent:set_light(1.0, 0.45, 0.1, 4.0, 12.0)        -- Set point light (R, G, B, Intensity, Radius)
+ent:damage(25.0)                                -- Deal 25 damage to entity
+    </pre>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 12: GAME SAVE PIPELINE & LEVEL SERIALIZATION                      -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 12</div>
+    <h1>Game Save Pipeline & Level Serialization</h1>
+
+    <h2>Human-Readable .hela Scene Format</h2>
+    <p>
+        Levels in HELA are serialized into clean, human-readable text files with the <code>.hela</code> extension. This format allows seamless git versioning, diff comparisons, and manual inspection without requiring proprietary binary converters.
+    </p>
+
+    <div class="two-col">
+        <div class="feature-card">
+            <h4>Play vs Edit State Isolation</h4>
+            <p>When entering Play mode, the engine snapshots the scene state. Modifying actors, health, or positions during playtesting never corrupts the base level file.</p>
+        </div>
+        <div class="feature-card">
+            <h4>Robust 9-Slot Save Pipeline</h4>
+            <p>Supports 9 dedicated save slots. Automatically cleanses stale inventory entries, stores timestamp metadata, and migrates save versions seamlessly.</p>
+        </div>
+    </div>
+
+    <h2>Save File Schema & Metadata Structure</h2>
+    <p>Saved games reside in <code>saves/&lt;LevelName&gt;_slot&lt;N&gt;.dat</code>. A typical save file includes:</p>
+
+    <pre>
+__meta_save_version: 1.1
+__meta_engine_version: 0.4.0
+__meta_timestamp: 2026-11-09 10:15:22
+__player_position: 12.45 1.82 -4.18
+__player_rotation: 0.0 145.0 0.0
+__player_health: 85.0 100.0
+__inv_slot_0: health_potion:3
+__inv_slot_1: arcane_blade:1
+__inv_slot_2: ancient_relic:1
+__quest_main_quest_state: 1
+__quest_main_quest_obj_light_braziers_cnt: 2
+__quest_main_quest_obj_light_braziers_done: 0
+    </pre>
+
+    <h2>Critical Bug Fixes & Reliability Safeguards</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Safety Mechanism</th>
+                <th>Engine Implementation</th>
+                <th>Impact on Stability</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Auto-Save on Alt+F4 Close</strong></td>
+                <td><code>Engine::Shutdown()</code> verifies if scene is in Play mode and triggers <code>SaveGameState()</code> before terminating context.</td>
+                <td>Zero player progress loss if the game window is abruptly closed or crashed.</td>
+            </tr>
+            <tr>
+                <td><strong>Stale Inventory Purge</strong></td>
+                <td>All prior <code>__inv_slot_*</code> keys are erased from memory before writing new inventory states.</td>
+                <td>Prevents consumed or dropped items from reappearing when loading games.</td>
+            </tr>
+            <tr>
+                <td><strong>Version Migration</strong></td>
+                <td><code>__meta_save_version = "1.1"</code> header validation on load.</td>
+                <td>Ensures backward compatibility when engine updates add new components.</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 13: RENDERING PIPELINE, PBR SHADING & RHI                         -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 13</div>
+    <h1>Rendering Pipeline, PBR Shading & RHI</h1>
+
+    <h2>Multi-Backend Render Hardware Interface (RHI)</h2>
+    <p>
+        HELA decouples rendering algorithms from the underlying graphics API via a lean <strong>Render Hardware Interface (RHI)</strong>. Two distinct backends are natively supported:
+    </p>
+
+    <div class="two-col">
+        <div class="feature-card">
+            <h4>Direct3D 12 Low-Overhead Pipeline</h4>
+            <p>Windows-native DirectX 12 implementation featuring pre-recorded command lists, root signatures, and minimal CPU driver overhead for maximum GPU throughput.</p>
+        </div>
+        <div class="feature-card">
+            <h4>Modern OpenGL 4.5 Core Profile</h4>
+            <p>Robust, cross-vendor standard rendering pipeline using Direct State Access (DSA), vertex array objects, and uniform buffer objects.</p>
+        </div>
+    </div>
+
+    <h2>Physically-Based Rendering (PBR) Shading Model</h2>
+    <p>
+        HELA implements the industry-standard Cook-Torrance microfacet specular BRDF with Lambertian diffuse reflection. Materials are defined by five standard physical channels:
+    </p>
+    <ul>
+        <li><strong>Albedo Map:</strong> Base surface color free from directional lighting or ambient shadows.</li>
+        <li><strong>Metallic:</strong> Binary or grayscale factor distinguishing electrical conductors from dielectrics.</li>
+        <li><strong>Roughness:</strong> Microfacet surface irregularity determining blurriness of specular reflections.</li>
+        <li><strong>Ambient Occlusion (AO):</strong> Contact shadow occlusion in geometric crevices.</li>
+        <li><strong>Emissive:</strong> Self-illuminating radiosity factor for magical effects, neon lights, and glowing runes.</li>
+    </ul>
+
+    <h2>Cascaded Directional Shadow Mapping</h2>
+    <p>
+        Directional sun shadows are rendered using high-resolution Cascaded Shadow Maps (CSM). To prevent unsightly shadow aliasing and edge shimmering, percentage-closer filtering (PCF) performs soft kernel smoothing across cascade splits.
+    </p>
+
+    <div class="callout tip">
+        <div class="callout-title">⚡ Live Shader Hot-Reloading</div>
+        Press <span class="key-badge">F5</span> at any time while the engine is running to instantly recompile all vertex and fragment shaders directly from disk without restarting the application!
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 14: KEYBOARD SHORTCUTS & QUICK REFERENCE CARD                     -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 14</div>
+    <h1>Keyboard Shortcuts & Quick Reference Card</h1>
+
+    <h2>Viewport Navigation & Camera Controls</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Shortcut</th>
+                <th>Category</th>
+                <th>Command Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><span class="key-badge">RMB</span> + <span class="key-badge">W</span> <span class="key-badge">A</span> <span class="key-badge">S</span> <span class="key-badge">D</span></td>
+                <td>Viewport</td>
+                <td>Fly Camera Forward / Left / Backward / Right</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">RMB</span> + <span class="key-badge">Q</span> / <span class="key-badge">E</span></td>
+                <td>Viewport</td>
+                <td>Fly Camera Vertically Down / Up</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">RMB</span> + <span class="key-badge">Mouse Wheel</span></td>
+                <td>Viewport</td>
+                <td>Adjust Camera Flight Velocity (Slow &harr; Fast)</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">F</span></td>
+                <td>Selection</td>
+                <td>Focus / Frame camera onto selected actor</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">W</span></td>
+                <td>Gizmo</td>
+                <td>Activate Translation Gizmo</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">E</span></td>
+                <td>Gizmo</td>
+                <td>Activate Rotation Gizmo</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">R</span></td>
+                <td>Gizmo</td>
+                <td>Activate Scale Gizmo</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">G</span></td>
+                <td>Display</td>
+                <td>Toggle Game View (Hide gizmos and editor markers)</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Engine Operations & Development Hotkeys</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Shortcut</th>
+                <th>Category</th>
+                <th>Command Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><span class="key-badge">Ctrl</span> + <span class="key-badge">S</span></td>
+                <td>File</td>
+                <td>Save Active Level to disk</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">Ctrl</span> + <span class="key-badge">Z</span></td>
+                <td>Edit</td>
+                <td>Undo last transform or scene modification</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">Ctrl</span> + <span class="key-badge">Y</span></td>
+                <td>Edit</td>
+                <td>Redo previously undone action</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">F5</span></td>
+                <td>Build</td>
+                <td>Hot-Reload all disk shaders in real time</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">F8</span></td>
+                <td>Tools</td>
+                <td>Open Native C++20 Project Preferences</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">Space</span> (in Play Mode)</td>
+                <td>Gameplay</td>
+                <td>Player Jump (CharacterVirtual vertical impulse)</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">Shift</span> (in Play Mode)</td>
+                <td>Gameplay</td>
+                <td>Player Sprint (Increases locomotion speed to 6.0 m/s)</td>
+            </tr>
+            <tr>
+                <td><span class="key-badge">E</span> (in Play Mode)</td>
+                <td>Gameplay</td>
+                <td>Interact with nearby brazier, chest, or NPC</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- ========================================================================= -->
+<!-- CHAPTER 15: PERFORMANCE OPTIMIZATION, BEST PRACTICES & FAQ                -->
+<!-- ========================================================================= -->
+<div class="page-break">
+    <div class="chapter-tag">CHAPTER 15</div>
+    <h1>Performance Optimization, Best Practices & FAQ</h1>
+
+    <h2>Asset Budgets for 60 FPS Target (AMD RX 580 Baseline)</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Asset Category</th>
+                <th>Recommended Budget</th>
+                <th>Technical Justification</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Hero Characters</strong></td>
+                <td>25,000 – 45,000 Triangles</td>
+                <td>Retains crisp skeletal silhouettes while ensuring fast joint matrix deformation.</td>
+            </tr>
+            <tr>
+                <td><strong>Environment Props</strong></td>
+                <td>500 – 5,000 Triangles</td>
+                <td>Keeps overall scene vertex counts within the RX 580 rasterization sweet spot.</td>
+            </tr>
+            <tr>
+                <td><strong>Texture Resolutions</strong></td>
+                <td>2048x2048 (Characters), 1024x1024 (Props)</td>
+                <td>Ensures VRAM utilization stays well below 4GB, preventing paging stalls.</td>
+            </tr>
+            <tr>
+                <td><strong>Dynamic Point Lights</strong></td>
+                <td>Max 8–16 visible simultaneously</td>
+                <td>Prevents fragment shader overdraw and fill-rate bottlenecks.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>Frequently Asked Questions (FAQ)</h2>
+    <div style="margin-top: 10px;">
+        <h3>Q: Can I package my game into a standalone .exe to share with friends?</h3>
+        <p><strong>A:</strong> Yes! Run <code>cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release</code> and <code>ninja -C build</code>. Distribute <code>HelaEngine.exe</code> along with the <code>assets/</code> folder. Users do not need CMake or compilers installed to run your built game.</p>
+
+        <h3>Q: Does HELA support custom 3D models from Blender?</h3>
+        <p><strong>A:</strong> Absolutely. Export your 3D models from Blender as standard <code>.obj</code> or <code>.fbx</code> format. Place them in <code>assets/models/</code> and assign them directly to any entity via the Details panel.</p>
+
+        <h3>Q: Where are game save files stored?</h3>
+        <p><strong>A:</strong> Game saves are written to <code>saves/&lt;LevelName&gt;_slot&lt;N&gt;.dat</code>. These are plain-text files that can be inspected, backed up, or edited directly with any text editor.</p>
+
+        <h3>Q: How do I report bugs or contribute code to HELA Engine?</h3>
+        <p><strong>A:</strong> HELA is an open, modular C++20 engine. Run the automated test suite with <code>ctest --test-dir build</code> before submitting any improvements to ensure 100% test pass compliance.</p>
+    </div>
+
+    <div style="margin-top: 40px; text-align: center; border-top: 1px solid #cbd5e1; padding-top: 20px; color: #64748b; font-size: 8.5pt;">
+        <strong>HELA Engine • Official User Manual</strong><br>
+        Engineered with passion in Ratnapura, Sri Lanka • C++20 Architecture<br>
+        © 2026 HELA Engine Core Development Team. All rights reserved.
+    </div>
+</div>
+
+</body>
+</html>
+

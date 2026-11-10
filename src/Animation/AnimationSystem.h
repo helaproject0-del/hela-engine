@@ -94,6 +94,32 @@ public:
 };
 
 // =============================================================================
+// BlendSpace 1D (Parameter-Driven Continuous Locomotion Blending)
+// =============================================================================
+struct BlendSpaceSample {
+    float ParameterValue = 0.0f; // e.g. 0.0 (Idle), 2.5 (Walk), 6.0 (Sprint)
+    std::shared_ptr<AnimationClip> Clip;
+    float PlayRate = 1.0f;
+};
+
+class BlendSpace1D {
+public:
+    std::string Name = "Locomotion_BS";
+    std::string ParameterName = "Speed";
+    float MinParameter = 0.0f;
+    float MaxParameter = 6.0f;
+    std::vector<BlendSpaceSample> Samples;
+
+    BlendSpace1D() = default;
+    BlendSpace1D(const std::string& name, const std::string& paramName = "Speed", float minVal = 0.0f, float maxVal = 6.0f)
+        : Name(name), ParameterName(paramName), MinParameter(minVal), MaxParameter(maxVal) {}
+
+    void AddSample(float paramValue, std::shared_ptr<AnimationClip> clip, float playRate = 1.0f);
+    void Evaluate(float paramValue, float time, Skeleton& skeleton) const;
+    [[nodiscard]] size_t GetSampleCount() const noexcept { return Samples.size(); }
+};
+
+// =============================================================================
 // Animation Controller & Cross-Fading State Machine
 // =============================================================================
 class AnimationController {
@@ -101,6 +127,10 @@ private:
     Skeleton m_Skeleton;
     std::vector<std::shared_ptr<AnimationClip>> m_Clips;
     std::unordered_map<std::string, size_t> m_ClipIndices;
+
+    std::shared_ptr<BlendSpace1D> m_ActiveBlendSpace = nullptr;
+    float m_BlendSpaceParameter = 0.0f;
+    float m_BlendSpaceTime = 0.0f;
 
     int m_CurrentClipIndex = -1;
     int m_TargetClipIndex = -1;
@@ -143,6 +173,11 @@ public:
 
     void SetNotifyCallback(NotifyCallback cb) { m_NotifyCallback = std::move(cb); }
     void SetMontageCompleteCallback(MontageCallback cb) { m_MontageCompleteCallback = std::move(cb); }
+
+    void SetBlendSpace(std::shared_ptr<BlendSpace1D> bs) { m_ActiveBlendSpace = std::move(bs); }
+    [[nodiscard]] std::shared_ptr<BlendSpace1D> GetBlendSpace() const noexcept { return m_ActiveBlendSpace; }
+    void SetBlendSpaceParameter(float val) noexcept { m_BlendSpaceParameter = val; }
+    [[nodiscard]] float GetBlendSpaceParameter() const noexcept { return m_BlendSpaceParameter; }
 
     void Update(float deltaTime);
 

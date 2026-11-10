@@ -4,9 +4,12 @@ The default player is the rigged UE4 mannequin FBX supplied by the project owner
 
 ## Animation packs
 
-- `UAL1_Standard.fbx` — 43 clips
-- `UAL2_Standard.fbx` — 43 clips
-- Total: 86 clips, including idle, walk, sprint, jump, spell, melee, hit, death, and interaction motions.
+- `UAL1_Standard.fbx` — 43 clips (in-place standard FBX)
+- `UAL1_Standard_RM.fbx` — 43 clips (root-motion standard FBX)
+- `UAL1_Standard.glb` — 43 clips (in-place standard glTF 2.0 binary)
+- `UAL1_Standard_RM.glb` — 43 clips (root-motion standard glTF 2.0 binary)
+- `UAL2_Standard.fbx` — 43 clips (in-place standard FBX)
+- Total: 86 unique clips (+ 43 root-motion variants), including idle, walk, sprint, jump, roll, crouch, dance, spell, sword combo, block, reload, throw, hit, death, and interaction motions.
 
 Both Standard packs are by Quaternius and are released under CC0 1.0. The original license text is in `LICENSE.txt`.
 

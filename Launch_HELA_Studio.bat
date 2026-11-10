@@ -32,9 +32,9 @@ if not exist "assets\" (
 echo [OK] Executable found: %EXE%
 echo [OK] Assets verified.
 echo.
-echo Launching HELA Studio Editor...
-echo (Tip: Press Tab or F5 to toggle Play/Edit, WASD/Arrows to move, Space to Jump)
+echo Launching HELA Studio Project Browser & Editor...
+echo (Select a Template or Recent Project, then press Tab/F5 in the Editor to Play)
 echo.
 
-start "" "%EXE%" assets\scenes\third_person_starter.hela
+start "" "%EXE%"
 exit /b 0

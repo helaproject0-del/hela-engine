@@ -52,9 +52,10 @@ private:
     bool m_SavedFlyMode = true;
     bool m_SavedThirdPerson = false;
 
-    // Video Recording to MP4 via FFmpeg pipe
+    // Video Recording to MP4 via FFmpeg pipe (no shell; CreateProcess on Windows)
     bool m_IsRecording = false;
-    FILE* m_FfmpegPipe = nullptr;
+    FILE* m_FfmpegStdin = nullptr;
+    void* m_FfmpegProcess = nullptr; // HANDLE on Windows
     int m_RecordWidth = 1280;
     int m_RecordHeight = 720;
     int m_RecordFps = 60;

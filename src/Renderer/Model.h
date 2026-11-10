@@ -89,6 +89,7 @@ private:
     std::vector<FBXAnimationSource> m_FBXAnimationSources;
 
     std::unordered_map<std::string, Mat4> m_EvaluatedNodeTransforms;
+    std::vector<float> m_LastAppliedPoseData;
 
 public:
     Model() = default;
@@ -163,6 +164,7 @@ public:
     [[nodiscard]] size_t GetVertexCount() const noexcept { return m_TotalVertices; }
     [[nodiscard]] size_t GetTriangleCount() const noexcept { return m_TotalTriangles; }
     [[nodiscard]] const AABB& GetBounds() const noexcept { return m_BoundingBox; }
+    [[nodiscard]] const std::vector<Submesh>& GetSubmeshes() const noexcept { return m_Submeshes; }
     [[nodiscard]] bool GetBoneTransform(const std::string& name, Mat4& outTransform) const;
     [[nodiscard]] int FindNodeIndex(const std::string& name) const;
     [[nodiscard]] std::vector<std::string> GetBoneNames() const;

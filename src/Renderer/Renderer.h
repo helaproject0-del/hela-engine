@@ -126,9 +126,9 @@ private:
     int m_LocPointLightInt[MAX_POINT_LIGHTS];
     int m_LocPointLightRad[MAX_POINT_LIGHTS];
 
-    // Real-Time Cascaded Shadow Mapping Subsystem (CSM) - 3 Cascades (UE5 Standard)
-    static constexpr unsigned int SHADOW_WIDTH = 2048;
-    static constexpr unsigned int SHADOW_HEIGHT = 2048;
+    // Real-Time Cascaded Shadow Mapping Subsystem (CSM) - 3 Cascades (Optimized 1024x1024)
+    static constexpr unsigned int SHADOW_WIDTH = 1024;
+    static constexpr unsigned int SHADOW_HEIGHT = 1024;
 
     unsigned int m_ShadowFBONear = 0;
     unsigned int m_ShadowMapNear = 0; // Cascade 0: Near sub-centimeter contact shadows (5.5m)

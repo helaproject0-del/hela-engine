@@ -607,6 +607,102 @@ bool Model::LoadFromGLTF(const std::string& filepath) {
             sub.VertexCount = vertices.size();
             sub.IndexCount = indices.size();
             sub.HasIndices = true;
+
+            // Direct glTF Material Texture Extraction for this Submesh / Primitive
+            std::filesystem::path modelDir = std::filesystem::path(filepath).parent_path();
+            auto resolveTexPath = [&](const char* uri) -> std::string {
+                if (!uri || strlen(uri) == 0) return "";
+                std::vector<std::filesystem::path> candidates = {
+                    modelDir / uri,
+                    modelDir / "textures" / uri,
+                    modelDir / std::filesystem::path(uri).filename(),
+                    modelDir / "textures" / std::filesystem::path(uri).filename()
+                };
+                for (const auto& c : candidates) {
+                    if (std::filesystem::exists(c)) return c.string();
+                }
+                return "";
+            };
+
+            if (prim.material) {
+                const cgltf_material* mat = prim.material;
+                sub.MaterialIndex = static_cast<int>(mat - data->materials);
+
+                if (mat->has_pbr_metallic_roughness) {
+                    const auto& pbr = mat->pbr_metallic_roughness;
+                    if (pbr.base_color_texture.texture && pbr.base_color_texture.texture->image && pbr.base_color_texture.texture->image->uri) {
+                        std::string p = resolveTexPath(pbr.base_color_texture.texture->image->uri);
+                        if (!p.empty()) {
+                            sub.AlbedoMap = Texture2D::GetOrLoad(p, true);
+                        }
+                    }
+                    if (pbr.metallic_roughness_texture.texture && pbr.metallic_roughness_texture.texture->image && pbr.metallic_roughness_texture.texture->image->uri) {
+                        std::string p = resolveTexPath(pbr.metallic_roughness_texture.texture->image->uri);
+                        if (!p.empty()) {
+                            sub.ORMMap = Texture2D::GetOrLoad(p);
+                        }
+                    }
+                }
+                if (mat->normal_texture.texture && mat->normal_texture.texture->image && mat->normal_texture.texture->image->uri) {
+                    std::string p = resolveTexPath(mat->normal_texture.texture->image->uri);
+                    if (!p.empty()) {
+                        sub.NormalMap = Texture2D::GetOrLoad(p);
+                    }
+                }
+
+                // If texture URI wasn't directly in the glTF node or failed to load, match textures using material name keywords (e.g. leaves, twig, bark, trunk, branch)
+                if (!sub.AlbedoMap && mat->name && strlen(mat->name) > 0) {
+                    std::string matName = mat->name;
+                    std::transform(matName.begin(), matName.end(), matName.begin(), ::tolower);
+
+                    std::vector<std::string> keys;
+                    if (matName.find("leave") != std::string::npos || matName.find("leaf") != std::string::npos || matName.find("foliage") != std::string::npos) {
+                        keys = {"leave", "leaf", "foliage"};
+                    } else if (matName.find("twig") != std::string::npos) {
+                        keys = {"twig"};
+                    } else if (matName.find("branch") != std::string::npos) {
+                        keys = {"branch"};
+                    } else if (matName.find("bark") != std::string::npos) {
+                        keys = {"bark"};
+                    } else if (matName.find("trunk") != std::string::npos) {
+                        keys = {"trunk"};
+                    }
+
+                    std::vector<std::filesystem::path> searchDirs = { modelDir / "textures", modelDir };
+                    for (const auto& sdir : searchDirs) {
+                        if (!std::filesystem::exists(sdir) || !std::filesystem::is_directory(sdir)) continue;
+                        for (const auto& entry : std::filesystem::directory_iterator(sdir)) {
+                            if (!entry.is_regular_file()) continue;
+                            std::string stem = entry.path().stem().string();
+                            std::transform(stem.begin(), stem.end(), stem.begin(), ::tolower);
+
+                            bool matched = false;
+                            for (const auto& k : keys) {
+                                if (stem.find(k) != std::string::npos) { matched = true; break; }
+                            }
+                            if (!matched && !keys.empty()) continue;
+
+                            if (!sub.AlbedoMap && (stem.find("diff") != std::string::npos || stem.find("albedo") != std::string::npos || stem.find("basecolor") != std::string::npos || stem.find("col") != std::string::npos)) {
+                                sub.AlbedoMap = Texture2D::GetOrLoad(entry.path().string(), true);
+                            }
+                            if (!sub.NormalMap && (stem.find("nor") != std::string::npos || stem.find("normal") != std::string::npos)) {
+                                sub.NormalMap = Texture2D::GetOrLoad(entry.path().string());
+                            }
+                            if (!sub.ORMMap && (stem.find("arm") != std::string::npos || stem.find("rough") != std::string::npos || stem.find("metal") != std::string::npos)) {
+                                sub.ORMMap = Texture2D::GetOrLoad(entry.path().string());
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (sub.AlbedoMap) {
+                m_HasCustomTextures = true;
+                if (!m_AlbedoMap) m_AlbedoMap = sub.AlbedoMap;
+            }
+            if (sub.NormalMap && !m_NormalMap) m_NormalMap = sub.NormalMap;
+            if (sub.ORMMap && !m_RoughnessMap) m_RoughnessMap = sub.ORMMap;
+
             m_Submeshes.push_back(sub);
 
             m_TotalVertices += vertices.size();
@@ -1076,7 +1172,27 @@ bool Model::AddFBXAnimationSource(const std::string& filepath) {
         source.TargetToSourceNode.resize(m_FBXScene->nodes.count, UINT32_MAX);
         for (size_t n = 0; n < m_FBXScene->nodes.count; ++n) {
             const ufbx_node* targetNode = m_FBXScene->nodes.data[n];
+            if (!targetNode || targetNode->name.length == 0) continue;
             const ufbx_node* srcNode = ufbx_find_node(scene, targetNode->name.data);
+            if (!srcNode) {
+                std::string tgtName(targetNode->name.data, targetNode->name.length);
+                for (size_t sn = 0; sn < scene->nodes.count; ++sn) {
+                    const ufbx_node* cand = scene->nodes.data[sn];
+                    if (!cand || cand->name.length != tgtName.size()) continue;
+                    bool match = true;
+                    for (size_t ci = 0; ci < tgtName.size(); ++ci) {
+                        if (std::tolower(static_cast<unsigned char>(tgtName[ci])) !=
+                            std::tolower(static_cast<unsigned char>(cand->name.data[ci]))) {
+                            match = false;
+                            break;
+                        }
+                    }
+                    if (match) {
+                        srcNode = cand;
+                        if (cand->bone) break;
+                    }
+                }
+            }
             if (srcNode) {
                 source.TargetToSourceNode[n] = static_cast<uint32_t>(srcNode->typed_id);
                 source.HasDirectMapping = true;
@@ -1224,6 +1340,10 @@ void Model::BlendPoses(const AnimPose& a, const AnimPose& b, float weight, AnimP
 
 bool Model::ApplyAnimationPose(const AnimPose& pose) {
     if (!m_FBXScene || !m_HasFBXSkinning || !pose.Valid()) return false;
+    if (m_LastAppliedPoseData.size() == pose.Data.size() &&
+        std::memcmp(m_LastAppliedPoseData.data(), pose.Data.data(), pose.Data.size() * sizeof(float)) == 0) {
+        return true;
+    }
     const size_t nodeCount = std::min(m_FBXScene->nodes.count, pose.NodeCount());
 
     std::vector<ufbx_transform_override> overrides;
@@ -1320,6 +1440,9 @@ bool Model::ApplyAnimationPose(const AnimPose& pose) {
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     ufbx_free_scene(evaluated);
+    if (changed) {
+        m_LastAppliedPoseData = pose.Data;
+    }
     return changed;
 }
 
@@ -1700,6 +1823,7 @@ bool Model::LoadFromEMM(const std::string& filepath) {
 
 bool Model::UploadSkinningPalette(const std::vector<Mat4>& palette, const std::unordered_map<std::string, Mat4>* boneGlobals) {
     if (!m_Loaded || palette.empty()) return false;
+    m_LastAppliedPoseData.clear();
     if (boneGlobals && !boneGlobals->empty()) {
         m_EvaluatedNodeTransforms = *boneGlobals;
     }

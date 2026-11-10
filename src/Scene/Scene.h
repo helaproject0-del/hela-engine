@@ -99,6 +99,8 @@ struct EntityRecord {
     VisualFlowComponent VisualFlow;
     bool HasInventory = false;
     InventoryComponent Inventory;
+    bool HasAIController = false;
+    AIControllerComponent AIController;
 };
 
 // Heightmap terrain is owned by the renderer, but the data has to travel with the
@@ -159,6 +161,7 @@ private:
     SceneSettings m_Settings;
     bool m_CursorVisibleRequest = false;
     bool m_AtmosphereDirty = false;
+    bool m_PhysicsDriven = false;
     std::vector<GameUICommand> m_UICommands;
     std::vector<std::string> m_ClickedUIButtons;
     UICanvas m_HUDCanvas = UICanvas::CreateStandardActionRPGHUD();
@@ -220,6 +223,8 @@ public:
     void SetState(SceneState state) noexcept { m_State = state; }
     [[nodiscard]] bool IsPlaying() const noexcept { return m_State == SceneState::Play; }
     [[nodiscard]] bool IsEditing() const noexcept { return m_State == SceneState::Edit; }
+    void SetPhysicsDriven(bool driven) noexcept { m_PhysicsDriven = driven; }
+    [[nodiscard]] bool IsPhysicsDriven() const noexcept { return m_PhysicsDriven; }
 
     void OnUpdate(float deltaTime, const Camera3D& camera);
     void UpdateAnimations(float deltaTime);
