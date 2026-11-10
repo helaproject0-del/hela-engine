@@ -2,10 +2,10 @@
 ; Universal Data-Driven Player Archetype
 
 [Character]
-Name = X-Bot Cyber Champion
-Description = Authentic Sci-Fi Android Player Archetype with Full Weapon Arsenal
+Name = Cyber Hero
+Description = High-Fidelity Custom Character with Full Weapon Arsenal
 MeshMode = CustomPlayerModel
-ModelPath = assets/models/player/x_bot/X_Bot.fbx
+ModelPath = assets/models/player/character/character.fbx
 AnimationSourceFBX = assets/animations/quaternius/UAL1_Standard.fbx
 MotoricaModelPath = 
 Scale = 1.000000

@@ -1196,21 +1196,32 @@ bool Model::AddFBXAnimationSource(const std::string& filepath) {
         for (size_t n = 0; n < m_FBXScene->nodes.count; ++n) {
             const ufbx_node* targetNode = m_FBXScene->nodes.data[n];
             if (!targetNode || targetNode->name.length == 0) continue;
-            const ufbx_node* srcNode = ufbx_find_node(scene, targetNode->name.data);
+            std::string rawTgt(targetNode->name.data, targetNode->name.length);
+            std::string cleanTgt = rawTgt;
+            size_t nclPos = cleanTgt.find("_ncl");
+            if (nclPos != std::string::npos) {
+                cleanTgt = cleanTgt.substr(0, nclPos);
+            }
+
+            const ufbx_node* srcNode = ufbx_find_node(scene, rawTgt.c_str());
+            if (!srcNode && cleanTgt != rawTgt) {
+                srcNode = ufbx_find_node(scene, cleanTgt.c_str());
+            }
+
             if (!srcNode) {
                 // 1. Check RETARGET_BONES table (bidirectional alias search)
                 for (const auto& pair : RETARGET_BONES) {
-                    if (std::strcmp(pair.Source, targetNode->name.data) == 0) {
+                    if (rawTgt == pair.Source || cleanTgt == pair.Source) {
                         srcNode = ufbx_find_node(scene, pair.Target);
                         if (srcNode) break;
-                    } else if (std::strcmp(pair.Target, targetNode->name.data) == 0) {
+                    } else if (rawTgt == pair.Target || cleanTgt == pair.Target) {
                         srcNode = ufbx_find_node(scene, pair.Source);
                         if (srcNode) break;
                     }
                 }
             }
             if (!srcNode) {
-                std::string tgtName(targetNode->name.data, targetNode->name.length);
+                std::string tgtName = cleanTgt;
                 for (size_t sn = 0; sn < scene->nodes.count; ++sn) {
                     const ufbx_node* cand = scene->nodes.data[sn];
                     if (!cand || cand->name.length != tgtName.size()) continue;

@@ -22,7 +22,7 @@ ENTITY_START
   MESH_EMISSIVE 0.0000
   MESH_TRIPLANAR 0
   MESH_TRIPLANAR_SCALE 1.0000
-  MESH_MODEL_PATH assets/models/player/x_bot/X_Bot.fbx
+  MESH_MODEL_PATH assets/models/player/character/character.fbx
   MESH_METALLIC 0.0000
   MESH_ROUGHNESS 0.5000
   MESH_AO 1.0000
