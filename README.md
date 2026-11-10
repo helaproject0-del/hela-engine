@@ -1,7 +1,7 @@
-# HELA ENGINE (HELA-X)
+# HELA ENGINE 
 
 A compact, source-available C++20 game engine and editor for Windows, built as a clean-slate alternative to heavyweight engines.
-**Designed & directed by Risindu.**
+**Designed & directed by Risindu Sanuthaka.**
 
 ---
 
