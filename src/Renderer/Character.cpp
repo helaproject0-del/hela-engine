@@ -1656,8 +1656,9 @@ void CharacterModel::Update(float deltaTime, const Camera3D& camera, float spell
             }
 
             // Layered Upper-Body Tactical Aim Override:
-            // When a weapon is equipped, dynamically lift both arms into genuine military combat grip
-            if (m_WeaponVisible && m_CurrentBlendedPose.Valid()) {
+            // When a weapon is equipped on a rest-pose rig, dynamically lift both arms into combat grip.
+            // (Skip for T-pose Mixamo rigs where local identity is horizontal T-pose so retargeted animations drive the arms cleanly.)
+            if (m_WeaponVisible && m_CurrentBlendedPose.Valid() && !m_CustomPlayerModel->FacesPositiveZ()) {
                 float recoil = m_GunFireRecoilTimer * 0.40f;
                 if (m_EquippedWeaponIndex != 2) {
                     // AR-7 Vanguard, SG-12 Breacher, 7.62 Sniper: Authentic two-handed rifle stance
@@ -2207,8 +2208,9 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
                 bounds.min.y,
                 (bounds.min.z + bounds.max.z) * 0.5f
             );
+            const float facingYawDeg = m_CustomPlayerModel->FacesPositiveZ() ? m_CharacterYaw : (m_CharacterYaw + 180.0f);
             modelMat = Mat4::Translation(importedRoot) *
-                       Mat4::RotateY(ToRadians(m_CharacterYaw + 180.0f)) *
+                       Mat4::RotateY(ToRadians(facingYawDeg)) *
                        Mat4::Scale({fitScale, fitScale, fitScale}) *
                        Mat4::Translation({-modelOrigin.x, -modelOrigin.y, -modelOrigin.z});
         }
@@ -2221,6 +2223,12 @@ void CharacterModel::Render(unsigned int shaderProgram, int locModel, int locMet
             if (locEmissive >= 0) glUniform1f(locEmissive, 0.0f);
         } else {
             ApplyMaterial(MannequinMaterialType::WhiteArmor, locMetallic, locRoughness, locAO, locEmissive);
+            if (m_CustomPlayerModel->FacesPositiveZ()) {
+                if (auto defWhite = Texture2D::GetDefaultWhite()) defWhite->Bind(0);
+                if (auto defNorm = Texture2D::GetDefaultFlatNormal()) defNorm->Bind(1);
+                if (locMetallic >= 0) glUniform1f(locMetallic, 0.22f);
+                if (locRoughness >= 0) glUniform1f(locRoughness, 0.32f);
+            }
         }
         glUniformMatrix4fv(locModel, 1, GL_FALSE, modelMat.Data());
         m_CustomPlayerModel->Draw(shaderProgram);

@@ -64,6 +64,13 @@ private:
         float Height = 1.0f;
         std::vector<uint32_t> TargetToSourceNode; // target node index -> source node index (UINT32_MAX = none)
         bool HasDirectMapping = false;
+        bool Flip180 = false;
+        int TargetHipsNode = -1;
+        int SourceHipsNode = -1;
+        double HipsScaleRatio = 1.0;
+        Vec3 SourceBindHipsWorldPos = {0.0f, 0.0f, 0.0f};
+        std::vector<Quat> SourceBindWorldRot; // per source node (with Flip180 applied)
+        std::vector<Quat> TargetBindWorldRot; // per target node
     };
 
     // Resolves a global clip index into (scene, anim, retarget source). Returns false if invalid.
@@ -85,6 +92,7 @@ private:
     ufbx_scene* m_FBXScene = nullptr;
     bool m_HasFBXSkinning = false;
     bool m_IsEMMModel = false;
+    bool m_FacesPositiveZ = false;
     std::vector<std::string> m_EMMBoneNames;
     std::vector<FBXAnimationSource> m_FBXAnimationSources;
 
@@ -159,6 +167,7 @@ public:
     }
 
     [[nodiscard]] bool IsLoaded() const noexcept { return m_Loaded; }
+    [[nodiscard]] bool FacesPositiveZ() const noexcept { return m_FacesPositiveZ; }
     [[nodiscard]] const std::string& GetFilePath() const noexcept { return m_FilePath; }
     [[nodiscard]] const std::string& GetName() const noexcept { return m_Name; }
     [[nodiscard]] size_t GetVertexCount() const noexcept { return m_TotalVertices; }

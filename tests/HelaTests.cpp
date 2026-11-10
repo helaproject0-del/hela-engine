@@ -1138,6 +1138,65 @@ static void TestCharacterProfile() {
             CHECK(sPos[headIdx].y > sPos[pelvisIdx].y);
         }
     }
+
+    // Verify Mixamo character.fbx world-space bind-delta retargeting from UAL1_Standard.fbx
+    if (std::filesystem::exists("assets/models/player/character/character.fbx")) {
+        Model charModel;
+        CHECK(charModel.LoadFromFBX("assets/models/player/character/character.fbx"));
+        CHECK(charModel.FacesPositiveZ());
+        CHECK(charModel.AddFBXAnimationSource("assets/animations/quaternius/UAL1_Standard.fbx"));
+        const size_t animCountAfterFirst = charModel.GetAnimationCount();
+        CHECK(animCountAfterFirst >= 43);
+        // Duplicate add should be a no-op
+        CHECK(charModel.AddFBXAnimationSource("assets/animations/quaternius/UAL1_Standard.fbx"));
+        CHECK(charModel.GetAnimationCount() == animCountAfterFirst);
+
+        size_t idleIdx = std::numeric_limits<size_t>::max();
+        size_t walkIdx = std::numeric_limits<size_t>::max();
+        for (size_t i = 0; i < animCountAfterFirst; ++i) {
+            std::string nm = charModel.GetAnimationName(i);
+            if (idleIdx == std::numeric_limits<size_t>::max() && nm.find("Idle_Loop") != std::string::npos && nm.find("Crouch") == std::string::npos && nm.find("Talking") == std::string::npos) idleIdx = i;
+            if (walkIdx == std::numeric_limits<size_t>::max() && nm.find("Walk_Loop") != std::string::npos && nm.find("Formal") == std::string::npos) walkIdx = i;
+        }
+        CHECK(idleIdx < animCountAfterFirst);
+        CHECK(walkIdx < animCountAfterFirst);
+
+        const int hipsIdx = charModel.FindNodeIndex("mixamorig:Hips");
+        const int headIdx = charModel.FindNodeIndex("mixamorig:Head");
+        const int lHandIdx = charModel.FindNodeIndex("mixamorig:LeftHand");
+        const int lFootIdx = charModel.FindNodeIndex("mixamorig:LeftFoot");
+        CHECK(hipsIdx >= 0 && headIdx >= 0 && lHandIdx >= 0 && lFootIdx >= 0);
+
+        AnimPose idlePose;
+        CHECK(charModel.SampleAnimationPose(idleIdx, 0.2, true, idlePose));
+        std::vector<Mat4> globals;
+        CHECK(charModel.ComputeGlobalNodeTransforms(idlePose, globals));
+        if (hipsIdx >= 0 && headIdx >= 0 && lHandIdx >= 0) {
+            const float hipsY = globals[hipsIdx].m[13];
+            const float headY = globals[headIdx].m[13];
+            const float lHandX = std::abs(globals[lHandIdx].m[12]);
+            const float lHandY = globals[lHandIdx].m[13];
+            std::printf("[char-test] clip='%s' hipsIdx=%d headIdx=%d lHandIdx=%d hipsY=%.3f headY=%.3f lHandX=%.3f lHandY=%.3f\n",
+                        charModel.GetAnimationName(idleIdx).c_str(), hipsIdx, headIdx, lHandIdx, hipsY, headY, lHandX, lHandY);
+            CHECK(hipsY > 0.80f && hipsY < 1.15f);
+            CHECK(headY > 1.45f && headY < 1.75f);
+            // In Idle_Loop, arms drop down from T-pose (x=0.713m, y=1.438m) to natural side stance (x<0.45m, y<1.05m)
+            CHECK(lHandX < 0.45f);
+            CHECK(lHandY > 0.70f && lHandY < 1.05f);
+        }
+
+        AnimPose walkPose0, walkPose1;
+        CHECK(charModel.SampleAnimationPose(walkIdx, 0.0, true, walkPose0));
+        CHECK(charModel.SampleAnimationPose(walkIdx, 0.5, true, walkPose1));
+        std::vector<Mat4> walkG0, walkG1;
+        CHECK(charModel.ComputeGlobalNodeTransforms(walkPose0, walkG0));
+        CHECK(charModel.ComputeGlobalNodeTransforms(walkPose1, walkG1));
+        if (lFootIdx >= 0) {
+            const float footZ0 = walkG0[lFootIdx].m[14];
+            const float footZ1 = walkG1[lFootIdx].m[14];
+            CHECK(std::abs(footZ1 - footZ0) > 0.20f);
+        }
+    }
 }
 
 static void TestPrefabSystem() {

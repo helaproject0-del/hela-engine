@@ -188,9 +188,9 @@ CharacterProfile CharacterProfile::CreateDefaultMannequin() {
     p.Name = "Default Mannequin";
     p.Description = "Authentic High-Poly Mannequin with Full Weapon Arsenal";
     p.MeshMode = "CustomPlayerModel";
-    p.ModelPath = "assets/animations/quaternius/UAL1_Standard.fbx";
-    p.AnimationSourceFBX = "assets/animations/quaternius/UAL2_Standard.fbx";
-    p.MotoricaModelPath = "assets/models/player/ue5_manny/manny.emm";
+    p.ModelPath = "assets/models/player/character/character.fbx";
+    p.AnimationSourceFBX = "assets/animations/quaternius/UAL1_Standard.fbx";
+    p.MotoricaModelPath = "";
     p.ModelScale = 1.0f;
     p.ShowCape = false;
     p.HighPolyPartsEnabled = true;

@@ -35,9 +35,9 @@ struct CharacterProfile {
 
     // 3D Visual Mesh
     std::string MeshMode = "CustomPlayerModel"; // "CustomPlayerModel", "PhotorealImportedMannequin", "ArticulatedMoCapRig"
-    std::string ModelPath = "assets/animations/quaternius/UAL1_Standard.fbx";
-    std::string AnimationSourceFBX = "assets/animations/quaternius/UAL2_Standard.fbx";
-    std::string MotoricaModelPath = "assets/models/player/ue5_manny/manny.emm";
+    std::string ModelPath = "assets/models/player/character/character.fbx";
+    std::string AnimationSourceFBX = "assets/animations/quaternius/UAL1_Standard.fbx";
+    std::string MotoricaModelPath = "";
     float ModelScale = 1.0f;
     bool ShowCape = false;
     bool HighPolyPartsEnabled = true;
