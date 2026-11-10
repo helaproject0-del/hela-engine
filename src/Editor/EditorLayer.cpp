@@ -7373,7 +7373,7 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
 
                 if (auto* fsr = renderer.GetFSRSystem()) {
                     bool fsrEnabled = fsr->IsEnabled();
-                    if (ImGui::Checkbox("Enable AMD FSR 3 (Hotkey: F9)", &fsrEnabled)) {
+                    if (ImGui::Checkbox("Enable AMD FSR 3", &fsrEnabled)) {
                         fsr->SetEnabled(fsrEnabled);
                     }
                     ImGui::SameLine();
