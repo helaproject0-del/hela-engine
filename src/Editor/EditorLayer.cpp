@@ -782,6 +782,15 @@ void EditorLayer::DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene*
             if (ImGui::MenuItem("Rotate Gizmo Mode", "E")) m_Gizmo.SetOperation(GizmoOperation::Rotate);
             if (ImGui::MenuItem("Scale Gizmo Mode", "R")) m_Gizmo.SetOperation(GizmoOperation::Scale);
             ImGui::Separator();
+            if (auto* fsr = renderer.GetFSRSystem()) {
+                bool fsrOn = fsr->IsEnabled();
+                if (ImGui::MenuItem(fsrOn ? "AMD FSR 3: ENABLED" : "AMD FSR 3: DISABLED", nullptr, &fsrOn)) {
+                    fsr->SetEnabled(fsrOn);
+                    m_FSREnabledSetting = fsrOn;
+                    SaveEngineSettings("hela_settings.ini");
+                    ShowStatusMessage(fsrOn ? "AMD FSR 3: ENABLED (Super Resolution)" : "AMD FSR 3: DISABLED (Native 100%)");
+                }
+            }
             if (ImGui::MenuItem("Project & Engine Options...")) m_ShowOptionsMenu = true;
             ImGui::EndMenu();
         }
@@ -4451,6 +4460,83 @@ void EditorLayer::DrawViewportToolbar(float vx, float vy, float vw, float vh, Ca
         }
         ImGui::SameLine();
 
+        // 4c. AMD FidelityFX Super Resolution 3 (FSR 3) Quick Pill
+        if (auto* fsr = (m_ActiveRenderer ? m_ActiveRenderer->GetFSRSystem() : nullptr)) {
+            bool fsrOn = fsr->IsEnabled();
+            const char* fsrPill = fsrOn ? "FSR 3: ON v" : "FSR 3: OFF v";
+            if (fsrOn) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.45f, 0.22f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.55f, 0.28f, 1.0f));
+            }
+            if (ImGui::SmallButton(fsrPill)) {
+                ImGui::OpenPopup("FSRQuickMenu");
+            }
+            if (fsrOn) {
+                ImGui::PopStyleColor(2);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("AMD FidelityFX Super Resolution 3 (FSR 3) Quick Toggle & Settings");
+            }
+
+            if (ImGui::BeginPopup("FSRQuickMenu")) {
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.2f, 1.0f), "AMD FidelityFX Super Resolution 3");
+                ImGui::Separator();
+
+                bool enabled = fsr->IsEnabled();
+                if (ImGui::Checkbox("Enable FSR 3 Upscaling##ToolbarCheck", &enabled)) {
+                    fsr->SetEnabled(enabled);
+                    m_FSREnabledSetting = enabled;
+                    SaveEngineSettings("hela_settings.ini");
+                    ShowStatusMessage(enabled ? "AMD FSR 3: ENABLED" : "AMD FSR 3: DISABLED (Native 100%)");
+                }
+
+                if (enabled) {
+                    const char* modes[] = {
+                        "Ultra Quality (77%)",
+                        "Quality (67%)",
+                        "Balanced (58%)",
+                        "Performance (50%)",
+                        "Ultra Performance (33%)"
+                    };
+                    int choice = static_cast<int>(fsr->GetQualityMode()) - 1;
+                    if (choice < 0) choice = 1;
+                    if (ImGui::Combo("Quality Mode##ToolbarCombo", &choice, modes, IM_ARRAYSIZE(modes))) {
+                        fsr->SetQualityMode(static_cast<FSR3QualityMode>(choice + 1));
+                        m_FSRQualitySetting = choice + 1;
+                        SaveEngineSettings("hela_settings.ini");
+                    }
+
+                    float sharp = fsr->GetSharpness();
+                    if (ImGui::SliderFloat("RCAS Sharpness##ToolbarSharp", &sharp, 0.0f, 1.0f, "%.2f")) {
+                        fsr->SetSharpness(sharp);
+                        m_FSRSharpnessSetting = sharp;
+                    }
+
+                    bool fg = fsr->IsFrameGenerationEnabled();
+                    if (ImGui::Checkbox("Frame Generation (Fluid Motion)##ToolbarFG", &fg)) {
+                        fsr->SetEnableFrameGeneration(fg);
+                        m_FSRFrameGenSetting = fg;
+                        SaveEngineSettings("hela_settings.ini");
+                        ShowStatusMessage(fg ? "FSR 3 Frame Generation: ENABLED" : "FSR 3 Frame Generation: DISABLED");
+                    }
+
+                    const auto& s = fsr->GetStats();
+                    ImGui::Separator();
+                    ImGui::TextDisabled("Render: %dx%d -> %dx%d", s.RenderWidth, s.RenderHeight, s.DisplayWidth, s.DisplayHeight);
+                    ImGui::TextDisabled("FPS: %.1f (Latency: %.2f ms)", s.EffectiveFPS, s.FrameLatencyMs);
+                } else {
+                    ImGui::TextDisabled("FSR 3 is OFF. Native 100%% resolution.");
+                }
+
+                ImGui::Separator();
+                if (ImGui::MenuItem("Open Game & Engine Options...")) {
+                    m_ShowOptionsMenu = true;
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::SameLine();
+        }
+
         ImGui::TextDisabled("|");
         ImGui::SameLine();
 
@@ -7314,9 +7400,10 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
     if (!m_ShowOptionsMenu) return;
 
     ImGuiIO& io = ImGui::GetIO();
-    float optW = 460.0f;
-    float optH = 440.0f;
-    ImGui::SetNextWindowSize(ImVec2(optW, optH), ImGuiCond_FirstUseEver);
+    float optW = 620.0f;
+    float optH = 580.0f;
+    ImGui::SetNextWindowSize(ImVec2(optW, optH), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(540.0f, 480.0f), ImVec2(1600.0f, 1200.0f));
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - optW) * 0.5f, (io.DisplaySize.y - optH) * 0.5f), ImGuiCond_Appearing);
 
     if (ImGui::Begin("Game & Engine Options", &m_ShowOptionsMenu, ImGuiWindowFlags_NoCollapse)) {
@@ -7378,8 +7465,11 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
 
                 if (auto* fsr = renderer.GetFSRSystem()) {
                     bool fsrEnabled = fsr->IsEnabled();
-                    if (ImGui::Checkbox("Enable AMD FSR 3", &fsrEnabled)) {
+                    if (ImGui::Checkbox("Enable AMD FSR 3##GfxFsrCheck", &fsrEnabled)) {
                         fsr->SetEnabled(fsrEnabled);
+                        m_FSREnabledSetting = fsrEnabled;
+                        SaveEngineSettings("hela_settings.ini");
+                        ShowStatusMessage(fsrEnabled ? "AMD FSR 3: ENABLED" : "AMD FSR 3: DISABLED (Native 100%)");
                     }
                     ImGui::SameLine();
                     if (fsrEnabled) {
@@ -7387,6 +7477,29 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                     } else {
                         ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "%s", "[OFF - Native 100%]");
                     }
+
+                    // Direct 1-Click Buttons
+                    if (!fsrEnabled) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.52f, 0.24f, 1.0f));
+                        if (ImGui::Button("ACTIVATE AMD FSR 3##GfxOnBtn", ImVec2(180.0f, 26.0f))) {
+                            fsr->SetEnabled(true);
+                            m_FSREnabledSetting = true;
+                            SaveEngineSettings("hela_settings.ini");
+                            ShowStatusMessage("AMD FSR 3: ENABLED (Super Resolution Active)");
+                        }
+                        ImGui::PopStyleColor();
+                    } else {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.60f, 0.20f, 0.20f, 1.0f));
+                        if (ImGui::Button("DEACTIVATE FSR 3##GfxOffBtn", ImVec2(180.0f, 26.0f))) {
+                            fsr->SetEnabled(false);
+                            m_FSREnabledSetting = false;
+                            SaveEngineSettings("hela_settings.ini");
+                            ShowStatusMessage("AMD FSR 3: DISABLED (Native 100% Resolution)");
+                        }
+                        ImGui::PopStyleColor();
+                    }
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(Detailed config in dedicated tab above)");
 
                     if (fsrEnabled) {
                         const char* fsrModes[] = {
@@ -7398,18 +7511,23 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                         };
                         int currentFsrChoice = static_cast<int>(fsr->GetQualityMode()) - 1;
                         if (currentFsrChoice < 0) currentFsrChoice = 1; // default to Quality
-                        if (ImGui::Combo("Quality Preset", &currentFsrChoice, fsrModes, IM_ARRAYSIZE(fsrModes))) {
+                        if (ImGui::Combo("FSR 3 Preset##GfxFsrQualityCombo", &currentFsrChoice, fsrModes, IM_ARRAYSIZE(fsrModes))) {
                             fsr->SetQualityMode(static_cast<FSR3QualityMode>(currentFsrChoice + 1));
+                            m_FSRQualitySetting = currentFsrChoice + 1;
+                            SaveEngineSettings("hela_settings.ini");
                         }
 
                         float sharpness = fsr->GetSharpness();
-                        if (ImGui::SliderFloat("RCAS Sharpness", &sharpness, 0.0f, 1.0f, "%.2f")) {
+                        if (ImGui::SliderFloat("RCAS Sharpness##GfxFsrSharp", &sharpness, 0.0f, 1.0f, "%.2f")) {
                             fsr->SetSharpness(sharpness);
+                            m_FSRSharpnessSetting = sharpness;
                         }
 
                         bool frameGen = fsr->IsFrameGenerationEnabled();
-                        if (ImGui::Checkbox("FSR 3 Frame Generation (Fluid Motion Frames)", &frameGen)) {
+                        if (ImGui::Checkbox("FSR 3 Frame Generation (Fluid Motion Frames)##GfxFsrFG", &frameGen)) {
                             fsr->SetEnableFrameGeneration(frameGen);
+                            m_FSRFrameGenSetting = frameGen;
+                            SaveEngineSettings("hela_settings.ini");
                         }
 
                         const auto& stats = fsr->GetStats();
@@ -7430,6 +7548,135 @@ void EditorLayer::DrawOptionsMenu(Renderer3D& renderer, AudioEngine* audio, Came
                         ImGui::TextDisabled("%s", "FSR 3 is currently OFF. Rendering at full 100% native resolution.");
                     }
                 }
+                ImGui::EndTabItem();
+            }
+
+            // TAB 2: AMD FSR 3 (Dedicated Super Resolution Tab)
+            if (ImGui::BeginTabItem(ICON_FA_BOLT " AMD FSR 3 (Upscaling)")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.2f, 1.0f), "AMD FidelityFX Super Resolution 3.1 + Fluid Motion Frames");
+                ImGui::TextDisabled("Temporal & Edge-Adaptive Super Resolution with Optical Flow Frame Interpolation");
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                if (auto* fsr = renderer.GetFSRSystem()) {
+                    bool fsrEnabled = fsr->IsEnabled();
+
+                    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 6.0f));
+                    if (ImGui::Checkbox("Master FSR 3 Upscaling Toggle##FsrTabMasterCheck", &fsrEnabled)) {
+                        fsr->SetEnabled(fsrEnabled);
+                        m_FSREnabledSetting = fsrEnabled;
+                        SaveEngineSettings("hela_settings.ini");
+                        ShowStatusMessage(fsrEnabled ? "AMD FSR 3: ENABLED" : "AMD FSR 3: DISABLED (Native 100%)");
+                    }
+                    ImGui::PopStyleVar();
+                    ImGui::SameLine();
+                    if (fsrEnabled) {
+                        ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "%s", "[ ACTIVE - UPSCALE RUNNING ]");
+                    } else {
+                        ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "%s", "[ DISABLED - NATIVE 100% ]");
+                    }
+
+                    ImGui::Spacing();
+                    if (!fsrEnabled) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.52f, 0.24f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.62f, 0.30f, 1.0f));
+                        if (ImGui::Button("ACTIVATE AMD FSR 3 NOW", ImVec2(240.0f, 32.0f))) {
+                            fsr->SetEnabled(true);
+                            m_FSREnabledSetting = true;
+                            SaveEngineSettings("hela_settings.ini");
+                            ShowStatusMessage("AMD FSR 3: ENABLED");
+                        }
+                        ImGui::PopStyleColor(2);
+                    } else {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.60f, 0.20f, 0.20f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.72f, 0.25f, 0.25f, 1.0f));
+                        if (ImGui::Button("DEACTIVATE AMD FSR 3 (Native 100%)", ImVec2(260.0f, 32.0f))) {
+                            fsr->SetEnabled(false);
+                            m_FSREnabledSetting = false;
+                            SaveEngineSettings("hela_settings.ini");
+                            ShowStatusMessage("AMD FSR 3: DISABLED (Native 100%)");
+                        }
+                        ImGui::PopStyleColor(2);
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::Separator();
+                    ImGui::Spacing();
+
+                    if (fsrEnabled) {
+                        ImGui::TextColored(ImVec4(0.24f, 0.54f, 0.96f, 1.0f), "FSR 3 Quality Presets:");
+
+                        const char* fsrModes[] = {
+                            "Ultra Quality (77% Render Scale - Maximum Fidelity)",
+                            "Quality (67% Render Scale - Balanced AAA Visuals) [Recommended]",
+                            "Balanced (58% Render Scale - High Framerate)",
+                            "Performance (50% Render Scale - Maximum Speed)",
+                            "Ultra Performance (33% Render Scale - For Ultra HD / 4K)"
+                        };
+                        int currentFsrChoice = static_cast<int>(fsr->GetQualityMode()) - 1;
+                        if (currentFsrChoice < 0) currentFsrChoice = 1;
+                        if (ImGui::Combo("Quality Preset##FsrTabPresetCombo", &currentFsrChoice, fsrModes, IM_ARRAYSIZE(fsrModes))) {
+                            auto newMode = static_cast<FSR3QualityMode>(currentFsrChoice + 1);
+                            fsr->SetQualityMode(newMode);
+                            m_FSRQualitySetting = currentFsrChoice + 1;
+                            SaveEngineSettings("hela_settings.ini");
+                            ShowStatusMessage(std::string("AMD FSR 3: Set to ") + fsrModes[currentFsrChoice]);
+                        }
+
+                        ImGui::Spacing();
+                        float sharpness = fsr->GetSharpness();
+                        if (ImGui::SliderFloat("RCAS Sharpening Filter##FsrTabSharpSlider", &sharpness, 0.0f, 1.0f, "%.2f")) {
+                            fsr->SetSharpness(sharpness);
+                            m_FSRSharpnessSetting = sharpness;
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Reset (0.85)##SharpReset")) {
+                            fsr->SetSharpness(0.85f);
+                            m_FSRSharpnessSetting = 0.85f;
+                        }
+
+                        ImGui::Spacing();
+                        bool frameGen = fsr->IsFrameGenerationEnabled();
+                        if (ImGui::Checkbox("Enable FSR 3 Frame Generation (Fluid Motion Frames)##FsrTabFGCheck", &frameGen)) {
+                            fsr->SetEnableFrameGeneration(frameGen);
+                            m_FSRFrameGenSetting = frameGen;
+                            SaveEngineSettings("hela_settings.ini");
+                            ShowStatusMessage(frameGen ? "FSR 3 Frame Generation: ENABLED (Fluid Motion)" : "FSR 3 Frame Generation: DISABLED");
+                        }
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("Uses optical flow depth reprojection to interpolate an extra frame between renders, doubling visible smoothness.");
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::Separator();
+                        ImGui::Spacing();
+
+                        ImGui::TextColored(ImVec4(0.3f, 0.9f, 1.0f, 1.0f), "Real-Time Pipeline Diagnostics:");
+                        const auto& stats = fsr->GetStats();
+                        ImGui::BulletText("Internal Resolution : %d x %d", stats.RenderWidth, stats.RenderHeight);
+                        ImGui::BulletText("Display Resolution  : %d x %d", stats.DisplayWidth, stats.DisplayHeight);
+                        ImGui::BulletText("Saved Fillrate      : %.1f%% pixel shading workload eliminated", stats.SavedFillratePct);
+
+                        if (stats.FrameGenActive) {
+                            ImGui::BulletText("Fluid Motion Frames : ACTIVE (2x Interpolation)");
+                            ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f),
+                                               "Display Framerate: %.1f FPS (Native Base: %.1f FPS)",
+                                               stats.EffectiveFPS, stats.BaseFPS);
+                        } else {
+                            ImGui::BulletText("Fluid Motion Frames : Inactive (Pure Super Resolution)");
+                            ImGui::BulletText("Effective Framerate : %.1f FPS (Frame Latency: %.2f ms)", stats.EffectiveFPS, stats.FrameLatencyMs);
+                        }
+                    } else {
+                        ImGui::TextColored(ImVec4(0.85f, 0.85f, 0.5f, 1.0f), "FSR 3 is currently disabled.");
+                        ImGui::TextWrapped("The engine is rendering 100%% of pixels at native screen resolution. Click 'ACTIVATE AMD FSR 3 NOW' above or check 'Master FSR 3 Upscaling Toggle' to gain up to 2x-3x framerate performance boost.");
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::Separator();
+                    ImGui::TextDisabled("AMD FidelityFX Super Resolution 3 is open source under MIT License.");
+                }
+
                 ImGui::EndTabItem();
             }
 
@@ -8029,7 +8276,7 @@ void EditorLayer::DrawPackageGameDialog(Scene* scene) {
     ImGui::End();
 }
 
-void EditorLayer::DrawProjectPreferencesDialog() {
+void EditorLayer::DrawProjectPreferencesDialog(Renderer3D& renderer) {
     if (!m_ShowProjectPreferences) return;
 
     ImGuiIO& io = ImGui::GetIO();
@@ -8088,6 +8335,92 @@ void EditorLayer::DrawProjectPreferencesDialog() {
                     m_Gizmo.SetScaleSnap(sSnap);
                 }
 
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem(ICON_FA_BOLT " AMD FSR 3 Upscaling")) {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.2f, 1.0f), "AMD FidelityFX Super Resolution 3 (FSR 3)");
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                if (auto* fsr = renderer.GetFSRSystem()) {
+                    bool fsrEnabled = fsr->IsEnabled();
+                    if (ImGui::Checkbox("Enable AMD FSR 3 Super Resolution##PrefFsrCheck", &fsrEnabled)) {
+                        fsr->SetEnabled(fsrEnabled);
+                        m_FSREnabledSetting = fsrEnabled;
+                        SaveEngineSettings("hela_settings.ini");
+                        ShowStatusMessage(fsrEnabled ? "AMD FSR 3: ENABLED" : "AMD FSR 3: DISABLED (Native 100%)");
+                    }
+                    ImGui::SameLine();
+                    if (fsrEnabled) {
+                        ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "%s", "[ON - Active]");
+                    } else {
+                        ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "%s", "[OFF - Native 100%]");
+                    }
+
+                    ImGui::Spacing();
+                    if (!fsrEnabled) {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.52f, 0.24f, 1.0f));
+                        if (ImGui::Button("ACTIVATE AMD FSR 3##PrefActBtn", ImVec2(200.0f, 28.0f))) {
+                            fsr->SetEnabled(true);
+                            m_FSREnabledSetting = true;
+                            SaveEngineSettings("hela_settings.ini");
+                            ShowStatusMessage("AMD FSR 3: ENABLED");
+                        }
+                        ImGui::PopStyleColor();
+                    } else {
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.60f, 0.20f, 0.20f, 1.0f));
+                        if (ImGui::Button("DEACTIVATE AMD FSR 3##PrefDeactBtn", ImVec2(200.0f, 28.0f))) {
+                            fsr->SetEnabled(false);
+                            m_FSREnabledSetting = false;
+                            SaveEngineSettings("hela_settings.ini");
+                            ShowStatusMessage("AMD FSR 3: DISABLED (Native 100%)");
+                        }
+                        ImGui::PopStyleColor();
+                    }
+
+                    if (fsrEnabled) {
+                        ImGui::Spacing();
+                        const char* fsrModes[] = {
+                            "Ultra Quality (77% Scale)",
+                            "Quality (67% Scale) [Recommended]",
+                            "Balanced (58% Scale)",
+                            "Performance (50% Scale)",
+                            "Ultra Performance (33% Scale)"
+                        };
+                        int currentFsrChoice = static_cast<int>(fsr->GetQualityMode()) - 1;
+                        if (currentFsrChoice < 0) currentFsrChoice = 1;
+                        if (ImGui::Combo("Quality Preset##PrefFsrQualityCombo", &currentFsrChoice, fsrModes, IM_ARRAYSIZE(fsrModes))) {
+                            fsr->SetQualityMode(static_cast<FSR3QualityMode>(currentFsrChoice + 1));
+                            m_FSRQualitySetting = currentFsrChoice + 1;
+                            SaveEngineSettings("hela_settings.ini");
+                        }
+
+                        float sharpness = fsr->GetSharpness();
+                        if (ImGui::SliderFloat("RCAS Sharpness##PrefFsrSharp", &sharpness, 0.0f, 1.0f, "%.2f")) {
+                            fsr->SetSharpness(sharpness);
+                            m_FSRSharpnessSetting = sharpness;
+                        }
+
+                        bool frameGen = fsr->IsFrameGenerationEnabled();
+                        if (ImGui::Checkbox("FSR 3 Frame Generation (Fluid Motion Frames)##PrefFsrFG", &frameGen)) {
+                            fsr->SetEnableFrameGeneration(frameGen);
+                            m_FSRFrameGenSetting = frameGen;
+                            SaveEngineSettings("hela_settings.ini");
+                        }
+
+                        const auto& stats = fsr->GetStats();
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(0.3f, 0.9f, 1.0f, 1.0f), "Internal: %dx%d -> Display: %dx%d (Saved Fillrate: %.1f%%)",
+                                           stats.RenderWidth, stats.RenderHeight,
+                                           stats.DisplayWidth, stats.DisplayHeight,
+                                           stats.SavedFillratePct);
+                    } else {
+                        ImGui::Spacing();
+                        ImGui::TextDisabled("Enable FSR 3 to activate real-time upscaling and frame generation.");
+                    }
+                }
                 ImGui::EndTabItem();
             }
 
@@ -9622,6 +9955,18 @@ void EditorLayer::DrawLayoutSplitters(float windowW, float windowH) {
 
 void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio, Scene* scene) {
     ImGuiIO& io = ImGui::GetIO();
+    m_ActiveRenderer = &renderer;
+
+    if (m_FSRSettingsLoaded && renderer.GetFSRSystem()) {
+        auto* fsr = renderer.GetFSRSystem();
+        fsr->SetEnabled(m_FSREnabledSetting);
+        if (m_FSRQualitySetting >= 1 && m_FSRQualitySetting <= 5) {
+            fsr->SetQualityMode(static_cast<FSR3QualityMode>(m_FSRQualitySetting));
+        }
+        fsr->SetSharpness(m_FSRSharpnessSetting);
+        fsr->SetEnableFrameGeneration(m_FSRFrameGenSetting);
+        m_FSRSettingsLoaded = false;
+    }
 
     // Check F6 shortcut to toggle Cinematic Tech Demo
     if (m_CinematicSequencer && scene) {
@@ -9761,7 +10106,7 @@ void EditorLayer::RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTi
     // Cinematic Startup Splash Screen (Overlay across entire application)
     // -------------------------------------------------------------------------
     DrawSplashScreen(deltaTime, audio);
-    DrawProjectPreferencesDialog();
+    DrawProjectPreferencesDialog(renderer);
     DrawPackageGameDialog(scene);
 
     if (m_ShowOptionsMenu) {
@@ -10237,6 +10582,18 @@ void EditorLayer::SaveEngineSettings(const std::string& path) {
     out << "MusicVolume=" << m_MusicVolumeSetting << "\n";
     out << "MouseSensitivity=" << m_MouseSensitivitySetting << "\n";
     out << "InvertY=" << (m_InvertYSetting ? "1" : "0") << "\n";
+    if (m_ActiveRenderer && m_ActiveRenderer->GetFSRSystem()) {
+        auto* fsr = m_ActiveRenderer->GetFSRSystem();
+        out << "FSREnabled=" << (fsr->IsEnabled() ? "1" : "0") << "\n";
+        out << "FSRQuality=" << static_cast<int>(fsr->GetQualityMode()) << "\n";
+        out << "FSRSharpness=" << fsr->GetSharpness() << "\n";
+        out << "FSRFrameGen=" << (fsr->IsFrameGenerationEnabled() ? "1" : "0") << "\n";
+    } else {
+        out << "FSREnabled=" << (m_FSREnabledSetting ? "1" : "0") << "\n";
+        out << "FSRQuality=" << m_FSRQualitySetting << "\n";
+        out << "FSRSharpness=" << m_FSRSharpnessSetting << "\n";
+        out << "FSRFrameGen=" << (m_FSRFrameGenSetting ? "1" : "0") << "\n";
+    }
     if (m_Sketchfab && m_Sketchfab->HasApiToken()) {
         out << "SketchfabApiToken=" << m_Sketchfab->GetApiToken() << "\n";
     }
@@ -10292,6 +10649,34 @@ void EditorLayer::LoadEngineSettings(const std::string& path, Renderer3D* render
         } else if (k == "InvertY") {
             m_InvertYSetting = (v == "1");
             if (camera) camera->SetInvertY(m_InvertYSetting);
+        } else if (k == "FSREnabled") {
+            m_FSREnabledSetting = (v == "1");
+            m_FSRSettingsLoaded = true;
+            if (renderer && renderer->GetFSRSystem()) {
+                renderer->GetFSRSystem()->SetEnabled(m_FSREnabledSetting);
+            }
+        } else if (k == "FSRQuality") {
+            try {
+                m_FSRQualitySetting = std::stoi(v);
+                m_FSRSettingsLoaded = true;
+                if (renderer && renderer->GetFSRSystem() && m_FSRQualitySetting >= 1 && m_FSRQualitySetting <= 5) {
+                    renderer->GetFSRSystem()->SetQualityMode(static_cast<FSR3QualityMode>(m_FSRQualitySetting));
+                }
+            } catch (...) {}
+        } else if (k == "FSRSharpness") {
+            try {
+                m_FSRSharpnessSetting = std::stof(v);
+                m_FSRSettingsLoaded = true;
+                if (renderer && renderer->GetFSRSystem()) {
+                    renderer->GetFSRSystem()->SetSharpness(m_FSRSharpnessSetting);
+                }
+            } catch (...) {}
+        } else if (k == "FSRFrameGen") {
+            m_FSRFrameGenSetting = (v == "1");
+            m_FSRSettingsLoaded = true;
+            if (renderer && renderer->GetFSRSystem()) {
+                renderer->GetFSRSystem()->SetEnableFrameGeneration(m_FSRFrameGenSetting);
+            }
         } else if (k == "SketchfabApiToken") {
             if (m_Sketchfab) m_Sketchfab->SetApiToken(v);
         }

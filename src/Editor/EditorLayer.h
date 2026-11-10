@@ -63,6 +63,14 @@ private:
     bool m_StandaloneGameMode = false;  // True when booted via game.manifest or --game
     std::string m_StandaloneGameTitle = "HELA STANDALONE GAME";
 
+    // AMD FidelityFX Super Resolution 3 Settings
+    bool m_FSREnabledSetting = false;
+    int m_FSRQualitySetting = 2;        // 1: Ultra Quality, 2: Quality, 3: Balanced, 4: Performance, 5: Ultra Performance
+    float m_FSRSharpnessSetting = 0.85f;
+    bool m_FSRFrameGenSetting = false;
+    bool m_FSRSettingsLoaded = false;
+    Renderer3D* m_ActiveRenderer = nullptr;
+
     uint32_t m_SelectedEntityID = 4; // Defaults to Cyber Relic
     char m_EntitySearchFilter[64] = "";
     Gizmo m_Gizmo;
@@ -79,7 +87,7 @@ private:
     int m_FrameTimeIndex = 0;
     float m_AverageFPS = 60.0f;
 
-    // Multi-Monitor & Resizable Unreal Engine Window Layout System
+    // Multi-Monitor & Resizable Window Layout System
     bool m_ShowLeftSidebar = true;
     bool m_ShowRightSidebar = true;
     bool m_OutlinerFloating = false;
@@ -90,7 +98,7 @@ private:
     bool m_SplitterBottomActive = false;
     bool m_LayoutInitialized = false;
 
-    // Content Drawer & Console Output Log (Unreal Engine 5 Style)
+    // Content Drawer & Console Output Log
     bool m_ShowContentDrawer = true;
     float m_ContentDrawerHeight = 260.0f;
     float m_LeftDockWidth = 380.0f;
@@ -100,7 +108,7 @@ private:
     std::string m_ContentBrowserPath = "assets";
     std::vector<std::string> m_RecentProjectPaths;
 
-    // Unreal Engine 5 Content Browser System
+    // Next-Gen Content Browser System
     bool m_ShowFolderTree = true;
     float m_FolderTreeWidth = 200.0f;
     float m_ContentThumbnailSize = 110.0f; // Slider 60.0f to 160.0f
@@ -129,7 +137,7 @@ private:
     bool m_ShowViewportStats = true;
     bool m_ShowActorBillboards = true;
     float m_CameraFlySpeed = 1.0f;
-    int m_CameraSpeedPreset = 4; // Unreal Engine 5 Speed Preset [1 - 8]
+    int m_CameraSpeedPreset = 4; // Camera Speed Preset [1 - 8]
     float m_CameraSpeedToastTimer = 0.0f;
     static constexpr float s_CameraSpeedPresets[8] = { 0.15f, 0.35f, 0.70f, 1.00f, 2.00f, 4.00f, 8.00f, 16.00f };
     int m_OutlinerFilterType = 0; // 0: All, 1: Meshes, 2: Lights, 3: Relics
@@ -240,7 +248,7 @@ private:
     std::string m_PackageBuildStatus = "";
     bool m_PackageBuildSuccess = false;
 
-    // Dedicated Unreal/Godot-Style Project Manager Hub
+    // Dedicated Project Manager Hub
     bool m_ShowProjectManager = false;
     bool m_ProjectManagerStartupMode = false;
     bool m_ShowProjectPreferences = false;
@@ -255,7 +263,7 @@ private:
     int m_HubSelectedFocus = 1;
     int m_SelectedTemplateIndex = 0; // 0: Third Person (Default), 1: First Person, 2: Blank
 
-    // Modern High-DPI Fonts (Godot & Unreal Studio Standard)
+    // Modern High-DPI Fonts (Studio Standard)
     ImFont* m_FontRegular = nullptr;
     ImFont* m_FontBold = nullptr;
     ImFont* m_FontHeader = nullptr;
@@ -265,7 +273,7 @@ private:
     int m_LogFilterLevel = 0; // 0: All, 1: OK, 2: INFO, 3: WARN, 4: ERROR
     int m_ActiveWorkspaceTab = 0; // 0: 3D Scene, 1: Script, 2: AssetLib, 3: NodeGraph
 
-    // Unreal Engine 5 Editor States
+    // Editor Modes & States
     int m_EditorMode = 0; // 0: Select, 1: Landscape, 2: Foliage, 3: Modeling, 4: Animation
     int m_RequestLeftSidebarTab = -1; // 0: Details, 1: Landscape, 2: Foliage, 4: Animation (-1 = none)
     bool m_TerrainPaintMode = false;
@@ -336,9 +344,9 @@ private:
     int m_BlockScore = 0;
     std::string m_BlockRunStatus = "Ready";
 
-    void ApplyGodotStudioTheme();
-    void ApplyOneUITheme() { ApplyGodotStudioTheme(); }
-    void ApplyUnrealEngineTheme() { ApplyGodotStudioTheme(); }
+    void ApplyStudioTheme();
+    void ApplyGodotStudioTheme() { ApplyStudioTheme(); }
+    void ApplyOneUITheme() { ApplyStudioTheme(); }
     void DrawMainMenuBar(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawModeToolRail();
     void DrawBlockCodingWindow(Scene* scene);
@@ -377,7 +385,7 @@ private:
     void DrawImportModelDialog(Scene* scene, const Camera3D& camera);
     void DrawAboutDialog();
     void DrawProjectManager(Scene* scene, Renderer3D* renderer, Camera3D& camera);
-    void DrawProjectPreferencesDialog();
+    void DrawProjectPreferencesDialog(Renderer3D& renderer);
     void DrawPackageGameDialog(Scene* scene);
     bool ExecutePackageWindows(Scene* scene);
     bool ExecutePackageAndroid(Scene* scene);
@@ -568,7 +576,7 @@ public:
 
     void AdjustCameraFlySpeedScroll(float wheelDelta) {
         if (wheelDelta == 0.0f) return;
-        // Unreal Engine smooth exponential speed progression per scroll notch
+        // Smooth exponential speed progression per scroll notch
         float factor = std::pow(1.22f, wheelDelta);
         m_CameraFlySpeed = std::clamp(m_CameraFlySpeed * factor, 0.10f, 24.0f);
 
