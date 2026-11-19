@@ -31,12 +31,14 @@ as-is in this repository; do not strip them.
 | Poly Haven models, textures, HDRIs | CC0 1.0 | `assets/models/polyhaven/`, `assets/textures/polyhaven/` |
 | Quaternius "Universal Animation Library" packs (UAL1/UAL2 Standard) | CC0 1.0 (attribution appreciated) | `assets/animations/quaternius/` (see its `LICENSE.txt`) |
 | Font Awesome Free 5 solid (`fa-solid-900.ttf`) | CC BY 4.0 & SIL OFL 1.1 | `assets/fonts/` (see `FONT-AWESOME-LICENSE.txt`) |
+| Google Noto Sans Sinhala & Roboto (`NotoSansSinhala-*.ttf`, `Roboto-*.ttf`) | SIL OFL 1.1 | `assets/fonts/` (see `assets/fonts/OFL.txt`) |
+| Example narrative assets (`*.hela_seq`, `*.hela_dlg`, `*.hela_quest`) | MIT License (`LICENSE`) | `assets/sequences/`, `assets/dialogue/`, `assets/quests/` |
 
-Font Awesome Free requires attribution when used as an app icon set or in modified form; keep
-`assets/fonts/FONT-AWESOME-LICENSE.txt` with distributed builds.
+Font Awesome Free and SIL OFL fonts require preserving their copyright/license files (`assets/fonts/FONT-AWESOME-LICENSE.txt` and `assets/fonts/OFL.txt`) in distributed builds.
 
 ## Project-specific assets (provenance, see `assets/` folders)
 
+- `assets/audio/freesound/` — sound effects bundled for demo templates. **No per-file license/attribution manifest is currently recorded in-repo**; before commercial release, verify each clip's Freesound license (CC0 vs CC BY) and ship required author attributions or replace with CC0/licensed audio.
 - `assets/animations/mocap_ue5/` — third-party MoCap clips used for the Manny character's
   action library. **No in-repo license or provenance document is currently recorded** for these
   files. Before redistributing the engine or any game built on it, the rights holder must record
@@ -45,19 +47,18 @@ Font Awesome Free requires attribution when used as an app icon set or in modifi
   database repackaged from the animation library above; same provenance caveat applies.
 - `assets/models/player/ue5_manny/` — UE5 Manny skeletal mesh; Epic Games sample content.
 
-> The three bullet points above mark assets whose redistribution rights are **not established by this
-> repository**. They must be resolved (license grant, replacement, or removal) before any
+> The provenance items above mark assets whose redistribution rights are **not established by this
+> repository**. They must be resolved (license grant, written attribution, replacement, or removal) before any
 > commercial distribution of the engine or games built with it.
 
 ## Fonts and branding
 
-- Font Awesome Free (see above).
+- Font Awesome Free 5 and Google Noto Sans Sinhala / Roboto (`assets/fonts/`).
 - Engine logo/cover art (`assets/branding/`) — © Risindu Sanuthaka / HELA Project, proprietary.
 
 ## Save-game and user data
 
-Player save files are written to `saves/*.dat` next to the executable and to
-`%LOCALAPPDATA%/HelaEngine/` (crashes, credentials) at runtime. They are runtime data, not assets.
+Player save files are written to `saves/*.dat` and checkpoint files to `saves/*_checkpoint.dat` next to the executable, and crash/credential data to `%LOCALAPPDATA%/HelaEngine/` at runtime. They are runtime data, not assets.
 
 ## Warranty
 

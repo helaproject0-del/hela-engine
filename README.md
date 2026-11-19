@@ -67,6 +67,10 @@ UE5 Manny character and the Motorica motion-matching database already driving it
 | `Esc` | In-game pause menu |
 | `Tab` / `F10` | Toggle the HELA Studio editor |
 
+## Quality showcase
+
+Double-click [`Launch_HELA_Quality_Showcase.bat`](Launch_HELA_Quality_Showcase.bat) to run the Aetherfall Citadel cinematic and playable level. See [`docs/HELA_QUALITY_SHOWCASE.md`](docs/HELA_QUALITY_SHOWCASE.md) for the demo flow and controls. You can also start it with `build/HelaEngine.exe --story`.
+
 Nanite and hardware ray tracing are intentionally exposed as ON/OFF switches under
 **World Settings & Atmosphere** in the editor inspector.
 
@@ -110,7 +114,7 @@ Nanite and hardware ray tracing are intentionally exposed as ON/OFF switches und
 
 ## Licensing & packaging
 
-- The engine is source-available under the **HELA Engine Source-Available License**; the author (Risindu Sanuthaka) retains all proprietary rights. See [`LICENSE`](LICENSE) for terms of use, and [`NOTICE.md`](NOTICE.md) for the third-party components bundled with it and their licenses. The provenance of the motion-capture assets (the `assets/animations/mocap_ue5/` and `assets/motion/motorica.emp` provenance **must** be resolved before any redistribution).
+- The engine is open-source under the **MIT License**; see [`LICENSE`](LICENSE) for terms of use, and [`NOTICE.md`](NOTICE.md) for third-party components bundled with it and their respective licenses. The provenance of any third-party motion-capture assets (`assets/animations/mocap_ue5/` and `assets/motion/motorica.emp`) must be resolved before redistribution.
 - Package a game into a self-contained folder with `tools/package_game.py` — see
   `docs/PACKAGING_A_GAME.md`. For moving a build to another PC, the exact files to copy and the
   GPU/OpenGL requirements are in `docs/RUN_ON_ANOTHER_PC.md`.

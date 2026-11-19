@@ -1,69 +1,21 @@
-HELA ENGINE SOURCE-AVAILABLE LICENSE
+MIT License
 
-Copyright (c) 2026 Risindu Sanuthaka. All rights reserved.
+Copyright (c) 2026 Risindu Sanuthaka
 
-==============================================================================
-1. DEFINITIONS AND OWNERSHIP
-==============================================================================
-"Software" refers to the HELA Engine ("HELA-X"), including all original source
-code, headers, build scripts, shaders, tools, documentation, and associated 
-materials authored by Risindu Sanuthaka.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-All intellectual property rights, title, and interest in and to the Software 
-remain exclusively with the copyright holder, Risindu Sanuthaka.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-==============================================================================
-2. PERMITTED USES (NON-COMMERCIAL / EVALUATION)
-==============================================================================
-Subject to the terms and conditions of this License, you are granted a non-exclusive, 
-non-transferable, revocable license to:
-  a. Download, view, inspect, and evaluate the source code.
-  b. Compile and execute the Software locally on your own personal device for 
-     private study, academic research, education, and non-commercial prototyping.
-  c. Make local modifications strictly for personal experimentation and study.
-
-==============================================================================
-3. PROHIBITIONS AND RESTRICTIONS
-==============================================================================
-Except as expressly permitted in Section 2, you may NOT:
-  a. REDISTRIBUTE: Publicly distribute, mirror, host, publish, sublicense, 
-     rent, lease, or lend copies of the Software (in source code or compiled binary 
-     form), in whole or in part, without prior written consent.
-  b. COMMERCIAL USE: Use the Software, or any derivative work based upon it, 
-     to create, develop, or power commercial games, commercial software, paid 
-     services, or any revenue-generating product without an explicit commercial 
-     licensing agreement with Risindu Sanuthaka.
-  c. STRIP ATTRIBUTION: Remove, obscure, or alter any copyright notices, 
-     trademarks, or author attributions from any file, source tree, or compiled 
-     output of the Software.
-  d. CLAIM AUTHORSHIP: Claim, misrepresent, or imply that you created the Software 
-     or that the author endorses your project or derivative work.
-
-==============================================================================
-4. THIRD-PARTY COMPONENTS
-==============================================================================
-This Software incorporates, links against, or fetches third-party open-source 
-libraries and assets (e.g., GLFW, GLAD, Jolt Physics, Lua, Dear ImGui, miniaudio, 
-ufbx, Poly Haven assets, Quaternius assets).
-
-Each third-party component is governed by its own respective license terms as 
-documented in the NOTICE.md file. Nothing in this License overrides or restricts 
-the rights granted by those third-party licenses for those specific components.
-
-==============================================================================
-5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
-==============================================================================
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, 
-FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. 
-
-IN NO EVENT SHALL RISINDU SANUTHAKA BE LIABLE FOR ANY CLAIM, DAMAGES, OR 
-OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, 
-ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER 
-DEALINGS IN THE SOFTWARE.
-
-==============================================================================
-6. INQUIRIES & COMMERCIAL LICENSING
-==============================================================================
-For commercial licensing permissions, custom distribution agreements, or 
-inquiries, please contact the author directly (Risindu Sanuthaka).
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
