@@ -24,3 +24,11 @@ stderr*.txt
 hela_settings.ini
 __pycache__/
 *.pyc
+
+.work/
+artifacts/
+crashes/
+dist_package/
+sandbox/
+hela_runtime.log
+*.dmp
