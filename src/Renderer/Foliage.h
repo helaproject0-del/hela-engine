@@ -31,17 +31,21 @@ class FoliageSystem {
 private:
     std::vector<FoliageInstance> m_Instances;
     std::vector<FoliageVertex> m_Vertices;
+    uint64_t m_MeshVersion = 1;
 
     unsigned int m_VAO = 0;
     unsigned int m_VBO = 0;
     int m_VertexCount = 0;
 
     unsigned int m_ShaderProgram = 0;
+    unsigned int m_ShadowShaderProgram = 0;
 
     // Uniform locations
     int m_LocView = -1;
     int m_LocProjection = -1;
     int m_LocLightSpaceMatrix = -1;
+    int m_LocLightSpaceMatrixMid = -1;
+    int m_LocLightSpaceMatrixNear = -1;
     int m_LocLightDir = -1;
     int m_LocLightColor = -1;
     int m_LocAmbientColor = -1;
@@ -50,8 +54,38 @@ private:
     int m_LocTime = -1;
     int m_LocWindStrength = -1;
     int m_LocShadowMap = -1;
+    int m_LocShadowMapMid = -1;
+    int m_LocShadowMapNear = -1;
+    int m_LocHDRIMap = -1;
+    int m_LocHasHDRI = -1;
+    int m_LocHDRIIntensity = -1;
+    int m_LocHDRIRotation = -1;
+    int m_LocFogDensity = -1;
+    int m_LocFogHeightFalloff = -1;
+    int m_LocFogBaseHeight = -1;
+    int m_LocFogCustomTint = -1;
+    int m_LocUseCustomFogTint = -1;
+
+    // Shadow pass uniform locations
+    int m_LocShadowLS = -1;
+    int m_LocShadowPlayerPos = -1;
+    int m_LocShadowTime = -1;
+    int m_LocShadowWindStrength = -1;
+    int m_LocShadowMaxDist = -1;
 
     float m_WindTimer = 0.0f;
+    float m_FogDensity = 0.24f;
+    float m_FogHeightFalloff = 0.18f;
+    float m_FogBaseHeight = -0.5f;
+    Vec3  m_FogCustomTint = {0.68f, 0.74f, 0.85f};
+    bool  m_UseCustomFogTint = false;
+    unsigned int m_HDRITex = 0;
+    float m_HDRIIntensity = 1.0f;
+    float m_HDRIRotationDeg = 0.0f;
+    Mat4  m_LightMatrixNear = Mat4::Identity();
+    Mat4  m_LightMatrixMid = Mat4::Identity();
+    unsigned int m_ShadowTexNear = 0;
+    unsigned int m_ShadowTexMid = 0;
 
     void AppendInstanceMesh(std::vector<FoliageVertex>& outVerts, const FoliageInstance& inst);
 
@@ -68,6 +102,28 @@ public:
     void Render(const Camera3D& camera, const Mat4& view, const Mat4& projection,
                 const Mat4& lightSpaceMatrix, unsigned int shadowMap,
                 const Vec3& lightDir, const Vec3& lightColor, const Vec3& ambientColor);
+    void RenderShadowPass(const Camera3D& camera, const Mat4& lightSpaceMatrix, float maxShadowDist = 115.0f);
+
+    void SetAtmosphereFog(float fogDensity, float heightFalloff, float baseHeight,
+                          const Vec3& customTint, bool useCustomTint,
+                          unsigned int hdriTex = 0, float hdriIntensity = 1.0f, float hdriRotationDeg = 0.0f) noexcept {
+        m_FogDensity = fogDensity;
+        m_FogHeightFalloff = heightFalloff;
+        m_FogBaseHeight = baseHeight;
+        m_FogCustomTint = customTint;
+        m_UseCustomFogTint = useCustomTint;
+        m_HDRITex = hdriTex;
+        m_HDRIIntensity = hdriIntensity;
+        m_HDRIRotationDeg = hdriRotationDeg;
+    }
+
+    void SetAdditionalCascades(const Mat4& nearMat, unsigned int nearTex,
+                               const Mat4& midMat, unsigned int midTex) noexcept {
+        m_LightMatrixNear = nearMat;
+        m_ShadowTexNear = nearTex;
+        m_LightMatrixMid = midMat;
+        m_ShadowTexMid = midTex;
+    }
 
     // Interactive Foliage Painter API
     void PaintFoliageClump(const Vec3& center, float radius, int count, int type, float minScale, float maxScale, const Terrain* terrain);
@@ -81,6 +137,9 @@ public:
 
     [[nodiscard]] int GetInstanceCount() const noexcept { return static_cast<int>(m_Instances.size()); }
     [[nodiscard]] int GetVertexCount() const noexcept { return m_VertexCount; }
+    [[nodiscard]] const std::vector<FoliageVertex>& GetVertices() const noexcept { return m_Vertices; }
+    [[nodiscard]] uint64_t GetMeshVersion() const noexcept { return m_MeshVersion; }
+    [[nodiscard]] float GetWindTimer() const noexcept { return m_WindTimer; }
     [[nodiscard]] const std::vector<FoliageInstance>& GetInstances() const noexcept { return m_Instances; }
     void SetInstances(std::vector<FoliageInstance> instances) {
         m_Instances = std::move(instances);

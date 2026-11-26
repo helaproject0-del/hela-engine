@@ -10,6 +10,7 @@
 #include "../Renderer/Camera.h"
 #include "../Renderer/ParticleSystem.h"
 #include "../Audio/AudioEngine.h"
+#include "AIModelConfig.h"
 
 namespace Hela {
 
@@ -75,7 +76,7 @@ struct QueuedMainThreadTask {
 class GeminiBlueprintSystem {
 private:
     std::string m_ApiKey;
-    std::string m_Model = "gemini-3.5-flash-lite"; // Fast, high throughput 3D World Architect
+    std::string m_Model = AI::kDefaultGeminiModel; // Shared fast 3D world architect default
     bool m_IsGenerating = false;
     std::string m_StatusMessage = "Ready. Enter prompt to generate engine systems.";
     std::string m_LastRawResponse;

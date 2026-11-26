@@ -156,71 +156,126 @@ public:
         return response;
     }
 
+    struct HttpResponse {
+        bool TransportOk = false;
+        int StatusCode = 0;
+        std::string Body;
+        std::string Error;
+    };
+
     static std::string HttpPostJson(const std::string& url, const std::string& jsonPayload, int timeoutMs = 12000) {
         return HttpPostJsonWithHeaders(url, jsonPayload, std::string(), timeoutMs);
     }
 
     // extraHeaders must use CRLF line endings, e.g. "x-goog-api-key: ...\r\n".
-    static std::string HttpPostJsonWithHeaders(const std::string& url, const std::string& jsonPayload,
-                                               const std::string& extraHeaders, int timeoutMs = 12000) {
-        std::string response;
+    // Supports HTTPS globally (TLS validation always enabled) and plain HTTP strictly on localhost/127.0.0.1.
+    static HttpResponse HttpPostJsonDetailed(const std::string& url, const std::string& jsonPayload,
+                                             const std::string& extraHeaders = "", int timeoutMs = 45000) {
+        HttpResponse out;
+
+        std::string host;
+        std::string path;
+        INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+        DWORD flags = INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE;
+        bool isHttps = false;
+
+        if (url.rfind("https://", 0) == 0) {
+            isHttps = true;
+            std::string rem = url.substr(8);
+            size_t slashPos = rem.find('/');
+            host = (slashPos != std::string::npos) ? rem.substr(0, slashPos) : rem;
+            path = (slashPos != std::string::npos) ? rem.substr(slashPos) : "/";
+        } else if (url.rfind("http://", 0) == 0) {
+            isHttps = false;
+            port = INTERNET_DEFAULT_HTTP_PORT;
+            flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE;
+            std::string rem = url.substr(7);
+            size_t slashPos = rem.find('/');
+            host = (slashPos != std::string::npos) ? rem.substr(0, slashPos) : rem;
+            path = (slashPos != std::string::npos) ? rem.substr(slashPos) : "/";
+        } else {
+            out.Error = "Unsupported URL scheme (must be https:// or local http://)";
+            return out;
+        }
+
+        size_t colonPos = host.rfind(':');
+        if (colonPos != std::string::npos && host.find(']') == std::string::npos) {
+            try {
+                int parsedPort = std::stoi(host.substr(colonPos + 1));
+                if (parsedPort > 0 && parsedPort <= 65535) {
+                    port = static_cast<INTERNET_PORT>(parsedPort);
+                    host = host.substr(0, colonPos);
+                }
+            } catch (...) {}
+        }
+
+        if (!isHttps && host != "127.0.0.1" && host != "localhost") {
+            out.Error = "Plain HTTP is only permitted for loopback hosts (127.0.0.1 / localhost)";
+            return out;
+        }
+
         HINTERNET hInternet = InternetOpenA("HelaEngine/1.0", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
-        if (!hInternet) return response;
+        if (!hInternet) {
+            out.Error = "InternetOpenA failed";
+            return out;
+        }
 
         DWORD timeout = static_cast<DWORD>(timeoutMs);
         InternetSetOptionA(hInternet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(timeout));
         InternetSetOptionA(hInternet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof(timeout));
         InternetSetOptionA(hInternet, INTERNET_OPTION_SEND_TIMEOUT, &timeout, sizeof(timeout));
 
-        // Parse host and path. TLS validation stays at the WinINet default.
-        std::string host;
-        std::string path;
-        INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
-        DWORD flags = INTERNET_FLAG_SECURE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE;
+        HINTERNET hConnect = InternetConnectA(hInternet, host.c_str(), port, nullptr, nullptr, INTERNET_SERVICE_HTTP, 0, 0);
+        if (!hConnect) {
+            out.Error = "Failed to connect to " + host + ":" + std::to_string(port);
+            InternetCloseHandle(hInternet);
+            return out;
+        }
 
-        std::string prefix = "https://";
-        if (url.rfind(prefix, 0) == 0) {
-            std::string rem = url.substr(prefix.length());
-            size_t slashPos = rem.find('/');
-            if (slashPos != std::string::npos) {
-                host = rem.substr(0, slashPos);
-                path = rem.substr(slashPos);
-            } else {
-                host = rem;
-                path = "/";
+        HINTERNET hRequest = HttpOpenRequestA(hConnect, "POST", path.c_str(), nullptr, nullptr, nullptr, flags, 0);
+        if (!hRequest) {
+            out.Error = "HttpOpenRequestA failed";
+            InternetCloseHandle(hConnect);
+            InternetCloseHandle(hInternet);
+            return out;
+        }
+
+        std::string headers = "Content-Type: application/json\r\nAccept: application/json\r\n";
+        if (!extraHeaders.empty()) {
+            headers += extraHeaders;
+            if (headers.size() < 2 || headers[headers.size() - 2] != '\r' || headers.back() != '\n') {
+                headers += "\r\n";
+            }
+        }
+        BOOL sent = HttpSendRequestA(hRequest, headers.c_str(), static_cast<DWORD>(headers.length()),
+                                     (void*)jsonPayload.data(), static_cast<DWORD>(jsonPayload.length()));
+        if (sent) {
+            out.TransportOk = true;
+            DWORD statusCode = 0;
+            DWORD statusSize = sizeof(statusCode);
+            if (HttpQueryInfoA(hRequest, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &statusCode, &statusSize, nullptr)) {
+                out.StatusCode = static_cast<int>(statusCode);
+            }
+            char buffer[4096];
+            DWORD bytesRead = 0;
+            while (InternetReadFile(hRequest, buffer, sizeof(buffer) - 1, &bytesRead) && bytesRead > 0) {
+                buffer[bytesRead] = '\0';
+                out.Body.append(buffer, bytesRead);
             }
         } else {
-            InternetCloseHandle(hInternet);
-            return response;
+            out.Error = "HttpSendRequestA failed (WinError " + std::to_string(GetLastError()) + ")";
         }
 
-        HINTERNET hConnect = InternetConnectA(hInternet, host.c_str(), port, nullptr, nullptr, INTERNET_SERVICE_HTTP, 0, 0);
-        if (hConnect) {
-            HINTERNET hRequest = HttpOpenRequestA(hConnect, "POST", path.c_str(), nullptr, nullptr, nullptr, flags, 0);
-            if (hRequest) {
-                std::string headers = "Content-Type: application/json\r\nAccept: application/json\r\n";
-                if (!extraHeaders.empty()) {
-                    headers += extraHeaders;
-                    if (headers.size() < 2 || headers[headers.size() - 2] != '\r' || headers.back() != '\n') {
-                        headers += "\r\n";
-                    }
-                }
-                BOOL sent = HttpSendRequestA(hRequest, headers.c_str(), static_cast<DWORD>(headers.length()),
-                                            (void*)jsonPayload.data(), static_cast<DWORD>(jsonPayload.length()));
-                if (sent) {
-                    char buffer[4096];
-                    DWORD bytesRead = 0;
-                    while (InternetReadFile(hRequest, buffer, sizeof(buffer) - 1, &bytesRead) && bytesRead > 0) {
-                        buffer[bytesRead] = '\0';
-                        response.append(buffer, bytesRead);
-                    }
-                }
-                InternetCloseHandle(hRequest);
-            }
-            InternetCloseHandle(hConnect);
-        }
+        InternetCloseHandle(hRequest);
+        InternetCloseHandle(hConnect);
         InternetCloseHandle(hInternet);
-        return response;
+        return out;
+    }
+
+    // extraHeaders must use CRLF line endings, e.g. "x-goog-api-key: ...\r\n".
+    static std::string HttpPostJsonWithHeaders(const std::string& url, const std::string& jsonPayload,
+                                               const std::string& extraHeaders, int timeoutMs = 12000) {
+        return HttpPostJsonDetailed(url, jsonPayload, extraHeaders, timeoutMs).Body;
     }
 
     static bool HttpDownloadFile(const std::string& url, const std::string& destinationPath) {

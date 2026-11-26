@@ -2,6 +2,8 @@
 #include <miniaudio.h>
 
 #include "AudioEngine.h"
+#include "../Physics/PhysicsEngine.h"
+#include <algorithm>
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -12,6 +14,8 @@ namespace Hela {
 
 struct AudioEngine::Impl {
     ma_engine engine;
+    ma_device device;
+    bool hasDevice = false;
     bool initialized = false;
 
     // Audio Buffers
@@ -134,7 +138,23 @@ struct AudioEngine::Impl {
     int nextCustomSfxIndex = 0;
 
     bool brazierLitState[4] = {true, true, true, true};
+    Vec3 brazierPositions[4] = {
+        {-3.6f, 0.85f, -3.6f},
+        { 3.6f, 0.85f, -3.6f},
+        {-3.6f, 0.85f,  3.6f},
+        { 3.6f, 0.85f,  3.6f}
+    };
     Vec3 relicPos = {0.0f, 1.4f, 0.0f};
+
+    // Spatial DSP Filter Graph: spatialGroup -> occlusionLpfNode -> roomReverbNode -> endpoint
+    ma_sound_group spatialGroup;
+    ma_lpf_node occlusionLpfNode;
+    ma_delay_node roomReverbNode;
+    bool hasSpatialDsp = false;
+    float appliedLpfCutoffHz = 22000.0f;
+    float acousticProbeTimer = 0.0f;
+    Vec3 customSfxPositions[CUSTOM_SFX_POOL_SIZE]{};
+    float customSfxBaseVol[CUSTOM_SFX_POOL_SIZE]{};
 
     std::mt19937 rng{1337};
 };
@@ -596,11 +616,57 @@ static std::vector<float> SynthesizeDummyHit(size_t sampleRate, bool isCrit) {
     return samples;
 }
 
+static void HelaAudioDataCallback(ma_device* pDevice, void* pFramesOut, const void* /*pFramesIn*/, ma_uint32 frameCount) {
+    auto* engine = static_cast<ma_engine*>(pDevice->pUserData);
+    if (engine) {
+        ma_engine_read_pcm_frames(engine, pFramesOut, frameCount, nullptr);
+    }
+}
+
 bool AudioEngine::Initialize() {
-    ma_result result = ma_engine_init(nullptr, &m_Impl->engine);
+    if (m_Impl->initialized) return true;
+
+    ma_engine_config engineConfig = ma_engine_config_init();
+
+    // Initialize hardware audio device with automatic stream routing disabled.
+    // Disabling auto stream routing prevents Windows IMMDeviceEnumerator callbacks
+    // on threadpool threads that cause MMDevApi access violations (0xC0000005).
+    ma_device_config devConfig = ma_device_config_init(ma_device_type_playback);
+    devConfig.playback.format = ma_format_f32;
+    devConfig.playback.channels = 2;
+    devConfig.sampleRate = 44100;
+    devConfig.dataCallback = HelaAudioDataCallback;
+    devConfig.pUserData = &m_Impl->engine;
+#if defined(_WIN32)
+    devConfig.wasapi.noAutoStreamRouting = MA_TRUE;
+#endif
+
+    ma_result devResult = ma_device_init(nullptr, &devConfig, &m_Impl->device);
+    if (devResult == MA_SUCCESS) {
+        m_Impl->hasDevice = true;
+        engineConfig.pDevice = &m_Impl->device;
+    } else {
+        std::cerr << "[HELA WARN] Hardware audio playback device not available (Code: " << devResult << "). Running in silent fallback mode." << std::endl;
+        engineConfig.noDevice = MA_TRUE;
+        engineConfig.channels = 2;
+        engineConfig.sampleRate = 44100;
+    }
+
+    ma_result result = ma_engine_init(&engineConfig, &m_Impl->engine);
     if (result != MA_SUCCESS) {
         std::cerr << "[HELA ERROR] Failed to initialize miniaudio engine! Code: " << result << std::endl;
+        if (m_Impl->hasDevice) {
+            ma_device_uninit(&m_Impl->device);
+            m_Impl->hasDevice = false;
+        }
         return false;
+    }
+
+    if (m_Impl->hasDevice) {
+        ma_result startRes = ma_device_start(&m_Impl->device);
+        if (startRes != MA_SUCCESS) {
+            std::cerr << "[HELA WARN] Failed to start audio playback device (Code: " << startRes << ")." << std::endl;
+        }
     }
 
     const size_t sampleRate = 44100;
@@ -624,6 +690,31 @@ bool AudioEngine::Initialize() {
     m_Impl->dummyHitSamples = SynthesizeDummyHit(sampleRate, false);
     m_Impl->dummyCritSamples = SynthesizeDummyHit(sampleRate, true);
 
+    // 1b. Initialize Spatial Occlusion LPF + Room Reverb DSP Node Graph
+    {
+        const ma_uint32 ch = ma_engine_get_channels(&m_Impl->engine);
+        const ma_uint32 sr = ma_engine_get_sample_rate(&m_Impl->engine);
+        ma_node_graph* graph = ma_engine_get_node_graph(&m_Impl->engine);
+        if (graph && ch > 0 && sr > 0 &&
+            ma_sound_group_init(&m_Impl->engine, 0, nullptr, &m_Impl->spatialGroup) == MA_SUCCESS) {
+            ma_lpf_node_config lpfCfg = ma_lpf_node_config_init(ch, sr, 22000.0, 2);
+            const ma_uint32 delayFrames = std::max<ma_uint32>(1u, static_cast<ma_uint32>(sr * 0.068f));
+            ma_delay_node_config delayCfg = ma_delay_node_config_init(ch, sr, delayFrames, 0.42f);
+            if (ma_lpf_node_init(graph, &lpfCfg, nullptr, &m_Impl->occlusionLpfNode) == MA_SUCCESS &&
+                ma_delay_node_init(graph, &delayCfg, nullptr, &m_Impl->roomReverbNode) == MA_SUCCESS) {
+                ma_delay_node_set_wet(&m_Impl->roomReverbNode, 0.0f);
+                ma_delay_node_set_dry(&m_Impl->roomReverbNode, 1.0f);
+                ma_node_attach_output_bus(&m_Impl->spatialGroup, 0,
+                                          reinterpret_cast<ma_node*>(&m_Impl->occlusionLpfNode), 0);
+                ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&m_Impl->occlusionLpfNode), 0,
+                                          reinterpret_cast<ma_node*>(&m_Impl->roomReverbNode), 0);
+                ma_node_attach_output_bus(reinterpret_cast<ma_node*>(&m_Impl->roomReverbNode), 0,
+                                          ma_engine_get_endpoint(&m_Impl->engine), 0);
+                m_Impl->hasSpatialDsp = true;
+            }
+        }
+    }
+
     // Helper to init audio buffer and sound
     auto initBuffer = [&](std::vector<float>& data, ma_audio_buffer& buf, ma_sound& snd, bool spatial, bool loop) {
         ma_audio_buffer_config bufConfig = ma_audio_buffer_config_init(
@@ -635,7 +726,8 @@ bool AudioEngine::Initialize() {
         );
         ma_audio_buffer_init(&bufConfig, &buf);
 
-        ma_sound_init_from_data_source(&m_Impl->engine, &buf, 0, nullptr, &snd);
+        ma_sound_group* parentGroup = (spatial && m_Impl->hasSpatialDsp) ? &m_Impl->spatialGroup : nullptr;
+        ma_sound_init_from_data_source(&m_Impl->engine, &buf, 0, parentGroup, &snd);
         ma_sound_set_spatialization_enabled(&snd, spatial ? MA_TRUE : MA_FALSE);
         ma_sound_set_looping(&snd, loop ? MA_TRUE : MA_FALSE);
         if (spatial) {
@@ -659,7 +751,9 @@ bool AudioEngine::Initialize() {
     ma_audio_buffer_init(&fireConfig, &m_Impl->fireBuffer);
 
     for (int i = 0; i < 4; ++i) {
-        ma_sound_init_from_data_source(&m_Impl->engine, &m_Impl->fireBuffer, 0, nullptr, &m_Impl->fireSounds[i]);
+        m_Impl->brazierPositions[i] = braziers[i];
+        ma_sound_group* fireGroup = m_Impl->hasSpatialDsp ? &m_Impl->spatialGroup : nullptr;
+        ma_sound_init_from_data_source(&m_Impl->engine, &m_Impl->fireBuffer, 0, fireGroup, &m_Impl->fireSounds[i]);
         ma_sound_set_spatialization_enabled(&m_Impl->fireSounds[i], MA_TRUE);
         ma_sound_set_position(&m_Impl->fireSounds[i], braziers[i].x, braziers[i].y, braziers[i].z);
         ma_sound_set_min_distance(&m_Impl->fireSounds[i], 1.2f);
@@ -832,9 +926,67 @@ void AudioEngine::Update(const Camera3D& camera, float deltaTime, float timeOfDa
     // 1. Update 3D Listener (Camera Ear Position, Look Direction, Up Vector)
     Vec3 listenerPos = camera.GetPosition();
     Vec3 listenerFront = camera.GetFront();
+    m_LastListenerPos = listenerPos;
     ma_engine_listener_set_position(&m_Impl->engine, 0, listenerPos.x, listenerPos.y, listenerPos.z);
     ma_engine_listener_set_direction(&m_Impl->engine, 0, listenerFront.x, listenerFront.y, listenerFront.z);
     ma_engine_listener_set_world_up(&m_Impl->engine, 0, 0.0f, 1.0f, 0.0f);
+
+    // 1b. Update Real-Time Jolt Raycast Audio Occlusion & Room Enclosure Reverb (~15 Hz probe + smooth LPF)
+    if (m_PhysicsEngine && m_OcclusionEnabled) {
+        m_Impl->acousticProbeTimer += std::max(deltaTime, 0.0f);
+        float maxOcc = 0.0f;
+        float minCutoff = 22000.0f;
+
+        if (!m_Muted && m_AmbianceEnabled) {
+            for (int i = 0; i < 4; ++i) {
+                if (!m_Impl->brazierLitState[i]) continue;
+                const AudioOcclusionResult occ = ComputeAudioOcclusion(listenerPos, m_Impl->brazierPositions[i]);
+                if (occ.OcclusionFactor > maxOcc) {
+                    maxOcc = occ.OcclusionFactor;
+                    minCutoff = occ.LowPassCutoffHz;
+                }
+                const float vol = 0.75f * m_SFXVolume * m_MasterVolume * occ.GainMultiplier;
+                ma_sound_set_volume(&m_Impl->fireSounds[i], vol);
+            }
+            const AudioOcclusionResult relicOcc = ComputeAudioOcclusion(listenerPos, m_Impl->relicPos);
+            if (relicOcc.OcclusionFactor > maxOcc) {
+                maxOcc = relicOcc.OcclusionFactor;
+                minCutoff = relicOcc.LowPassCutoffHz;
+            }
+        }
+        for (int i = 0; i < Impl::CUSTOM_SFX_POOL_SIZE; ++i) {
+            if (!m_Impl->customSfxActive[i] || !ma_sound_is_playing(&m_Impl->customSfxPool[i])) continue;
+            const AudioOcclusionResult sfxOcc = ComputeAudioOcclusion(listenerPos, m_Impl->customSfxPositions[i]);
+            if (sfxOcc.OcclusionFactor > maxOcc) {
+                maxOcc = sfxOcc.OcclusionFactor;
+                minCutoff = sfxOcc.LowPassCutoffHz;
+            }
+            const float vol = m_Muted ? 0.0f : (m_Impl->customSfxBaseVol[i] * m_SFXVolume * m_MasterVolume * sfxOcc.GainMultiplier);
+            ma_sound_set_volume(&m_Impl->customSfxPool[i], vol);
+        }
+
+        const float smoothAlpha = std::clamp(deltaTime * 10.0f, 0.0f, 1.0f);
+        m_LastOcclusionFactor += (maxOcc - m_LastOcclusionFactor) * smoothAlpha;
+        m_CurrentLpfCutoffHz += (minCutoff - m_CurrentLpfCutoffHz) * smoothAlpha;
+
+        if (m_Impl->acousticProbeTimer >= 0.065f) {
+            m_Impl->acousticProbeTimer = 0.0f;
+            const float targetRoom = EstimateRoomEnclosure(listenerPos);
+            m_RoomReverbMix += (targetRoom - m_RoomReverbMix) * 0.45f;
+        }
+
+        if (m_Impl->hasSpatialDsp) {
+            if (std::abs(m_Impl->appliedLpfCutoffHz - m_CurrentLpfCutoffHz) > 85.0f) {
+                const ma_uint32 ch = ma_engine_get_channels(&m_Impl->engine);
+                const ma_uint32 sr = ma_engine_get_sample_rate(&m_Impl->engine);
+                ma_lpf_config lpfCfg = ma_lpf_config_init(ma_format_f32, ch, sr, std::clamp(m_CurrentLpfCutoffHz, 450.0f, 22000.0f), 2);
+                if (ma_lpf_node_reinit(&lpfCfg, &m_Impl->occlusionLpfNode) == MA_SUCCESS) {
+                    m_Impl->appliedLpfCutoffHz = m_CurrentLpfCutoffHz;
+                }
+            }
+            ma_delay_node_set_wet(&m_Impl->roomReverbNode, std::clamp(m_RoomReverbMix * 0.42f, 0.0f, 0.42f));
+        }
+    }
 
     // 2. Modulate Wind Ambiance by Movement Speed & Altitude
     if (!m_AmbianceEnabled || m_Muted) {
@@ -941,15 +1093,21 @@ void AudioEngine::PlayFootstep(const Vec3& pos, SurfaceMaterial material, bool i
     ma_sound_start(targetSound);
 }
 
-void AudioEngine::PlayLanding(const Vec3& pos, SurfaceMaterial material) {
+void AudioEngine::PlayLanding(const Vec3& pos, SurfaceMaterial material, float impactIntensity) {
     if (!m_Impl->initialized) return;
 
-    float landVol = m_Muted ? 0.0f : 1.0f * m_SFXVolume * m_MasterVolume;
+    const float imp = std::clamp(impactIntensity, 0.22f, 1.50f);
+    const float baseVol = m_Muted ? 0.0f : (m_SFXVolume * m_MasterVolume);
+    // Nonlinear sub-bass curve: light hops stay crisp & nimble; heavy drops bring full low-end thump
+    const float thudVol = baseVol * std::clamp(imp * imp * 0.72f, 0.08f, 1.15f);
+    const float shoeVol = baseVol * std::clamp(0.42f + 0.58f * imp, 0.20f, 1.25f);
+    const float shoePitch = std::clamp(1.02f - 0.16f * imp, 0.78f, 1.04f);
 
-    // 1. Heavy sub-bass landing thump
+    // 1. Velocity-scaled sub-bass landing thump
     ma_sound_set_position(&m_Impl->landingThudSound, pos.x, pos.y, pos.z);
     ma_sound_seek_to_pcm_frame(&m_Impl->landingThudSound, 0);
-    ma_sound_set_volume(&m_Impl->landingThudSound, landVol);
+    ma_sound_set_pitch(&m_Impl->landingThudSound, std::clamp(1.08f - 0.14f * imp, 0.84f, 1.06f));
+    ma_sound_set_volume(&m_Impl->landingThudSound, thudVol);
     ma_sound_start(&m_Impl->landingThudSound);
 
     // 2. Simultaneous surface impact resonance
@@ -965,8 +1123,8 @@ void AudioEngine::PlayLanding(const Vec3& pos, SurfaceMaterial material) {
         if (landingSurface) {
             ma_sound_set_position(landingSurface, pos.x, pos.y, pos.z);
             ma_sound_seek_to_pcm_frame(landingSurface, 0);
-            ma_sound_set_pitch(landingSurface, 0.84f);
-            ma_sound_set_volume(landingSurface, landVol * 1.1f);
+            ma_sound_set_pitch(landingSurface, shoePitch);
+            ma_sound_set_volume(landingSurface, shoeVol * 1.05f);
             ma_sound_start(landingSurface);
         }
     }
@@ -983,8 +1141,8 @@ void AudioEngine::PlayLanding(const Vec3& pos, SurfaceMaterial material) {
     if (surfaceSound) {
         ma_sound_set_position(surfaceSound, pos.x, pos.y, pos.z);
         ma_sound_seek_to_pcm_frame(surfaceSound, 0);
-        ma_sound_set_pitch(surfaceSound, 0.90f);
-        ma_sound_set_volume(surfaceSound, landVol * 0.85f);
+        ma_sound_set_pitch(surfaceSound, shoePitch + 0.04f);
+        ma_sound_set_volume(surfaceSound, shoeVol * 0.80f);
         ma_sound_start(surfaceSound);
     }
 }
@@ -1185,12 +1343,18 @@ bool AudioEngine::PlaySoundFile3D(const std::string& filepath, const Vec3& pos, 
         ma_sound_uninit(&m_Impl->customSfxPool[idx]);
         m_Impl->customSfxActive[idx] = false;
     }
-    if (ma_sound_init_from_file(&m_Impl->engine, filepath.c_str(), 0, nullptr, nullptr, &m_Impl->customSfxPool[idx]) != MA_SUCCESS) {
+    ma_sound_group* sfxGroup = m_Impl->hasSpatialDsp ? &m_Impl->spatialGroup : nullptr;
+    if (ma_sound_init_from_file(&m_Impl->engine, filepath.c_str(), 0, sfxGroup, nullptr, &m_Impl->customSfxPool[idx]) != MA_SUCCESS) {
         return false;
     }
     m_Impl->customSfxActive[idx] = true;
+    m_Impl->customSfxPositions[idx] = pos;
+    m_Impl->customSfxBaseVol[idx] = std::clamp(volume, 0.0f, 4.0f);
+    const AudioOcclusionResult occ = (m_PhysicsEngine && m_OcclusionEnabled)
+        ? ComputeAudioOcclusion(m_LastListenerPos, pos)
+        : AudioOcclusionResult{};
     ma_sound_set_position(&m_Impl->customSfxPool[idx], pos.x, pos.y, pos.z);
-    ma_sound_set_volume(&m_Impl->customSfxPool[idx], std::clamp(volume, 0.0f, 4.0f) * m_SFXVolume * m_MasterVolume);
+    ma_sound_set_volume(&m_Impl->customSfxPool[idx], m_Impl->customSfxBaseVol[idx] * m_SFXVolume * m_MasterVolume * occ.GainMultiplier);
     ma_sound_start(&m_Impl->customSfxPool[idx]);
     return true;
 }
@@ -1339,6 +1503,47 @@ void AudioEngine::SetMuted(bool muted) {
     }
 }
 
+AudioOcclusionResult AudioEngine::ComputeAudioOcclusion(const Vec3& listenerPos, const Vec3& sourcePos) const {
+    AudioOcclusionResult out;
+    if (!m_PhysicsEngine || !m_OcclusionEnabled) return out;
+
+    const Vec3 delta = sourcePos - listenerPos;
+    const float dist = delta.Length();
+    if (!std::isfinite(dist) || dist <= 0.35f) return out;
+
+    const Vec3 dir = delta / dist;
+    PhysicsRaycastHit hit;
+    const float queryDist = dist - 0.18f;
+    if (queryDist > 0.15f && m_PhysicsEngine->Raycast(Ray{listenerPos, dir}, queryDist, hit) && hit.Hit) {
+        out.Occluded = true;
+        out.OcclusionFactor = std::clamp(0.55f + (1.0f - hit.Distance / dist) * 0.30f, 0.45f, 0.88f);
+        // Perceptual log-frequency muffle curve: clear (~22kHz) -> behind wall (~1.1kHz - 3.8kHz)
+        out.LowPassCutoffHz = std::clamp(22000.0f * std::exp(-out.OcclusionFactor * 3.1f), 650.0f, 22000.0f);
+        out.GainMultiplier = std::clamp(1.0f - out.OcclusionFactor * 0.62f, 0.25f, 1.0f);
+    }
+    return out;
+}
+
+float AudioEngine::EstimateRoomEnclosure(const Vec3& listenerPos) const {
+    if (!m_PhysicsEngine) return 0.0f;
+    static const Vec3 dirs[5] = {
+        { 1.0f, 0.0f,  0.0f},
+        {-1.0f, 0.0f,  0.0f},
+        { 0.0f, 0.0f,  1.0f},
+        { 0.0f, 0.0f, -1.0f},
+        { 0.0f, 1.0f,  0.0f}
+    };
+    constexpr float kMaxProbe = 16.0f;
+    float accum = 0.0f;
+    for (const Vec3& d : dirs) {
+        PhysicsRaycastHit hit;
+        if (m_PhysicsEngine->Raycast(Ray{listenerPos, d}, kMaxProbe, hit) && hit.Hit) {
+            accum += std::clamp(1.0f - (hit.Distance / kMaxProbe), 0.15f, 1.0f);
+        }
+    }
+    return std::clamp(accum / 5.0f, 0.0f, 1.0f);
+}
+
 void AudioEngine::Shutdown() {
     if (m_Impl && m_Impl->initialized) {
         if (m_Impl->hasDialogue) {
@@ -1355,7 +1560,18 @@ void AudioEngine::Shutdown() {
                 m_Impl->customSfxActive[i] = false;
             }
         }
+        if (m_Impl->hasSpatialDsp) {
+            ma_sound_group_uninit(&m_Impl->spatialGroup);
+            ma_delay_node_uninit(&m_Impl->roomReverbNode, nullptr);
+            ma_lpf_node_uninit(&m_Impl->occlusionLpfNode, nullptr);
+            m_Impl->hasSpatialDsp = false;
+        }
         ma_engine_uninit(&m_Impl->engine);
+        if (m_Impl->hasDevice) {
+            ma_device_stop(&m_Impl->device);
+            ma_device_uninit(&m_Impl->device);
+            m_Impl->hasDevice = false;
+        }
         m_Impl->initialized = false;
         std::cout << "[HELA OK] 3D Spatial Audio Engine safely shutdown." << std::endl;
     }

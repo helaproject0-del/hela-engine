@@ -3,7 +3,9 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <unordered_set>
 #include <vector>
+#include "../Math/HelaMath.h"
 
 struct lua_State;
 
@@ -19,6 +21,7 @@ class CinematicSequencer;
 class AnimationController;
 class DialogueManager;
 class QuestManager;
+class SurvivalSystem;
 
 // Lua 5.4 scripting host. Scripts are attached to entities through ScriptComponent and
 // define optional callbacks:
@@ -57,17 +60,25 @@ public:
     bool AttachOrReloadScript(uint32_t entityID, const std::string& path);
     bool InvokeInteract(uint32_t entityID, Camera3D* camera = nullptr);
     bool InvokeDamage(uint32_t entityID, float amount, Camera3D* camera = nullptr);
+    bool InvokeUIButtonClick(const std::string& elementName, const std::string& eventName = "");
+    bool InvokeCustomEvent(const std::string& eventName, Camera3D* camera = nullptr);
     void Stop();
 
     [[nodiscard]] bool IsRunning() const noexcept { return m_L != nullptr; }
     [[nodiscard]] size_t GetScriptCount() const noexcept { return m_Instances.size(); }
     [[nodiscard]] size_t GetFailedCount() const noexcept;
 
-    // Multi-slot save game support (Slots 1, 2, 3...)
+    // Multi-slot save game support (Slots 1, 2, 3...; Slot 0 = Checkpoint)
     static void SetSaveSlot(int slot);
     static int GetSaveSlot();
-    static bool SaveGameState(int slot = -1, Scene* scene = nullptr, QuestManager* quests = nullptr, DialogueManager* dialogue = nullptr);
-    static bool LoadGameState(int slot = -1, Scene* scene = nullptr, QuestManager* quests = nullptr, DialogueManager* dialogue = nullptr);
+    static bool SaveGameState(int slot = -1, Scene* scene = nullptr, QuestManager* quests = nullptr,
+                              DialogueManager* dialogue = nullptr, SurvivalSystem* survival = nullptr);
+    static bool LoadGameState(int slot = -1, Scene* scene = nullptr, QuestManager* quests = nullptr,
+                              DialogueManager* dialogue = nullptr, SurvivalSystem* survival = nullptr);
+    static bool SaveCheckpoint(Scene* scene = nullptr, QuestManager* quests = nullptr,
+                               DialogueManager* dialogue = nullptr, SurvivalSystem* survival = nullptr);
+    static bool LoadCheckpoint(Scene* scene = nullptr, QuestManager* quests = nullptr,
+                               DialogueManager* dialogue = nullptr, SurvivalSystem* survival = nullptr);
     static bool GetSlotMetadata(int slot, const std::string& scenePath, std::string& outTimestamp, std::string& outDetails);
 
     // Used by the Lua bindings.
@@ -82,6 +93,7 @@ public:
     double GetTime() const noexcept { return m_Time; }
     bool QueryKey(int key) const { return m_Key && m_Key(key); }
     bool QueryMouse(int b) const { return m_Mouse && m_Mouse(b); }
+    double GetGlobalNumber(const std::string& key, double defaultVal = 0.0) const;
     void Log(const std::string& msg);
 
 private:
@@ -91,10 +103,13 @@ private:
         int EnvRef = -1;      // registry reference to the script's private environment table
         bool Failed = false;
         bool InsideTrigger = false;
+        std::unordered_set<uint32_t> ActiveTriggerActivators;
     };
 
     bool LoadInstance(Instance& inst);
     bool CallCallback(Instance& inst, const char* name, bool pushDt, float dt);
+    bool CallCollisionCallback(Instance& inst, const char* name, uint32_t otherID, const Vec3& normal, float impulse);
+    bool CallTriggerCallback(Instance& inst, const char* name, uint32_t activatorID);
     void PushEntity(uint32_t id);
     void ProcessPendingSceneLoad();
 

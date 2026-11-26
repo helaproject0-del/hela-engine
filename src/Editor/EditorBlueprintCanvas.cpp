@@ -51,20 +51,25 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
         ImGui::Separator();
 
         if (selected && selected->HasVisualFlow) {
-            ImGui::TextColored(ImVec4(0.45f, 0.95f, 0.65f, 1.0f), "Presets:");
-            if (ImGui::SmallButton("Coin")) selected->VisualFlow.SetupCoinPickup();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Door")) selected->VisualFlow.SetupSlidingDoor();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("JumpPad")) selected->VisualFlow.SetupJumpPad();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Trap")) selected->VisualFlow.SetupDamageTrap();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Portal")) selected->VisualFlow.SetupLevelPortal();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Spinner")) selected->VisualFlow.SetupSpinner();
-            ImGui::SameLine();
-            if (ImGui::SmallButton("HorrorLight")) selected->VisualFlow.SetupHorrorLight();
+            if (ImGui::BeginMenu("1-Click Wizards")) {
+                ImGui::TextDisabled("Gameplay Mechanics");
+                if (ImGui::MenuItem("Coin Pickup")) selected->VisualFlow.SetupCoinPickup();
+                if (ImGui::MenuItem("Sliding Door")) selected->VisualFlow.SetupSlidingDoor();
+                if (ImGui::MenuItem("Locked Door (Checks Key)")) selected->VisualFlow.SetupLockedDoor();
+                if (ImGui::MenuItem("Key Pickup (Sets Variable)")) selected->VisualFlow.SetupKeyPickup();
+                if (ImGui::MenuItem("Jump Pad")) selected->VisualFlow.SetupJumpPad();
+                if (ImGui::MenuItem("Damage Trap")) selected->VisualFlow.SetupDamageTrap();
+                if (ImGui::MenuItem("Level Portal")) selected->VisualFlow.SetupLevelPortal();
+                if (ImGui::MenuItem("Spinner")) selected->VisualFlow.SetupSpinner();
+                if (ImGui::MenuItem("Horror Flicker Light")) selected->VisualFlow.SetupHorrorLight();
+                ImGui::Separator();
+                ImGui::TextDisabled("Story, Cutscenes & Progression");
+                if (ImGui::MenuItem("Readable Story Note [E]")) selected->VisualFlow.SetupStoryNote();
+                if (ImGui::MenuItem("Cutscene Trigger Zone")) selected->VisualFlow.SetupCutsceneTrigger();
+                if (ImGui::MenuItem("Dialogue NPC [E]")) selected->VisualFlow.SetupDialogueNPC();
+                if (ImGui::MenuItem("Auto-Save Checkpoint Beacon")) selected->VisualFlow.SetupCheckpointBeacon();
+                ImGui::EndMenu();
+            }
 
             ImGui::Separator();
             if (ImGui::SmallButton("+ Add Rule")) {
@@ -510,6 +515,16 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
                 actHeader = IM_COL32(140, 42, 175, 255);
                 actAccent = IM_COL32(215, 110, 255, 255);
                 actBadge = "FX/LIGHT";
+            } else if (act.Type == FlowActionType::PlayCutscene || act.Type == FlowActionType::StartDialogue ||
+                       act.Type == FlowActionType::StartQuest || act.Type == FlowActionType::AdvanceQuest ||
+                       act.Type == FlowActionType::ShowStoryNote || act.Type == FlowActionType::SaveCheckpoint) {
+                actHeader = IM_COL32(180, 92, 22, 255);
+                actAccent = IM_COL32(255, 172, 68, 255);
+                actBadge = "STORY";
+            } else if (act.Type == FlowActionType::LoadHUDCanvas || act.Type == FlowActionType::SetHUDText || act.Type == FlowActionType::SetHUDProgress) {
+                actHeader = IM_COL32(20, 128, 138, 255);
+                actAccent = IM_COL32(72, 225, 235, 255);
+                actBadge = "HUD/UI";
             }
 
             // Wire from previous pin to this action!
@@ -542,6 +557,23 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
             } else if (act.Type == FlowActionType::DestroyActor) {
                 snprintf(actVal1, sizeof(actVal1), "Delete Actor");
                 snprintf(actVal2, sizeof(actVal2), "Clean Memory");
+            } else if (act.Type == FlowActionType::SetGlobalVariable) {
+                snprintf(actVal1, sizeof(actVal1), "%s", act.StringParam.empty() ? "(var)" : act.StringParam.c_str());
+                snprintf(actVal2, sizeof(actVal2), "= %.2f", act.FloatParam);
+            } else if (act.Type == FlowActionType::PlayCutscene || act.Type == FlowActionType::LoadHUDCanvas) {
+                snprintf(actVal1, sizeof(actVal1), "%s", act.StringParam.empty() ? "(path)" : act.StringParam.c_str());
+                snprintf(actVal2, sizeof(actVal2), act.Type == FlowActionType::PlayCutscene ? "Mid-Game Seq" : "Load .hela_ui");
+            } else if (act.Type == FlowActionType::StartDialogue || act.Type == FlowActionType::StartQuest ||
+                       act.Type == FlowActionType::AdvanceQuest || act.Type == FlowActionType::SetHUDText ||
+                       act.Type == FlowActionType::ShowStoryNote) {
+                snprintf(actVal1, sizeof(actVal1), "%s", act.StringParam.empty() ? "(target)" : act.StringParam.c_str());
+                snprintf(actVal2, sizeof(actVal2), "%s", act.SubStringParam.empty() ? "(default)" : act.SubStringParam.c_str());
+            } else if (act.Type == FlowActionType::SetHUDProgress) {
+                snprintf(actVal1, sizeof(actVal1), "%s", act.StringParam.empty() ? "(bar)" : act.StringParam.c_str());
+                snprintf(actVal2, sizeof(actVal2), "Fill: %.0f%%", act.FloatParam * 100.0f);
+            } else if (act.Type == FlowActionType::SaveCheckpoint) {
+                snprintf(actVal1, sizeof(actVal1), "%s", act.StringParam.empty() ? "CHECKPOINT" : act.StringParam.c_str());
+                snprintf(actVal2, sizeof(actVal2), "Auto-Save Slot 0");
             } else {
                 snprintf(actVal1, sizeof(actVal1), "Value: %.1f", act.FloatParam);
                 snprintf(actVal2, sizeof(actVal2), "Default");
@@ -826,7 +858,16 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
                         "Spawn Sparks VFX",
                         "Load Level / Scene",
                         "Set Global Variable",
-                        "Camera Shake"
+                        "Camera Shake",
+                        "Play Cutscene (.hela_seq)",
+                        "Start Dialogue (.hela_dlg)",
+                        "Start Quest",
+                        "Advance Quest Objective",
+                        "Load HUD Canvas (.hela_ui)",
+                        "Set HUD Text",
+                        "Set HUD Progress Bar",
+                        "Save Checkpoint",
+                        "Show Story Note"
                     };
 
                     int currentAct = static_cast<int>(act.Type);
@@ -912,6 +953,54 @@ void EditorLayer::DrawBlueprintCanvasWindow(Scene* scene, AudioEngine* /*audio*/
 
                     } else if (act.Type == FlowActionType::CameraShake) {
                         ImGui::DragFloat("Shake Intensity", &act.FloatParam, 0.05f, 0.05f, 2.0f, "%.2f");
+                    } else if (act.Type == FlowActionType::SetGlobalVariable) {
+                        char varBuf[128];
+                        strncpy(varBuf, act.StringParam.c_str(), sizeof(varBuf));
+                        varBuf[sizeof(varBuf) - 1] = '\0';
+                        if (ImGui::InputText("Variable Name", varBuf, sizeof(varBuf))) act.StringParam = varBuf;
+                        ImGui::DragFloat("Value", &act.FloatParam, 0.5f, -9999.0f, 9999.0f, "%.2f");
+                    } else if (act.Type == FlowActionType::PlayCutscene || act.Type == FlowActionType::LoadHUDCanvas) {
+                        char pBuf[256];
+                        strncpy(pBuf, act.StringParam.c_str(), sizeof(pBuf));
+                        pBuf[sizeof(pBuf) - 1] = '\0';
+                        const char* lbl = (act.Type == FlowActionType::PlayCutscene) ? "Cutscene (.hela_seq)" : "HUD Canvas (.hela_ui)";
+                        if (ImGui::InputText(lbl, pBuf, sizeof(pBuf))) act.StringParam = pBuf;
+                    } else if (act.Type == FlowActionType::StartDialogue || act.Type == FlowActionType::StartQuest ||
+                               act.Type == FlowActionType::AdvanceQuest || act.Type == FlowActionType::SetHUDText ||
+                               act.Type == FlowActionType::ShowStoryNote) {
+                        char s1Buf[256];
+                        strncpy(s1Buf, act.StringParam.c_str(), sizeof(s1Buf));
+                        s1Buf[sizeof(s1Buf) - 1] = '\0';
+                        char s2Buf[512];
+                        strncpy(s2Buf, act.SubStringParam.c_str(), sizeof(s2Buf));
+                        s2Buf[sizeof(s2Buf) - 1] = '\0';
+                        const char* l1 = (act.Type == FlowActionType::StartDialogue) ? "Dialogue (.hela_dlg)"
+                                       : (act.Type == FlowActionType::StartQuest || act.Type == FlowActionType::AdvanceQuest) ? "Quest ID / Path"
+                                       : (act.Type == FlowActionType::SetHUDText) ? "HUD Widget Name" : "Note Title";
+                        const char* l2 = (act.Type == FlowActionType::StartDialogue) ? "Start Node"
+                                       : (act.Type == FlowActionType::AdvanceQuest) ? "Objective ID"
+                                       : (act.Type == FlowActionType::StartQuest) ? "Quest ID (optional)"
+                                       : (act.Type == FlowActionType::SetHUDText) ? "New Text" : "Note Body";
+                        if (ImGui::InputText(l1, s1Buf, sizeof(s1Buf))) act.StringParam = s1Buf;
+                        if (act.Type == FlowActionType::ShowStoryNote) {
+                            if (ImGui::InputTextMultiline(l2, s2Buf, sizeof(s2Buf), ImVec2(320, 90))) act.SubStringParam = s2Buf;
+                        } else {
+                            if (ImGui::InputText(l2, s2Buf, sizeof(s2Buf))) act.SubStringParam = s2Buf;
+                        }
+                        if (act.Type == FlowActionType::AdvanceQuest) {
+                            ImGui::DragFloat("Advance Amount", &act.FloatParam, 1.0f, 1.0f, 100.0f, "%.0f");
+                        }
+                    } else if (act.Type == FlowActionType::SetHUDProgress) {
+                        char wBuf[128];
+                        strncpy(wBuf, act.StringParam.c_str(), sizeof(wBuf));
+                        wBuf[sizeof(wBuf) - 1] = '\0';
+                        if (ImGui::InputText("Progress Bar Name", wBuf, sizeof(wBuf))) act.StringParam = wBuf;
+                        ImGui::SliderFloat("Progress Value", &act.FloatParam, 0.0f, 1.0f, "%.2f");
+                    } else if (act.Type == FlowActionType::SaveCheckpoint) {
+                        char mBuf[128];
+                        strncpy(mBuf, act.StringParam.c_str(), sizeof(mBuf));
+                        mBuf[sizeof(mBuf) - 1] = '\0';
+                        if (ImGui::InputText("Checkpoint Message", mBuf, sizeof(mBuf))) act.StringParam = mBuf;
                     }
 
                     ImGui::Spacing();

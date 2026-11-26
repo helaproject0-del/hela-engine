@@ -85,9 +85,12 @@
 #ifndef IMGUI_DISABLE
 #include "imgui_impl_vulkan.h"
 #include <stdio.h>
+#include <unordered_set>
 #ifndef IM_MAX
 #define IM_MAX(A, B)    (((A) >= (B)) ? (A) : (B))
 #endif
+
+static std::unordered_set<VkDescriptorSet> s_RegisteredDescriptors;
 
 // Visual Studio warnings
 #ifdef _MSC_VER
@@ -378,6 +381,9 @@ static uint32_t ImGui_ImplVulkan_MemoryType(VkMemoryPropertyFlags properties, ui
 
 static void check_vk_result(VkResult err)
 {
+    if (err == 0)
+        return;
+    fprintf(stderr, "[Vulkan ImGui ERROR] check_vk_result failed with VkResult: %d\n", err);
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
     if (!bd)
         return;
@@ -591,6 +597,14 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
                     IM_ASSERT(pcmd->TextureId == (ImTextureID)bd->FontDescriptorSet);
                     desc_set[0] = bd->FontDescriptorSet;
                 }
+                if (desc_set[0] == VK_NULL_HANDLE || s_RegisteredDescriptors.find(desc_set[0]) == s_RegisteredDescriptors.end())
+                {
+                    desc_set[0] = bd->FontDescriptorSet;
+                }
+                if (desc_set[0] == VK_NULL_HANDLE || s_RegisteredDescriptors.find(desc_set[0]) == s_RegisteredDescriptors.end())
+                {
+                    continue;
+                }
                 vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, bd->PipelineLayout, 0, 1, desc_set, 0, nullptr);
 
                 // Draw
@@ -707,6 +721,11 @@ bool ImGui_ImplVulkan_CreateFontsTexture()
 
     // Create the Descriptor Set:
     bd->FontDescriptorSet = (VkDescriptorSet)ImGui_ImplVulkan_AddTexture(bd->FontSampler, bd->FontView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (bd->FontDescriptorSet == VK_NULL_HANDLE)
+    {
+        fprintf(stderr, "[Vulkan ImGui ERROR] ImGui_ImplVulkan_CreateFontsTexture: Failed to allocate font descriptor set!\n");
+        return false;
+    }
 
     // Create the Upload Buffer:
     VkDeviceMemory upload_buffer_memory;
@@ -1117,8 +1136,12 @@ bool    ImGui_ImplVulkan_Init(ImGui_ImplVulkan_InitInfo* info)
 
 void ImGui_ImplVulkan_Shutdown()
 {
+    s_RegisteredDescriptors.clear();
+    if (ImGui::GetCurrentContext() == nullptr)
+        return;
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
-    IM_ASSERT(bd != nullptr && "No renderer backend to shutdown, or already shutdown?");
+    if (bd == nullptr)
+        return;
     ImGuiIO& io = ImGui::GetIO();
 
     ImGui_ImplVulkan_DestroyDeviceObjects();
@@ -1156,10 +1179,14 @@ void ImGui_ImplVulkan_SetMinImageCount(uint32_t min_image_count)
 VkDescriptorSet ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image_view, VkImageLayout image_layout)
 {
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
+    if (!bd)
+        return VK_NULL_HANDLE;
     ImGui_ImplVulkan_InitInfo* v = &bd->VulkanInitInfo;
+    if (!v || !v->Device || !v->DescriptorPool)
+        return VK_NULL_HANDLE;
 
     // Create Descriptor Set:
-    VkDescriptorSet descriptor_set;
+    VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
     {
         VkDescriptorSetAllocateInfo alloc_info = {};
         alloc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -1168,6 +1195,8 @@ VkDescriptorSet ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image
         alloc_info.pSetLayouts = &bd->DescriptorSetLayout;
         VkResult err = vkAllocateDescriptorSets(v->Device, &alloc_info, &descriptor_set);
         check_vk_result(err);
+        if (err != VK_SUCCESS || descriptor_set == VK_NULL_HANDLE)
+            return VK_NULL_HANDLE;
     }
 
     // Update the Descriptor Set:
@@ -1184,13 +1213,23 @@ VkDescriptorSet ImGui_ImplVulkan_AddTexture(VkSampler sampler, VkImageView image
         write_desc[0].pImageInfo = desc_image;
         vkUpdateDescriptorSets(v->Device, 1, write_desc, 0, nullptr);
     }
+    s_RegisteredDescriptors.insert(descriptor_set);
     return descriptor_set;
 }
 
 void ImGui_ImplVulkan_RemoveTexture(VkDescriptorSet descriptor_set)
 {
+    if (!descriptor_set)
+        return;
+    s_RegisteredDescriptors.erase(descriptor_set);
+    if (ImGui::GetCurrentContext() == nullptr)
+        return;
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
+    if (!bd)
+        return;
     ImGui_ImplVulkan_InitInfo* v = &bd->VulkanInitInfo;
+    if (!v || !v->Device || !v->DescriptorPool)
+        return;
     vkFreeDescriptorSets(v->Device, v->DescriptorPool, 1, &descriptor_set);
 }
 

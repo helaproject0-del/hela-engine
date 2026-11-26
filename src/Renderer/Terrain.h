@@ -103,6 +103,57 @@ private:
     int m_LocFogBaseHeight = -1;
     int m_LocFogCustomTint = -1;
     int m_LocUseCustomFogTint = -1;
+    int m_LocWetness = -1;
+    int m_LocHDRIMap = -1;
+    int m_LocHasHDRI = -1;
+    int m_LocHDRIIntensity = -1;
+    int m_LocHDRIRotation = -1;
+    int m_LocLightProbeTex = -1;
+    int m_LocHasLightProbes = -1;
+    int m_LocProbeBoundsMin = -1;
+    int m_LocProbeBoundsMax = -1;
+
+    float m_Wetness = 0.0f;
+    unsigned int m_HDRITex = 0;
+    float m_HDRIIntensity = 1.0f;
+    float m_HDRIRotationDeg = 0.0f;
+    unsigned int m_LightProbeTex3D = 0;
+    Vec3 m_ProbeBoundsMin = {-48.0f, -2.0f, -48.0f};
+    Vec3 m_ProbeBoundsMax = { 48.0f, 18.0f,  48.0f};
+
+    static constexpr int MAX_TERRAIN_LIGHTS = 8;
+    struct TerrainLocalLightData {
+        Vec3 Position;
+        Vec3 Color;
+        float Intensity = 0.0f;
+        float Radius = 10.0f;
+        Vec3 Direction = {0.0f, -1.0f, 0.0f};
+        float InnerCos = 1.0f;
+        float OuterCos = -1.0f;
+        float IsSpot = 0.0f;
+    };
+    TerrainLocalLightData m_LocalLights[MAX_TERRAIN_LIGHTS] = {};
+    int m_LocalLightCount = 0;
+    bool m_HasSpotShadow = false;
+    unsigned int m_SpotShadowMap = 0;
+    Mat4 m_SpotLightMatrix = Mat4::Identity();
+    float m_SpotShadowBias = 0.0025f;
+    int m_SpotShadowLightIdx = -1;
+
+    int m_LocLocalLightPos[MAX_TERRAIN_LIGHTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int m_LocLocalLightCol[MAX_TERRAIN_LIGHTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int m_LocLocalLightInt[MAX_TERRAIN_LIGHTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int m_LocLocalLightRad[MAX_TERRAIN_LIGHTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int m_LocLocalLightDir[MAX_TERRAIN_LIGHTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int m_LocLocalLightInner[MAX_TERRAIN_LIGHTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int m_LocLocalLightOuter[MAX_TERRAIN_LIGHTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int m_LocLocalLightIsSpot[MAX_TERRAIN_LIGHTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int m_LocLocalLightCount = -1;
+    int m_LocSpotShadowMap = -1;
+    int m_LocSpotLightSpaceMatrix = -1;
+    int m_LocHasSpotShadow = -1;
+    int m_LocSpotShadowBias = -1;
+    int m_LocSpotShadowLightIdx = -1;
 
     bool m_Initialized = false;
 
@@ -113,6 +164,8 @@ private:
     [[nodiscard]] float PerlinFBM(float x, float z, int octaves, float persistence, float lacunarity) const noexcept;
 
 public:
+    static constexpr int MAX_TERRAIN_LIGHTS_PUBLIC = MAX_TERRAIN_LIGHTS;
+    using TerrainLocalLight = TerrainLocalLightData;
     Terrain();
     ~Terrain();
 
@@ -139,12 +192,38 @@ public:
     bool LoadMaterialPaint(const std::string& path);
 
     // Real-Time Rendering
-    void SetAtmosphereFog(float density, float heightFalloff, float baseHeight, const Vec3& customTint, bool useCustomTint) noexcept {
+    void SetAtmosphereFog(float density, float heightFalloff, float baseHeight, const Vec3& customTint, bool useCustomTint,
+                          float wetness = 0.0f, unsigned int hdriTex = 0, float hdriIntensity = 1.0f, float hdriRotationDeg = 0.0f,
+                          unsigned int lightProbeTex3D = 0, const Vec3& probeMin = Vec3(-48.0f, -2.0f, -48.0f),
+                          const Vec3& probeMax = Vec3(48.0f, 18.0f, 48.0f)) noexcept {
         m_AtmosphericFogDensity = density;
         m_FogHeightFalloff = heightFalloff;
         m_FogBaseHeight = baseHeight;
         m_FogCustomTint = customTint;
         m_UseCustomFogTint = useCustomTint;
+        m_Wetness = wetness;
+        m_HDRITex = hdriTex;
+        m_HDRIIntensity = hdriIntensity;
+        m_HDRIRotationDeg = hdriRotationDeg;
+        m_LightProbeTex3D = lightProbeTex3D;
+        m_ProbeBoundsMin = probeMin;
+        m_ProbeBoundsMax = probeMax;
+    }
+
+    void SetLocalLights(const TerrainLocalLight* lights, int count,
+                        bool hasSpotShadow, unsigned int spotShadowMap,
+                        const Mat4& spotLightMatrix, float spotShadowBias,
+                        int spotShadowLightIdx) noexcept {
+        m_LocalLightCount = std::clamp(count, 0, MAX_TERRAIN_LIGHTS);
+        for (int i = 0; i < MAX_TERRAIN_LIGHTS; ++i) {
+            if (lights && i < m_LocalLightCount) m_LocalLights[i] = lights[i];
+            else m_LocalLights[i] = TerrainLocalLight();
+        }
+        m_HasSpotShadow = hasSpotShadow;
+        m_SpotShadowMap = spotShadowMap;
+        m_SpotLightMatrix = spotLightMatrix;
+        m_SpotShadowBias = spotShadowBias;
+        m_SpotShadowLightIdx = spotShadowLightIdx;
     }
 
     void Render(const Camera3D& camera, const Mat4& projection,

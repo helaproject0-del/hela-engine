@@ -16,17 +16,22 @@ class EditorLayer;
 class AudioEngine;
 class Scene;
 class GameplayManager;
+class GeminiAgentSession;
+class LiveMcpHttpServer;
+struct EngineToolContext;
 
 class Engine {
 public:
     static Engine& Get();
+    static bool HasInstance() noexcept { return s_Instance != nullptr; }
 
     Engine();
     ~Engine();
 
     void Initialize(bool isGameMode = false, bool isDemoMode = false, bool isRecordDemo = false,
                     bool isStoryMode = false, bool isRecordStory = false, bool isTLOUStory = false,
-                    const std::string& customScenePath = "");
+                    const std::string& customScenePath = "", bool isSerendibStory = false,
+                    bool isHighlandsStory = false, bool isHybridShowcase = false);
     void Run();
     void Shutdown();
 
@@ -35,6 +40,7 @@ public:
     EditorLayer* GetEditor() const { return m_Editor.get(); }
     AudioEngine* GetAudio() const { return m_Audio.get(); }
     GameplayManager* GetGameplayManager() const { return m_GameplayManager.get(); }
+    ScriptEngine& GetScriptEngine() { return m_Scripts; }
     std::shared_ptr<Scene> GetScene() const { return m_Scene; }
     Camera3D& GetCamera() { return m_Camera; }
     const Camera3D& GetCamera() const { return m_Camera; }
@@ -45,8 +51,12 @@ public:
     void LaunchProjectWithSplash(const std::string& path, const std::string& title, int focusID = -1);
     void LaunchTemplateWithSplash(int templateIdx, const std::string& projectName, const std::string& fullPath);
 
+    [[nodiscard]] GeminiAgentSession* GetGeminiAgent() const { return m_GeminiAgent.get(); }
+    [[nodiscard]] LiveMcpHttpServer* GetMcpServer() const { return m_McpServer.get(); }
+
 private:
     bool InitializeRuntime();
+    EngineToolContext BuildToolContext();
 
     static Engine* s_Instance;
     std::string m_WindowTitle = "Hela Engine";
@@ -59,6 +69,8 @@ private:
     std::shared_ptr<Scene> m_Scene;
     ScriptEngine m_Scripts;
     LinearArena m_FrameArena;
+    std::unique_ptr<GeminiAgentSession> m_GeminiAgent;
+    std::unique_ptr<LiveMcpHttpServer> m_McpServer;
 
     bool m_Running = false;
     bool m_AutoExitOnDemoFinish = false;

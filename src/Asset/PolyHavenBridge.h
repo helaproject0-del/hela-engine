@@ -85,6 +85,7 @@ public:
     }
 
     [[nodiscard]] const PolyHavenAsset* FindAsset(const std::string& query) const;
+    [[nodiscard]] PolyHavenAsset* FindAssetMutable(const std::string& query);
 
     Entity InstantiateInScene(const PolyHavenAsset& asset, Scene& scene, const Vec3& spawnPosition);
     void DownloadAndInstantiateAsset(PolyHavenAsset& asset, Scene& scene, const Vec3& spawnPosition,

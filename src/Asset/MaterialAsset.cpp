@@ -1,10 +1,26 @@
 #include "MaterialAsset.h"
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 #include <iostream>
 #include <glad/glad.h>
 
 namespace Hela {
+
+static bool IsStandaloneRoughnessPath(const std::string& path) {
+    if (path.empty()) return false;
+    std::string lower = path;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const bool looksLikeORM = (lower.find("_arm") != std::string::npos) ||
+                              (lower.find("_orm") != std::string::npos) ||
+                              (lower.find("metallicroughness") != std::string::npos) ||
+                              (lower.find("metallic_roughness") != std::string::npos);
+    if (looksLikeORM) return false;
+    return (lower.find("_rough") != std::string::npos) ||
+           (lower.find("roughness") != std::string::npos);
+}
 
 void MaterialAsset::LoadTextures() {
     if (!AlbedoMapPath.empty()) {
@@ -14,7 +30,11 @@ void MaterialAsset::LoadTextures() {
         NormalTexture = Texture2D::GetOrLoad(NormalMapPath, false);
     }
     if (!MetallicRoughnessMapPath.empty()) {
-        MetallicRoughnessTexture = Texture2D::GetOrLoad(MetallicRoughnessMapPath, false);
+        if (IsStandaloneRoughnessPath(MetallicRoughnessMapPath)) {
+            MetallicRoughnessTexture = Texture2D::GetOrLoadPackedORM(AOMapPath, MetallicRoughnessMapPath, "");
+        } else {
+            MetallicRoughnessTexture = Texture2D::GetOrLoad(MetallicRoughnessMapPath, false);
+        }
     }
     if (!AOMapPath.empty()) {
         AOTexture = Texture2D::GetOrLoad(AOMapPath, false);
@@ -68,6 +88,10 @@ bool MaterialAsset::Save(const std::string& path) {
     out << "TRIPLANAR " << (UseTriplanar ? 1 : 0) << "\n";
     out << "TRIPLANAR_SCALE " << TriplanarScale << "\n";
     out << "DOUBLE_SIDED " << (DoubleSided ? 1 : 0) << "\n";
+    out << "CLEAR_COAT " << ClearCoat << "\n";
+    out << "CLEAR_COAT_ROUGHNESS " << ClearCoatRoughness << "\n";
+    out << "ANISOTROPY " << Anisotropy << "\n";
+    out << "SSS_STRENGTH " << SSSStrength << "\n";
 
     if (!AlbedoMapPath.empty()) out << "ALBEDO_MAP " << AlbedoMapPath << "\n";
     if (!NormalMapPath.empty()) out << "NORMAL_MAP " << NormalMapPath << "\n";
@@ -120,16 +144,29 @@ bool MaterialAsset::Load(const std::string& path) {
             ss >> TriplanarScale;
         } else if (token == "DOUBLE_SIDED") {
             int v = 0; ss >> v; DoubleSided = (v != 0);
+        } else if (token == "CLEAR_COAT") {
+            ss >> ClearCoat;
+        } else if (token == "CLEAR_COAT_ROUGHNESS") {
+            ss >> ClearCoatRoughness;
+        } else if (token == "ANISOTROPY") {
+            ss >> Anisotropy;
+        } else if (token == "SSS_STRENGTH") {
+            ss >> SSSStrength;
         } else if (token == "ALBEDO_MAP") {
-            ss >> AlbedoMapPath;
+            std::string p; ss >> p;
+            if (p != "none" && p != "None" && p != "NONE") AlbedoMapPath = p;
         } else if (token == "NORMAL_MAP") {
-            ss >> NormalMapPath;
-        } else if (token == "ORM_MAP") {
-            ss >> MetallicRoughnessMapPath;
+            std::string p; ss >> p;
+            if (p != "none" && p != "None" && p != "NONE") NormalMapPath = p;
+        } else if (token == "ORM_MAP" || token == "ROUGHNESS_MAP") {
+            std::string p; ss >> p;
+            if (p != "none" && p != "None" && p != "NONE") MetallicRoughnessMapPath = p;
         } else if (token == "AO_MAP") {
-            ss >> AOMapPath;
+            std::string p; ss >> p;
+            if (p != "none" && p != "None" && p != "NONE") AOMapPath = p;
         } else if (token == "EMISSIVE_MAP") {
-            ss >> EmissiveMapPath;
+            std::string p; ss >> p;
+            if (p != "none" && p != "None" && p != "NONE") EmissiveMapPath = p;
         }
     }
 

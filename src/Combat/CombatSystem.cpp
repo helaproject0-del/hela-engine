@@ -334,6 +334,7 @@ void CombatSystem::Update(float deltaTime, Scene* scene, Camera3D* camera) {
 }
 
 void CombatSystem::RenderDebris(int locModel, unsigned int cubeVAO) {
+    if (cubeVAO == 0 || m_Debris.empty()) return;
     glBindVertexArray(cubeVAO);
     for (const auto& d : m_Debris) {
         if (!d.Active) continue;
@@ -358,6 +359,7 @@ void CombatSystem::RenderDebris(int locModel, unsigned int cubeVAO) {
 
 void CombatSystem::RenderDamageNumbers(const Camera3D& camera, const Mat4& view, const Mat4& projection,
                                        float screenWidth, float screenHeight) {
+    if (!ImGui::GetCurrentContext()) return;
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
     if (!drawList) return;
 

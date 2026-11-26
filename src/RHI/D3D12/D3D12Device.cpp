@@ -1,4 +1,8 @@
 #include "D3D12Device.h"
+#ifndef D3D12MA_D3D12_HEADERS_ALREADY_INCLUDED
+#define D3D12MA_D3D12_HEADERS_ALREADY_INCLUDED
+#endif
+#include <D3D12MemAlloc.h>
 #include "../../Scene/Scene.h"
 #include "../../Renderer/Camera.h"
 #include "../../Renderer/Terrain.h"
@@ -92,10 +96,10 @@ bool D3D12Device::Initialize(void* windowHandle, uint32_t width, uint32_t height
     if (!CreateDescriptorHeaps()) return false;
     if (!CreateRenderTargets()) return false;
     if (!CreateDepthStencilBuffer(width, height)) return false;
+    if (!CreateHdrAndBloomTargets(width, height)) return false;
     if (!CreateShadowMap()) return false;
     if (!CreateConstantBuffers()) return false;
     if (!CreateRootSignatureAndPipelines()) return false;
-    if (!CreateSkyboxPipeline()) return false;
     if (!CreatePrimitiveMeshes()) return false;
     if (!CreateCommandListAndSync()) return false;
 
@@ -106,7 +110,7 @@ bool D3D12Device::Initialize(void* windowHandle, uint32_t width, uint32_t height
 }
 
 void D3D12Device::Shutdown() {
-    if (!m_Initialized) return;
+    if (!m_Initialized && !m_Device) return;
 
     // Mesh parsing and upload runs away from the render loop. Join the active job
     // before releasing the D3D12 device it uses.
@@ -124,7 +128,16 @@ void D3D12Device::Shutdown() {
     m_CustomMeshLoadQueue.clear();
     m_CustomMeshLoadQueued.clear();
 
-    WaitForPreviousFrame();
+    if (m_Initialized) {
+        WaitForPreviousFrame();
+    }
+
+    if (m_ImGuiInitialized) {
+        if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().BackendRendererUserData != nullptr) {
+            ImGui_ImplDX12_Shutdown();
+        }
+        m_ImGuiInitialized = false;
+    }
 
     for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
         if (m_SceneConstantBuffer[i]) {
@@ -132,44 +145,91 @@ void D3D12Device::Shutdown() {
             m_SceneConstantBuffer[i].Reset();
             m_SceneConstantBufferMapped[i] = nullptr;
         }
+        m_SceneConstantAllocation[i].reset();
         if (m_ObjectConstantBuffer[i]) {
             m_ObjectConstantBuffer[i]->Unmap(0, nullptr);
             m_ObjectConstantBuffer[i].Reset();
             m_ObjectConstantBufferMapped[i] = nullptr;
         }
+        m_ObjectConstantAllocation[i].reset();
+        if (m_BoneConstantBuffer[i]) {
+            m_BoneConstantBuffer[i]->Unmap(0, nullptr);
+            m_BoneConstantBuffer[i].Reset();
+            m_BoneConstantBufferMapped[i] = nullptr;
+        }
+        m_BoneConstantAllocation[i].reset();
+        if (m_PostProcessConstantBuffer[i]) {
+            m_PostProcessConstantBuffer[i]->Unmap(0, nullptr);
+            m_PostProcessConstantBuffer[i].Reset();
+            m_PostProcessConstantBufferMapped[i] = nullptr;
+        }
+        m_PostProcessConstantAllocation[i].reset();
+        if (m_DynamicBillboardVB[i]) {
+            m_DynamicBillboardVB[i]->Unmap(0, nullptr);
+            m_DynamicBillboardVB[i].Reset();
+            m_DynamicBillboardMapped[i] = nullptr;
+        }
+        m_DynamicBillboardAllocation[i].reset();
         m_RenderTargets[i].Reset();
         m_CommandAllocators[i].Reset();
     }
 
+    m_ModelSubmeshCache.clear();
     for (auto& [path, mesh] : m_CustomMeshCache) {
         mesh.VertexBuffer.Reset();
+        mesh.VertexAllocation.reset();
         mesh.IndexBuffer.Reset();
+        mesh.IndexAllocation.reset();
     }
     m_CustomMeshCache.clear();
+    m_CustomTextureCache.clear();
     m_RetiredTerrainMeshes.clear();
     m_TerrainMesh = {};
+    m_FoliageMesh = {};
+    m_WaterMesh = {};
     m_Terrain = nullptr;
     m_TerrainMeshRevision = 0;
+    m_FoliageMeshVersion = 0;
     m_UITextures.clear();
-    m_NextUITextureDescriptor = 2;
+    m_UITextureAllocations.clear();
+    m_NextUITextureDescriptor = SRV_DYNAMIC_START;
 
-    m_CylinderMesh.VertexBuffer.Reset();
-    m_CylinderMesh.IndexBuffer.Reset();
-    m_SphereMesh.VertexBuffer.Reset();
-    m_SphereMesh.IndexBuffer.Reset();
-    m_FloorMesh.VertexBuffer.Reset();
-    m_FloorMesh.IndexBuffer.Reset();
-    m_CubeMesh.VertexBuffer.Reset();
-    m_CubeMesh.IndexBuffer.Reset();
+    m_SkyDomeMesh = {};
+    m_CylinderMesh = {};
+    m_SphereMesh = {};
+    m_FloorMesh = {};
+    m_CubeMesh = {};
 
+    m_HdrTarget.Reset();
+    m_HdrTargetAllocation.reset();
+    for (uint32_t i = 0; i < BLOOM_MIP_COUNT; ++i) {
+        m_BloomTargets[i].Reset();
+        m_BloomTargetAllocations[i].reset();
+    }
+    m_SceneDepthCopy.Reset();
+    m_SceneDepthCopyAllocation.reset();
+
+    m_TonemapPSO.Reset();
+    m_BloomBlurPSO.Reset();
+    m_BloomExtractPSO.Reset();
+    m_PostProcessRootSig.Reset();
     m_SkyboxPSO.Reset();
     m_SkyboxRootSig.Reset();
+    m_SkinnedShadowPSO.Reset();
     m_ShadowPSO.Reset();
     m_ShadowRootSig.Reset();
     m_ShadowMap.Reset();
+    m_ShadowMapAllocation.reset();
+    m_AlphaSplatPSO.Reset();
+    m_ParticlePSO.Reset();
+    m_DecalPSO.Reset();
+    m_WaterPSO.Reset();
+    m_FoliagePSO.Reset();
+    m_SkinnedPbrPSO.Reset();
     m_PbrPSO.Reset();
     m_RootSignature.Reset();
     m_DepthStencilBuffer.Reset();
+    m_DepthStencilAllocation.reset();
     m_DsvHeap.Reset();
     m_SrvHeap.Reset();
     m_RtvHeap.Reset();
@@ -183,6 +243,10 @@ void D3D12Device::Shutdown() {
     m_CommandList.Reset();
     m_SwapChain.Reset();
     m_CommandQueue.Reset();
+    if (m_D3D12MaAllocator) {
+        static_cast<D3D12MA::Allocator*>(m_D3D12MaAllocator)->Release();
+        m_D3D12MaAllocator = nullptr;
+    }
     m_Device.Reset();
     m_Adapter.Reset();
     m_Factory.Reset();
@@ -248,6 +312,19 @@ bool D3D12Device::CreateDeviceAndQueue() {
         return false;
     }
 
+    // Initialize upstream GPUOpen D3D12 Memory Allocator (v3.0.1) for pooled VRAM heaps
+    {
+        D3D12MA::ALLOCATOR_DESC maDesc = {};
+        maDesc.Flags = D3D12MA::ALLOCATOR_FLAG_NONE;
+        maDesc.pDevice = m_Device.Get();
+        maDesc.pAdapter = m_Adapter.Get();
+        D3D12MA::Allocator* maAllocator = nullptr;
+        if (SUCCEEDED(D3D12MA::CreateAllocator(&maDesc, &maAllocator)) && maAllocator) {
+            m_D3D12MaAllocator = maAllocator;
+            std::cout << "[D3D12] GPUOpen D3D12MemoryAllocator (D3D12MA v3.0.1) initialized." << std::endl;
+        }
+    }
+
     // Check Raytracing Capability (DirectX Raytracing DXR)
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5 = {};
     if (SUCCEEDED(m_Device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof(options5)))) {
@@ -311,9 +388,9 @@ bool D3D12Device::CreateSwapChain(HWND hwnd, uint32_t width, uint32_t height) {
 }
 
 bool D3D12Device::CreateDescriptorHeaps() {
-    // 1. Render Target Views (RTV)
+    // 1. Render Target Views (RTV): [0..1] swapchain, [2] HDR scene, [3..6] Bloom mips
     D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc = {};
-    rtvHeapDesc.NumDescriptors = FRAME_COUNT;
+    rtvHeapDesc.NumDescriptors = TOTAL_RTV_COUNT;
     rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     rtvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
@@ -430,7 +507,9 @@ void D3D12Device::WaitForPreviousFrame() {
 }
 
 void D3D12Device::BeginFrame() {
-    if (!m_Initialized) return;
+    if (!m_Initialized || m_Width == 0 || m_Height == 0) return;
+
+    m_DynamicBillboardOffset = 0;
 
     // Reset allocator and command list
     m_CommandAllocators[m_FrameIndex]->Reset();
@@ -457,14 +536,14 @@ void D3D12Device::BeginFrame() {
     D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
     m_CommandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
 
-    // Clear Render Target to Daytime Atmospheric Sky Blue (#85B3EB)
-    const float clearColor[4] = { 0.52f, 0.70f, 0.92f, 1.0f };
+    // Clear Back Buffer to neutral dark editor frame
+    const float clearColor[4] = { 0.06f, 0.07f, 0.10f, 1.0f };
     m_CommandList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
     m_CommandList->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 }
 
 void D3D12Device::EndFrame() {
-    if (!m_Initialized) return;
+    if (!m_Initialized || m_Width == 0 || m_Height == 0) return;
 
     // Transition SwapChain Back Buffer from RENDER_TARGET to PRESENT state
     D3D12_RESOURCE_BARRIER barrier = {};
@@ -481,8 +560,7 @@ void D3D12Device::EndFrame() {
     ID3D12CommandList* const commandLists[] = { m_CommandList.Get() };
     m_CommandQueue->ExecuteCommandLists(1, commandLists);
 
-    // Present swap chain buffer with 60 FPS V-Sync
-    m_SwapChain->Present(1, 0);
+    m_SwapChain->Present(m_VSync ? 1 : 0, 0);
 
     // Signal this submitted frame, then wait only if the next buffer is still in use.
     const uint32_t submittedFrameIndex = m_FrameIndex;
@@ -503,7 +581,7 @@ void D3D12Device::EndFrame() {
 }
 
 void D3D12Device::Resize(uint32_t width, uint32_t height) {
-    if (!m_Initialized || (width == m_Width && height == m_Height) || width == 0 || height == 0) return;
+    if (!m_Initialized || width == 0 || height == 0 || (width == m_Width && height == m_Height)) return;
 
     WaitForPreviousFrame();
 
@@ -511,6 +589,7 @@ void D3D12Device::Resize(uint32_t width, uint32_t height) {
         m_RenderTargets[i].Reset();
     }
     m_DepthStencilBuffer.Reset();
+    m_DepthStencilAllocation.reset();
 
     m_Width = width;
     m_Height = height;
@@ -531,15 +610,69 @@ void D3D12Device::Resize(uint32_t width, uint32_t height) {
     m_FrameIndex = m_SwapChain->GetCurrentBackBufferIndex();
     CreateRenderTargets();
     CreateDepthStencilBuffer(width, height);
+    CreateHdrAndBloomTargets(width, height);
 
-    std::cout << "[D3D12] SwapChain and Depth-Stencil resized to " << width << "x" << height << "." << std::endl;
+    std::cout << "[D3D12] SwapChain, Depth-Stencil and HDR/Bloom targets resized to " << width << "x" << height << "." << std::endl;
+}
+
+bool D3D12Device::AllocateD3D12Resource(
+    D3D12_HEAP_TYPE heapType,
+    const D3D12_RESOURCE_DESC& desc,
+    D3D12_RESOURCE_STATES initialState,
+    const D3D12_CLEAR_VALUE* clearValue,
+    Microsoft::WRL::ComPtr<ID3D12Resource>& outResource,
+    std::shared_ptr<void>& outAllocation) {
+    outResource.Reset();
+    outAllocation.reset();
+    if (!m_Device) return false;
+
+    if (m_D3D12MaAllocator) {
+        auto* maAllocator = static_cast<D3D12MA::Allocator*>(m_D3D12MaAllocator);
+        D3D12MA::ALLOCATION_DESC allocDesc = {};
+        allocDesc.HeapType = heapType;
+        D3D12MA::Allocation* alloc = nullptr;
+        HRESULT hr = maAllocator->CreateResource(
+            &allocDesc,
+            &desc,
+            initialState,
+            clearValue,
+            &alloc,
+            IID_PPV_ARGS(&outResource)
+        );
+        if (SUCCEEDED(hr) && alloc) {
+            outAllocation = std::shared_ptr<void>(alloc, [](void* p) {
+                if (p) static_cast<D3D12MA::Allocation*>(p)->Release();
+            });
+            return true;
+        }
+    }
+
+    D3D12_HEAP_PROPERTIES heapProps = {};
+    heapProps.Type = heapType;
+    return SUCCEEDED(m_Device->CreateCommittedResource(
+        &heapProps,
+        D3D12_HEAP_FLAG_NONE,
+        &desc,
+        initialState,
+        clearValue,
+        IID_PPV_ARGS(&outResource)
+    ));
+}
+
+bool D3D12Device::GetD3D12MemoryBudget(uint64_t& outUsedBytes, uint64_t& outBudgetBytes) const noexcept {
+    outUsedBytes = 0;
+    outBudgetBytes = 0;
+    if (!m_D3D12MaAllocator) return false;
+    D3D12MA::Budget localBudget = {};
+    D3D12MA::Budget nonLocalBudget = {};
+    static_cast<D3D12MA::Allocator*>(m_D3D12MaAllocator)->GetBudget(&localBudget, &nonLocalBudget);
+    outUsedBytes = localBudget.UsageBytes;
+    outBudgetBytes = localBudget.BudgetBytes;
+    return true;
 }
 
 bool D3D12Device::CreateDepthStencilBuffer(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0) return false;
-
-    D3D12_HEAP_PROPERTIES heapProps = {};
-    heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
 
     D3D12_RESOURCE_DESC depthDesc = {};
     depthDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -547,7 +680,7 @@ bool D3D12Device::CreateDepthStencilBuffer(uint32_t width, uint32_t height) {
     depthDesc.Height = height;
     depthDesc.DepthOrArraySize = 1;
     depthDesc.MipLevels = 1;
-    depthDesc.Format = DXGI_FORMAT_D32_FLOAT;
+    depthDesc.Format = DXGI_FORMAT_R32_TYPELESS;
     depthDesc.SampleDesc.Count = 1;
     depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
@@ -556,17 +689,9 @@ bool D3D12Device::CreateDepthStencilBuffer(uint32_t width, uint32_t height) {
     clearVal.DepthStencil.Depth = 1.0f;
     clearVal.DepthStencil.Stencil = 0;
 
-    HRESULT hr = m_Device->CreateCommittedResource(
-        &heapProps,
-        D3D12_HEAP_FLAG_NONE,
-        &depthDesc,
-        D3D12_RESOURCE_STATE_DEPTH_WRITE,
-        &clearVal,
-        IID_PPV_ARGS(&m_DepthStencilBuffer)
-    );
-
-    if (FAILED(hr)) {
-        std::cerr << "[D3D12 ERROR] Failed to create Depth-Stencil Committed Resource! HRESULT: " << hr << std::endl;
+    if (!AllocateD3D12Resource(D3D12_HEAP_TYPE_DEFAULT, depthDesc, D3D12_RESOURCE_STATE_DEPTH_WRITE,
+                               &clearVal, m_DepthStencilBuffer, m_DepthStencilAllocation)) {
+        std::cerr << "[D3D12 ERROR] Failed to allocate Depth-Stencil Resource!" << std::endl;
         return false;
     }
 
@@ -578,14 +703,10 @@ bool D3D12Device::CreateDepthStencilBuffer(uint32_t width, uint32_t height) {
     D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
     m_Device->CreateDepthStencilView(m_DepthStencilBuffer.Get(), &dsvDesc, dsvHandle);
 
-    std::cout << "[D3D12] Depth Stencil buffer created (DXGI_FORMAT_D32_FLOAT, " << width << "x" << height << ")." << std::endl;
     return true;
 }
 
 bool D3D12Device::CreateShadowMap() {
-    D3D12_HEAP_PROPERTIES heapProps = {};
-    heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
-
     D3D12_RESOURCE_DESC shadowDesc = {};
     shadowDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     shadowDesc.Width = SHADOW_MAP_SIZE;
@@ -601,17 +722,9 @@ bool D3D12Device::CreateShadowMap() {
     clearVal.DepthStencil.Depth = 1.0f;
     clearVal.DepthStencil.Stencil = 0;
 
-    HRESULT hr = m_Device->CreateCommittedResource(
-        &heapProps,
-        D3D12_HEAP_FLAG_NONE,
-        &shadowDesc,
-        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-        &clearVal,
-        IID_PPV_ARGS(&m_ShadowMap)
-    );
-
-    if (FAILED(hr)) {
-        std::cerr << "[D3D12 ERROR] Failed to create Shadow Map Resource! HRESULT: " << hr << std::endl;
+    if (!AllocateD3D12Resource(D3D12_HEAP_TYPE_DEFAULT, shadowDesc, D3D12_RESOURCE_STATE_DEPTH_WRITE,
+                               &clearVal, m_ShadowMap, m_ShadowMapAllocation)) {
+        std::cerr << "[D3D12 ERROR] Failed to create Shadow Map Resource!" << std::endl;
         return false;
     }
 
@@ -633,1199 +746,55 @@ bool D3D12Device::CreateShadowMap() {
     srvDesc.Texture2D.MipLevels = 1;
 
     D3D12_CPU_DESCRIPTOR_HANDLE srvCpu = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
-    srvCpu.ptr += 1 * m_SrvDescriptorSize;
+    srvCpu.ptr += SRV_SLOT_SHADOW_MAP * m_SrvDescriptorSize;
     m_Device->CreateShaderResourceView(m_ShadowMap.Get(), &srvDesc, srvCpu);
 
     m_ShadowSrvGpu = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
-    m_ShadowSrvGpu.ptr += 1 * m_SrvDescriptorSize;
+    m_ShadowSrvGpu.ptr += SRV_SLOT_SHADOW_MAP * m_SrvDescriptorSize;
 
-    std::cout << "[D3D12 SUCCESS] Directional Cascaded Shadow Map created (2048x2048 DXGI_FORMAT_D32_FLOAT, DSV[1], SRV[1])!" << std::endl;
+    std::cout << "[D3D12 SUCCESS] Directional Shadow Map created (" << SHADOW_MAP_SIZE << "x" << SHADOW_MAP_SIZE << " D32_FLOAT)!" << std::endl;
     return true;
 }
 
 bool D3D12Device::CreateConstantBuffers() {
-    D3D12_HEAP_PROPERTIES uploadHeap = {};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    auto createUploadBuffer = [&](UINT64 byteSize, Microsoft::WRL::ComPtr<ID3D12Resource>& outBuf,
+                                  std::shared_ptr<void>& outAlloc, void** outMapped, const char* name) -> bool {
+        D3D12_RESOURCE_DESC desc = {};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = byteSize;
+        desc.Height = 1;
+        desc.DepthOrArraySize = 1;
+        desc.MipLevels = 1;
+        desc.Format = DXGI_FORMAT_UNKNOWN;
+        desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
-    D3D12_RESOURCE_DESC sceneDesc = {};
-    sceneDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    sceneDesc.Width = sizeof(D3D12SceneConstants);
-    sceneDesc.Height = 1;
-    sceneDesc.DepthOrArraySize = 1;
-    sceneDesc.MipLevels = 1;
-    sceneDesc.Format = DXGI_FORMAT_UNKNOWN;
-    sceneDesc.SampleDesc.Count = 1;
-    sceneDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-    D3D12_RESOURCE_DESC objDesc = sceneDesc;
-    objDesc.Width = MAX_D3D12_OBJECTS * sizeof(D3D12ObjectConstants);
-
-    D3D12_RANGE readRange = { 0, 0 };
+        if (!AllocateD3D12Resource(D3D12_HEAP_TYPE_UPLOAD, desc, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                   nullptr, outBuf, outAlloc)) {
+            std::cerr << "[D3D12 ERROR] Failed to create Upload Buffer (" << name << ")!" << std::endl;
+            return false;
+        }
+        D3D12_RANGE readRange = { 0, 0 };
+        outBuf->Map(0, &readRange, outMapped);
+        return true;
+    };
 
     for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
-        HRESULT hr = m_Device->CreateCommittedResource(
-            &uploadHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &sceneDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(&m_SceneConstantBuffer[i])
-        );
-        if (FAILED(hr)) {
-            std::cerr << "[D3D12 ERROR] Failed to create Scene Constant Buffer " << i << "!" << std::endl;
-            return false;
-        }
-        m_SceneConstantBuffer[i]->Map(0, &readRange, &m_SceneConstantBufferMapped[i]);
-
-        hr = m_Device->CreateCommittedResource(
-            &uploadHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &objDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(&m_ObjectConstantBuffer[i])
-        );
-        if (FAILED(hr)) {
-            std::cerr << "[D3D12 ERROR] Failed to create Object Constant Buffer " << i << "!" << std::endl;
-            return false;
-        }
-        m_ObjectConstantBuffer[i]->Map(0, &readRange, &m_ObjectConstantBufferMapped[i]);
+        if (!createUploadBuffer(sizeof(D3D12SceneConstants), m_SceneConstantBuffer[i], m_SceneConstantAllocation[i], &m_SceneConstantBufferMapped[i], "SceneCB")) return false;
+        if (!createUploadBuffer(MAX_D3D12_OBJECTS * sizeof(D3D12ObjectConstants), m_ObjectConstantBuffer[i], m_ObjectConstantAllocation[i], &m_ObjectConstantBufferMapped[i], "ObjectCB")) return false;
+        if (!createUploadBuffer(MAX_SKINNED_DRAWS_PER_FRAME * sizeof(D3D12BoneConstants), m_BoneConstantBuffer[i], m_BoneConstantAllocation[i], &m_BoneConstantBufferMapped[i], "BoneCB")) return false;
+        if (!createUploadBuffer(MAX_POST_PROCESS_PASSES * sizeof(D3D12PostProcessConstants), m_PostProcessConstantBuffer[i], m_PostProcessConstantAllocation[i], &m_PostProcessConstantBufferMapped[i], "PostProcessCB")) return false;
+        if (!createUploadBuffer(MAX_BILLBOARD_VERTS_PER_FRAME * sizeof(D3D12BillboardVertex), m_DynamicBillboardVB[i], m_DynamicBillboardAllocation[i], &m_DynamicBillboardMapped[i], "DynamicBillboardVB")) return false;
     }
 
-    std::cout << "[D3D12] Upload Constant Buffers created (Capacity: " << MAX_D3D12_OBJECTS << " objects/frame)." << std::endl;
-    return true;
-}
-
-bool D3D12Device::CreateRootSignatureAndPipelines() {
-    typedef HRESULT (WINAPI* PFN_D3D12SerializeRootSignature)(
-        const D3D12_ROOT_SIGNATURE_DESC*,
-        D3D_ROOT_SIGNATURE_VERSION,
-        ID3DBlob**,
-        ID3DBlob**
-    );
-    static PFN_D3D12SerializeRootSignature s_SerializeRootSigFn = nullptr;
-    if (!s_SerializeRootSigFn) {
-        HMODULE hD3D12 = GetModuleHandleA("d3d12.dll");
-        if (!hD3D12) hD3D12 = LoadLibraryA("d3d12.dll");
-        if (hD3D12) {
-            s_SerializeRootSigFn = (PFN_D3D12SerializeRootSignature)GetProcAddress(hD3D12, "D3D12SerializeRootSignature");
-        }
-    }
-
-    auto createRootSig = [&](const D3D12_ROOT_SIGNATURE_DESC& desc, Microsoft::WRL::ComPtr<ID3D12RootSignature>& outSig) -> bool {
-        Microsoft::WRL::ComPtr<ID3DBlob> blob, errBlob;
-        HRESULT hr = E_FAIL;
-        if (s_SerializeRootSigFn) {
-            hr = s_SerializeRootSigFn(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errBlob);
-        } else {
-            hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errBlob);
-        }
-        if (FAILED(hr)) {
-            if (errBlob) std::cerr << "[D3D12 ERROR] Root Signature Serialization failed: " << (char*)errBlob->GetBufferPointer() << std::endl;
-            return false;
-        }
-        hr = m_Device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&outSig));
-        return SUCCEEDED(hr);
-    };
-
-    D3D12_INPUT_ELEMENT_DESC inputElementDescs[] = {
-        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-        { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-        { "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
-    };
-
-    // -------------------------------------------------------------------------
-    // 1. Directional Cascaded Shadow Map Pipeline (2048x2048 Depth-Only)
-    // -------------------------------------------------------------------------
-    {
-        D3D12_ROOT_PARAMETER shadowParams[2] = {};
-        shadowParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-        shadowParams[0].Descriptor.ShaderRegister = 0; // b0 SceneConstants
-        shadowParams[0].Descriptor.RegisterSpace = 0;
-        shadowParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-
-        shadowParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-        shadowParams[1].Descriptor.ShaderRegister = 1; // b1 ObjectConstants
-        shadowParams[1].Descriptor.RegisterSpace = 0;
-        shadowParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-
-        D3D12_ROOT_SIGNATURE_DESC shadowSigDesc = {};
-        shadowSigDesc.NumParameters = 2;
-        shadowSigDesc.pParameters = shadowParams;
-        shadowSigDesc.NumStaticSamplers = 0;
-        shadowSigDesc.pStaticSamplers = nullptr;
-        shadowSigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-        if (!createRootSig(shadowSigDesc, m_ShadowRootSig)) {
-            std::cerr << "[D3D12 ERROR] Failed to create Shadow Root Signature!" << std::endl;
-            return false;
-        }
-
-        static const char* s_ShadowShaderHLSL = R"hlsl(
-struct PointLight {
-    float3 Position;
-    float Intensity;
-    float3 Color;
-    float Radius;
-};
-
-cbuffer SceneConstants : register(b0) {
-    float4x4 g_ViewProj;
-    float4x4 g_LightSpaceMatrix;
-    float3 g_CameraPos;
-    float g_Time;
-    float3 g_SunDir;
-    float g_SunIntensity;
-    float3 g_SunColor;
-    float g_HasShadowMap;
-    float3 g_AmbientColor;
-    float g_FogDensity;
-    float3 g_FogColor;
-    float g_TimeOfDay;
-    PointLight g_PointLights[8];
-};
-
-cbuffer ObjectConstants : register(b1) {
-    float4x4 g_World;
-    float4 g_Albedo;
-    float g_Metallic;
-    float g_Roughness;
-    float g_Emissive;
-    float g_ObjPad;
-};
-
-struct VS_INPUT {
-    float3 Position : POSITION;
-    float3 Normal   : NORMAL;
-    float2 TexCoord : TEXCOORD;
-    float4 SplatWeights : COLOR0;
-};
-
-float4 VSShadow(VS_INPUT input) : SV_POSITION {
-    float4 worldPos = mul(g_World, float4(input.Position, 1.0f));
-    return mul(g_LightSpaceMatrix, worldPos);
-}
-)hlsl";
-
-        Microsoft::WRL::ComPtr<ID3DBlob> vsShadowBlob;
-        Microsoft::WRL::ComPtr<ID3DBlob> shaderErrors;
-        HRESULT hr = D3DCompile(s_ShadowShaderHLSL, strlen(s_ShadowShaderHLSL), "ShadowMap.hlsl", nullptr, nullptr, "VSShadow", "vs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vsShadowBlob, &shaderErrors);
-        if (FAILED(hr)) {
-            if (shaderErrors) std::cerr << "[D3D12 ERROR] Shadow VS Compilation Failed: " << (char*)shaderErrors->GetBufferPointer() << std::endl;
-            return false;
-        }
-
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC shadowPsoDesc = {};
-        shadowPsoDesc.InputLayout = { inputElementDescs, _countof(inputElementDescs) };
-        shadowPsoDesc.pRootSignature = m_ShadowRootSig.Get();
-        shadowPsoDesc.VS = { vsShadowBlob->GetBufferPointer(), vsShadowBlob->GetBufferSize() };
-        shadowPsoDesc.PS = { nullptr, 0 }; // Depth-only, zero pixel shader cost!
-
-        shadowPsoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        shadowPsoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        shadowPsoDesc.RasterizerState.FrontCounterClockwise = FALSE;
-        shadowPsoDesc.RasterizerState.DepthBias = 2500;
-        shadowPsoDesc.RasterizerState.DepthBiasClamp = 0.0f;
-        shadowPsoDesc.RasterizerState.SlopeScaledDepthBias = 2.0f;
-        shadowPsoDesc.RasterizerState.DepthClipEnable = TRUE;
-
-        shadowPsoDesc.DepthStencilState.DepthEnable = TRUE;
-        shadowPsoDesc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
-        shadowPsoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
-        shadowPsoDesc.DepthStencilState.StencilEnable = FALSE;
-
-        shadowPsoDesc.SampleMask = UINT_MAX;
-        shadowPsoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        shadowPsoDesc.NumRenderTargets = 0;
-        shadowPsoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-        shadowPsoDesc.SampleDesc.Count = 1;
-
-        hr = m_Device->CreateGraphicsPipelineState(&shadowPsoDesc, IID_PPV_ARGS(&m_ShadowPSO));
-        if (FAILED(hr)) {
-            std::cerr << "[D3D12 ERROR] Failed to create Shadow Map PSO! HRESULT: " << hr << std::endl;
-            return false;
-        }
-        std::cout << "[D3D12 SUCCESS] Native 2048x2048 Directional Shadow Depth Pipeline active!" << std::endl;
-    }
-
-    // -------------------------------------------------------------------------
-    // 2. Main PBR Cook-Torrance GGX Pipeline with 3x3 PCF Soft Shadows & Albedo Texturing
-    // -------------------------------------------------------------------------
-    {
-        D3D12_DESCRIPTOR_RANGE srvTableRange = {};
-        srvTableRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        srvTableRange.NumDescriptors = 1;
-        srvTableRange.BaseShaderRegister = 0; // t0: Shadow Map
-        srvTableRange.RegisterSpace = 0;
-        srvTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-        D3D12_DESCRIPTOR_RANGE albedoTableRange = {};
-        albedoTableRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        albedoTableRange.NumDescriptors = 1;
-        albedoTableRange.BaseShaderRegister = 1; // t1: Albedo Map
-        albedoTableRange.RegisterSpace = 0;
-        albedoTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-        D3D12_DESCRIPTOR_RANGE normalTableRange = {};
-        normalTableRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        normalTableRange.NumDescriptors = 1;
-        normalTableRange.BaseShaderRegister = 2; // t2: Normal Map
-        normalTableRange.RegisterSpace = 0;
-        normalTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-        D3D12_DESCRIPTOR_RANGE armTableRange = {};
-        armTableRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        armTableRange.NumDescriptors = 1;
-        armTableRange.BaseShaderRegister = 3; // t3: ARM (AO, Roughness, Metallic) Map
-        armTableRange.RegisterSpace = 0;
-        armTableRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-        D3D12_ROOT_PARAMETER rootParams[6] = {};
-        rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-        rootParams[0].Descriptor.ShaderRegister = 0; // b0 SceneConstants
-        rootParams[0].Descriptor.RegisterSpace = 0;
-        rootParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-        rootParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-        rootParams[1].Descriptor.ShaderRegister = 1; // b1 ObjectConstants
-        rootParams[1].Descriptor.RegisterSpace = 0;
-        rootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-        rootParams[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        rootParams[2].DescriptorTable.NumDescriptorRanges = 1;
-        rootParams[2].DescriptorTable.pDescriptorRanges = &srvTableRange;
-        rootParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-        rootParams[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        rootParams[3].DescriptorTable.NumDescriptorRanges = 1;
-        rootParams[3].DescriptorTable.pDescriptorRanges = &albedoTableRange;
-        rootParams[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-        rootParams[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        rootParams[4].DescriptorTable.NumDescriptorRanges = 1;
-        rootParams[4].DescriptorTable.pDescriptorRanges = &normalTableRange;
-        rootParams[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-        rootParams[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        rootParams[5].DescriptorTable.NumDescriptorRanges = 1;
-        rootParams[5].DescriptorTable.pDescriptorRanges = &armTableRange;
-        rootParams[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-        D3D12_STATIC_SAMPLER_DESC staticSamplers[2] = {};
-        // s0: Shadow Sampler (Clamp)
-        staticSamplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        staticSamplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        staticSamplers[0].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        staticSamplers[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        staticSamplers[0].MipLODBias = 0;
-        staticSamplers[0].MaxAnisotropy = 1;
-        staticSamplers[0].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-        staticSamplers[0].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
-        staticSamplers[0].MinLOD = 0.0f;
-        staticSamplers[0].MaxLOD = D3D12_FLOAT32_MAX;
-        staticSamplers[0].ShaderRegister = 0; // s0
-        staticSamplers[0].RegisterSpace = 0;
-        staticSamplers[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-        // s1: Material Sampler (Anisotropic Wrap for rich PBR detail)
-        staticSamplers[1].Filter = D3D12_FILTER_ANISOTROPIC;
-        staticSamplers[1].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        staticSamplers[1].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        staticSamplers[1].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        staticSamplers[1].MipLODBias = 0;
-        staticSamplers[1].MaxAnisotropy = 16;
-        staticSamplers[1].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-        staticSamplers[1].BorderColor = D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK;
-        staticSamplers[1].MinLOD = 0.0f;
-        staticSamplers[1].MaxLOD = D3D12_FLOAT32_MAX;
-        staticSamplers[1].ShaderRegister = 1; // s1
-        staticSamplers[1].RegisterSpace = 0;
-        staticSamplers[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-
-        D3D12_ROOT_SIGNATURE_DESC rootSigDesc = {};
-        rootSigDesc.NumParameters = 6;
-        rootSigDesc.pParameters = rootParams;
-        rootSigDesc.NumStaticSamplers = 2;
-        rootSigDesc.pStaticSamplers = staticSamplers;
-        rootSigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-        if (!createRootSig(rootSigDesc, m_RootSignature)) {
-            std::cerr << "[D3D12 ERROR] Failed to create PBR Root Signature!" << std::endl;
-            return false;
-        }
-
-        static const char* s_PbrShaderHLSL = R"hlsl(
-struct PointLight {
-    float3 Position;
-    float Intensity;
-    float3 Color;
-    float Radius;
-};
-
-cbuffer SceneConstants : register(b0) {
-    float4x4 g_ViewProj;
-    float4x4 g_LightSpaceMatrix;
-    float3 g_CameraPos;
-    float g_Time;
-    float3 g_SunDir;
-    float g_SunIntensity;
-    float3 g_SunColor;
-    float g_HasShadowMap;
-    float3 g_AmbientColor;
-    float g_FogDensity;
-    float3 g_FogColor;
-    float g_TimeOfDay;
-    PointLight g_PointLights[8];
-};
-
-cbuffer ObjectConstants : register(b1) {
-    float4x4 g_World;
-    float4 g_Albedo;
-    float g_Metallic;
-    float g_Roughness;
-    float g_Emissive;
-    float g_ObjPad;
-    float g_HasAlbedoTex;
-    float g_HasNormalTex;
-    float g_HasArmTex;
-    float g_ObjPad3;
-};
-
-Texture2D g_ShadowMap : register(t0);
-Texture2D g_AlbedoMap : register(t1);
-Texture2D g_NormalMap : register(t2);
-Texture2D g_ArmMap    : register(t3);
-SamplerState g_ShadowSampler : register(s0);
-SamplerState g_MaterialSampler : register(s1);
-
-struct VS_INPUT {
-    float3 Position : POSITION;
-    float3 Normal   : NORMAL;
-    float2 TexCoord : TEXCOORD;
-    float4 SplatWeights : COLOR0;
-};
-
-struct PS_INPUT {
-    float4 PositionH     : SV_POSITION;
-    float3 WorldPos      : POSITION;
-    float3 Normal        : NORMAL;
-    float2 TexCoord      : TEXCOORD;
-    float4 LightSpacePos : TEXCOORD1;
-    float4 SplatWeights  : COLOR0;
-};
-
-PS_INPUT VSMain(VS_INPUT input) {
-    PS_INPUT output;
-    float4 worldPos = mul(g_World, float4(input.Position, 1.0f));
-    output.WorldPos = worldPos.xyz;
-    output.PositionH = mul(g_ViewProj, worldPos);
-    output.Normal = normalize(mul((float3x3)g_World, input.Normal));
-    output.TexCoord = input.TexCoord;
-    output.LightSpacePos = mul(g_LightSpaceMatrix, worldPos);
-    output.SplatWeights = input.SplatWeights;
-    return output;
-}
-
-static const float PI = 3.14159265359f;
-
-// -----------------------------------------------------------------------------
-// Procedural Shader Noise & Hash Utilities for AAA PBR Detail
-// -----------------------------------------------------------------------------
-float Hash21(float2 p) {
-    p = frac(p * float2(123.34f, 456.21f));
-    p += dot(p, p + 45.32f);
-    return frac(p.x * p.y);
-}
-
-float Noise2D(float2 p) {
-    float2 i = floor(p);
-    float2 f = frac(p);
-    float2 u = f * f * (3.0f - 2.0f * f);
-    return lerp(lerp(Hash21(i + float2(0.0f, 0.0f)), Hash21(i + float2(1.0f, 0.0f)), u.x),
-                lerp(Hash21(i + float2(0.0f, 1.0f)), Hash21(i + float2(1.0f, 1.0f)), u.x), u.y);
-}
-
-float FBM2D(float2 p) {
-    float v = 0.0f;
-    float a = 0.5f;
-    [unroll]
-    for (int i = 0; i < 4; ++i) {
-        v += a * Noise2D(p);
-        p *= 2.05f;
-        a *= 0.5f;
-    }
-    return v;
-}
-
-// -----------------------------------------------------------------------------
-// PBR Cook-Torrance GGX Functions & Karis 2013 EnvBRDF Approximation
-// -----------------------------------------------------------------------------
-float DistributionGGX(float3 N, float3 H, float roughness) {
-    float a = roughness * roughness;
-    float a2 = a * a;
-    float NdotH = max(dot(N, H), 0.0f);
-    float NdotH2 = NdotH * NdotH;
-    float num = a2;
-    float denom = (NdotH2 * (a2 - 1.0f) + 1.0f);
-    denom = PI * denom * denom;
-    return num / max(denom, 0.0000001f);
-}
-
-float GeometrySchlickGGX(float NdotV, float roughness) {
-    float r = (roughness + 1.0f);
-    float k = (r * r) / 8.0f;
-    float num = NdotV;
-    float denom = NdotV * (1.0f - k) + k;
-    return num / max(denom, 0.0000001f);
-}
-
-float GeometrySmith(float3 N, float3 V, float3 L, float roughness) {
-    float NdotV = max(dot(N, V), 0.0f);
-    float NdotL = max(dot(N, L), 0.0f);
-    float ggx2 = GeometrySchlickGGX(NdotV, roughness);
-    float ggx1 = GeometrySchlickGGX(NdotL, roughness);
-    return ggx1 * ggx2;
-}
-
-float3 FresnelSchlick(float cosTheta, float3 F0) {
-    return F0 + (1.0f - F0) * pow(clamp(1.0f - cosTheta, 0.0f, 1.0f), 5.0f);
-}
-
-float2 EnvBRDFApprox(float roughness, float NoV) {
-    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
-    const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
-    float4 r = roughness * c0 + c1;
-    float a004 = min(r.x * r.x, exp2(-9.28f * NoV)) * r.x + r.y;
-    return float2(-1.04f, 0.04f) * a004 + r.zw;
-}
-
-float3 ACESFilm(float3 x) {
-    float a = 2.51f;
-    float b = 0.03f;
-    float c = 2.43f;
-    float d = 0.59f;
-    float e = 0.14f;
-    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
-}
-
-static const float2 PoissonDisk16[16] = {
-    float2(-0.94201624, -0.39906216),
-    float2( 0.94558609, -0.76890725),
-    float2(-0.09418410, -0.92938870),
-    float2( 0.34495938,  0.29387760),
-    float2(-0.91588581,  0.45771432),
-    float2(-0.81544232, -0.87912464),
-    float2(-0.38277543,  0.27676845),
-    float2( 0.97484398,  0.75648379),
-    float2( 0.44323325, -0.97511554),
-    float2( 0.53742981, -0.47373420),
-    float2(-0.26496911, -0.41893023),
-    float2( 0.79197514,  0.19090188),
-    float2(-0.24188840,  0.99706507),
-    float2(-0.81409955,  0.91437590),
-    float2( 0.19984126,  0.78641367),
-    float2( 0.14383161, -0.14100790)
-};
-
-float CalculateShadow(float4 lightSpacePos, float3 normal, float3 lightDir) {
-    if (g_HasShadowMap < 0.5f) return 1.0f;
-
-    float3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
-    float2 shadowUV;
-    shadowUV.x = projCoords.x * 0.5f + 0.5f;
-    shadowUV.y = -projCoords.y * 0.5f + 0.5f;
-
-    if (shadowUV.x < 0.001f || shadowUV.x > 0.999f ||
-        shadowUV.y < 0.001f || shadowUV.y > 0.999f ||
-        projCoords.z > 1.0f || projCoords.z < 0.0f) {
-        return 1.0f;
-    }
-
-    float NdotL = max(dot(normal, lightDir), 0.0f);
-    float bias = max(0.0018f * (1.0f - NdotL), 0.00045f);
-    float currentDepth = projCoords.z - bias;
-
-    // Contact-Hardening / High-Fidelity 16-tap Poisson PCF Soft Shadows (4096x4096 Resolution)
-    float2 texelSize = float2(1.0f / 4096.0f, 1.0f / 4096.0f);
-
-    // Blocker search for contact-hardening penumbra
-    float blockerDepthSum = 0.0f;
-    int numBlockers = 0;
-    float searchRadius = 1.6f;
-
-    [unroll]
-    for (int b = 0; b < 4; ++b) {
-        float sampleDepth = g_ShadowMap.Sample(g_ShadowSampler, shadowUV + PoissonDisk16[b * 4] * texelSize * searchRadius).r;
-        if (sampleDepth < currentDepth) {
-            blockerDepthSum += sampleDepth;
-            numBlockers++;
-        }
-    }
-
-    if (numBlockers == 0) {
-        return 1.0f; // Fully lit
-    }
-
-    float avgBlockerDepth = blockerDepthSum / float(numBlockers);
-    float penumbra = (currentDepth - avgBlockerDepth) / max(avgBlockerDepth, 0.0001f);
-    float filterRadius = clamp(penumbra * 18.0f + 0.75f, 0.75f, 2.5f);
-
-    float shadow = 0.0f;
-    [unroll]
-    for (int i = 0; i < 16; ++i) {
-        float pcfDepth = g_ShadowMap.Sample(g_ShadowSampler, shadowUV + PoissonDisk16[i] * texelSize * filterRadius).r;
-        shadow += (currentDepth <= pcfDepth) ? 1.0f : 0.0f;
-    }
-    return shadow * (1.0f / 16.0f);
-}
-
-float4 PSMain(PS_INPUT input) : SV_TARGET {
-    float3 geomN = normalize(input.Normal);
-    float3 V = normalize(g_CameraPos - input.WorldPos);
-    if (dot(geomN, V) < 0.0f) {
-        geomN = -geomN;
-    }
-    float3 N = geomN;
-    float3 L = normalize(g_SunDir);
-    float3 H = normalize(V + L);
-
-    // -------------------------------------------------------------------------
-    // 1. Analytical Cotangent Frame Normal Perturbation (Exact 2x2 Inversion)
-    // -------------------------------------------------------------------------
-    if (g_HasNormalTex > 0.5f) {
-        float4 normTex = g_NormalMap.Sample(g_MaterialSampler, input.TexCoord);
-        float3 mapN = normTex.xyz * 2.0f - 1.0f;
-        mapN.xy *= 1.45f; // Enhanced micro-surface bump depth
-        mapN = normalize(mapN);
-
-        float3 dp1 = ddx(input.WorldPos);
-        float3 dp2 = ddy(input.WorldPos);
-        float2 duv1 = ddx(input.TexCoord);
-        float2 duv2 = ddy(input.TexCoord);
-
-        float det = duv1.x * duv2.y - duv1.y * duv2.x;
-        if (abs(det) > 1e-7f) {
-            float invDet = 1.0f / det;
-            float3 T = (dp1 * duv2.y - dp2 * duv1.y) * invDet;
-            float3 B = (dp2 * duv1.x - dp1 * duv2.x) * invDet;
-            T = normalize(T - geomN * dot(geomN, T));
-            B = normalize(B - geomN * dot(geomN, B));
-            // In glTF format normal maps, green (+Y) points UP (towards -B)
-            N = normalize(mapN.x * T - mapN.y * B + mapN.z * geomN);
-        }
-    }
-
-    float3 albedo = g_Albedo.rgb;
-    float metallic = g_Metallic;
-    float roughness = max(g_Roughness, 0.04f);
-    float emissive = g_Emissive;
-    float cavityAO = 1.0f;
-
-    // -------------------------------------------------------------------------
-    // TEXTURED / PROCEDURAL MATERIAL SYNTHESIS (100% Visual Parity with OpenGL PBR)
-    // -------------------------------------------------------------------------
-    if (g_HasAlbedoTex > 0.5f) {
-        float4 texColor = g_AlbedoMap.Sample(g_MaterialSampler, input.TexCoord);
-        albedo = texColor.rgb * g_Albedo.rgb;
-        cavityAO = clamp(texColor.a, 0.20f, 1.0f);
-    } else {
-        float matType = g_ObjPad;
-
-    if (matType >= 99.0f) {
-        // --- 1. Next-Gen 4-Layer Heightmap Terrain Splatting ---
-        float4 weights = max(input.SplatWeights, 0.0f);
-        weights /= max(dot(weights, float4(1.0f, 1.0f, 1.0f, 1.0f)), 0.0001f);
-
-        float grassNoise = FBM2D(input.WorldPos.xz * 1.8f);
-        float3 grassColor = lerp(float3(0.24f, 0.44f, 0.16f), float3(0.36f, 0.58f, 0.22f), grassNoise);
-
-        float dirtNoise = FBM2D(input.WorldPos.xz * 2.5f);
-        float3 dirtColor = lerp(float3(0.36f, 0.24f, 0.15f), float3(0.46f, 0.32f, 0.22f), dirtNoise);
-
-        float rockNoise = FBM2D(input.WorldPos.xz * 1.2f + input.WorldPos.yy * 0.8f);
-        float3 rockColor = lerp(float3(0.32f, 0.33f, 0.35f), float3(0.52f, 0.54f, 0.58f), rockNoise);
-
-        float snowNoise = Noise2D(input.WorldPos.xz * 5.0f);
-        float3 snowColor = lerp(float3(0.88f, 0.92f, 0.98f), float3(0.98f, 1.0f, 1.02f), snowNoise * 0.3f);
-
-        albedo = grassColor * weights.x + dirtColor * weights.y + rockColor * weights.z + snowColor * weights.w;
-        metallic = 0.0f;
-        roughness = lerp(0.82f, 0.35f, weights.w);
-        cavityAO = lerp(0.90f, 1.0f, weights.w);
-    }
-    else if (matType < 0.5f) {
-        // --- 2. Roman Cobblestone Courtyard Paving (Voronoi Cellular Slabs) ---
-        float2 uvStone = input.WorldPos.xz * 1.15f;
-        float2 g = floor(uvStone);
-        float2 f = frac(uvStone);
-        float d1 = 1.0f, d2 = 1.0f;
-        float2 bestCell = float2(0.0f, 0.0f);
-
-        [unroll]
-        for (int dy = -1; dy <= 1; ++dy) {
-            [unroll]
-            for (int dx = -1; dx <= 1; ++dx) {
-                float2 neighbor = float2(dx, dy);
-                float2 p = 0.5f + 0.32f * sin(Hash21(g + neighbor) * 6.28318f + float2(0.0f, 1.5707f));
-                float d = length(neighbor + p - f);
-                if (d < d1) {
-                    d2 = d1;
-                    d1 = d;
-                    bestCell = neighbor;
-                } else if (d < d2) {
-                    d2 = d;
-                }
-            }
-        }
-        float edgeDist = d2 - d1;
-        float mortar = smoothstep(0.035f, 0.11f, edgeDist);
-        float stoneSeed = Hash21(g + bestCell);
-
-        // Classical Travertine, Basalt, and Sandstone variation
-        float3 travertine = float3(0.84f, 0.78f, 0.70f);
-        float3 sandstone  = float3(0.76f, 0.68f, 0.58f);
-        float3 basalt     = float3(0.60f, 0.58f, 0.54f);
-        float3 stoneTone = (stoneSeed < 0.5f) ? lerp(travertine, sandstone, stoneSeed * 2.0f) :
-                                                lerp(sandstone, basalt, (stoneSeed - 0.5f) * 2.0f);
-        stoneTone *= (0.88f + 0.24f * FBM2D(uvStone * 3.5f));
-
-        albedo = lerp(float3(0.24f, 0.22f, 0.20f), stoneTone, mortar);
-        cavityAO = lerp(0.35f, 1.0f, mortar);
-        roughness = lerp(0.92f, 0.62f, mortar);
-        metallic = 0.0f;
-
-        // Normal perturbation for stone edges
-        float bumpX = (Noise2D(uvStone * 12.0f + float2(0.1f, 0.0f)) - Noise2D(uvStone * 12.0f)) * 0.35f;
-        float bumpZ = (Noise2D(uvStone * 12.0f + float2(0.0f, 0.1f)) - Noise2D(uvStone * 12.0f)) * 0.35f;
-        N = normalize(N + float3(bumpX, 0.0f, bumpZ) * mortar);
-    }
-    else if (matType < 1.5f) {
-        // --- 3. Ancient Cyber Gold Relic (Gleaming Metal + Animated Runic Glow) ---
-        float metallicGrain = FBM2D(input.WorldPos.xy * 6.0f) * 0.08f;
-        albedo = float3(1.0f, 0.82f + metallicGrain * 0.4f, 0.26f + metallicGrain * 0.2f);
-        metallic = 0.94f;
-        roughness = 0.22f;
-
-        // Glowing cyan/solar cyber runes
-        float runeWave = sin(g_Time * 2.5f + input.WorldPos.y * 3.0f) * 0.5f + 0.5f;
-        float runePattern = FBM2D(input.WorldPos.xz * 5.0f + input.WorldPos.yy * 3.0f);
-        if (runePattern > 0.62f) {
-            albedo = float3(0.25f, 0.92f, 1.0f);
-            emissive = 3.5f * (0.6f + 0.4f * runeWave);
-            roughness = 0.10f;
-            metallic = 0.10f;
-        }
-    }
-    else if (matType < 2.5f) {
-        // --- 4. Imperial Roman Marble Pillar (Veined White/Cream Polish) ---
-        float2 uvM = input.WorldPos.xz * 1.8f + input.WorldPos.yy * 0.65f;
-        float vein1 = sin(uvM.x * 2.8f + sin(uvM.y * 3.5f) * 1.8f + FBM2D(uvM * 2.5f) * 3.5f);
-        vein1 = smoothstep(0.68f, 0.98f, abs(vein1));
-        float vein2 = sin(uvM.y * 4.0f + FBM2D(uvM * 3.5f) * 2.5f);
-        vein2 = smoothstep(0.72f, 0.98f, abs(vein2));
-
-        float3 marbleBase = float3(0.92f, 0.90f, 0.86f);
-        float3 veinColor  = float3(0.52f, 0.48f, 0.44f);
-        albedo = lerp(marbleBase, veinColor, max(vein1 * 0.6f, vein2 * 0.4f));
-        albedo *= (0.94f + 0.12f * Noise2D(uvM * 8.0f));
-        metallic = 0.0f;
-        roughness = lerp(0.38f, 0.58f, max(vein1, vein2));
-        cavityAO = 0.98f;
-    }
-    else if (matType < 3.5f) {
-        // --- 5. Teak Wood Timber (Organic Grain Stripes) ---
-        float2 uvW = input.WorldPos.xz * 2.5f + input.WorldPos.yy * 0.4f;
-        float grain = sin(uvW.x * 22.0f + sin(uvW.y * 5.0f) * 3.2f);
-        float3 darkWood = float3(0.42f, 0.24f, 0.12f);
-        float3 lightWood = float3(0.58f, 0.36f, 0.22f);
-        albedo = lerp(darkWood, lightWood, grain * 0.5f + 0.5f);
-        metallic = 0.0f;
-        roughness = 0.65f;
-    }
-    }
-
-    // -------------------------------------------------------------------------
-    // 3. PBR ARM / Roughness Map (Handles Packed ARM & Poly Haven Grayscale Roughness)
-    // -------------------------------------------------------------------------
-    if (g_HasArmTex > 0.5f) {
-        float4 arm = g_ArmMap.Sample(g_MaterialSampler, input.TexCoord);
-        // Poly Haven and many PBR texture packs provide standalone grayscale roughness textures where R == G == B.
-        // A true packed glTF ARM texture has Red = AO, Green = Roughness, Blue = Metallic.
-        bool isGrayscaleRoughness = (abs(arm.r - arm.g) < 0.04f) && (abs(arm.g - arm.b) < 0.04f);
-        if (isGrayscaleRoughness) {
-            roughness = clamp(arm.r, 0.04f, 1.0f);
-            metallic = g_Metallic;
-        } else {
-            cavityAO = min(cavityAO, saturate(arm.r));
-            roughness = clamp(arm.g, 0.04f, 1.0f);
-            metallic = saturate(arm.b);
-        }
-    } else if (g_HasNormalTex > 0.5f) {
-        // Fallback: check if roughness is stored in normal map alpha channel (Unreal/Source format)
-        float4 normTex = g_NormalMap.Sample(g_MaterialSampler, input.TexCoord);
-        if (normTex.a > 0.01f && normTex.a < 0.99f) {
-            roughness = clamp(normTex.a, 0.04f, 1.0f);
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Cook-Torrance GGX Lighting (Sun & Indirect GI)
-    // -------------------------------------------------------------------------
-    float3 F0 = float3(0.04f, 0.04f, 0.04f);
-    F0 = lerp(F0, albedo, metallic);
-
-    float NDF = DistributionGGX(N, H, roughness);
-    float G = GeometrySmith(N, V, L, roughness);
-    float3 F = FresnelSchlick(max(dot(H, V), 0.0f), F0);
-
-    float3 numerator = NDF * G * F;
-    float denominator = 4.0f * max(dot(N, V), 0.0f) * max(dot(N, L), 0.0f) + 0.0001f;
-    float3 specular = numerator / denominator;
-
-    float3 kS = F;
-    float3 kD = (float3(1.0f, 1.0f, 1.0f) - kS) * (1.0f - metallic);
-
-    float NdotL = max(dot(N, L), 0.0f);
-    float shadow = CalculateShadow(input.LightSpacePos, N, L);
-
-    // Horizon micro-shadowing
-    float geomNdotL = max(dot(geomN, L), 0.0f);
-    float horizonFactor = saturate((NdotL / (geomNdotL + 0.12f)) * (geomNdotL * 3.2f));
-    float microShadow = lerp(0.20f, 1.0f, horizonFactor);
-    float totalDirectOcclusion = shadow * microShadow;
-
-    float3 sunRadiance = g_SunColor * g_SunIntensity;
-    float3 directSun = (kD * albedo / PI + specular) * sunRadiance * NdotL * totalDirectOcclusion;
-
-    // -------------------------------------------------------------------------
-    // Dynamic Scene Point Lights with Full Cook-Torrance GGX PBR Specular
-    // -------------------------------------------------------------------------
-    float3 localLights = float3(0.0f, 0.0f, 0.0f);
-    [unroll]
-    for (int i = 0; i < 8; ++i) {
-        if (g_PointLights[i].Intensity <= 0.001f) continue;
-        float3 toLight = g_PointLights[i].Position - input.WorldPos;
-        float dist = length(toLight);
-        if (dist < g_PointLights[i].Radius && dist > 0.001f) {
-            float3 pL = toLight / dist;
-            float3 pH = normalize(V + pL);
-
-            float pNdotL = max(dot(N, pL), 0.0f);
-            float pGeomNdotL = max(dot(geomN, pL), 0.0f);
-            float pHorizon = saturate((pNdotL / (pGeomNdotL + 0.12f)) * (pGeomNdotL * 3.2f));
-            float pMicroShadow = lerp(0.25f, 1.0f, pHorizon);
-
-            float dRatio = dist / g_PointLights[i].Radius;
-            float smoothCutoff = saturate(1.0f - dRatio * dRatio * dRatio * dRatio);
-            float attenuation = (smoothCutoff * smoothCutoff) / (dist * dist + 1.0f);
-            float3 radiance = g_PointLights[i].Color * (g_PointLights[i].Intensity * attenuation * 3.2f);
-
-            float pNDF = DistributionGGX(N, pH, roughness);
-            float pG   = GeometrySmith(N, V, pL, roughness);
-            float3 pF  = FresnelSchlick(max(dot(pH, V), 0.0f), F0);
-
-            float3 pSpec = (pNDF * pG * pF) / (4.0f * max(dot(N, V), 0.0f) * max(dot(N, pL), 0.0f) + 0.0001f);
-            float3 pkS = pF;
-            float3 pkD = (float3(1.0f, 1.0f, 1.0f) - pkS) * (1.0f - metallic);
-
-            localLights += (pkD * albedo / PI + pSpec) * radiance * pNdotL * pMicroShadow;
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Unreal Engine 5 Lumen Multi-Lobe Indirect GI & Split-Sum IBL
-    // -------------------------------------------------------------------------
-    // 1. Sky Dome Hemispheric Diffuse
-    float skyHemisphere = saturate(N.y * 0.5f + 0.5f);
-    float3 skyLobe = g_AmbientColor * lerp(float3(0.42f, 0.58f, 0.82f), float3(0.95f, 0.98f, 1.05f), skyHemisphere);
-
-    // 2. Secondary Sunlit Golden Ground Bounce
-    float3 groundAlbedo = float3(0.55f, 0.48f, 0.38f);
-    float groundHemisphere = saturate(-N.y * 0.5f + 0.5f);
-    float directGroundBounce = max(-N.y, 0.0f);
-    float3 groundLobe = g_SunColor * groundAlbedo * (directGroundBounce * 0.45f + groundHemisphere * 0.20f) * 0.85f;
-
-    // 3. Lateral Diffuse Wall-to-Wall Color Bleeding
-    float lateralSunAngle = max(-dot(N, L), 0.0f);
-    float verticalMask = saturate(1.0f - abs(N.y));
-    float3 lateralLobe = g_SunColor * albedo * (lateralSunAngle * verticalMask * 0.30f) * 0.65f;
-
-    float3 indirectGI = (skyLobe + groundLobe + lateralLobe);
-    float3 iblDiffuse = indirectGI * albedo * cavityAO * (float3(1.0f, 1.0f, 1.0f) - F0) * (1.0f - metallic);
-
-    // 4. Epic Games Split-Sum Specular Reflection
-    float3 refDir = reflect(-V, N);
-    float refSkyBlend = saturate(refDir.y * 0.5f + 0.5f);
-    float3 envSkyColor = lerp(g_AmbientColor * 0.55f, g_AmbientColor * 2.2f + float3(0.08f, 0.14f, 0.22f), refSkyBlend);
-
-    float refSunDot = max(dot(refDir, L), 0.0f);
-    float r4 = max(roughness * roughness * roughness * roughness, 0.0001f);
-    float specPower = clamp(2.0f / r4 - 2.0f, 2.0f, 2048.0f);
-    float sunGlossGain = lerp(4.5f, 0.5f, roughness);
-    float3 envSunColor = g_SunColor * pow(refSunDot, specPower) * sunGlossGain;
-
-    float3 envRadiance = envSkyColor + envSunColor;
-    float NoV = max(dot(N, V), 0.001f);
-    float2 envBRDF = EnvBRDFApprox(roughness, NoV);
-    float3 iblSpecular = envRadiance * (F0 * envBRDF.x + envBRDF.y) * cavityAO;
-
-    // Emissive
-    float3 totalEmissive = albedo * emissive;
-
-    // High-energy specular glint halo (Natural Bloom)
-    float3 highSpecular = max(specular * NdotL * totalDirectOcclusion - 1.0f, 0.0f) * 0.30f;
-
-    float3 color = directSun + localLights + iblDiffuse + iblSpecular + totalEmissive + highSpecular;
-
-    // -------------------------------------------------------------------------
-    // Unreal Engine 5 Volumetric Exponential Height Fog & Solar Halo
-    // -------------------------------------------------------------------------
-    if (g_FogDensity > 0.001f) {
-        float dist = length(g_CameraPos - input.WorldPos);
-        float heightFactor = exp(-max(input.WorldPos.y + 0.5f, 0.0f) * 0.12f);
-        float fogFactor = saturate((1.0f - exp(-dist * 0.015f * g_FogDensity * heightFactor)) * 0.75f);
-
-        float cosSunView = max(dot(-V, L), 0.0f);
-        float sunHalo = pow(cosSunView, 8.0f) * 0.55f + pow(cosSunView, 2.0f) * 0.25f;
-        float3 fogSunTone = lerp(g_SunColor * 1.15f, float3(1.0f, 0.88f, 0.68f), 0.45f);
-        float3 finalFogColor = lerp(g_FogColor, fogSunTone, sunHalo);
-
-        color = lerp(color, finalFogColor, fogFactor);
-    }
-
-    // -------------------------------------------------------------------------
-    // Cinematic ACES Film Tonemapping & Color Grading (Matching OpenGL HDR Pipeline)
-    // -------------------------------------------------------------------------
-    color = ACESFilm(color * 1.02f);
-
-    // Filmic Saturation & Contrast Enhancement
-    float luma = dot(color, float3(0.2126f, 0.7152f, 0.0722f));
-    color = lerp(float3(luma, luma, luma), color, 1.06f);
-
-    // Subtle Cinematic Vignette
-    float2 screenUV = input.PositionH.xy / float2(1280.0f, 720.0f);
-    float vig = length((screenUV - float2(0.5f, 0.5f)) * float2(1.0f, 0.9f));
-    color *= smoothstep(1.10f, 0.30f, vig * 0.65f);
-
-    // Gamma Correction (Linear -> sRGB swapchain)
-    color = pow(saturate(color), float3(1.0f / 2.2f, 1.0f / 2.2f, 1.0f / 2.2f));
-
-    return float4(color, g_Albedo.a);
-}
-)hlsl";
-
-        UINT compileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
-        Microsoft::WRL::ComPtr<ID3DBlob> vsBlob;
-        Microsoft::WRL::ComPtr<ID3DBlob> psBlob;
-        Microsoft::WRL::ComPtr<ID3DBlob> shaderErrors;
-
-        HRESULT hr = D3DCompile(s_PbrShaderHLSL, strlen(s_PbrShaderHLSL), "PbrShader.hlsl", nullptr, nullptr, "VSMain", "vs_5_0", compileFlags, 0, &vsBlob, &shaderErrors);
-        if (FAILED(hr)) {
-            if (shaderErrors) std::cerr << "[D3D12 ERROR] HLSL Vertex Shader Compilation Failed:\n" << (char*)shaderErrors->GetBufferPointer() << std::endl;
-            return false;
-        }
-
-        hr = D3DCompile(s_PbrShaderHLSL, strlen(s_PbrShaderHLSL), "PbrShader.hlsl", nullptr, nullptr, "PSMain", "ps_5_0", compileFlags, 0, &psBlob, &shaderErrors);
-        if (FAILED(hr)) {
-            if (shaderErrors) std::cerr << "[D3D12 ERROR] HLSL Pixel Shader Compilation Failed:\n" << (char*)shaderErrors->GetBufferPointer() << std::endl;
-            return false;
-        }
-
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
-        psoDesc.InputLayout = { inputElementDescs, _countof(inputElementDescs) };
-        psoDesc.pRootSignature = m_RootSignature.Get();
-        psoDesc.VS = { vsBlob->GetBufferPointer(), vsBlob->GetBufferSize() };
-        psoDesc.PS = { psBlob->GetBufferPointer(), psBlob->GetBufferSize() };
-
-        psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        psoDesc.RasterizerState.FrontCounterClockwise = FALSE;
-        psoDesc.RasterizerState.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
-        psoDesc.RasterizerState.DepthBiasClamp = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
-        psoDesc.RasterizerState.SlopeScaledDepthBias = D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS;
-        psoDesc.RasterizerState.DepthClipEnable = TRUE;
-
-        psoDesc.BlendState.AlphaToCoverageEnable = FALSE;
-        psoDesc.BlendState.IndependentBlendEnable = FALSE;
-        const D3D12_RENDER_TARGET_BLEND_DESC defaultRTBlend = {
-            FALSE, FALSE,
-            D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
-            D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
-            D3D12_LOGIC_OP_NOOP,
-            D3D12_COLOR_WRITE_ENABLE_ALL,
-        };
-        for (UINT i = 0; i < D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
-            psoDesc.BlendState.RenderTarget[i] = defaultRTBlend;
-
-        psoDesc.DepthStencilState.DepthEnable = TRUE;
-        psoDesc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
-        psoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
-        psoDesc.DepthStencilState.StencilEnable = FALSE;
-
-        psoDesc.SampleMask = UINT_MAX;
-        psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        psoDesc.NumRenderTargets = 1;
-        psoDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-        psoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-        psoDesc.SampleDesc.Count = 1;
-
-        hr = m_Device->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&m_PbrPSO));
-        if (FAILED(hr)) {
-            std::cerr << "[D3D12 ERROR] Failed to create PBR Graphics Pipeline State! HRESULT: " << hr << std::endl;
-            return false;
-        }
-        std::cout << "[D3D12 SUCCESS] Native PBR Graphics Pipeline State (Cook-Torrance GGX + 3x3 PCF Shadows) active!" << std::endl;
-    }
-
-    return true;
-}
-
-bool D3D12Device::CreateSkyboxPipeline() {
-    typedef HRESULT (WINAPI* PFN_D3D12SerializeRootSignature)(
-        const D3D12_ROOT_SIGNATURE_DESC*,
-        D3D_ROOT_SIGNATURE_VERSION,
-        ID3DBlob**,
-        ID3DBlob**
-    );
-    static PFN_D3D12SerializeRootSignature s_SerializeRootSigFn = nullptr;
-    if (!s_SerializeRootSigFn) {
-        HMODULE hD3D12 = GetModuleHandleA("d3d12.dll");
-        if (!hD3D12) hD3D12 = LoadLibraryA("d3d12.dll");
-        if (hD3D12) {
-            s_SerializeRootSigFn = (PFN_D3D12SerializeRootSignature)GetProcAddress(hD3D12, "D3D12SerializeRootSignature");
-        }
-    }
-
-    D3D12_ROOT_PARAMETER skyRootParam = {};
-    skyRootParam.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-    skyRootParam.Descriptor.ShaderRegister = 0; // b0 SceneConstants
-    skyRootParam.Descriptor.RegisterSpace = 0;
-    skyRootParam.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-
-    D3D12_ROOT_SIGNATURE_DESC skySigDesc = {};
-    skySigDesc.NumParameters = 1;
-    skySigDesc.pParameters = &skyRootParam;
-    skySigDesc.NumStaticSamplers = 0;
-    skySigDesc.pStaticSamplers = nullptr;
-    skySigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-
-    Microsoft::WRL::ComPtr<ID3DBlob> serialized;
-    Microsoft::WRL::ComPtr<ID3DBlob> errBlob;
-    HRESULT hr = E_FAIL;
-    if (s_SerializeRootSigFn) {
-        hr = s_SerializeRootSigFn(&skySigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errBlob);
-    } else {
-        hr = D3D12SerializeRootSignature(&skySigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errBlob);
-    }
-    if (FAILED(hr)) {
-        if (errBlob) std::cerr << "[D3D12 ERROR] Skybox Root Signature Serialization failed: " << (char*)errBlob->GetBufferPointer() << std::endl;
-        return false;
-    }
-
-    hr = m_Device->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(), IID_PPV_ARGS(&m_SkyboxRootSig));
-    if (FAILED(hr)) {
-        std::cerr << "[D3D12 ERROR] Failed to create Skybox Root Signature! HRESULT: " << hr << std::endl;
-        return false;
-    }
-
-    static const char* s_SkyboxShaderHLSL = R"hlsl(
-struct PointLight {
-    float3 Position;
-    float Intensity;
-    float3 Color;
-    float Radius;
-};
-
-cbuffer SceneConstants : register(b0) {
-    float4x4 g_ViewProj;
-    float4x4 g_LightSpaceMatrix;
-    float3 g_CameraPos;
-    float g_Time;
-    float3 g_SunDir;
-    float g_SunIntensity;
-    float3 g_SunColor;
-    float g_HasShadowMap;
-    float3 g_AmbientColor;
-    float g_FogDensity;
-    float3 g_FogColor;
-    float g_TimeOfDay;
-    PointLight g_PointLights[8];
-};
-
-struct VS_INPUT {
-    float3 Position : POSITION;
-    float3 Normal   : NORMAL;
-    float2 TexCoord : TEXCOORD;
-};
-
-struct PS_SKY_INPUT {
-    float4 PositionH : SV_POSITION;
-    float3 WorldDir  : TEXCOORD0;
-};
-
-PS_SKY_INPUT VSSky(VS_INPUT input) {
-    PS_SKY_INPUT output;
-    output.WorldDir = input.Position;
-    float4 pos = mul(g_ViewProj, float4(input.Position * 600.0f + g_CameraPos, 1.0f));
-    output.PositionH = pos.xyww;
-    return output;
-}
-
-float StarHash(float2 p) {
-    p = frac(p * float2(123.34f, 456.21f));
-    p += dot(p, p + 45.32f);
-    return frac(p.x * p.y);
-}
-
-float3 ACESFilm(float3 x) {
-    float a = 2.51f;
-    float b = 0.03f;
-    float c = 2.43f;
-    float d = 0.59f;
-    float e = 0.14f;
-    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
-}
-
-float4 PSSky(PS_SKY_INPUT input) : SV_TARGET {
-    float3 dir = normalize(input.WorldDir);
-    float elevation = dir.y;
-
-    float3 sunDir = normalize(g_SunDir);
-    float sunDot = max(dot(dir, sunDir), 0.0f);
-    float sunHeight = sunDir.y;
-
-    float3 dayZenith = float3(0.14f, 0.42f, 0.92f);
-    float3 dayHorizon = float3(0.65f, 0.82f, 0.98f);
-    float3 sunsetZenith = float3(0.18f, 0.12f, 0.35f);
-    float3 sunsetHorizon = float3(1.0f, 0.44f, 0.14f);
-    float3 nightZenith = float3(0.012f, 0.016f, 0.038f);
-    float3 nightHorizon = float3(0.045f, 0.065f, 0.12f);
-
-    float dayFactor = saturate((sunHeight + 0.10f) / 0.45f);
-    float sunsetFactor = saturate(1.0f - abs(sunHeight) * 3.5f);
-
-    float3 baseZenith = lerp(nightZenith, dayZenith, dayFactor);
-    baseZenith = lerp(baseZenith, sunsetZenith, sunsetFactor * (1.0f - dayFactor * 0.7f));
-
-    float3 baseHorizon = lerp(nightHorizon, dayHorizon, dayFactor);
-    baseHorizon = lerp(baseHorizon, sunsetHorizon, sunsetFactor);
-
-    float h = saturate(elevation * 1.4f);
-    float3 skyColor = lerp(baseHorizon, baseZenith, pow(h, 0.65f));
-
-    if (elevation < 0.0f) {
-        skyColor = lerp(baseHorizon, float3(0.06f, 0.08f, 0.12f), saturate(-elevation * 4.0f));
-    }
-
-    if (sunHeight > -0.22f) {
-        float sunCorona = pow(sunDot, 128.0f) * 1.5f;
-        float sunGlow = pow(sunDot, 36.0f) * 0.40f * (sunsetFactor * 0.6f + 0.4f);
-        float sunDisk = smoothstep(0.9992f, 0.9996f, sunDot) * 12.0f;
-        float3 sunColor = lerp(float3(1.0f, 0.42f, 0.08f), float3(1.0f, 0.96f, 0.88f), saturate(sunHeight * 2.5f));
-        skyColor += (sunDisk + sunCorona + sunGlow) * sunColor;
-    }
-
-    float3 moonDir = -sunDir;
-    float moonDot = max(dot(dir, moonDir), 0.0f);
-    if (sunHeight < 0.12f) {
-        float moonDisk = smoothstep(0.9993f, 0.9997f, moonDot) * 2.2f;
-        float moonHalo = pow(moonDot, 180.0f) * 0.45f;
-        float3 moonColor = float3(0.85f, 0.92f, 1.0f);
-        skyColor += (moonDisk + moonHalo) * moonColor * (1.0f - dayFactor);
-    }
-
-    if (dayFactor < 0.6f && elevation > 0.04f) {
-        float2 starCoord = dir.xz / (elevation + 0.18f) * 160.0f;
-        float starSeed = StarHash(floor(starCoord));
-        if (starSeed > 0.975f) {
-            float twinkle = sin(g_Time * 3.0f + starSeed * 100.0f) * 0.5f + 0.5f;
-            float starBrightness = pow((starSeed - 0.975f) / 0.025f, 3.0f) * (0.6f + 0.4f * twinkle);
-            skyColor += float3(starBrightness, starBrightness, starBrightness * 1.2f) * (1.0f - dayFactor);
-        }
-    }
-
-    skyColor = ACESFilm(skyColor);
-    skyColor = pow(skyColor, float3(1.0f / 2.2f, 1.0f / 2.2f, 1.0f / 2.2f));
-
-    return float4(skyColor, 1.0f);
-}
-)hlsl";
-
-    UINT compileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
-    Microsoft::WRL::ComPtr<ID3DBlob> vsSkyBlob;
-    Microsoft::WRL::ComPtr<ID3DBlob> psSkyBlob;
-    Microsoft::WRL::ComPtr<ID3DBlob> shaderErrors;
-
-    hr = D3DCompile(s_SkyboxShaderHLSL, strlen(s_SkyboxShaderHLSL), "Skybox.hlsl", nullptr, nullptr, "VSSky", "vs_5_0", compileFlags, 0, &vsSkyBlob, &shaderErrors);
-    if (FAILED(hr)) {
-        if (shaderErrors) std::cerr << "[D3D12 ERROR] Skybox VS Compilation Failed: " << (char*)shaderErrors->GetBufferPointer() << std::endl;
-        return false;
-    }
-
-    hr = D3DCompile(s_SkyboxShaderHLSL, strlen(s_SkyboxShaderHLSL), "Skybox.hlsl", nullptr, nullptr, "PSSky", "ps_5_0", compileFlags, 0, &psSkyBlob, &shaderErrors);
-    if (FAILED(hr)) {
-        if (shaderErrors) std::cerr << "[D3D12 ERROR] Skybox PS Compilation Failed: " << (char*)shaderErrors->GetBufferPointer() << std::endl;
-        return false;
-    }
-
-    D3D12_INPUT_ELEMENT_DESC inputElementDescs[] = {
-        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-        { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
-    };
-
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC skyPsoDesc = {};
-    skyPsoDesc.InputLayout = { inputElementDescs, _countof(inputElementDescs) };
-    skyPsoDesc.pRootSignature = m_SkyboxRootSig.Get();
-    skyPsoDesc.VS = { vsSkyBlob->GetBufferPointer(), vsSkyBlob->GetBufferSize() };
-    skyPsoDesc.PS = { psSkyBlob->GetBufferPointer(), psSkyBlob->GetBufferSize() };
-
-    skyPsoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-    skyPsoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-    skyPsoDesc.RasterizerState.FrontCounterClockwise = FALSE;
-    skyPsoDesc.RasterizerState.DepthClipEnable = TRUE;
-
-    skyPsoDesc.BlendState.AlphaToCoverageEnable = FALSE;
-    skyPsoDesc.BlendState.IndependentBlendEnable = FALSE;
-    const D3D12_RENDER_TARGET_BLEND_DESC defaultRTBlend = {
-        FALSE, FALSE,
-        D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
-        D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
-        D3D12_LOGIC_OP_NOOP,
-        D3D12_COLOR_WRITE_ENABLE_ALL,
-    };
-    for (UINT i = 0; i < D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i)
-        skyPsoDesc.BlendState.RenderTarget[i] = defaultRTBlend;
-
-    skyPsoDesc.DepthStencilState.DepthEnable = TRUE;
-    skyPsoDesc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
-    skyPsoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
-    skyPsoDesc.DepthStencilState.StencilEnable = FALSE;
-
-    skyPsoDesc.SampleMask = UINT_MAX;
-    skyPsoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    skyPsoDesc.NumRenderTargets = 1;
-    skyPsoDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-    skyPsoDesc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-    skyPsoDesc.SampleDesc.Count = 1;
-
-    hr = m_Device->CreateGraphicsPipelineState(&skyPsoDesc, IID_PPV_ARGS(&m_SkyboxPSO));
-    if (FAILED(hr)) {
-        std::cerr << "[D3D12 ERROR] Failed to create Skybox PSO! HRESULT: " << hr << std::endl;
-        return false;
-    }
-
-    std::cout << "[D3D12 SUCCESS] Atmospheric Procedural Skybox Pipeline State active!" << std::endl;
+    std::cout << "[D3D12] Upload Constant & Billboard Buffers created (Capacity: " << MAX_D3D12_OBJECTS << " objects, "
+              << MAX_SKINNED_DRAWS_PER_FRAME << " skinned rigs/frame)." << std::endl;
     return true;
 }
 
 D3D12MeshBuffer D3D12Device::CreateMeshBuffer(const void* vertices, size_t vertSize, size_t stride, const uint32_t* indices, uint32_t indexCount) {
     D3D12MeshBuffer mesh = {};
     if (!m_Device || !vertices || vertSize == 0 || stride == 0) return mesh;
-
-    D3D12_HEAP_PROPERTIES uploadHeap = {};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
 
     D3D12_RESOURCE_DESC vBufferDesc = {};
     vBufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -1837,17 +806,9 @@ D3D12MeshBuffer D3D12Device::CreateMeshBuffer(const void* vertices, size_t vertS
     vBufferDesc.SampleDesc.Count = 1;
     vBufferDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
-    HRESULT hr = m_Device->CreateCommittedResource(
-        &uploadHeap,
-        D3D12_HEAP_FLAG_NONE,
-        &vBufferDesc,
-        D3D12_RESOURCE_STATE_GENERIC_READ,
-        nullptr,
-        IID_PPV_ARGS(&mesh.VertexBuffer)
-    );
-
-    if (FAILED(hr)) {
-        std::cerr << "[D3D12 ERROR] Failed to create Vertex Buffer! HRESULT: " << hr << std::endl;
+    if (!AllocateD3D12Resource(D3D12_HEAP_TYPE_UPLOAD, vBufferDesc, D3D12_RESOURCE_STATE_GENERIC_READ,
+                               nullptr, mesh.VertexBuffer, mesh.VertexAllocation)) {
+        std::cerr << "[D3D12 ERROR] Failed to create Vertex Buffer!" << std::endl;
         return mesh;
     }
 
@@ -1868,16 +829,8 @@ D3D12MeshBuffer D3D12Device::CreateMeshBuffer(const void* vertices, size_t vertS
         D3D12_RESOURCE_DESC iBufferDesc = vBufferDesc;
         iBufferDesc.Width = indexSize;
 
-        hr = m_Device->CreateCommittedResource(
-            &uploadHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &iBufferDesc,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(&mesh.IndexBuffer)
-        );
-
-        if (SUCCEEDED(hr)) {
+        if (AllocateD3D12Resource(D3D12_HEAP_TYPE_UPLOAD, iBufferDesc, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                  nullptr, mesh.IndexBuffer, mesh.IndexAllocation)) {
             void* pIData = nullptr;
             mesh.IndexBuffer->Map(0, &readRange, &pIData);
             memcpy(pIData, indices, indexSize);
@@ -2015,34 +968,42 @@ bool D3D12Device::CreatePrimitiveMeshes() {
         }
     }
     m_SphereMesh = CreateMeshBuffer(sphereVerts.data(), sphereVerts.size() * sizeof(Vertex3D), sizeof(Vertex3D));
+    m_SkyDomeMesh = m_CubeMesh;
 
     std::cout << "[D3D12] Native 3D Primitive Meshes (Cube: " << m_CubeMesh.VertexCount
               << " verts, Floor: " << m_FloorMesh.VertexCount
               << " verts, Cylinder: " << m_CylinderMesh.VertexCount
               << " verts, Sphere: " << m_SphereMesh.VertexCount << " verts) created in GPU memory." << std::endl;
 
-    // Create 1x1 Default White Texture at Descriptor Index 2
+    // Create 1x1 Default Textures at fixed reserved SRV slots [2..4] + 128x128 Wave Normal at [11]
     uint8_t whitePixel[4] = { 255, 255, 255, 255 };
-    uintptr_t whiteHandle = CreateUITexture(1, 1, whitePixel, false);
-    if (whiteHandle != 0) {
-        m_DefaultWhiteSrvGpu.ptr = whiteHandle;
-        std::cout << "[D3D12 SUCCESS] Default 1x1 White Texture active at SRV Heap[2]!" << std::endl;
-    }
+    CreateTextureAtSlot(SRV_SLOT_DEFAULT_WHITE, 1, 1, whitePixel, false, m_DefaultWhiteSrvGpu);
 
-    // Create 1x1 Default Flat Normal Texture at Descriptor Index 3 (0, 0, 1 tangent normal)
     uint8_t normalPixel[4] = { 128, 128, 255, 255 };
-    uintptr_t normalHandle = CreateUITexture(1, 1, normalPixel, false);
-    if (normalHandle != 0) {
-        m_DefaultNormalSrvGpu.ptr = normalHandle;
-        std::cout << "[D3D12 SUCCESS] Default 1x1 Flat Normal Texture active at SRV Heap[3]!" << std::endl;
-    }
+    CreateTextureAtSlot(SRV_SLOT_DEFAULT_NORMAL, 1, 1, normalPixel, false, m_DefaultNormalSrvGpu);
 
-    // Create 1x1 Default ARM Texture at Descriptor Index 4 (AO=1.0, Roughness=0.5, Metallic=0.0)
     uint8_t armPixel[4] = { 255, 128, 0, 255 };
-    uintptr_t armHandle = CreateUITexture(1, 1, armPixel, false);
-    if (armHandle != 0) {
-        m_DefaultArmSrvGpu.ptr = armHandle;
-        std::cout << "[D3D12 SUCCESS] Default 1x1 ARM (Roughness/Metal) Texture active at SRV Heap[4]!" << std::endl;
+    CreateTextureAtSlot(SRV_SLOT_DEFAULT_ARM, 1, 1, armPixel, false, m_DefaultArmSrvGpu);
+
+    {
+        constexpr int kWaveRes = 128;
+        std::vector<uint8_t> waveNormalPixels(static_cast<size_t>(kWaveRes) * kWaveRes * 4);
+        for (int y = 0; y < kWaveRes; ++y) {
+            for (int x = 0; x < kWaveRes; ++x) {
+                const float u = (static_cast<float>(x) / kWaveRes) * 6.2831853f;
+                const float v = (static_cast<float>(y) / kWaveRes) * 6.2831853f;
+                float dhdx = std::cos(u * 2.0f + v * 1.0f) * 0.22f + std::cos(u * 5.0f - v * 3.0f) * 0.10f;
+                float dhdy = std::sin(v * 3.0f + u * 1.0f) * 0.20f + std::cos(v * 6.0f + u * 2.0f) * 0.09f;
+                Vec3 n(-dhdx, -dhdy, 1.0f);
+                n = n.Normalized();
+                size_t idx = (static_cast<size_t>(y) * kWaveRes + x) * 4;
+                waveNormalPixels[idx + 0] = static_cast<uint8_t>(std::clamp((n.x * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                waveNormalPixels[idx + 1] = static_cast<uint8_t>(std::clamp((n.y * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                waveNormalPixels[idx + 2] = static_cast<uint8_t>(std::clamp((n.z * 0.5f + 0.5f) * 255.0f, 0.0f, 255.0f));
+                waveNormalPixels[idx + 3] = 255;
+            }
+        }
+        CreateTextureAtSlot(SRV_SLOT_WATER_NORMAL, kWaveRes, kWaveRes, waveNormalPixels.data(), false, m_WaterNormalSrvGpu);
     }
 
     return (m_CubeMesh.VertexCount > 0 && m_FloorMesh.VertexCount > 0 &&
@@ -2612,9 +1573,30 @@ D3D12MeshBuffer D3D12Device::LoadCustomMeshFromFile(const std::string& modelPath
 }
 
 uintptr_t D3D12Device::CreateUITexture(int width, int height, const uint8_t* rgbaPixels, bool sRGB) {
-    if (!m_Initialized || !m_Device || !m_CommandQueue || !m_SrvHeap || !rgbaPixels || width <= 0 || height <= 0 ||
+    if (!m_Device || !m_CommandQueue || !m_SrvHeap || !rgbaPixels || width <= 0 || height <= 0 ||
         m_NextUITextureDescriptor >= MAX_UI_TEXTURES) {
         return 0;
+    }
+
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu = {};
+    CreateTextureAtSlot(m_NextUITextureDescriptor, width, height, rgbaPixels, sRGB, gpu);
+    if (gpu.ptr != 0) {
+        ++m_NextUITextureDescriptor;
+    }
+    return static_cast<uintptr_t>(gpu.ptr);
+}
+
+void D3D12Device::CreateTextureAtSlot(
+    uint32_t descriptorSlot,
+    int width,
+    int height,
+    const uint8_t* rgbaPixels,
+    bool sRGB,
+    D3D12_GPU_DESCRIPTOR_HANDLE& outGpuHandle) {
+    outGpuHandle = {};
+    if (!m_Device || !m_CommandQueue || !m_SrvHeap || !rgbaPixels || width <= 0 || height <= 0 ||
+        descriptorSlot >= MAX_UI_TEXTURES) {
+        return;
     }
 
     // Determine mip levels: generate full mip chain for textures larger than 4x4
@@ -2634,22 +1616,20 @@ uintptr_t D3D12Device::CreateUITexture(int width, int height, const uint8_t* rgb
     textureDesc.SampleDesc.Count = 1;
     textureDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
-    D3D12_HEAP_PROPERTIES defaultHeap = {};
-    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
     Microsoft::WRL::ComPtr<ID3D12Resource> texture;
-    HRESULT hr = m_Device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
-        D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture));
-    if (FAILED(hr)) return 0;
+    std::shared_ptr<void> textureAlloc;
+    if (!AllocateD3D12Resource(D3D12_HEAP_TYPE_DEFAULT, textureDesc, D3D12_RESOURCE_STATE_COPY_DEST,
+                               nullptr, texture, textureAlloc)) {
+        return;
+    }
 
     std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts(mipLevels);
     std::vector<UINT> numRows(mipLevels);
     std::vector<UINT64> rowSizesInBytes(mipLevels);
     UINT64 uploadBytes = 0;
     m_Device->GetCopyableFootprints(&textureDesc, 0, mipLevels, 0, layouts.data(), numRows.data(), rowSizesInBytes.data(), &uploadBytes);
-    if (uploadBytes == 0) return 0;
+    if (uploadBytes == 0) return;
 
-    D3D12_HEAP_PROPERTIES uploadHeap = {};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
     D3D12_RESOURCE_DESC uploadDesc = {};
     uploadDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
     uploadDesc.Alignment = 0;
@@ -2663,14 +1643,16 @@ uintptr_t D3D12Device::CreateUITexture(int width, int height, const uint8_t* rgb
     uploadDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     uploadDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
     Microsoft::WRL::ComPtr<ID3D12Resource> uploadBuffer;
-    hr = m_Device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
-        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&uploadBuffer));
-    if (FAILED(hr)) return 0;
+    std::shared_ptr<void> uploadAlloc;
+    if (!AllocateD3D12Resource(D3D12_HEAP_TYPE_UPLOAD, uploadDesc, D3D12_RESOURCE_STATE_GENERIC_READ,
+                               nullptr, uploadBuffer, uploadAlloc)) {
+        return;
+    }
 
     uint8_t* mapped = nullptr;
     D3D12_RANGE noRead = { 0, 0 };
-    hr = uploadBuffer->Map(0, &noRead, reinterpret_cast<void**>(&mapped));
-    if (FAILED(hr) || !mapped) return 0;
+    HRESULT hr = uploadBuffer->Map(0, &noRead, reinterpret_cast<void**>(&mapped));
+    if (FAILED(hr) || !mapped) return;
 
     std::vector<uint8_t> prevMipPixels;
     UINT curW = static_cast<UINT>(width);
@@ -2727,11 +1709,11 @@ uintptr_t D3D12Device::CreateUITexture(int width, int height, const uint8_t* rgb
 
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
     hr = m_Device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator));
-    if (FAILED(hr)) return 0;
+    if (FAILED(hr)) return;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList;
     hr = m_Device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
                                     IID_PPV_ARGS(&commandList));
-    if (FAILED(hr)) return 0;
+    if (FAILED(hr)) return;
 
     for (UINT m = 0; m < mipLevels; ++m) {
         D3D12_TEXTURE_COPY_LOCATION dst = {};
@@ -2752,13 +1734,13 @@ uintptr_t D3D12Device::CreateUITexture(int width, int height, const uint8_t* rgb
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     commandList->ResourceBarrier(1, &barrier);
-    if (FAILED(commandList->Close())) return 0;
+    if (FAILED(commandList->Close())) return;
 
     Microsoft::WRL::ComPtr<ID3D12Fence> uploadFence;
     hr = m_Device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&uploadFence));
-    if (FAILED(hr)) return 0;
+    if (FAILED(hr)) return;
     HANDLE completionEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
-    if (!completionEvent) return 0;
+    if (!completionEvent) return;
     ID3D12CommandList* lists[] = { commandList.Get() };
     m_CommandQueue->ExecuteCommandLists(1, lists);
     hr = m_CommandQueue->Signal(uploadFence.Get(), 1);
@@ -2767,595 +1749,28 @@ uintptr_t D3D12Device::CreateUITexture(int width, int height, const uint8_t* rgb
         if (SUCCEEDED(hr)) WaitForSingleObject(completionEvent, INFINITE);
     }
     CloseHandle(completionEvent);
-    if (FAILED(hr)) return 0;
+    if (FAILED(hr)) return;
 
-    const uint32_t descriptorIndex = m_NextUITextureDescriptor++;
     D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
     srv.Format = textureDesc.Format;
     srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srv.Texture2D.MipLevels = mipLevels;
     D3D12_CPU_DESCRIPTOR_HANDLE cpu = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
-    cpu.ptr += static_cast<SIZE_T>(descriptorIndex) * m_SrvDescriptorSize;
+    cpu.ptr += static_cast<SIZE_T>(descriptorSlot) * m_SrvDescriptorSize;
     m_Device->CreateShaderResourceView(texture.Get(), &srv, cpu);
 
     D3D12_GPU_DESCRIPTOR_HANDLE gpu = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
-    gpu.ptr += static_cast<UINT64>(descriptorIndex) * m_SrvDescriptorSize;
+    gpu.ptr += static_cast<UINT64>(descriptorSlot) * m_SrvDescriptorSize;
     m_UITextures.push_back(std::move(texture));
-    return static_cast<uintptr_t>(gpu.ptr);
+    m_UITextureAllocations.push_back(std::move(textureAlloc));
+    outGpuHandle = gpu;
 }
 
 void D3D12Device::SetTerrain(::Hela::Terrain* terrain) noexcept {
     if (m_Terrain == terrain) return;
     m_Terrain = terrain;
     m_TerrainMeshRevision = std::numeric_limits<uint64_t>::max();
-}
-
-void D3D12Device::RenderScene(const void* scenePtr, const void* cameraPtr, float deltaTime) {
-    if (!m_Initialized || !m_CommandList) return;
-
-    const uint64_t completedFence = m_Fence ? m_Fence->GetCompletedValue() : 0;
-    std::erase_if(m_RetiredTerrainMeshes, [completedFence](const RetiredTerrainMesh& retired) {
-        return retired.FenceValue == 0 || completedFence >= retired.FenceValue;
-    });
-    auto retireCurrentTerrainMesh = [&]() {
-        if (!m_TerrainMesh.VertexBuffer && !m_TerrainMesh.IndexBuffer) return;
-        const uint64_t fence = m_LastSubmittedFenceValue;
-        if (fence != 0 && completedFence < fence) {
-            m_RetiredTerrainMeshes.push_back({ std::move(m_TerrainMesh), fence });
-        } else {
-            m_TerrainMesh = {};
-        }
-    };
-
-    if (!m_Terrain) {
-        retireCurrentTerrainMesh();
-        m_TerrainMeshRevision = 0;
-    } else if (m_Terrain->IsInitialized() && m_TerrainMeshRevision != m_Terrain->GetMeshRevision()) {
-        const auto& sourceVertices = m_Terrain->GetMeshVertices();
-        const auto& indices = m_Terrain->GetMeshIndices();
-        if (!sourceVertices.empty() && !indices.empty() && indices.size() <= std::numeric_limits<uint32_t>::max()) {
-            retireCurrentTerrainMesh();
-            std::vector<Vertex3D> vertices;
-            vertices.reserve(sourceVertices.size());
-            for (const auto& source : sourceVertices) {
-                Vertex3D vertex = {};
-                vertex.px = source.Position.x;
-                vertex.py = source.Position.y;
-                vertex.pz = source.Position.z;
-                vertex.nx = source.Normal.x;
-                vertex.ny = source.Normal.y;
-                vertex.nz = source.Normal.z;
-                vertex.u = source.TexCoord.x;
-                vertex.v = source.TexCoord.y;
-                vertex.splatGrass = source.SplatWeights.x;
-                vertex.splatDirt = source.SplatWeights.y;
-                vertex.splatRock = source.SplatWeights.z;
-                vertex.splatSnow = source.SplatWeights.w;
-                vertices.push_back(vertex);
-            }
-            m_TerrainMesh = CreateMeshBuffer(vertices.data(), vertices.size() * sizeof(Vertex3D), sizeof(Vertex3D),
-                indices.data(), static_cast<uint32_t>(indices.size()));
-        } else {
-            retireCurrentTerrainMesh();
-            m_TerrainMesh = {};
-        }
-        m_TerrainMeshRevision = m_Terrain->GetMeshRevision();
-    }
-
-    static float s_TimeAccumulator = 0.0f;
-    s_TimeAccumulator += deltaTime;
-
-    // 1. Camera View and Native Direct3D 12 Perspective Projection (Z in [0, 1])
-    Mat4 view = Mat4::Identity();
-    Vec3 camPos = {0.0f, 2.7f, 9.0f};
-    const Camera3D* camera = static_cast<const Camera3D*>(cameraPtr);
-
-    if (camera) {
-        view = camera->GetViewMatrix();
-        camPos = camera->GetPosition();
-    }
-
-    float vpX = (m_ViewportWidth > 0.0f) ? m_ViewportX : 0.0f;
-    float vpY = (m_ViewportHeight > 0.0f) ? m_ViewportY : 0.0f;
-    float vpW = (m_ViewportWidth > 0.0f) ? m_ViewportWidth : static_cast<float>(m_Width);
-    float vpH = (m_ViewportHeight > 0.0f) ? m_ViewportHeight : static_cast<float>(m_Height);
-
-    float fov = ToRadians(55.0f);
-    float aspect = (vpH > 0.0f) ? (vpW / vpH) : (16.0f / 9.0f);
-
-    Mat4 proj;
-    float tanHalfFov = std::tan(fov / 2.0f);
-    float zNear = 0.1f;
-    float zFar = 1000.0f;
-    proj.m[0] = 1.0f / (aspect * tanHalfFov);
-    proj.m[5] = 1.0f / tanHalfFov;
-    proj.m[10] = -zFar / (zFar - zNear);
-    proj.m[11] = -1.0f;
-    proj.m[14] = -(zFar * zNear) / (zFar - zNear);
-    proj.m[15] = 0.0f;
-
-    Mat4 viewProj = proj * view;
-
-    // Fast Frustum Culler for Zero-Overhead Entity Visibility Pruning
-    struct FrustumCuller {
-        Vec4 planes[6];
-
-        void Extract(const Mat4& m) {
-            planes[0] = Vec4(m.m[3] + m.m[0], m.m[7] + m.m[4], m.m[11] + m.m[8], m.m[15] + m.m[12]);
-            planes[1] = Vec4(m.m[3] - m.m[0], m.m[7] - m.m[4], m.m[11] - m.m[8], m.m[15] - m.m[12]);
-            planes[2] = Vec4(m.m[3] + m.m[1], m.m[7] + m.m[5], m.m[11] + m.m[9], m.m[15] + m.m[13]);
-            planes[3] = Vec4(m.m[3] - m.m[1], m.m[7] - m.m[5], m.m[11] - m.m[9], m.m[15] - m.m[13]);
-            planes[4] = Vec4(m.m[2], m.m[6], m.m[10], m.m[14]);
-            planes[5] = Vec4(m.m[3] - m.m[2], m.m[7] - m.m[6], m.m[11] - m.m[10], m.m[15] - m.m[14]);
-
-            for (int i = 0; i < 6; ++i) {
-                float len = std::sqrt(planes[i].x * planes[i].x + planes[i].y * planes[i].y + planes[i].z * planes[i].z);
-                if (len > 1e-6f) planes[i] = planes[i] / len;
-            }
-        }
-
-        bool IsSphereVisible(const Vec3& center, float radius) const {
-            for (int i = 0; i < 6; ++i) {
-                float dist = planes[i].x * center.x + planes[i].y * center.y + planes[i].z * center.z + planes[i].w;
-                if (dist < -radius) return false;
-            }
-            return true;
-        }
-    };
-    FrustumCuller cameraFrustum;
-    cameraFrustum.Extract(viewProj);
-
-    // 2. Compute Directional Sun & Atmosphere from Real-Time TimeOfDay
-    float sunAngle = ((m_TimeOfDay - 6.0f) / 24.0f) * 2.0f * PI;
-    Vec3 sunDir = Vec3(std::cos(sunAngle), std::sin(sunAngle), 0.35f).Normalized();
-    float sunHeight = sunDir.y;
-
-    Vec3 sunColor;
-    Vec3 ambientColor;
-    float sunIntensity = 3.6f * m_SunIntensityMultiplier;
-    Vec3 fogColor = m_FogColor;
-
-    if (sunHeight > 0.08f) {
-        float dayT = std::clamp((sunHeight - 0.08f) / 0.40f, 0.0f, 1.0f);
-        sunColor = Vec3(1.0f, 0.96f, 0.88f) * (1.15f + 0.35f * dayT);
-        // A neutral daylight fill keeps unlit stone faces from falling to black.
-        ambientColor = Vec3(0.32f, 0.30f, 0.26f) * (0.85f + 0.30f * dayT);
-        fogColor = Vec3(0.68f, 0.78f, 0.92f);
-    } else if (sunHeight > -0.15f) {
-        float sunsetT = (sunHeight + 0.15f) / 0.23f;
-        sunColor = Vec3(1.0f, 0.58f, 0.22f) * (1.20f + 0.45f * sunsetT);
-        ambientColor = Vec3(0.18f, 0.12f, 0.16f) * (0.75f + 0.30f * sunsetT);
-        fogColor = Vec3(0.85f, 0.55f, 0.40f);
-    } else {
-        sunColor = Vec3(0.22f, 0.32f, 0.55f) * 0.75f;
-        ambientColor = Vec3(0.04f, 0.06f, 0.10f);
-        fogColor = Vec3(0.06f, 0.09f, 0.16f);
-    }
-
-    Vec3 effectiveLightDir = (sunHeight > -0.15f) ? sunDir : (sunDir * -1.0f).Normalized();
-    Vec3 focusPos = camPos;
-    focusPos.y = 0.5f;
-
-    float shadowTexel = 48.0f / static_cast<float>(SHADOW_MAP_SIZE);
-    focusPos.x = std::floor(focusPos.x / shadowTexel) * shadowTexel;
-    focusPos.z = std::floor(focusPos.z / shadowTexel) * shadowTexel;
-
-    Vec3 lightPos = focusPos + effectiveLightDir * 40.0f;
-    Vec3 lightUp = (std::abs(effectiveLightDir.y) > 0.95f) ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
-    Mat4 lightView = Mat4::LookAt(lightPos, focusPos, lightUp);
-
-    float orthoHalfWidth = 24.0f;
-    float orthoHalfHeight = 24.0f;
-    float lzNear = 0.5f;
-    float lzFar = 85.0f;
-    Mat4 lightProj = Mat4::Identity();
-    lightProj.m[0] = 1.0f / orthoHalfWidth;
-    lightProj.m[5] = 1.0f / orthoHalfHeight;
-    lightProj.m[10] = -1.0f / (lzFar - lzNear);
-    lightProj.m[14] = -lzNear / (lzFar - lzNear);
-    lightProj.m[15] = 1.0f;
-
-    Mat4 lightSpaceMatrix = lightProj * lightView;
-
-    // 3. Update Scene Constants (b0)
-    D3D12SceneConstants sceneConsts = {};
-    sceneConsts.ViewProj = viewProj;
-    sceneConsts.LightSpaceMatrix = lightSpaceMatrix;
-    sceneConsts.CameraPos = camPos;
-    sceneConsts.Time = s_TimeAccumulator;
-    sceneConsts.SunDir = sunDir;
-    sceneConsts.SunIntensity = sunIntensity;
-    sceneConsts.SunColor = sunColor;
-    sceneConsts.HasShadowMap = (m_ShadowMap != nullptr) ? 1.0f : 0.0f;
-    sceneConsts.AmbientColor = ambientColor;
-    sceneConsts.FogDensity = m_FogDensity;
-    sceneConsts.FogColor = fogColor;
-    sceneConsts.TimeOfDay = m_TimeOfDay;
-
-    // Collect up to 8 Point Lights from active Scene entities
-    int lightCount = 0;
-    if (scenePtr) {
-        const auto* scene = static_cast<const Scene*>(scenePtr);
-        struct CandidateLight {
-            D3D12PointLight Light;
-            float DistSq = 0.0f;
-        };
-        std::vector<CandidateLight> candidates;
-        candidates.reserve(scene->GetEntities().size());
-        for (const auto& ent : scene->GetEntities()) {
-            if (!ent.Tag.Active || !ent.HasPointLight || ent.PointLight.Intensity <= 0.0f) continue;
-            float flicker = ent.PointLight.Flickers ?
-                (std::sin(s_TimeAccumulator * (ent.PointLight.FlickerSpeed * 0.25f)) * 0.15f + 1.0f) : 1.0f;
-            Vec3 worldPos = scene->GetWorldPosition(ent.ID);
-            float distSq = (worldPos - camPos).LengthSquared();
-            candidates.push_back({ { worldPos, ent.PointLight.Intensity * flicker, ent.PointLight.Color, ent.PointLight.Radius }, distSq });
-        }
-        std::sort(candidates.begin(), candidates.end(), [](const CandidateLight& a, const CandidateLight& b) {
-            return a.DistSq < b.DistSq;
-        });
-        for (size_t i = 0; i < candidates.size() && lightCount < 8; ++i) {
-            sceneConsts.Lights[lightCount++] = candidates[i].Light;
-        }
-    }
-    // Atmospheric fallback lights if scene has no active point lights
-    if (lightCount == 0) {
-        float flameFlicker = std::sin(s_TimeAccumulator * 8.0f) * 0.15f + std::cos(s_TimeAccumulator * 18.4f) * 0.1f + 1.4f;
-        sceneConsts.Lights[0] = { {0.0f, 1.8f, 0.0f}, 2.5f, {0.1f, 0.85f, 1.0f}, 12.0f }; // Central Cyber Relic
-        sceneConsts.Lights[1] = { {-3.6f, 1.2f, -3.6f}, flameFlicker * 1.8f, {1.0f, 0.55f, 0.15f}, 9.0f };
-        sceneConsts.Lights[2] = { { 3.6f, 1.2f, -3.6f}, flameFlicker * 1.7f, {1.0f, 0.55f, 0.15f}, 9.0f };
-        sceneConsts.Lights[3] = { {-3.6f, 1.2f,  3.6f}, flameFlicker * 1.9f, {1.0f, 0.55f, 0.15f}, 9.0f };
-        sceneConsts.Lights[4] = { { 3.6f, 1.2f,  3.6f}, flameFlicker * 1.8f, {1.0f, 0.55f, 0.15f}, 9.0f };
-    }
-
-    if (m_SceneConstantBufferMapped[m_FrameIndex]) {
-        memcpy(m_SceneConstantBufferMapped[m_FrameIndex], &sceneConsts, sizeof(D3D12SceneConstants));
-    }
-
-    uint8_t* objMappedBase = static_cast<uint8_t*>(m_ObjectConstantBufferMapped[m_FrameIndex]);
-    if (!objMappedBase) return;
-
-    // 4. Setup Floor Object Constants (Slot 0)
-    uint32_t floorObjIdx = 0;
-    D3D12ObjectConstants floorObj = {};
-    floorObj.World = Mat4::Identity();
-    floorObj.Albedo = Vec4(0.38f, 0.39f, 0.42f, 1.0f); // Sleek stone courtyard ground
-    floorObj.Metallic = 0.05f;
-    floorObj.Roughness = 0.85f;
-    floorObj.Emissive = 0.0f;
-    floorObj.Pad0 = 0.0f; // Material: Cobblestone
-    memcpy(objMappedBase + (floorObjIdx * sizeof(D3D12ObjectConstants)), &floorObj, sizeof(D3D12ObjectConstants));
-
-    // 5. Setup terrain then scene object constants.
-    struct EntityRenderItem {
-        uint32_t ObjIndex = 0;
-        const EntityRecord* Entity = nullptr;
-        D3D12_GPU_DESCRIPTOR_HANDLE AlbedoHandle = {};
-        D3D12_GPU_DESCRIPTOR_HANDLE NormalHandle = {};
-        D3D12_GPU_DESCRIPTOR_HANDLE ArmHandle = {};
-    };
-    std::vector<EntityRenderItem> entitiesToRender;
-    uint32_t nextObjIdx = 1;
-    uint32_t terrainObjIdx = 0xFFFFFFFF;
-    if (m_TerrainMesh.IndexCount > 0 && nextObjIdx < MAX_D3D12_OBJECTS) {
-        D3D12ObjectConstants terrainObj = {};
-        terrainObj.World = Mat4::Identity();
-        terrainObj.Albedo = Vec4(1.0f, 1.0f, 1.0f, 1.0f);
-        terrainObj.Metallic = 0.0f;
-        terrainObj.Roughness = 0.88f;
-        terrainObj.Emissive = 0.0f;
-        terrainObj.Pad0 = 100.0f; // Material: Procedural Terrain Splatting
-        terrainObjIdx = nextObjIdx++;
-        memcpy(objMappedBase + (terrainObjIdx * sizeof(D3D12ObjectConstants)), &terrainObj, sizeof(D3D12ObjectConstants));
-    }
-
-    if (scenePtr) {
-        const auto* scene = static_cast<const Scene*>(scenePtr);
-        for (const auto& entity : scene->GetEntities()) {
-            if (!entity.Tag.Active || !entity.HasMesh || entity.Mesh.Shape == MeshShape::None) continue;
-            // The player character is rendered by the dedicated CharacterModel (OpenGL skinned path).
-            // Skip it here so the D3D12 ECS pass never overlays a static cube/unskinned mesh on top.
-            if (IsPlayerEntity(entity)) continue;
-            if (nextObjIdx >= MAX_D3D12_OBJECTS) break;
-
-            // Frustum Culling Optimization: Skip off-screen entities
-            Vec3 pos = entity.Transform.Position;
-            Vec3 scale = entity.Transform.Scale;
-            float maxDim = std::max({ std::abs(scale.x), std::abs(scale.y), std::abs(scale.z) });
-            float boundRadius = maxDim * 2.2f + 0.8f;
-            if (!cameraFrustum.IsSphereVisible(pos, boundRadius)) {
-                continue; // Offscreen entity culled!
-            }
-
-            D3D12ObjectConstants obj = {};
-            obj.World = entity.Transform.GetTransform();
-            obj.Metallic = entity.Mesh.Metallic;
-            obj.Roughness = entity.Mesh.Roughness;
-            obj.Emissive = entity.Mesh.Emissive;
-
-            D3D12_GPU_DESCRIPTOR_HANDLE albHandle = m_DefaultWhiteSrvGpu;
-            D3D12_GPU_DESCRIPTOR_HANDLE normHandle = m_DefaultNormalSrvGpu;
-            D3D12_GPU_DESCRIPTOR_HANDLE armHandle = m_DefaultArmSrvGpu;
-
-            if (entity.Mesh.Shape == MeshShape::CustomModel && !entity.Mesh.ModelPath.empty()) {
-                albHandle = GetOrCreateCustomTexture(entity.Mesh.ModelPath, entity.Mesh.AlbedoTexturePath, D3D12TextureRole::Albedo);
-                normHandle = GetOrCreateCustomTexture(entity.Mesh.ModelPath, entity.Mesh.NormalTexturePath, D3D12TextureRole::Normal);
-                armHandle = GetOrCreateCustomTexture(entity.Mesh.ModelPath, entity.Mesh.RoughnessTexturePath, D3D12TextureRole::ARM);
-
-                if (albHandle.ptr != m_DefaultWhiteSrvGpu.ptr && albHandle.ptr != 0) {
-                    obj.HasAlbedoTex = 1.0f;
-                    obj.Albedo = Vec4(1.0f, 1.0f, 1.0f, 1.0f);
-                    obj.Pad0 = 4.0f;
-                }
-                if (normHandle.ptr != m_DefaultNormalSrvGpu.ptr && normHandle.ptr != 0) {
-                    obj.HasNormalTex = 1.0f;
-                }
-                if (armHandle.ptr != m_DefaultArmSrvGpu.ptr && armHandle.ptr != 0) {
-                    obj.HasArmTex = 1.0f;
-                }
-            } else {
-                if (!entity.Mesh.AlbedoTexturePath.empty()) {
-                    albHandle = GetOrCreateCustomTexture("", entity.Mesh.AlbedoTexturePath, D3D12TextureRole::Albedo);
-                    if (albHandle.ptr != m_DefaultWhiteSrvGpu.ptr && albHandle.ptr != 0) {
-                        obj.HasAlbedoTex = 1.0f;
-                        obj.Albedo = Vec4(1.0f, 1.0f, 1.0f, 1.0f);
-                        obj.Pad0 = 4.0f;
-                    }
-                }
-                if (!entity.Mesh.NormalTexturePath.empty()) {
-                    normHandle = GetOrCreateCustomTexture("", entity.Mesh.NormalTexturePath, D3D12TextureRole::Normal);
-                    if (normHandle.ptr != m_DefaultNormalSrvGpu.ptr && normHandle.ptr != 0) {
-                        obj.HasNormalTex = 1.0f;
-                    }
-                }
-                if (!entity.Mesh.RoughnessTexturePath.empty()) {
-                    armHandle = GetOrCreateCustomTexture("", entity.Mesh.RoughnessTexturePath, D3D12TextureRole::ARM);
-                    if (armHandle.ptr != m_DefaultArmSrvGpu.ptr && armHandle.ptr != 0) {
-                        obj.HasArmTex = 1.0f;
-                    }
-                }
-            }
-
-            if (obj.HasAlbedoTex < 0.5f) {
-                switch (entity.Mesh.MaterialType) {
-                    case PBRMaterialType::FloorCobblestone:
-                        obj.Albedo = Vec4(0.38f, 0.34f, 0.29f, 1.0f);
-                        if (obj.Roughness == 0.5f) obj.Roughness = 0.85f;
-                        obj.Metallic = 0.04f;
-                        obj.Pad0 = 0.0f;
-                        break;
-                    case PBRMaterialType::RelicCyberGold:
-                        obj.Albedo = Vec4(1.0f, 0.84f, 0.32f, 1.0f);
-                        obj.Metallic = 0.92f;
-                        obj.Roughness = 0.20f;
-                        obj.Emissive = 0.55f;
-                        obj.Pad0 = 1.0f;
-                        break;
-                    case PBRMaterialType::PillarMarble:
-                        obj.Albedo = Vec4(0.50f, 0.44f, 0.36f, 1.0f);
-                        if (obj.Roughness == 0.5f) obj.Roughness = 0.72f;
-                        obj.Metallic = 0.02f;
-                        obj.Pad0 = 2.0f;
-                        break;
-                    case PBRMaterialType::TeakWood:
-                        obj.Albedo = Vec4(0.48f, 0.30f, 0.18f, 1.0f);
-                        if (obj.Roughness == 0.5f) obj.Roughness = 0.65f;
-                        obj.Metallic = 0.0f;
-                        obj.Pad0 = 3.0f;
-                        break;
-                    default:
-                        obj.Albedo = Vec4(0.72f, 0.74f, 0.78f, 1.0f);
-                        if (obj.Roughness == 0.5f) obj.Roughness = 0.45f;
-                        obj.Metallic = 0.1f;
-                        obj.Pad0 = 4.0f;
-                        break;
-                }
-
-                // Custom Crystalline glow for crystal obelisks
-                if (entity.Mesh.ModelPath.find("crystal") != std::string::npos) {
-                    obj.Albedo = Vec4(0.25f, 0.80f, 1.0f, 1.0f);
-                    obj.Emissive = 1.25f + 0.35f * std::sin(s_TimeAccumulator * 2.5f);
-                    obj.Roughness = 0.12f;
-                    obj.Metallic = 0.08f;
-                }
-            }
-
-            memcpy(objMappedBase + (nextObjIdx * sizeof(D3D12ObjectConstants)), &obj, sizeof(D3D12ObjectConstants));
-            entitiesToRender.push_back({ nextObjIdx, &entity, albHandle, normHandle, armHandle });
-            nextObjIdx++;
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // 5. GPU Hit Sparks Physics Update & Constants
-    // -------------------------------------------------------------------------
-    std::vector<uint32_t> sparkObjIndices;
-    for (auto& s : m_Sparks) {
-        if (!s.Active) continue;
-        s.Position = s.Position + s.Velocity * deltaTime;
-        s.Velocity.y -= 14.5f * deltaTime; // Gravity
-        s.Velocity.x *= 0.95f; // Drag
-        s.Velocity.z *= 0.95f;
-        s.Life -= deltaTime;
-        if (s.Life <= 0.0f) {
-            s.Active = false;
-            continue;
-        }
-
-        if (nextObjIdx < MAX_D3D12_OBJECTS) {
-            float lifePct = std::clamp(s.Life / s.MaxLife, 0.0f, 1.0f);
-            float sz = s.Size * (0.4f + 0.6f * lifePct);
-
-            TransformComponent sparkTr(s.Position, Vec3(0, 0, 0), Vec3(sz, sz, sz));
-            D3D12ObjectConstants sparkObj = {};
-            sparkObj.World = sparkTr.GetTransform();
-            sparkObj.Albedo = s.Color;
-            sparkObj.Emissive = 14.0f * lifePct; // Blazing radiant flash
-            sparkObj.Roughness = 0.0f;
-            sparkObj.Metallic = 0.9f;
-
-            uint32_t sparkIdx = nextObjIdx++;
-            memcpy(objMappedBase + (sparkIdx * sizeof(D3D12ObjectConstants)), &sparkObj, sizeof(D3D12ObjectConstants));
-            sparkObjIndices.push_back(sparkIdx);
-        }
-    }
-
-    auto resolveEntityMesh = [this](const EntityRecord& entity) -> D3D12MeshBuffer {
-        if (entity.Mesh.Shape == MeshShape::CustomModel && !entity.Mesh.ModelPath.empty()) {
-            return GetOrCreateCustomMesh(entity.Mesh.ModelPath);
-        }
-        switch (entity.Mesh.Shape) {
-            case MeshShape::Cylinder: return m_CylinderMesh;
-            case MeshShape::Sphere: return m_SphereMesh;
-            case MeshShape::Cube: return m_CubeMesh;
-            case MeshShape::None:
-            case MeshShape::CustomModel:
-            default: return {};
-        }
-    };
-    auto drawEntityMesh = [this, &resolveEntityMesh](uint32_t objectIndex, const EntityRecord& entity) {
-        D3D12MeshBuffer mesh = resolveEntityMesh(entity);
-        if (mesh.VertexCount == 0) return;
-        m_CommandList->SetGraphicsRootConstantBufferView(
-            1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() +
-                (objectIndex * sizeof(D3D12ObjectConstants)));
-        m_CommandList->IASetVertexBuffers(0, 1, &mesh.VertexBufferView);
-        if (mesh.IndexCount > 0) {
-            m_CommandList->IASetIndexBuffer(&mesh.IndexBufferView);
-            m_CommandList->DrawIndexedInstanced(mesh.IndexCount, 1, 0, 0, 0);
-        } else {
-            m_CommandList->DrawInstanced(mesh.VertexCount, 1, 0, 0);
-        }
-    };
-
-    // =========================================================================
-    // PASS 1: Directional Cascaded Shadow Map Pass (2048x2048 Depth-Only)
-    // =========================================================================
-    if (m_ShadowMap && m_ShadowPSO && m_ShadowRootSig) {
-        // Transition Shadow Map to DEPTH_WRITE
-        D3D12_RESOURCE_BARRIER barrier = {};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-        barrier.Transition.pResource = m_ShadowMap.Get();
-        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_DEPTH_WRITE;
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        m_CommandList->ResourceBarrier(1, &barrier);
-
-        D3D12_VIEWPORT shadowVp = { 0.0f, 0.0f, static_cast<float>(SHADOW_MAP_SIZE), static_cast<float>(SHADOW_MAP_SIZE), 0.0f, 1.0f };
-        D3D12_RECT shadowScissor = { 0, 0, static_cast<LONG>(SHADOW_MAP_SIZE), static_cast<LONG>(SHADOW_MAP_SIZE) };
-        m_CommandList->RSSetViewports(1, &shadowVp);
-        m_CommandList->RSSetScissorRects(1, &shadowScissor);
-
-        m_CommandList->OMSetRenderTargets(0, nullptr, FALSE, &m_ShadowDsvHandle);
-        m_CommandList->ClearDepthStencilView(m_ShadowDsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-
-        m_CommandList->SetGraphicsRootSignature(m_ShadowRootSig.Get());
-        m_CommandList->SetPipelineState(m_ShadowPSO.Get());
-        m_CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        m_CommandList->SetGraphicsRootConstantBufferView(0, m_SceneConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress());
-
-        if (terrainObjIdx != 0xFFFFFFFF && m_TerrainMesh.IndexBuffer) {
-            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (terrainObjIdx * sizeof(D3D12ObjectConstants)));
-            m_CommandList->IASetVertexBuffers(0, 1, &m_TerrainMesh.VertexBufferView);
-            m_CommandList->IASetIndexBuffer(&m_TerrainMesh.IndexBufferView);
-            m_CommandList->DrawIndexedInstanced(m_TerrainMesh.IndexCount, 1, 0, 0, 0);
-        }
-
-        for (const auto& item : entitiesToRender) {
-            uint32_t objIdx = item.ObjIndex;
-            const auto* entity = item.Entity;
-            if (!entity->Mesh.CastsShadow) continue;
-            drawEntityMesh(objIdx, *entity);
-        }
-
-        // Transition Shadow Map back to PIXEL_SHADER_RESOURCE
-        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_DEPTH_WRITE;
-        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-        m_CommandList->ResourceBarrier(1, &barrier);
-    }
-
-    // =========================================================================
-    // PASS 2: Main SwapChain BackBuffer Pass (Skybox + PBR Geometry + Shadows)
-    // =========================================================================
-    D3D12_VIEWPORT vp = { vpX, vpY, vpW, vpH, 0.0f, 1.0f };
-    D3D12_RECT scissor = { static_cast<LONG>(vpX), static_cast<LONG>(vpY), static_cast<LONG>(vpX + vpW), static_cast<LONG>(vpY + vpH) };
-    m_CommandList->RSSetViewports(1, &vp);
-    m_CommandList->RSSetScissorRects(1, &scissor);
-
-    D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = m_RtvHeap->GetCPUDescriptorHandleForHeapStart();
-    rtvHandle.ptr += m_FrameIndex * m_RtvDescriptorSize;
-    D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
-    m_CommandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
-
-    // 2A. Procedural Atmospheric Skybox Pass
-    if (m_SkyboxPSO && m_SkyboxRootSig && m_CubeMesh.VertexCount > 0) {
-        m_CommandList->SetGraphicsRootSignature(m_SkyboxRootSig.Get());
-        m_CommandList->SetPipelineState(m_SkyboxPSO.Get());
-        m_CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        m_CommandList->SetGraphicsRootConstantBufferView(0, m_SceneConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress());
-        m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
-        m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
-    }
-
-    // 2B. Main PBR Geometry Pass with Cook-Torrance GGX & 3x3 PCF Soft Shadows
-    if (m_PbrPSO && m_RootSignature) {
-        m_CommandList->SetGraphicsRootSignature(m_RootSignature.Get());
-        m_CommandList->SetPipelineState(m_PbrPSO.Get());
-        m_CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        m_CommandList->SetGraphicsRootConstantBufferView(0, m_SceneConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress());
-
-        // Bind Shadow Map SRV Table at Root Parameter 2
-        ID3D12DescriptorHeap* heaps[] = { m_SrvHeap.Get() };
-        m_CommandList->SetDescriptorHeaps(1, heaps);
-        m_CommandList->SetGraphicsRootDescriptorTable(2, m_ShadowSrvGpu);
-
-        // Bind default textures for terrain / floor at Root Parameters 3, 4, 5
-        m_CommandList->SetGraphicsRootDescriptorTable(3, m_DefaultWhiteSrvGpu);
-        m_CommandList->SetGraphicsRootDescriptorTable(4, m_DefaultNormalSrvGpu);
-        m_CommandList->SetGraphicsRootDescriptorTable(5, m_DefaultArmSrvGpu);
-
-        // Draw terrain when a project has one; otherwise use the starter floor.
-        if (terrainObjIdx != 0xFFFFFFFF && m_TerrainMesh.IndexBuffer) {
-            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (terrainObjIdx * sizeof(D3D12ObjectConstants)));
-            m_CommandList->IASetVertexBuffers(0, 1, &m_TerrainMesh.VertexBufferView);
-            m_CommandList->IASetIndexBuffer(&m_TerrainMesh.IndexBufferView);
-            m_CommandList->DrawIndexedInstanced(m_TerrainMesh.IndexCount, 1, 0, 0, 0);
-        } else if (m_FloorMesh.VertexCount > 0) {
-            m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (floorObjIdx * sizeof(D3D12ObjectConstants)));
-            m_CommandList->IASetVertexBuffers(0, 1, &m_FloorMesh.VertexBufferView);
-            m_CommandList->DrawInstanced(m_FloorMesh.VertexCount, 1, 0, 0);
-        }
-
-        // Draw Scene Entities
-        for (const auto& item : entitiesToRender) {
-            uint32_t objIdx = item.ObjIndex;
-            const auto* entity = item.Entity;
-            D3D12_GPU_DESCRIPTOR_HANDLE alb = (item.AlbedoHandle.ptr != 0) ? item.AlbedoHandle : m_DefaultWhiteSrvGpu;
-            D3D12_GPU_DESCRIPTOR_HANDLE norm = (item.NormalHandle.ptr != 0) ? item.NormalHandle : m_DefaultNormalSrvGpu;
-            D3D12_GPU_DESCRIPTOR_HANDLE arm = (item.ArmHandle.ptr != 0) ? item.ArmHandle : m_DefaultArmSrvGpu;
-
-            m_CommandList->SetGraphicsRootDescriptorTable(3, alb);
-            m_CommandList->SetGraphicsRootDescriptorTable(4, norm);
-            m_CommandList->SetGraphicsRootDescriptorTable(5, arm);
-
-            drawEntityMesh(objIdx, *entity);
-        }
-
-        // Restore default textures for hero, sword, ribbons, sparks
-        m_CommandList->SetGraphicsRootDescriptorTable(3, m_DefaultWhiteSrvGpu);
-        m_CommandList->SetGraphicsRootDescriptorTable(4, m_DefaultNormalSrvGpu);
-        m_CommandList->SetGraphicsRootDescriptorTable(5, m_DefaultArmSrvGpu);
-
-        // Draw Real-Time GPU Hit Sparks (Glowing radiant particle bursts)
-        if (!sparkObjIndices.empty() && m_CubeMesh.VertexCount > 0) {
-            m_CommandList->IASetVertexBuffers(0, 1, &m_CubeMesh.VertexBufferView);
-            for (uint32_t sIdx : sparkObjIndices) {
-                m_CommandList->SetGraphicsRootConstantBufferView(1, m_ObjectConstantBuffer[m_FrameIndex]->GetGPUVirtualAddress() + (sIdx * sizeof(D3D12ObjectConstants)));
-                m_CommandList->DrawInstanced(m_CubeMesh.VertexCount, 1, 0, 0);
-            }
-        }
-    }
 }
 
 void D3D12Device::SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4& color, int count) {
@@ -3385,14 +1800,19 @@ void D3D12Device::SpawnHitSparks(const Vec3& pos, const Vec3& normal, const Vec4
 }
 
 bool D3D12Device::InitImGuiBackend() {
-    if (!m_Device || !m_SrvHeap) return false;
+    if (!m_Initialized || !m_Device || !m_SrvHeap) return false;
+    if (m_ImGuiInitialized) return true;
     D3D12_CPU_DESCRIPTOR_HANDLE fontCpu = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
     D3D12_GPU_DESCRIPTOR_HANDLE fontGpu = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
-    return ImGui_ImplDX12_Init(m_Device.Get(), FRAME_COUNT, DXGI_FORMAT_R8G8B8A8_UNORM, m_SrvHeap.Get(), fontCpu, fontGpu);
+    if (!ImGui_ImplDX12_Init(m_Device.Get(), FRAME_COUNT, DXGI_FORMAT_R8G8B8A8_UNORM, m_SrvHeap.Get(), fontCpu, fontGpu)) {
+        return false;
+    }
+    m_ImGuiInitialized = true;
+    return true;
 }
 
 void D3D12Device::RenderUI() {
-    if (!m_Initialized || !m_CommandList || !m_SrvHeap) return;
+    if (!m_Initialized || !m_ImGuiInitialized || !m_CommandList || !m_SrvHeap) return;
 
     ImDrawData* drawData = ImGui::GetDrawData();
     if (!drawData) return;

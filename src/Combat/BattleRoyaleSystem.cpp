@@ -5,8 +5,11 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <enet/enet.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#else
+#include <enet/enet.h>
 #endif
 
 #include "BattleRoyaleSystem.h"
@@ -19,6 +22,8 @@
 #include <glad/glad.h>
 #include <cmath>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -65,9 +70,11 @@ static const char* s_OperatorNames[11] = {
 } // namespace
 
 BattleRoyaleSystem::BattleRoyaleSystem() {
-    std::srand(static_cast<unsigned int>(std::time(nullptr)) ^ 0x5A3C91E7u);
-    m_LocalPeerID = static_cast<uint32_t>((std::rand() << 16) ^ std::rand() ^ 0x104829A3u);
-    if (m_LocalPeerID == 0) m_LocalPeerID = 0x1337BEEFu;
+    static std::atomic<uint32_t> s_PeerCounter{1};
+    const uint32_t seq = s_PeerCounter.fetch_add(1u, std::memory_order_relaxed);
+    const uint64_t ticks = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    m_LocalPeerID = static_cast<uint32_t>((ticks ^ (static_cast<uint64_t>(seq) * 0x9E3779B97F4A7C15ull)) & 0xFFFFFFFFull);
+    if (m_LocalPeerID == 0) m_LocalPeerID = seq | 0x13370000u;
 }
 
 BattleRoyaleSystem::~BattleRoyaleSystem() {
@@ -87,41 +94,52 @@ const char* BattleRoyaleSystem::GetWeaponShortName(int weaponIdx) const noexcept
 }
 
 void BattleRoyaleSystem::InitNetworking() {
-#if defined(_WIN32)
     if (m_NetInitialized) return;
+    if (enet_initialize() == 0) {
+        m_EnetGlobalInit = true;
+    }
+#if defined(_WIN32)
     WSADATA wsaData{};
     if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) {
         return;
     }
 
     SOCKET sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (sock == INVALID_SOCKET) {
-        return;
+    if (sock != INVALID_SOCKET) {
+        BOOL reuse = TRUE;
+        setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+        BOOL bcast = TRUE;
+        setsockopt(sock, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&bcast), sizeof(bcast));
+
+        u_long nonBlocking = 1;
+        ioctlsocket(sock, FIONBIO, &nonBlocking);
+
+        sockaddr_in bindAddr{};
+        bindAddr.sin_family = AF_INET;
+        bindAddr.sin_port = htons(27015);
+        bindAddr.sin_addr.s_addr = INADDR_ANY;
+        bind(sock, reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr));
+
+        m_UdpSocket = static_cast<uintptr_t>(sock);
     }
-
-    BOOL reuse = TRUE;
-    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
-    BOOL bcast = TRUE;
-    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&bcast), sizeof(bcast));
-
-    u_long nonBlocking = 1;
-    ioctlsocket(sock, FIONBIO, &nonBlocking);
-
-    sockaddr_in bindAddr{};
-    bindAddr.sin_family = AF_INET;
-    bindAddr.sin_port = htons(27015);
-    bindAddr.sin_addr.s_addr = INADDR_ANY;
-
-    if (bind(sock, reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) == SOCKET_ERROR) {
-        // Still allow sending even if port 27015 is bound by another local instance
-    }
-
-    m_UdpSocket = static_cast<uintptr_t>(sock);
     m_NetInitialized = true;
 #endif
 }
 
 void BattleRoyaleSystem::ShutdownNetworking() {
+    if (m_EnetPeer) {
+        enet_peer_disconnect_now(static_cast<ENetPeer*>(m_EnetPeer), 0);
+        m_EnetPeer = nullptr;
+    }
+    if (m_EnetHost) {
+        enet_host_destroy(static_cast<ENetHost*>(m_EnetHost));
+        m_EnetHost = nullptr;
+    }
+    m_IsNetHost = false;
+    if (m_EnetGlobalInit) {
+        enet_deinitialize();
+        m_EnetGlobalInit = false;
+    }
 #if defined(_WIN32)
     if (m_UdpSocket != ~static_cast<uintptr_t>(0)) {
         closesocket(static_cast<SOCKET>(m_UdpSocket));
@@ -134,52 +152,142 @@ void BattleRoyaleSystem::ShutdownNetworking() {
 #endif
 }
 
-void BattleRoyaleSystem::BroadcastDamageEvent(uint32_t targetPeerID, float damage, bool headshot) {
-#if defined(_WIN32)
-    if (!m_NetInitialized || m_UdpSocket == ~static_cast<uintptr_t>(0) || targetPeerID == 0) return;
+bool BattleRoyaleSystem::StartMultiplayerHost(uint16_t port) {
+    if (!m_EnetGlobalInit) {
+        if (enet_initialize() != 0) return false;
+        m_EnetGlobalInit = true;
+    }
+    if (m_EnetPeer) {
+        enet_peer_disconnect_now(static_cast<ENetPeer*>(m_EnetPeer), 0);
+        m_EnetPeer = nullptr;
+    }
+    if (m_EnetHost) {
+        enet_host_destroy(static_cast<ENetHost*>(m_EnetHost));
+        m_EnetHost = nullptr;
+    }
+
+    ENetAddress addr{};
+    addr.host = ENET_HOST_ANY;
+    addr.port = port;
+    ENetHost* host = enet_host_create(&addr, 16, 2, 0, 0);
+    if (!host) return false;
+
+    m_EnetHost = host;
+    m_IsNetHost = true;
+    m_NetInitialized = true;
+    return true;
+}
+
+bool BattleRoyaleSystem::ConnectMultiplayerClient(const std::string& address, uint16_t port) {
+    if (!m_EnetGlobalInit) {
+        if (enet_initialize() != 0) return false;
+        m_EnetGlobalInit = true;
+    }
+    if (m_EnetPeer) {
+        enet_peer_disconnect_now(static_cast<ENetPeer*>(m_EnetPeer), 0);
+        m_EnetPeer = nullptr;
+    }
+    if (m_EnetHost) {
+        enet_host_destroy(static_cast<ENetHost*>(m_EnetHost));
+        m_EnetHost = nullptr;
+    }
+
+    ENetHost* client = enet_host_create(nullptr, 1, 2, 0, 0);
+    if (!client) return false;
+
+    ENetAddress remote{};
+    enet_address_set_host(&remote, address.empty() ? "127.0.0.1" : address.c_str());
+    remote.port = port;
+
+    ENetPeer* peer = enet_host_connect(client, &remote, 2, 0);
+    if (!peer) {
+        enet_host_destroy(client);
+        return false;
+    }
+
+    m_EnetHost = client;
+    m_EnetPeer = peer;
+    m_IsNetHost = false;
+    m_NetInitialized = true;
+    return true;
+}
+
+void BattleRoyaleSystem::HandleIncomingPacket(const void* pktData, size_t pktSize) {
+    if (!pktData || pktSize != sizeof(BRNetPacket)) return;
+    BRNetPacket recvPkt{};
+    std::memcpy(&recvPkt, pktData, sizeof(BRNetPacket));
+    if (recvPkt.Magic != 0x48454C41 || recvPkt.PeerID == m_LocalPeerID) return;
+
+    if (recvPkt.PacketType == 0) {
+        int slot = -1;
+        for (size_t i = 0; i < NUM_OPERATORS; ++i) {
+            if (m_Operators[i].IsNetworkPeer && m_Operators[i].NetPeerID == recvPkt.PeerID) {
+                slot = static_cast<int>(i);
+                break;
+            }
+        }
+        if (slot < 0) {
+            for (size_t i = 0; i < NUM_OPERATORS; ++i) {
+                if (!m_Operators[i].IsNetworkPeer) {
+                    slot = static_cast<int>(i);
+                    m_Operators[i].IsNetworkPeer = true;
+                    m_Operators[i].NetPeerID = recvPkt.PeerID;
+                    char netName[32];
+                    std::snprintf(netName, sizeof(netName), "NET_Player_%02X", recvPkt.PeerID & 0xFFu);
+                    m_Operators[i].Name = netName;
+                    break;
+                }
+            }
+        }
+        if (slot >= 0) {
+            BROperator& op = m_Operators[slot];
+            op.LastNetPacketTime = 0.0f;
+            op.Position = Vec3(recvPkt.PosX, recvPkt.PosY, recvPkt.PosZ);
+            op.Yaw = recvPkt.Yaw;
+            op.Pitch = recvPkt.Pitch;
+            op.Health = recvPkt.Health;
+            op.Shield = recvPkt.Shield;
+            op.WeaponIndex = std::clamp(static_cast<int>(recvPkt.WeaponIdx), 0, 3);
+            op.Alive = (recvPkt.Health > 0.0f);
+            if (recvPkt.FiredShot) {
+                op.RecoilTimer = 1.0f;
+                op.RadarBlipTimer = 2.5f;
+            }
+        }
+    } else if (recvPkt.PacketType == 1) {
+        m_LastDamageSourcePeer = recvPkt.PeerID;
+        m_LastReceivedDamageAmount = recvPkt.DamageAmount;
+        m_LastReceivedHeadshot = (recvPkt.HeadshotFlag != 0);
+        if (recvPkt.TargetPeerID == m_LocalPeerID || recvPkt.TargetPeerID == 0) {
+            AbsorbPlayerDamage(recvPkt.DamageAmount);
+        }
+    }
+}
+
+void BattleRoyaleSystem::SendStateSnapshot(const Vec3& pos, float yaw, float pitch, float playerHealth, int equippedWeapon, bool justFired) {
     BRNetPacket pkt{};
     pkt.Magic = 0x48454C41;
     pkt.PeerID = m_LocalPeerID;
-    pkt.PacketType = 1; // DamageEvent
-    pkt.TargetPeerID = targetPeerID;
-    pkt.DamageAmount = damage;
-    pkt.HeadshotFlag = headshot ? 1 : 0;
+    pkt.PacketType = 0;
+    pkt.WeaponIdx = static_cast<uint8_t>(std::clamp(equippedWeapon, 0, 3));
+    pkt.FiredShot = justFired ? 1 : 0;
+    pkt.PosX = pos.x;
+    pkt.PosY = pos.y;
+    pkt.PosZ = pos.z;
+    pkt.Yaw = yaw;
+    pkt.Pitch = pitch;
+    pkt.Health = playerHealth;
+    pkt.Shield = m_PlayerShield;
 
-    sockaddr_in dest{};
-    dest.sin_family = AF_INET;
-    dest.sin_port = htons(27015);
-    dest.sin_addr.s_addr = INADDR_BROADCAST;
-    sendto(static_cast<SOCKET>(m_UdpSocket), reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
-           reinterpret_cast<const sockaddr*>(&dest), sizeof(dest));
-#else
-    (void)targetPeerID;
-    (void)damage;
-    (void)headshot;
-#endif
-}
-
-void BattleRoyaleSystem::UpdateNetworking(float deltaTime, const Camera3D& camera, float playerHealth, int equippedWeapon, bool justFired) {
+    if (m_EnetHost) {
+        ENetPacket* ep = enet_packet_create(&pkt, sizeof(pkt), ENET_PACKET_FLAG_UNSEQUENCED);
+        if (ep) {
+            enet_host_broadcast(static_cast<ENetHost*>(m_EnetHost), 0, ep);
+            enet_host_flush(static_cast<ENetHost*>(m_EnetHost));
+        }
+    }
 #if defined(_WIN32)
-    if (!m_NetInitialized || m_UdpSocket == ~static_cast<uintptr_t>(0)) return;
-
-    m_NetBroadcastTimer += deltaTime;
-    if (m_NetBroadcastTimer >= 0.05f || justFired) {
-        m_NetBroadcastTimer = 0.0f;
-        BRNetPacket pkt{};
-        pkt.Magic = 0x48454C41;
-        pkt.PeerID = m_LocalPeerID;
-        pkt.PacketType = 0;
-        pkt.WeaponIdx = static_cast<uint8_t>(std::clamp(equippedWeapon, 0, 3));
-        pkt.FiredShot = justFired ? 1 : 0;
-        Vec3 pos = camera.GetPlayerPosition();
-        pkt.PosX = pos.x;
-        pkt.PosY = pos.y;
-        pkt.PosZ = pos.z;
-        pkt.Yaw = camera.GetYaw();
-        pkt.Pitch = camera.GetPitch();
-        pkt.Health = playerHealth;
-        pkt.Shield = m_PlayerShield;
-
+    if (m_UdpSocket != ~static_cast<uintptr_t>(0)) {
         sockaddr_in bcastAddr{};
         bcastAddr.sin_family = AF_INET;
         bcastAddr.sin_port = htons(27015);
@@ -187,56 +295,75 @@ void BattleRoyaleSystem::UpdateNetworking(float deltaTime, const Camera3D& camer
         sendto(static_cast<SOCKET>(m_UdpSocket), reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
                reinterpret_cast<const sockaddr*>(&bcastAddr), sizeof(bcastAddr));
     }
+#endif
+}
 
-    // Poll incoming packets
-    BRNetPacket recvPkt{};
-    sockaddr_in fromAddr{};
-    int fromLen = sizeof(fromAddr);
-    for (int iter = 0; iter < 16; ++iter) {
-        int bytes = recvfrom(static_cast<SOCKET>(m_UdpSocket), reinterpret_cast<char*>(&recvPkt), sizeof(recvPkt), 0,
-                             reinterpret_cast<sockaddr*>(&fromAddr), &fromLen);
-        if (bytes != sizeof(BRNetPacket)) break;
-        if (recvPkt.Magic != 0x48454C41 || recvPkt.PeerID == m_LocalPeerID) continue;
+void BattleRoyaleSystem::SendReliableDamageEvent(uint32_t targetPeerID, float damage, bool headshot) {
+    BroadcastDamageEvent(targetPeerID, damage, headshot);
+}
 
-        if (recvPkt.PacketType == 0) {
-            // Find existing peer slot or claim an operator slot
-            int slot = -1;
-            for (size_t i = 0; i < NUM_OPERATORS; ++i) {
-                if (m_Operators[i].IsNetworkPeer && m_Operators[i].NetPeerID == recvPkt.PeerID) {
-                    slot = static_cast<int>(i);
-                    break;
-                }
-            }
-            if (slot < 0) {
-                for (size_t i = 0; i < NUM_OPERATORS; ++i) {
-                    if (!m_Operators[i].IsNetworkPeer) {
-                        slot = static_cast<int>(i);
-                        m_Operators[i].IsNetworkPeer = true;
-                        m_Operators[i].NetPeerID = recvPkt.PeerID;
-                        char netName[32];
-                        std::snprintf(netName, sizeof(netName), "NET_Player_%02X", recvPkt.PeerID & 0xFFu);
-                        m_Operators[i].Name = netName;
-                        break;
+void BattleRoyaleSystem::BroadcastDamageEvent(uint32_t targetPeerID, float damage, bool headshot) {
+    BRNetPacket pkt{};
+    pkt.Magic = 0x48454C41;
+    pkt.PeerID = m_LocalPeerID;
+    pkt.PacketType = 1; // DamageEvent (reliable ENet channel 1)
+    pkt.TargetPeerID = targetPeerID;
+    pkt.DamageAmount = damage;
+    pkt.HeadshotFlag = headshot ? 1 : 0;
+
+    if (m_EnetHost) {
+        ENetPacket* ep = enet_packet_create(&pkt, sizeof(pkt), ENET_PACKET_FLAG_RELIABLE);
+        if (ep) {
+            enet_host_broadcast(static_cast<ENetHost*>(m_EnetHost), 1, ep);
+            enet_host_flush(static_cast<ENetHost*>(m_EnetHost));
+        }
+    }
+#if defined(_WIN32)
+    if (m_UdpSocket != ~static_cast<uintptr_t>(0) && targetPeerID != 0) {
+        sockaddr_in dest{};
+        dest.sin_family = AF_INET;
+        dest.sin_port = htons(27015);
+        dest.sin_addr.s_addr = INADDR_BROADCAST;
+        sendto(static_cast<SOCKET>(m_UdpSocket), reinterpret_cast<const char*>(&pkt), sizeof(pkt), 0,
+               reinterpret_cast<const sockaddr*>(&dest), sizeof(dest));
+    }
+#endif
+}
+
+void BattleRoyaleSystem::PumpMultiplayerEvents(float deltaTime) {
+    if (m_EnetHost) {
+        ENetHost* host = static_cast<ENetHost*>(m_EnetHost);
+        ENetEvent event{};
+        while (enet_host_service(host, &event, 0) > 0) {
+            switch (event.type) {
+                case ENET_EVENT_TYPE_RECEIVE:
+                    if (event.packet) {
+                        HandleIncomingPacket(event.packet->data, event.packet->dataLength);
+                        enet_packet_destroy(event.packet);
                     }
-                }
-            }
-            if (slot >= 0) {
-                BROperator& op = m_Operators[slot];
-                op.LastNetPacketTime = 0.0f;
-                op.Position = Vec3(recvPkt.PosX, recvPkt.PosY, recvPkt.PosZ);
-                op.Yaw = recvPkt.Yaw;
-                op.Pitch = recvPkt.Pitch;
-                op.Health = recvPkt.Health;
-                op.Shield = recvPkt.Shield;
-                op.WeaponIndex = std::clamp(static_cast<int>(recvPkt.WeaponIdx), 0, 3);
-                op.Alive = (recvPkt.Health > 0.0f);
-                if (recvPkt.FiredShot) {
-                    op.RecoilTimer = 1.0f;
-                    op.RadarBlipTimer = 2.5f;
-                }
+                    break;
+                case ENET_EVENT_TYPE_DISCONNECT:
+                    if (event.peer == m_EnetPeer) m_EnetPeer = nullptr;
+                    break;
+                default:
+                    break;
             }
         }
     }
+
+#if defined(_WIN32)
+    if (m_UdpSocket != ~static_cast<uintptr_t>(0)) {
+        BRNetPacket recvPkt{};
+        sockaddr_in fromAddr{};
+        int fromLen = sizeof(fromAddr);
+        for (int iter = 0; iter < 16; ++iter) {
+            int bytes = recvfrom(static_cast<SOCKET>(m_UdpSocket), reinterpret_cast<char*>(&recvPkt), sizeof(recvPkt), 0,
+                                 reinterpret_cast<sockaddr*>(&fromAddr), &fromLen);
+            if (bytes != sizeof(BRNetPacket)) break;
+            HandleIncomingPacket(&recvPkt, sizeof(recvPkt));
+        }
+    }
+#endif
 
     int activePeers = 0;
     for (size_t i = 0; i < NUM_OPERATORS; ++i) {
@@ -250,13 +377,19 @@ void BattleRoyaleSystem::UpdateNetworking(float deltaTime, const Camera3D& camer
         }
     }
     m_ConnectedNetPeers = activePeers;
-#else
-    (void)deltaTime;
-    (void)camera;
-    (void)playerHealth;
-    (void)equippedWeapon;
-    (void)justFired;
-#endif
+}
+
+void BattleRoyaleSystem::UpdateNetworking(float deltaTime, const Camera3D& camera, float playerHealth, int equippedWeapon, bool justFired) {
+    if (!m_NetInitialized && !m_EnetHost) return;
+
+    m_NetBroadcastTimer += deltaTime;
+    if (m_NetBroadcastTimer >= 0.05f || justFired) {
+        m_NetBroadcastTimer = 0.0f;
+        SendStateSnapshot(camera.GetPlayerPosition(), camera.GetYaw(), camera.GetPitch(),
+                          playerHealth, equippedWeapon, justFired);
+    }
+
+    PumpMultiplayerEvents(deltaTime);
 }
 
 void BattleRoyaleSystem::BuildStormRingMesh() {
@@ -1121,6 +1254,7 @@ void BattleRoyaleSystem::Render3D(unsigned int shaderProgram, int locModel, int 
 void BattleRoyaleSystem::RenderHUD(const Camera3D& camera, const Mat4& view, const Mat4& projection,
                                    CombatSystem* combat, float screenWidth, float screenHeight) {
     if (!m_Enabled || !m_Initialized) return;
+    if (!ImGui::GetCurrentContext()) return;
 
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     Vec3 playerPos = camera.GetPlayerPosition();

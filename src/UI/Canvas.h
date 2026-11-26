@@ -40,7 +40,8 @@ enum class UIElementType {
     Separator,
     MenuBar,
     MenuItem,
-    DockSpace
+    DockSpace,
+    Image
 };
 
 // =============================================================================
@@ -105,6 +106,9 @@ struct UIElement {
     float Rounding = UITheme::DefaultRounding;
     float BorderWidth = UITheme::DefaultBorderWidth;
 
+    // Image properties
+    std::string TexturePath = "";
+
     // Text Properties
     std::string Text = "";
     float FontSize = UITheme::FontSizeNormal;
@@ -152,6 +156,9 @@ struct UIElement {
     float FadeTimer = 0.0f;
     float MaxFadeDuration = 0.0f;
 
+    // Optional UMG-style Property Binding ("", "PlayerHealth", "PlayerStamina", "PlayerSpeed", "FPS")
+    std::string BindingSource = "";
+
     // Dock/Layout properties
     bool IsPinned = false;
     bool IsCollapsed = false;
@@ -182,14 +189,29 @@ public:
     // Dynamic Scripting / Runtime Controls
     void SetElementVisible(const std::string& name, bool visible);
     void SetElementText(const std::string& name, const std::string& text);
+    void SetElementInputText(const std::string& name, const std::string& text);
     void SetElementValue(const std::string& name, float value);
     void SetElementColor(const std::string& name, const Vec4& color);
+    void SetElementTexture(const std::string& name, const std::string& texturePath);
     void ShowNotification(const std::string& name, const std::string& text, float duration);
+    [[nodiscard]] float GetElementValue(const std::string& name, float fallback = 0.0f) const;
+    [[nodiscard]] bool GetElementToggle(const std::string& name, bool fallback = false) const;
+    [[nodiscard]] std::string GetElementText(const std::string& name, const std::string& fallback = "") const;
+    [[nodiscard]] bool HasFocusedInput() const noexcept { return !m_FocusedInputName.empty(); }
 
     // Update & Rendering Pass
     void Update(float deltaTime);
-    void Render(float vpX, float vpY, float vpW, float vpH, ImDrawList* drawList);
-    bool ProcessMouseInput(float mouseX, float mouseY, bool isClick);
+    void SetViewportBounds(float vpX, float vpY, float vpW, float vpH) noexcept {
+        m_LastVpX = vpX; m_LastVpY = vpY; m_LastVpW = vpW; m_LastVpH = vpH;
+    }
+    void Render(float vpX, float vpY, float vpW, float vpH, ImDrawList* drawList,
+                const std::function<void(const UIElement&)>& onClickEvent = {},
+                float uiScale = 1.0f, bool interactive = true);
+    bool ProcessMouseInput(float mouseX, float mouseY, bool isClick,
+                           const std::function<void(const UIElement&)>& onClickEvent = {});
+
+    [[nodiscard]] static Vec2 CalculateAnchorPoint(UIAnchor anchor, float vpX, float vpY, float vpW, float vpH) noexcept;
+    [[nodiscard]] Vec2 CalculateScreenPosition(const UIElement& element, float vpX, float vpY, float vpW, float vpH, float uiScale = 1.0f) const;
 
     // Serialization (.hela_ui)
     bool Save(const std::string& path);
@@ -201,7 +223,11 @@ public:
 
 private:
     std::vector<UIElement> m_Elements;
-    Vec2 CalculateScreenPosition(const UIElement& element, float vpX, float vpY, float vpW, float vpH) const;
+    std::string m_FocusedInputName;
+    float m_LastVpX = 0.0f;
+    float m_LastVpY = 0.0f;
+    float m_LastVpW = 1280.0f;
+    float m_LastVpH = 720.0f;
 };
 
 } // namespace Hela

@@ -85,6 +85,8 @@ public:
     // Dynamic Weather VFX Spawners (Atmospheric Rain streaks & Soft Flurries)
     void SpawnRain(const Vec3& centerPos, int count, float windX = 0.5f, float windZ = 0.2f);
     void SpawnSnow(const Vec3& centerPos, int count, float windX = 0.2f, float windZ = 0.1f);
+
+    [[nodiscard]] const std::vector<Particle>& GetParticles() const noexcept { return m_Particles; }
 };
 
 } // namespace Hela

@@ -13,9 +13,9 @@ enum class GraphicsAPI : uint8_t {
 
 [[nodiscard]] inline const char* GraphicsAPIToString(GraphicsAPI api) noexcept {
     switch (api) {
-        case GraphicsAPI::DirectX12: return "DirectX 12 (D3D12)";
-        case GraphicsAPI::Vulkan:    return "Vulkan 1.3";
-        case GraphicsAPI::OpenGL:    return "OpenGL 4.5 Core";
+        case GraphicsAPI::DirectX12: return "DirectX 12";
+        case GraphicsAPI::Vulkan:    return "Vulkan";
+        case GraphicsAPI::OpenGL:    return "OpenGL";
         default:                     return "Unknown";
     }
 }
@@ -91,6 +91,20 @@ struct RHIDeviceCaps {
     bool SupportsMeshShaders = false;
     bool SupportsVariableRateShading = false;
     std::string FeatureLevelStr = "";
+};
+
+enum class RHICompressedFormat : uint8_t {
+    None = 0,
+    BC7_UNORM,
+    BC7_SRGB,
+    BC4_UNORM
+};
+
+struct RHICompressedMip {
+    uint32_t Width = 0;
+    uint32_t Height = 0;
+    const uint8_t* Data = nullptr;
+    size_t SizeBytes = 0;
 };
 
 } // namespace Hela::RHI

@@ -148,17 +148,25 @@ private:
     unsigned int m_StormRingVBO = 0;
     int m_StormRingVertexCount = 0;
 
-    // UDP LAN / Loopback Multiplayer Socket
+    // ENet + UDP LAN / Loopback Multiplayer Networking
     uintptr_t m_UdpSocket = ~static_cast<uintptr_t>(0);
+    void* m_EnetHost = nullptr;
+    void* m_EnetPeer = nullptr;
+    bool m_IsNetHost = false;
+    bool m_EnetGlobalInit = false;
     uint32_t m_LocalPeerID = 0;
     float m_NetBroadcastTimer = 0.0f;
     int m_ConnectedNetPeers = 0;
     bool m_NetInitialized = false;
+    uint32_t m_LastDamageSourcePeer = 0;
+    float m_LastReceivedDamageAmount = 0.0f;
+    bool m_LastReceivedHeadshot = false;
 
     void InitNetworking();
     void ShutdownNetworking();
     void UpdateNetworking(float deltaTime, const Camera3D& camera, float playerHealth, int equippedWeapon, bool justFired);
     void BroadcastDamageEvent(uint32_t targetPeerID, float damage, bool headshot);
+    void HandleIncomingPacket(const void* pktData, size_t pktSize);
     void BuildStormRingMesh();
     void SpawnLootCrate(const Vec3& pos, BRLootType type, float startHeightOffset = 0.0f);
     void AddKillFeed(const std::string& killer, const std::string& victim, int weaponIdx, bool killerLocal, bool victimLocal, bool headshot);
@@ -201,6 +209,18 @@ public:
     [[nodiscard]] bool IsMatchEnded() const noexcept { return m_MatchEnded; }
     [[nodiscard]] float GetDamageMultiplier() const noexcept { return m_DamageBoostTimer > 0.0f ? 1.35f : 1.0f; }
     [[nodiscard]] int GetConnectedNetPeers() const noexcept { return m_ConnectedNetPeers; }
+
+    // ENet Reliable + Unsequenced Multiplayer Session API
+    bool StartMultiplayerHost(uint16_t port = 27016);
+    bool ConnectMultiplayerClient(const std::string& address = "127.0.0.1", uint16_t port = 27016);
+    void SendStateSnapshot(const Vec3& pos, float yaw, float pitch, float playerHealth, int equippedWeapon, bool justFired);
+    void SendReliableDamageEvent(uint32_t targetPeerID, float damage, bool headshot);
+    void PumpMultiplayerEvents(float deltaTime);
+    [[nodiscard]] uint32_t GetLocalPeerID() const noexcept { return m_LocalPeerID; }
+    [[nodiscard]] uint32_t GetLastDamageSourcePeer() const noexcept { return m_LastDamageSourcePeer; }
+    [[nodiscard]] float GetLastReceivedDamageAmount() const noexcept { return m_LastReceivedDamageAmount; }
+    [[nodiscard]] bool GetLastReceivedHeadshot() const noexcept { return m_LastReceivedHeadshot; }
+    [[nodiscard]] bool IsEnetActive() const noexcept { return m_EnetHost != nullptr; }
 };
 
 } // namespace Hela

@@ -82,6 +82,15 @@ const char* FlowActionToString(FlowActionType type) {
         case FlowActionType::LoadScene: return "Load Level / Scene";
         case FlowActionType::SetGlobalVariable: return "Set Variable";
         case FlowActionType::CameraShake: return "Camera Shake";
+        case FlowActionType::PlayCutscene: return "Play Cutscene (.hela_seq)";
+        case FlowActionType::StartDialogue: return "Start Dialogue (.hela_dlg)";
+        case FlowActionType::StartQuest: return "Start Quest";
+        case FlowActionType::AdvanceQuest: return "Advance Quest Objective";
+        case FlowActionType::LoadHUDCanvas: return "Load HUD Canvas (.hela_ui)";
+        case FlowActionType::SetHUDText: return "Set HUD Text";
+        case FlowActionType::SetHUDProgress: return "Set HUD Progress Bar";
+        case FlowActionType::SaveCheckpoint: return "Save Checkpoint";
+        case FlowActionType::ShowStoryNote: return "Show Story Note";
     }
     return "Show Notification";
 }
@@ -110,6 +119,15 @@ FlowActionType StringToFlowAction(const std::string& str) {
     if (str == "LoadScene" || str == "Load Level / Scene") return FlowActionType::LoadScene;
     if (str == "SetGlobalVariable" || str == "Set Variable") return FlowActionType::SetGlobalVariable;
     if (str == "CameraShake" || str == "Camera Shake") return FlowActionType::CameraShake;
+    if (str == "PlayCutscene" || str == "Play Cutscene (.hela_seq)") return FlowActionType::PlayCutscene;
+    if (str == "StartDialogue" || str == "Start Dialogue (.hela_dlg)") return FlowActionType::StartDialogue;
+    if (str == "StartQuest" || str == "Start Quest") return FlowActionType::StartQuest;
+    if (str == "AdvanceQuest" || str == "Advance Quest Objective") return FlowActionType::AdvanceQuest;
+    if (str == "LoadHUDCanvas" || str == "Load HUD Canvas (.hela_ui)") return FlowActionType::LoadHUDCanvas;
+    if (str == "SetHUDText" || str == "Set HUD Text") return FlowActionType::SetHUDText;
+    if (str == "SetHUDProgress" || str == "Set HUD Progress Bar") return FlowActionType::SetHUDProgress;
+    if (str == "SaveCheckpoint" || str == "Save Checkpoint") return FlowActionType::SaveCheckpoint;
+    if (str == "ShowStoryNote" || str == "Show Story Note") return FlowActionType::ShowStoryNote;
     return FlowActionType::ShowNotification;
 }
 
@@ -335,6 +353,192 @@ void VisualFlowComponent::SetupHorrorLight(float minIntensity, float maxIntensit
     Rules.push_back(lightRule);
 }
 
+void VisualFlowComponent::SetupLockedDoor(const std::string& keyVar, float openHeight, float duration, const std::string& sound) {
+    Rules.clear();
+    Enabled = true;
+
+    FlowRule unlockRule;
+    unlockRule.Name = "Unlock & Open Door";
+    unlockRule.EventType = FlowEventType::OnInteract;
+    unlockRule.ConditionType = FlowConditionType::IfGlobalVariableGreater;
+    unlockRule.ConditionVar = keyVar;
+    unlockRule.ConditionValue = 1.0f;
+    unlockRule.TriggerOnce = true;
+    unlockRule.CanvasPos = {80.0f, 80.0f};
+
+    FlowAction snd;
+    snd.Type = FlowActionType::PlaySound;
+    snd.StringParam = sound;
+    snd.FloatParam = 1.0f;
+    unlockRule.Actions.push_back(snd);
+
+    FlowAction notify;
+    notify.Type = FlowActionType::ShowNotification;
+    notify.StringParam = "Door Unlocked!";
+    notify.FloatParam = 2.5f;
+    unlockRule.Actions.push_back(notify);
+
+    FlowAction mov;
+    mov.Type = FlowActionType::MoveToPosition;
+    mov.VecParam = {0.0f, openHeight, 0.0f};
+    mov.FloatParam = duration;
+    mov.BoolParam = true;
+    unlockRule.Actions.push_back(mov);
+
+    Rules.push_back(unlockRule);
+
+    FlowRule lockedRule;
+    lockedRule.Name = "Door Locked Feedback";
+    lockedRule.EventType = FlowEventType::OnInteract;
+    lockedRule.ConditionType = FlowConditionType::IfGlobalVariableEquals;
+    lockedRule.ConditionVar = keyVar;
+    lockedRule.ConditionValue = 0.0f;
+    lockedRule.TriggerOnce = false;
+    lockedRule.CanvasPos = {80.0f, 260.0f};
+
+    FlowAction lockMsg;
+    lockMsg.Type = FlowActionType::ShowNotification;
+    lockMsg.StringParam = "Locked! Find the key (" + keyVar + ") first.";
+    lockMsg.FloatParam = 2.5f;
+    lockedRule.Actions.push_back(lockMsg);
+
+    Rules.push_back(lockedRule);
+}
+
+void VisualFlowComponent::SetupKeyPickup(const std::string& keyVar, const std::string& keyLabel, const std::string& sound) {
+    Rules.clear();
+    Enabled = true;
+
+    FlowRule keyRule;
+    keyRule.Name = "Pick Up " + keyLabel;
+    keyRule.EventType = FlowEventType::OnInteract;
+    keyRule.TriggerOnce = true;
+    keyRule.CanvasPos = {80.0f, 80.0f};
+
+    FlowAction setVar;
+    setVar.Type = FlowActionType::SetGlobalVariable;
+    setVar.StringParam = keyVar;
+    setVar.FloatParam = 1.0f;
+    keyRule.Actions.push_back(setVar);
+
+    FlowAction snd;
+    snd.Type = FlowActionType::PlaySound;
+    snd.StringParam = sound;
+    snd.FloatParam = 1.0f;
+    keyRule.Actions.push_back(snd);
+
+    FlowAction notify;
+    notify.Type = FlowActionType::ShowNotification;
+    notify.StringParam = "Picked up: " + keyLabel;
+    notify.FloatParam = 3.0f;
+    keyRule.Actions.push_back(notify);
+
+    FlowAction sparks;
+    sparks.Type = FlowActionType::SpawnSparks;
+    sparks.FloatParam = 32.0f;
+    sparks.VecParam = {1.0f, 0.85f, 0.25f};
+    keyRule.Actions.push_back(sparks);
+
+    FlowAction del;
+    del.Type = FlowActionType::DestroyActor;
+    keyRule.Actions.push_back(del);
+
+    Rules.push_back(keyRule);
+}
+
+void VisualFlowComponent::SetupStoryNote(const std::string& title, const std::string& body) {
+    Rules.clear();
+    Enabled = true;
+
+    FlowRule noteRule;
+    noteRule.Name = "Read Story Note";
+    noteRule.EventType = FlowEventType::OnInteract;
+    noteRule.TriggerOnce = false;
+    noteRule.CanvasPos = {80.0f, 80.0f};
+
+    FlowAction showNote;
+    showNote.Type = FlowActionType::ShowStoryNote;
+    showNote.StringParam = title;
+    showNote.SubStringParam = body;
+    noteRule.Actions.push_back(showNote);
+
+    Rules.push_back(noteRule);
+}
+
+void VisualFlowComponent::SetupCutsceneTrigger(const std::string& seqPath, float triggerDistance) {
+    Rules.clear();
+    Enabled = true;
+
+    FlowRule cutRule;
+    cutRule.Name = "Trigger Cutscene";
+    cutRule.EventType = FlowEventType::OnPlayerProximityEnter;
+    cutRule.TriggerDistance = triggerDistance;
+    cutRule.TriggerOnce = true;
+    cutRule.CanvasPos = {80.0f, 80.0f};
+
+    FlowAction play;
+    play.Type = FlowActionType::PlayCutscene;
+    play.StringParam = seqPath;
+    cutRule.Actions.push_back(play);
+
+    Rules.push_back(cutRule);
+}
+
+void VisualFlowComponent::SetupDialogueNPC(const std::string& dlgPath, const std::string& startNode) {
+    Rules.clear();
+    Enabled = true;
+
+    FlowRule talkRule;
+    talkRule.Name = "Talk to NPC";
+    talkRule.EventType = FlowEventType::OnInteract;
+    talkRule.TriggerOnce = false;
+    talkRule.CanvasPos = {80.0f, 80.0f};
+
+    FlowAction face;
+    face.Type = FlowActionType::LookAtPlayer;
+    talkRule.Actions.push_back(face);
+
+    FlowAction dlg;
+    dlg.Type = FlowActionType::StartDialogue;
+    dlg.StringParam = dlgPath;
+    dlg.SubStringParam = startNode;
+    talkRule.Actions.push_back(dlg);
+
+    Rules.push_back(talkRule);
+}
+
+void VisualFlowComponent::SetupCheckpointBeacon(const std::string& message, float triggerDistance) {
+    Rules.clear();
+    Enabled = true;
+
+    FlowRule cpRule;
+    cpRule.Name = "Auto-Save Checkpoint";
+    cpRule.EventType = FlowEventType::OnPlayerProximityEnter;
+    cpRule.TriggerDistance = triggerDistance;
+    cpRule.TriggerOnce = true;
+    cpRule.CanvasPos = {80.0f, 80.0f};
+
+    FlowAction saveCp;
+    saveCp.Type = FlowActionType::SaveCheckpoint;
+    saveCp.StringParam = message;
+    cpRule.Actions.push_back(saveCp);
+
+    FlowAction ban;
+    ban.Type = FlowActionType::ShowBanner;
+    ban.StringParam = "CHECKPOINT";
+    ban.SubStringParam = message;
+    ban.VecParam = {0.25f, 0.95f, 0.55f};
+    cpRule.Actions.push_back(ban);
+
+    FlowAction sparks;
+    sparks.Type = FlowActionType::SpawnSparks;
+    sparks.FloatParam = 36.0f;
+    sparks.VecParam = {0.25f, 0.95f, 0.55f};
+    cpRule.Actions.push_back(sparks);
+
+    Rules.push_back(cpRule);
+}
+
 // -----------------------------------------------------------------------------
 // Lua Code Generation
 // -----------------------------------------------------------------------------
@@ -408,6 +612,26 @@ std::string VisualFlowComponent::GenerateLuaScript() const {
                     ss << "        self:destroy()\n";
                 } else if (a.Type == FlowActionType::LoadScene) {
                     ss << "        hela.load_scene(\"" << a.StringParam << "\")\n";
+                } else if (a.Type == FlowActionType::SetGlobalVariable) {
+                    ss << "        hela.set_global(\"" << a.StringParam << "\", " << a.FloatParam << ")\n";
+                } else if (a.Type == FlowActionType::PlayCutscene) {
+                    ss << "        hela.play_cutscene(\"" << a.StringParam << "\")\n";
+                } else if (a.Type == FlowActionType::StartDialogue) {
+                    ss << "        hela.start_dialogue(\"" << a.StringParam << "\", \"" << a.SubStringParam << "\")\n";
+                } else if (a.Type == FlowActionType::StartQuest) {
+                    ss << "        hela.start_quest(\"" << a.StringParam << "\")\n";
+                } else if (a.Type == FlowActionType::AdvanceQuest) {
+                    ss << "        hela.advance_quest(\"" << a.StringParam << "\", \"" << a.SubStringParam << "\", " << a.FloatParam << ")\n";
+                } else if (a.Type == FlowActionType::LoadHUDCanvas) {
+                    ss << "        hela.load_hud(\"" << a.StringParam << "\")\n";
+                } else if (a.Type == FlowActionType::SetHUDText) {
+                    ss << "        hela.ui_set_text(\"" << a.StringParam << "\", \"" << a.SubStringParam << "\")\n";
+                } else if (a.Type == FlowActionType::SetHUDProgress) {
+                    ss << "        hela.ui_set_value(\"" << a.StringParam << "\", " << a.FloatParam << ")\n";
+                } else if (a.Type == FlowActionType::SaveCheckpoint) {
+                    ss << "        hela.save_checkpoint()\n";
+                } else if (a.Type == FlowActionType::ShowStoryNote) {
+                    ss << "        hela.show_note(\"" << a.StringParam << "\", \"" << a.SubStringParam << "\")\n";
                 }
             }
             ss << "    end\n";
@@ -430,6 +654,26 @@ std::string VisualFlowComponent::GenerateLuaScript() const {
                 ss << "    hela.notify(\"" << a.StringParam << "\", " << a.FloatParam << ")\n";
             } else if (a.Type == FlowActionType::MoveToPosition) {
                 ss << "    self:translate(" << a.VecParam.x << ", " << a.VecParam.y << ", " << a.VecParam.z << ")\n";
+            } else if (a.Type == FlowActionType::SetGlobalVariable) {
+                ss << "    hela.set_global(\"" << a.StringParam << "\", " << a.FloatParam << ")\n";
+            } else if (a.Type == FlowActionType::PlayCutscene) {
+                ss << "    hela.play_cutscene(\"" << a.StringParam << "\")\n";
+            } else if (a.Type == FlowActionType::StartDialogue) {
+                ss << "    hela.start_dialogue(\"" << a.StringParam << "\", \"" << a.SubStringParam << "\")\n";
+            } else if (a.Type == FlowActionType::StartQuest) {
+                ss << "    hela.start_quest(\"" << a.StringParam << "\")\n";
+            } else if (a.Type == FlowActionType::AdvanceQuest) {
+                ss << "    hela.advance_quest(\"" << a.StringParam << "\", \"" << a.SubStringParam << "\", " << a.FloatParam << ")\n";
+            } else if (a.Type == FlowActionType::LoadHUDCanvas) {
+                ss << "    hela.load_hud(\"" << a.StringParam << "\")\n";
+            } else if (a.Type == FlowActionType::SetHUDText) {
+                ss << "    hela.ui_set_text(\"" << a.StringParam << "\", \"" << a.SubStringParam << "\")\n";
+            } else if (a.Type == FlowActionType::SetHUDProgress) {
+                ss << "    hela.ui_set_value(\"" << a.StringParam << "\", " << a.FloatParam << ")\n";
+            } else if (a.Type == FlowActionType::SaveCheckpoint) {
+                ss << "    hela.save_checkpoint()\n";
+            } else if (a.Type == FlowActionType::ShowStoryNote) {
+                ss << "    hela.show_note(\"" << a.StringParam << "\", \"" << a.SubStringParam << "\")\n";
             }
         }
     }
@@ -475,6 +719,12 @@ void VisualFlowSystem::ExecuteRule(Scene& scene, uint32_t entityID, FlowRule& ru
         if (dist <= rule.ConditionValue) return;
     } else if (rule.ConditionType == FlowConditionType::IfHealthLessThan) {
         if (rec->Health >= rule.ConditionValue) return;
+    } else if (rule.ConditionType == FlowConditionType::IfGlobalVariableEquals) {
+        const float cur = scene.GetGlobalVar(rule.ConditionVar, 0.0f);
+        if (std::fabs(cur - rule.ConditionValue) > 1e-4f) return;
+    } else if (rule.ConditionType == FlowConditionType::IfGlobalVariableGreater) {
+        const float cur = scene.GetGlobalVar(rule.ConditionVar, 0.0f);
+        if (cur < rule.ConditionValue) return;
     } else if (rule.ConditionType == FlowConditionType::IfTriggeredOnce) {
         if (rule.HasTriggered) return;
     }
@@ -520,7 +770,8 @@ void VisualFlowSystem::ExecuteRule(Scene& scene, uint32_t entityID, FlowRule& ru
                 break;
             }
             case FlowActionType::AddScore: {
-                // Score banner feedback
+                const float nextScore = scene.GetGlobalVar("Score", 0.0f) + act.FloatParam;
+                scene.SetGlobalVar("Score", nextScore);
                 scene.SetNotification("+" + std::to_string(static_cast<int>(act.FloatParam)) + " SCORE", 2.0f);
                 break;
             }
@@ -612,10 +863,69 @@ void VisualFlowSystem::ExecuteRule(Scene& scene, uint32_t entityID, FlowRule& ru
                 break;
             }
             case FlowActionType::SetGlobalVariable: {
+                if (!act.StringParam.empty()) {
+                    scene.SetGlobalVar(act.StringParam, act.FloatParam);
+                    scene.SetFlag(act.StringParam, std::fabs(act.FloatParam) > 1e-5f);
+                }
                 break;
             }
             case FlowActionType::CameraShake: {
                 camera.AddScreenShake(act.FloatParam > 0.0f ? act.FloatParam : 0.4f);
+                break;
+            }
+            case FlowActionType::PlayCutscene: {
+                if (!act.StringParam.empty()) {
+                    scene.QueueTriggerEvent(TriggerAction::PlayCutscene, "", act.StringParam, "", entityID, rec->Transform.Position);
+                }
+                break;
+            }
+            case FlowActionType::StartDialogue: {
+                if (!act.StringParam.empty()) {
+                    scene.QueueTriggerEvent(TriggerAction::StartDialogue, "", act.StringParam, act.SubStringParam, entityID, rec->Transform.Position);
+                }
+                break;
+            }
+            case FlowActionType::StartQuest: {
+                if (!act.StringParam.empty()) {
+                    scene.QueueTriggerEvent(TriggerAction::StartQuest, "", act.StringParam, act.SubStringParam, entityID, rec->Transform.Position);
+                }
+                break;
+            }
+            case FlowActionType::AdvanceQuest: {
+                if (!act.StringParam.empty()) {
+                    const int delta = std::max(1, static_cast<int>(std::lround(act.FloatParam)));
+                    scene.QueueTriggerEvent(TriggerAction::AdvanceQuest, std::to_string(delta), act.StringParam, act.SubStringParam, entityID, rec->Transform.Position);
+                }
+                break;
+            }
+            case FlowActionType::LoadHUDCanvas: {
+                if (!act.StringParam.empty()) {
+                    scene.GetHUDCanvas().Load(act.StringParam);
+                }
+                scene.SetHUDCanvasEnabled(act.BoolParam);
+                break;
+            }
+            case FlowActionType::SetHUDText: {
+                if (!act.StringParam.empty()) {
+                    scene.GetHUDCanvas().SetElementText(act.StringParam, act.SubStringParam);
+                }
+                break;
+            }
+            case FlowActionType::SetHUDProgress: {
+                if (!act.StringParam.empty()) {
+                    scene.GetHUDCanvas().SetElementValue(act.StringParam, std::clamp(act.FloatParam, 0.0f, 1.0f));
+                }
+                break;
+            }
+            case FlowActionType::SaveCheckpoint: {
+                const std::string msg = act.StringParam.empty() ? "CHECKPOINT SAVED" : act.StringParam;
+                scene.QueueTriggerEvent(TriggerAction::Checkpoint, msg, "", "", entityID, rec->Transform.Position);
+                break;
+            }
+            case FlowActionType::ShowStoryNote: {
+                const std::string title = act.StringParam.empty() ? "Note" : act.StringParam;
+                scene.SetFlag("NoteRead_" + title, true);
+                scene.QueueTriggerEvent(TriggerAction::ShowStoryNote, title, "", act.SubStringParam, entityID, rec->Transform.Position);
                 break;
             }
         }

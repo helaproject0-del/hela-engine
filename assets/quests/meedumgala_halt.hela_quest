@@ -1,0 +1,10 @@
+HELA_QUEST_FILE 1.0
+QUEST meedumgala_halt
+TITLE මීදුම්ගල හෝල්ට්: අංක 18 බිංගෙය
+DESCRIPTION 1994 ඔක්තෝබර් 24: වසා දැමූ මීදුම්ගල දුම්රිය හෝල්ට් එකෙන් ලැබුණු 4-4-1 හදිසි ටැබ්ලට් සීනු සංඥාව පරීක්ෂා කරන්න.
+REWARD_EXP 500
+REWARD_ITEM CGR Brass Tablet No. 18
+OBJECTIVE read_logbook | ස්ථානාධිපති කාර්යාලයේ ලොග් සටහන් පොත පරීක්ෂා කරන්න [E] | Custom | StationLogbook | 1
+OBJECTIVE start_generator | උතුරු මඩුවේ අමතර ඩීසල් ජෙනරේටරය පණගන්වන්න [E] | Custom | BackupGenerator | 1
+OBJECTIVE check_tablet | නාද වන ටැබ්ලට් යන්ත්‍රයේ හදිසි පණිවුඩය කියවන්න [E] | Custom | TyersTabletMachine | 1
+OBJECTIVE pull_signal_lever | අංක 18 බිංගෙය අසල යකඩ සිග්නල් ලීවරය පහත් කර මාර්ගය විවෘත කරන්න [E] | Custom | NorthSignalLever | 1

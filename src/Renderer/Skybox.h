@@ -26,6 +26,10 @@ private:
     int m_LocFogHeightFalloff = -1;
     int m_LocFogCustomTint = -1;
     int m_LocUseCustomFogTint = -1;
+    int m_LocHDRIMap = -1;
+    int m_LocHasHDRI = -1;
+    int m_LocHDRIIntensity = -1;
+    int m_LocHDRIRotation = -1;
 
 public:
     Skybox() = default;
@@ -39,7 +43,8 @@ public:
                 const Mat4& lightSpaceMatrix, unsigned int shadowMap, const Vec3& lightColor, const Vec3& viewPos,
                 float volumetricIntensity = 0.065f, float fogDensity = 1.0f, float mieG = 0.76f,
                 float fogBaseHeight = -0.5f, float fogHeightFalloff = 0.18f,
-                const Vec3& customFogTint = Vec3(0.68f, 0.74f, 0.85f), bool useCustomFogTint = false);
+                const Vec3& customFogTint = Vec3(0.68f, 0.74f, 0.85f), bool useCustomFogTint = false,
+                unsigned int hdriTexture = 0, float hdriIntensity = 1.0f, float hdriRotationDeg = 0.0f);
 };
 
 } // namespace Hela

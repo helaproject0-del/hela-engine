@@ -10,56 +10,79 @@ enum class TonemapperType {
     ACESFilm = 0,
     Reinhard,
     Uncharted2,
-    Linear
+    Linear,
+    AgX
 };
 
 struct PostProcessSettings {
-    bool EnableBloom = false;
-    float BloomIntensity = 0.0f;
-    float BloomThreshold = 1.20f;
-    float BloomSoftKnee = 0.50f;
+    bool EnableBloom = true;
+    float BloomIntensity = 0.085f;
+    float BloomThreshold = 1.08f;
+    float BloomSoftKnee = 0.55f;
 
-    TonemapperType Tonemapper = TonemapperType::Linear;
-    float Exposure = 1.0f;
-    float Gamma = 1.0f;
+    TonemapperType Tonemapper = TonemapperType::AgX;
+    float Exposure = 1.08f;
+    float Gamma = 2.2f;
 
-    bool EnableVignette = false;
-    float VignetteStrength = 0.0f;
+    bool EnableVignette = true;
+    float VignetteStrength = 0.06f;
 
     bool EnableChromaticAberration = false;
     float ChromaticAberration = 0.0f;
 
-    // Screen-Space Ambient Occlusion (SSAO)
-    bool EnableSSAO = false;
-    float SSAORadius = 0.55f;
-    float SSAOBias = 0.025f;
-    float SSAOIntensity = 1.35f;
-    float SSAOPower = 1.8f;
+    // Screen-Space Ambient Occlusion (SSAO / GTAO-grade default)
+    bool EnableSSAO = true;
+    float SSAORadius = 0.68f;
+    float SSAOBias = 0.018f;
+    float SSAOIntensity = 1.48f;
+    float SSAOPower = 1.80f;
 
-    // Screen-Space Reflections (SSR) - Real-Time Screen-Space Reflections
-    bool EnableSSR = false;
-    float SSRIntensity = 0.0f;
-    int SSRMaxSteps = 48;
-    int SSRBinarySteps = 5;
-    float SSRRayStep = 0.14f;
-    float SSRThickness = 0.40f;
+    // Screen-Space Reflections (SSR) - Real-Time UE5 Lumen Screen Traces
+    bool EnableSSR = true;
+    float SSRIntensity = 0.46f;
+    int SSRMaxSteps = 64;
+    int SSRBinarySteps = 6;
+    float SSRRayStep = 0.12f;
+    float SSRThickness = 0.38f;
 
-    // Cinematic Film Grain & Color Grading (Disabled by default for 100% crystal-clear visuals)
+    // Cinematic Film Grain & Color Grading
     bool EnableFilmGrain = false;
     float FilmGrainIntensity = 0.0f;
 
-    bool EnableColorGrade = false;
-    float ShadowTealTint = 0.0f;
-    float HighlightWarmTint = 0.0f;
-    float Saturation = 1.0f;
-    float Contrast = 1.0f;
+    bool EnableColorGrade = true;
+    float ShadowTealTint = 0.06f;
+    float HighlightWarmTint = 0.07f;
+    float Saturation = 1.06f;
+    float Contrast = 1.08f;
 
     // Cinematic Optical Sun Glare & Camera Veiling Diffusion
-    bool EnableLensFlare = false; // Disabled by default for pure natural photorealism
-    float LensFlareIntensity = 0.0f;
-    float AnamorphicStreakStrength = 0.0f;
-    float LensGhostIntensity = 0.0f;
-    float LensStarburstIntensity = 0.0f;
+    bool EnableLensFlare = true;
+    float LensFlareIntensity = 0.32f;
+    float AnamorphicStreakStrength = 0.22f;
+    float LensGhostIntensity = 0.18f;
+    float LensStarburstIntensity = 0.20f;
+
+    // Vulkan AAA Phase 2: Temporal Anti-Aliasing, Bokeh Depth of Field, SSS & Contact Shadows
+    bool EnableTAA = true;
+    float TAASharpness = 0.32f;
+    bool EnableDOF = true;
+    float DOFFocusDistance = 14.0f;
+    float DOFFocalRange = 28.0f;
+    float DOFMaxBlur = 1.35f;
+    float SSSStrength = 0.45f;
+    float ContactShadowStrength = 0.68f;
+
+    // Vulkan Next-Gen Phase 6: Compute GTAO & 3D Volumetric Fog Froxel Grid
+    bool UseComputeGTAO = true;
+    bool EnableVolumetricFog = true;
+
+    // Vulkan Next-Gen Boost Phase 3: Hybrid SSGI + 3D LightProbes & GPU Histogram Auto-Exposure
+    bool EnableSSGI = true;
+    float SSGIIntensity = 0.48f;
+    bool EnableAutoExposure = true;
+    float AutoExposureMinEV = -1.2f;
+    float AutoExposureMaxEV = 0.85f;
+    float AutoExposureSpeed = 2.2f;
 };
 
 struct BloomMip {
@@ -81,6 +104,11 @@ private:
     unsigned int m_HDRColorTexture = 0;  // GL_RGBA16F (Attachment 0)
     unsigned int m_HDRNormalTexture = 0; // GL_RGBA16F (Attachment 1)
     unsigned int m_HDRDepthTexture = 0;  // GL_DEPTH24_STENCIL8 (Depth Attachment)
+
+    // Snapshot Copy of Opaque HDR Color & Depth (Eliminates GL Feedback Loops for Decals & Refractive Water)
+    unsigned int m_SceneCopyFBO = 0;
+    unsigned int m_SceneColorCopyTexture = 0;
+    unsigned int m_SceneDepthCopyTexture = 0;
 
     // Intermediate Composite Target for FSR 3 Upscaling Pipeline
     unsigned int m_CompositeFBO = 0;
@@ -108,6 +136,8 @@ private:
     int m_LocSSAORadius = -1;
     int m_LocSSAOBias = -1;
     int m_LocSSAOIntensity = -1;
+    int m_LocSSAOSunViewDir = -1;
+    int m_LocSSAOContactStrength = -1;
     int m_LocSSAOSamples[32];
 
     // SSAO Blur Uniforms
@@ -143,11 +173,12 @@ private:
     int m_LocSSRBlurDepthTexture = -1;
     int m_LocSSRBlurNormalTexture = -1;
 
-    // Composite SSAO & SSR Uniforms
+    // Composite SSAO, Contact Shadows & SSR Uniforms
     int m_LocCompSSAOTexture = -1;
     int m_LocCompSSAOEnabled = -1;
     int m_LocCompSSAOIntensity = -1;
     int m_LocCompSSAOPower = -1;
+    int m_LocCompContactShadowStrength = -1;
     int m_LocCompSSRTexture = -1;
     int m_LocCompSSREnabled = -1;
     int m_LocCompSSRIntensity = -1;
@@ -231,6 +262,10 @@ public:
     // Binds the HDR Framebuffer and sets up viewport & clear
     void BeginScene(float r = 0.0f, float g = 0.0f, float b = 0.0f, float a = 1.0f);
 
+    // Copies current HDR color and/or depth attachments to feedback-safe textures while keeping m_HDRFBO active
+    void SnapshotSceneDepth();
+    void SnapshotSceneColorAndDepth();
+
     // Unbinds HDR Framebuffer, executes SSAO + Bloom passes, and composites directly to target (screen / default FBO)
     void EndSceneAndComposite(float cameraTrauma = 0.0f, const Mat4& projection = Mat4::Identity(), const Mat4& view = Mat4::Identity(),
                               int targetWindowWidth = -1, int targetWindowHeight = -1,
@@ -253,6 +288,8 @@ public:
     [[nodiscard]] unsigned int GetCompositeFBO() const noexcept { return m_CompositeFBO; }
     [[nodiscard]] unsigned int GetCompositeTexture() const noexcept { return m_CompositeTexture; }
     [[nodiscard]] unsigned int GetHDRDepthTexture() const noexcept { return m_HDRDepthTexture; }
+    [[nodiscard]] unsigned int GetSceneColorCopyTexture() const noexcept { return m_SceneColorCopyTexture; }
+    [[nodiscard]] unsigned int GetSceneDepthCopyTexture() const noexcept { return m_SceneDepthCopyTexture; }
 };
 
 } // namespace Hela

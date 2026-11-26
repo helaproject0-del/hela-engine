@@ -1,20 +1,31 @@
 #include <filesystem>
 #include "ScriptEngine.h"
+#include "../Core/AppPaths.h"
+#include "../Core/Log.h"
 #include "../Scene/Scene.h"
 #include "../Scene/SceneSerializer.h"
 #include "../Renderer/Camera.h"
+#include "../Renderer/Renderer.h"
 #include "../Renderer/ParticleSystem.h"
 #include "../Physics/PhysicsEngine.h"
 #include "../Audio/AudioEngine.h"
 #include "../Core/Input.h"
+#include "../Core/KeyBindings.h"
+#include "../Core/Window.h"
+#include "../Renderer/PostProcessing.h"
 #include "../Renderer/Model.h"
 #include "../Renderer/Character.h"
 #include "../Renderer/CinematicSequencer.h"
 #include "../Animation/AnimationSystem.h"
 #include "../Gameplay/DialogueSystem.h"
 #include "../Gameplay/QuestSystem.h"
+#include "../Gameplay/GameplayManager.h"
+#include "../Combat/CombatSystem.h"
+#include "../Combat/SurvivalSystem.h"
 #include "../Core/Localization.h"
 #include "../Core/Engine.h"
+#include "../Procedural/ProceduralBiomeGenerator.h"
+#include "../Procedural/WaveFunctionCollapse.h"
 
 extern "C" {
 #include <lua.h>
@@ -25,6 +36,8 @@ extern "C" {
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -39,23 +52,8 @@ ScriptEngine* g_Engine = nullptr;   // the engine currently executing Lua (singl
 constexpr const char* kEntityMeta = "HelaEntity";
 
 int KeyFromName(std::string n) {
-    std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (n.size() == 1) {
-        char c = n[0];
-        if (c >= 'a' && c <= 'z') return GLFW_KEY_A + (c - 'a');
-        if (c >= '0' && c <= '9') return GLFW_KEY_0 + (c - '0');
-    }
-    if (n == "space") return GLFW_KEY_SPACE;
-    if (n == "shift") return GLFW_KEY_LEFT_SHIFT;
-    if (n == "ctrl" || n == "control") return GLFW_KEY_LEFT_CONTROL;
-    if (n == "alt") return GLFW_KEY_LEFT_ALT;
-    if (n == "enter" || n == "return") return GLFW_KEY_ENTER;
-    if (n == "tab") return GLFW_KEY_TAB;
-    if (n == "escape" || n == "esc") return GLFW_KEY_ESCAPE;
-    if (n == "up") return GLFW_KEY_UP;
-    if (n == "down") return GLFW_KEY_DOWN;
-    if (n == "left") return GLFW_KEY_LEFT;
-    if (n == "right") return GLFW_KEY_RIGHT;
+    const int code = Input::CodeFromName(n);
+    if (code >= 0 && code < INPUT_MOUSE_CODE_OFFSET) return code;
     return -1;
 }
 
@@ -158,6 +156,63 @@ int E_SetLight(lua_State* L) {   // set_light(r, g, b, intensity [, radius])
         r->PointLight.Color = { (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4) };
         r->PointLight.Intensity = (float)luaL_checknumber(L, 5);
         if (lua_gettop(L) >= 6) r->PointLight.Radius = (float)luaL_checknumber(L, 6);
+    }
+    return 0;
+}
+int E_SetSpotlight(lua_State* L) { // set_spotlight(r, g, b, intensity, radius, innerDeg, outerDeg [, castShadows, dirX, dirY, dirZ])
+    if (auto* r = RecordFromSelf(L, 1)) {
+        if (!r->HasPointLight) { r->PointLight = PointLightComponent(); r->HasPointLight = true; }
+        r->PointLight.IsSpotLight = true;
+        r->PointLight.Color = { (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4) };
+        r->PointLight.Intensity = (float)luaL_checknumber(L, 5);
+        r->PointLight.Radius = (float)luaL_optnumber(L, 6, 28.0);
+        r->PointLight.InnerConeAngle = (float)luaL_optnumber(L, 7, 14.0);
+        r->PointLight.OuterConeAngle = (float)luaL_optnumber(L, 8, 28.0);
+        if (lua_gettop(L) >= 9 && !lua_isnil(L, 9)) {
+            r->PointLight.CastShadows = (lua_toboolean(L, 9) != 0);
+        }
+        if (lua_gettop(L) >= 12) {
+            Vec3 d = Vec3((float)luaL_checknumber(L, 10), (float)luaL_checknumber(L, 11), (float)luaL_checknumber(L, 12)).Normalized();
+            if (d.LengthSquared() > 1e-6f) {
+                float pitchDeg = ToDegrees(std::asin(std::clamp(d.y, -0.9999f, 0.9999f)));
+                float yawDeg = ToDegrees(std::atan2(-d.x, -d.z));
+                r->Transform.Rotation = { pitchDeg, yawDeg, 0.0f };
+            }
+        }
+    }
+    return 0;
+}
+int E_SetPostProcess(lua_State* L) { // set_post_process(exposure, contrast, saturation [, vignette, ca, filmGrain, bloom])
+    if (auto* r = RecordFromSelf(L, 1)) {
+        if (!r->HasPostProcessVolume) {
+            r->PostProcessVolume = PostProcessVolumeComponent();
+            r->PostProcessVolume.IsUnbound = true;
+            r->HasPostProcessVolume = true;
+        }
+        r->PostProcessVolume.Enabled = true;
+        r->PostProcessVolume.Exposure = (float)luaL_optnumber(L, 2, r->PostProcessVolume.Exposure);
+        r->PostProcessVolume.Contrast = (float)luaL_optnumber(L, 3, r->PostProcessVolume.Contrast);
+        r->PostProcessVolume.Saturation = (float)luaL_optnumber(L, 4, r->PostProcessVolume.Saturation);
+        if (lua_gettop(L) >= 5 && !lua_isnil(L, 5)) {
+            float v = (float)luaL_checknumber(L, 5);
+            r->PostProcessVolume.EnableVignette = (v > 0.001f);
+            r->PostProcessVolume.Vignette = v;
+        }
+        if (lua_gettop(L) >= 6 && !lua_isnil(L, 6)) {
+            float ca = (float)luaL_checknumber(L, 6);
+            r->PostProcessVolume.EnableChromaticAberration = (ca > 0.0001f);
+            r->PostProcessVolume.ChromaticAberration = ca;
+        }
+        if (lua_gettop(L) >= 7 && !lua_isnil(L, 7)) {
+            float fg = (float)luaL_checknumber(L, 7);
+            r->PostProcessVolume.EnableFilmGrain = (fg > 0.0005f);
+            r->PostProcessVolume.FilmGrainIntensity = fg;
+        }
+        if (lua_gettop(L) >= 8 && !lua_isnil(L, 8)) {
+            float bl = (float)luaL_checknumber(L, 8);
+            r->PostProcessVolume.EnableBloom = (bl > 0.001f);
+            r->PostProcessVolume.BloomIntensity = bl;
+        }
     }
     return 0;
 }
@@ -283,15 +338,20 @@ int E_GetModel(lua_State* L) {
     lua_pushstring(L, (r && r->HasMesh) ? r->Mesh.ModelPath.c_str() : "");
     return 1;
 }
-int E_PlayAnimation(lua_State* L) { // self:play_animation(clipNameOrIdx [, loop, speed])
+int E_PlayAnimation(lua_State* L) { // self:play_animation(clipNameOrIdx [, loop, speed, forceRestart])
     if (auto* r = RecordFromSelf(L, 1)) {
         if (!r->HasSkeletalMesh) {
             r->SkeletalMesh = SkeletalMeshComponent();
             r->HasSkeletalMesh = true;
         }
+        const bool forceRestart = (lua_gettop(L) >= 5 && lua_isboolean(L, 5)) ? (lua_toboolean(L, 5) != 0) : false;
+        const int prevClip = r->SkeletalMesh.ActiveClipIndex;
         if (lua_isnumber(L, 2)) {
-            r->SkeletalMesh.ActiveClipIndex = static_cast<int>(lua_tointeger(L, 2));
-            r->SkeletalMesh.CurrentTime = 0.0f;
+            int newIdx = static_cast<int>(lua_tointeger(L, 2));
+            if (newIdx != prevClip || forceRestart || !r->SkeletalMesh.IsPlaying) {
+                r->SkeletalMesh.ActiveClipIndex = newIdx;
+                r->SkeletalMesh.CurrentTime = 0.0f;
+            }
             r->SkeletalMesh.IsPlaying = true;
         } else if (lua_isstring(L, 2)) {
             std::string clipName = lua_tostring(L, 2);
@@ -299,9 +359,12 @@ int E_PlayAnimation(lua_State* L) { // self:play_animation(clipNameOrIdx [, loop
             if (mdl && mdl->HasSkeletalAnimation()) {
                 for (size_t i = 0; i < mdl->GetAnimationCount(); ++i) {
                     if (mdl->GetAnimationName(i).find(clipName) != std::string::npos) {
-                        r->SkeletalMesh.ActiveClipIndex = static_cast<int>(i);
+                        int newIdx = static_cast<int>(i);
+                        if (newIdx != prevClip || forceRestart || !r->SkeletalMesh.IsPlaying) {
+                            r->SkeletalMesh.ActiveClipIndex = newIdx;
+                            r->SkeletalMesh.CurrentTime = 0.0f;
+                        }
                         r->SkeletalMesh.ActiveClipName = mdl->GetAnimationName(i);
-                        r->SkeletalMesh.CurrentTime = 0.0f;
                         r->SkeletalMesh.IsPlaying = true;
                         break;
                     }
@@ -317,7 +380,7 @@ int E_PlayAnimation(lua_State* L) { // self:play_animation(clipNameOrIdx [, loop
     }
     return 0;
 }
-int E_AttachSocket(lua_State* L) { // self:attach_socket(boneName, childEntityOrId)
+int E_AttachSocket(lua_State* L) { // self:attach_socket(boneName, childEntityOrId [, ox,oy,oz, rx,ry,rz, sx,sy,sz])
     if (auto* r = RecordFromSelf(L, 1)) {
         if (!r->HasSkeletalMesh) {
             r->SkeletalMesh = SkeletalMeshComponent();
@@ -325,13 +388,54 @@ int E_AttachSocket(lua_State* L) { // self:attach_socket(boneName, childEntityOr
         }
         const std::string boneName = luaL_checkstring(L, 2);
         uint32_t childId = 0;
-        if (lua_isuserdata(L, 3)) {
+        if (lua_istable(L, 3) || lua_isuserdata(L, 3)) {
             if (auto* c = RecordFromSelf(L, 3)) childId = c->ID;
         } else if (lua_isnumber(L, 3)) {
             childId = static_cast<uint32_t>(lua_tointeger(L, 3));
         }
-        r->SkeletalMesh.SocketBoneName = boneName;
-        r->SkeletalMesh.AttachedChildID = childId;
+        const bool hasTransformArgs = (lua_gettop(L) >= 6);
+        const Vec3 offPos = hasTransformArgs
+            ? Vec3{static_cast<float>(luaL_optnumber(L, 4, 0.0)), static_cast<float>(luaL_optnumber(L, 5, 0.0)), static_cast<float>(luaL_optnumber(L, 6, 0.0))}
+            : Vec3{0.0f, 0.0f, 0.0f};
+        const Vec3 offRot = (lua_gettop(L) >= 9)
+            ? Vec3{static_cast<float>(luaL_optnumber(L, 7, 0.0)), static_cast<float>(luaL_optnumber(L, 8, 0.0)), static_cast<float>(luaL_optnumber(L, 9, 0.0))}
+            : Vec3{0.0f, 0.0f, 0.0f};
+        const Vec3 offScale = (lua_gettop(L) >= 12)
+            ? Vec3{static_cast<float>(luaL_optnumber(L, 10, 1.0)), static_cast<float>(luaL_optnumber(L, 11, 1.0)), static_cast<float>(luaL_optnumber(L, 12, 1.0))}
+            : Vec3{1.0f, 1.0f, 1.0f};
+
+        if (r->SkeletalMesh.AttachedChildID == 0 || r->SkeletalMesh.AttachedChildID == childId) {
+            r->SkeletalMesh.SocketBoneName = boneName;
+            r->SkeletalMesh.AttachedChildID = childId;
+            if (hasTransformArgs) {
+                r->SkeletalMesh.SocketOffsetPos = offPos;
+                r->SkeletalMesh.SocketOffsetRot = offRot;
+                r->SkeletalMesh.SocketOffsetScale = offScale;
+            }
+        } else if (childId != 0) {
+            bool updated = false;
+            for (auto& ex : r->SkeletalMesh.ExtraSockets) {
+                if (ex.ChildID == childId) {
+                    ex.BoneName = boneName;
+                    if (hasTransformArgs) {
+                        ex.OffsetPos = offPos;
+                        ex.OffsetRot = offRot;
+                        ex.OffsetScale = offScale;
+                    }
+                    updated = true;
+                    break;
+                }
+            }
+            if (!updated) {
+                BoneSocketAttachment ex;
+                ex.BoneName = boneName;
+                ex.ChildID = childId;
+                ex.OffsetPos = offPos;
+                ex.OffsetRot = offRot;
+                ex.OffsetScale = offScale;
+                r->SkeletalMesh.ExtraSockets.push_back(std::move(ex));
+            }
+        }
     }
     return 0;
 }
@@ -388,6 +492,22 @@ int E_SetCollider(lua_State* L) { // self:set_collider(sx, sy, sz [, isTrigger])
     }
     return 0;
 }
+int E_SetColliderEnabled(lua_State* L) { // self:set_collider_enabled(bool)
+    if (auto* r = RecordFromSelf(L, 1)) {
+        if (r->HasCollider) {
+            r->Collider.Enabled = (lua_toboolean(L, 2) != 0);
+        }
+    }
+    return 0;
+}
+int E_IsTrigger(lua_State* L) {
+    if (auto* r = RecordFromSelf(L, 1)) {
+        lua_pushboolean(L, r->HasCollider && r->Collider.Enabled && r->Collider.IsTrigger);
+        return 1;
+    }
+    lua_pushboolean(L, false);
+    return 1;
+}
 int E_SetScript(lua_State* L) { // self:set_script(path)
     auto* r = RecordFromSelf(L, 1);
     if (!r || !g_Engine) return 0;
@@ -401,7 +521,7 @@ int E_GetScript(lua_State* L) {
     lua_pushstring(L, (r && r->HasScript) ? r->Script.Path.c_str() : "");
     return 1;
 }
-int E_LookAt(lua_State* L) { // self:look_at(tx, ty, tz)
+int E_LookAt(lua_State* L) { // self:look_at(tx, ty, tz [, yawOffset])
     auto* r = RecordFromSelf(L, 1);
     if (!r || !g_Engine || !g_Engine->GetScene()) return 0;
     Vec3 target = { (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4) };
@@ -409,7 +529,8 @@ int E_LookAt(lua_State* L) { // self:look_at(tx, ty, tz)
     Vec3 diff = target - pos;
     float flatLen = std::sqrt(diff.x * diff.x + diff.z * diff.z);
     if (flatLen > 1e-5f) {
-        r->Transform.Rotation.y = std::atan2(diff.x, diff.z) * (180.0f / 3.1415926535f);
+        float yawOffset = (lua_gettop(L) >= 5 && lua_isnumber(L, 5)) ? static_cast<float>(lua_tonumber(L, 5)) : 0.0f;
+        r->Transform.Rotation.y = std::atan2(diff.x, diff.z) * (180.0f / 3.1415926535f) + yawOffset;
     }
     return 0;
 }
@@ -470,6 +591,121 @@ int E_GetVelocity(lua_State* L) {
     if (!r || !r->HasRigidBody) return PushVec3(L, {0.0f, 0.0f, 0.0f});
     return PushVec3(L, r->RigidBody.LinearVelocity);
 }
+int E_ApplyImpulse(lua_State* L) { // entity:apply_impulse(ix, iy, iz)
+    auto* r = RecordFromSelf(L, 1);
+    if (!r) return 0;
+    if (!r->HasRigidBody) { r->RigidBody = RigidBodyComponent(); r->HasRigidBody = true; }
+    const Vec3 imp{ (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4) };
+    bool applied = false;
+    if (g_Engine && g_Engine->GetPhysicsEngine()) {
+        applied = g_Engine->GetPhysicsEngine()->ApplyBodyImpulse(r->ID, imp);
+        if (auto* b = g_Engine->GetPhysicsEngine()->GetBodyByEntityID(r->ID)) {
+            r->RigidBody.LinearVelocity = b->LinearVelocity;
+        }
+    }
+    if (!applied && r->RigidBody.IsDynamic) {
+        const float invM = (r->RigidBody.Mass > 0.0001f) ? (1.0f / r->RigidBody.Mass) : 1.0f;
+        r->RigidBody.LinearVelocity = r->RigidBody.LinearVelocity + imp * invM;
+    }
+    return 0;
+}
+int E_ApplyForce(lua_State* L) { // entity:apply_force(fx, fy, fz)
+    auto* r = RecordFromSelf(L, 1);
+    if (!r) return 0;
+    if (!r->HasRigidBody) { r->RigidBody = RigidBodyComponent(); r->HasRigidBody = true; }
+    const Vec3 force{ (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4) };
+    if (g_Engine && g_Engine->GetPhysicsEngine()) {
+        g_Engine->GetPhysicsEngine()->ApplyBodyForce(r->ID, force);
+    }
+    return 0;
+}
+int E_SetGravityScale(lua_State* L) { // entity:set_gravity_scale(scale)
+    auto* r = RecordFromSelf(L, 1);
+    if (!r) return 0;
+    if (!r->HasRigidBody) { r->RigidBody = RigidBodyComponent(); r->HasRigidBody = true; }
+    const float scale = (float)luaL_checknumber(L, 2);
+    r->RigidBody.GravityScale = scale;
+    if (g_Engine && g_Engine->GetPhysicsEngine()) {
+        g_Engine->GetPhysicsEngine()->SetBodyGravityScale(r->ID, scale);
+    }
+    return 0;
+}
+int E_SetVehicleInput(lua_State* L) { // entity:set_vehicle_input(throttle, steering, brake[, handbrake])
+    auto* r = RecordFromSelf(L, 1);
+    if (!r) return 0;
+    if (!r->HasVehicle) { r->Vehicle = VehicleComponent(); r->HasVehicle = true; }
+    r->Vehicle.Throttle = static_cast<float>(luaL_checknumber(L, 2));
+    r->Vehicle.Steering = static_cast<float>(luaL_checknumber(L, 3));
+    r->Vehicle.Brake = static_cast<float>(luaL_optnumber(L, 4, 0.0));
+    r->Vehicle.Handbrake = static_cast<float>(luaL_optnumber(L, 5, 0.0));
+    if (g_Engine && g_Engine->GetPhysicsEngine()) {
+        g_Engine->GetPhysicsEngine()->UpdateVehicleInput(
+            r->ID, r->Vehicle.Throttle, r->Vehicle.Steering, r->Vehicle.Brake, r->Vehicle.Handbrake);
+    }
+    return 0;
+}
+int E_GetVehicleSpeed(lua_State* L) { // entity:get_vehicle_speed() -> km/h
+    auto* r = RecordFromSelf(L, 1);
+    lua_pushnumber(L, (r && r->HasVehicle) ? r->Vehicle.SpeedKmh : 0.0);
+    return 1;
+}
+int E_GetTag(lua_State* L) { // entity:get_tag() -> string
+    auto* r = RecordFromSelf(L, 1);
+    lua_pushstring(L, r ? r->Tag.GetPrimaryTag().c_str() : "");
+    return 1;
+}
+int E_SetTag(lua_State* L) { // entity:set_tag(tag)
+    if (auto* r = RecordFromSelf(L, 1)) {
+        r->Tag.SetPrimaryTag(luaL_checkstring(L, 2));
+    }
+    return 0;
+}
+int E_HasTag(lua_State* L) { // entity:has_tag(tag) -> bool
+    auto* r = RecordFromSelf(L, 1);
+    lua_pushboolean(L, (r && r->Tag.HasTag(luaL_checkstring(L, 2))) ? 1 : 0);
+    return 1;
+}
+int E_GetChildren(lua_State* L) { // entity:get_children() -> table of child entities
+    auto* r = RecordFromSelf(L, 1);
+    lua_newtable(L);
+    if (!r || !g_Engine || !g_Engine->GetScene()) return 1;
+    int idx = 1;
+    const uint32_t parentID = r->ID;
+    for (const auto& rec : g_Engine->GetScene()->GetEntities()) {
+        if (rec.ParentID == parentID) {
+            PushEntityTable(L, rec.ID);
+            lua_rawseti(L, -2, idx++);
+        }
+    }
+    return 1;
+}
+int E_MoveTo(lua_State* L) { // entity:move_to(x, y, z [, speed])
+    auto* r = RecordFromSelf(L, 1);
+    if (!r) return 0;
+    r->HasMoveTarget = true;
+    r->MoveTarget = { (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4) };
+    if (lua_gettop(L) >= 5 && !lua_isnil(L, 5)) {
+        r->MoveSpeed = std::max(0.05f, (float)luaL_checknumber(L, 5));
+    }
+    return 0;
+}
+int E_StopMovement(lua_State* L) { // entity:stop_movement()
+    auto* r = RecordFromSelf(L, 1);
+    if (!r) return 0;
+    r->HasMoveTarget = false;
+    if (r->HasRigidBody) {
+        r->RigidBody.LinearVelocity = {0.0f, 0.0f, 0.0f};
+        if (g_Engine && g_Engine->GetPhysicsEngine()) {
+            if (RigidBody* b = g_Engine->GetPhysicsEngine()->GetBodyByEntityID(r->ID)) {
+                b->LinearVelocity = {0.0f, 0.0f, 0.0f};
+            }
+        }
+    }
+    if (r->HasAIController) {
+        r->AIController.State = AIState::Idle;
+    }
+    return 0;
+}
 
 // ---- hela.* globals ---------------------------------------------------------
 int H_Log(lua_State* L) {
@@ -488,11 +724,14 @@ int H_Log(lua_State* L) {
 int H_Time(lua_State* L) { lua_pushnumber(L, g_Engine ? g_Engine->GetTime() : 0.0); return 1; }
 int H_KeyDown(lua_State* L) {
     const int key = KeyFromName(luaL_checkstring(L, 1));
-    lua_pushboolean(L, g_Engine && key >= 0 && g_Engine->QueryKey(key));
+    const bool down = (key >= 0) && ((g_Engine && g_Engine->QueryKey(key)) || Input::IsKeyPressed(static_cast<KeyCode>(key)));
+    lua_pushboolean(L, down);
     return 1;
 }
 int H_MouseDown(lua_State* L) {
-    lua_pushboolean(L, g_Engine && g_Engine->QueryMouse((int)luaL_checkinteger(L, 1)));
+    const int btn = (int)luaL_checkinteger(L, 1);
+    const bool down = (g_Engine && g_Engine->QueryMouse(btn)) || Input::IsMouseButtonPressed(static_cast<MouseCode>(btn));
+    lua_pushboolean(L, down);
     return 1;
 }
 int H_Find(lua_State* L) {
@@ -537,9 +776,66 @@ int H_CameraForward(lua_State* L) {
     if (!g_Engine || !g_Engine->GetCamera()) return PushVec3(L, {0.0f, 0.0f, -1.0f});
     return PushVec3(L, g_Engine->GetCamera()->GetFront());
 }
+int H_CameraRight(lua_State* L) {
+    if (!g_Engine || !g_Engine->GetCamera()) return PushVec3(L, {1.0f, 0.0f, 0.0f});
+    return PushVec3(L, g_Engine->GetCamera()->GetRight());
+}
+int H_CameraUp(lua_State* L) {
+    if (!g_Engine || !g_Engine->GetCamera()) return PushVec3(L, {0.0f, 1.0f, 0.0f});
+    return PushVec3(L, g_Engine->GetCamera()->GetUp());
+}
 int H_CameraPosition(lua_State* L) {
     if (!g_Engine || !g_Engine->GetCamera()) return PushVec3(L, {0.0f, 0.0f, 0.0f});
     return PushVec3(L, g_Engine->GetCamera()->GetPosition());
+}
+int H_CameraRotation(lua_State* L) {
+    if (!g_Engine || !g_Engine->GetCamera()) {
+        lua_pushnumber(L, -90.0);
+        lua_pushnumber(L, 0.0);
+        return 2;
+    }
+    lua_pushnumber(L, g_Engine->GetCamera()->GetYaw());
+    lua_pushnumber(L, g_Engine->GetCamera()->GetPitch());
+    return 2;
+}
+int H_SetCameraRotation(lua_State* L) {
+    if (g_Engine && g_Engine->GetCamera()) {
+        float yaw = (float)luaL_checknumber(L, 1);
+        float pitch = (float)luaL_optnumber(L, 2, g_Engine->GetCamera()->GetPitch());
+        g_Engine->GetCamera()->SetRotation(yaw, pitch);
+    }
+    return 0;
+}
+int H_CameraLookAt(lua_State* L) {
+    if (g_Engine && g_Engine->GetCamera()) {
+        float tx = (float)luaL_checknumber(L, 1);
+        float ty = (float)luaL_checknumber(L, 2);
+        float tz = (float)luaL_checknumber(L, 3);
+        Vec3 eye = g_Engine->GetCamera()->GetPosition();
+        float dx = tx - eye.x;
+        float dy = ty - eye.y;
+        float dz = tz - eye.z;
+        float hDist = std::sqrt(dx * dx + dz * dz);
+        if (hDist > 0.001f || std::abs(dy) > 0.001f) {
+            float yawDeg = std::atan2(dz, dx) * (180.0f / 3.14159265f);
+            float pitchDeg = std::atan2(dy, std::max(hDist, 0.001f)) * (180.0f / 3.14159265f);
+            g_Engine->GetCamera()->SetRotation(yawDeg, std::clamp(pitchDeg, -85.0f, 85.0f));
+        }
+    }
+    return 0;
+}
+int H_TerrainHeight(lua_State* L) {
+    float x = (float)luaL_checknumber(L, 1);
+    float z = (float)luaL_checknumber(L, 2);
+    float curY = (float)luaL_optnumber(L, 3, 20.0);
+    float h = 0.0f;
+    if (g_Engine && g_Engine->GetPhysicsEngine() && g_Engine->GetPhysicsEngine()->GetActiveTerrain()) {
+        h = g_Engine->GetPhysicsEngine()->GetActiveTerrain()->GetHeightAt(x, z);
+    } else if (g_Engine && g_Engine->GetCamera()) {
+        h = g_Engine->GetCamera()->GetGroundElevation(x, z, curY);
+    }
+    lua_pushnumber(L, h);
+    return 1;
 }
 int H_CameraShake(lua_State* L) {
     if (g_Engine && g_Engine->GetCamera()) {
@@ -760,23 +1056,31 @@ int H_Raycast(lua_State* L) { // hela.raycast(ox, oy, oz, dx, dy, dz [, maxDist]
     Vec3 bestHitPoint = origin + dir * maxDist;
     bool hitAny = false;
 
-    for (const auto& ent : g_Engine->GetScene()->GetEntities()) {
-        if (!ent.Tag.Active) continue;
-        Vec3 entWorldPos = (ent.ParentID != 0) ? g_Engine->GetScene()->GetWorldPosition(ent.ID) : ent.Transform.Position;
-        Vec3 toEnt = entWorldPos - origin;
-        float proj = Vec3::Dot(toEnt, dir);
-        if (proj > 0.05f && proj < bestDist) {
-            Vec3 closest = origin + dir * proj;
-            float rad = std::max({ std::abs(ent.Transform.Scale.x), std::abs(ent.Transform.Scale.y), std::abs(ent.Transform.Scale.z) }) * 0.6f;
-            if ((closest - entWorldPos).Length() <= rad) {
-                bestDist = proj;
-                bestHitPoint = closest;
-                hitEntityID = ent.ID;
-                hitAny = true;
+    auto rayBox = [&](const Vec3& bMin, const Vec3& bMax, float maxT, float& outT) -> bool {
+        float tmin = 0.05f;
+        float tmax = maxT;
+        for (int a = 0; a < 3; ++a) {
+            float o = (&origin.x)[a];
+            float d = (&dir.x)[a];
+            float mn = (&bMin.x)[a];
+            float mx = (&bMax.x)[a];
+            if (std::abs(d) < 1e-6f) {
+                if (o < mn || o > mx) return false;
+            } else {
+                float invD = 1.0f / d;
+                float t0 = (mn - o) * invD;
+                float t1 = (mx - o) * invD;
+                if (invD < 0.0f) std::swap(t0, t1);
+                tmin = std::max(tmin, t0);
+                tmax = std::min(tmax, t1);
+                if (tmax < tmin) return false;
             }
         }
-    }
+        if (tmin > 0.05f && tmin < maxT) { outT = tmin; return true; }
+        return false;
+    };
 
+    // 1. Exact Jolt Physics raycast first (accurate walls, floors, ceilings, closed blast doors)
     if (auto* phys = g_Engine->GetPhysicsEngine()) {
         PhysicsRaycastHit pHit;
         Ray r(origin, dir);
@@ -788,6 +1092,58 @@ int H_Raycast(lua_State* L) { // hela.raycast(ox, oy, oz, dx, dy, dz [, maxDist]
             } else if (pHit.Body && pHit.Body->EntityID != 0) {
                 hitEntityID = pHit.Body->EntityID;
             }
+            hitAny = true;
+        }
+    }
+
+    // 2. Accurate AABB raycast for scene entities (skeletal enemies, destructibles, non-physics walls/props)
+    for (const auto& ent : g_Engine->GetScene()->GetEntities()) {
+        if (!ent.Tag.Active) continue;
+        if (IsPlayerEntity(ent)) continue;
+        if (Renderer3D::IsViewmodelEntity(ent)) continue;
+        if (!ent.HasMesh && !ent.HasSkeletalMesh) continue;
+
+        Vec3 entWorldPos = (ent.ParentID != 0) ? g_Engine->GetScene()->GetWorldPosition(ent.ID) : ent.Transform.Position;
+        Vec3 bMin, bMax;
+        if (ent.HasSkeletalMesh) {
+            // Upright creature capsule bounds (feet at entWorldPos.y, head at ~2.15 * scale.y)
+            const float rx = std::max(0.42f, 0.48f * std::abs(ent.Transform.Scale.x));
+            const float rz = std::max(0.42f, 0.48f * std::abs(ent.Transform.Scale.z));
+            const float hy = std::max(1.85f, 1.95f * std::abs(ent.Transform.Scale.y));
+            bMin = { entWorldPos.x - rx, entWorldPos.y,      entWorldPos.z - rz };
+            bMax = { entWorldPos.x + rx, entWorldPos.y + hy, entWorldPos.z + rz };
+        } else if (ent.HasCollider && ent.Collider.Enabled && !ent.Collider.IsTrigger) {
+            TransformComponent worldTf = ent.Transform;
+            worldTf.Position = entWorldPos;
+            AABB box = ent.Collider.GetWorldAABB(worldTf);
+            bMin = box.min;
+            bMax = box.max;
+        } else if (ent.Tag.HasTag("enemy") || ent.Tag.HasTag("egg") || ent.Tag.HasTag("destructible") ||
+                   ent.Tag.Tag.rfind("XenoEgg_", 0) == 0 || ent.Tag.Tag.rfind("XenoDrone_", 0) == 0) {
+            Vec3 half = {
+                std::max(0.28f, std::abs(ent.Transform.Scale.x) * 0.50f),
+                std::max(0.35f, std::abs(ent.Transform.Scale.y) * 0.55f),
+                std::max(0.28f, std::abs(ent.Transform.Scale.z) * 0.50f)
+            };
+            bMin = { entWorldPos.x - half.x, entWorldPos.y, entWorldPos.z - half.z };
+            bMax = { entWorldPos.x + half.x, entWorldPos.y + half.y * 2.0f, entWorldPos.z + half.z };
+        } else if (ent.HasMesh) {
+            Vec3 half = {
+                std::max(0.25f, std::abs(ent.Transform.Scale.x) * 0.50f),
+                std::max(0.25f, std::abs(ent.Transform.Scale.y) * 0.50f),
+                std::max(0.25f, std::abs(ent.Transform.Scale.z) * 0.50f)
+            };
+            bMin = { entWorldPos.x - half.x, entWorldPos.y - half.y, entWorldPos.z - half.z };
+            bMax = { entWorldPos.x + half.x, entWorldPos.y + half.y, entWorldPos.z + half.z };
+        } else {
+            continue;
+        }
+
+        float tHit = 0.0f;
+        if (rayBox(bMin, bMax, bestDist, tHit)) {
+            bestDist = tHit;
+            bestHitPoint = origin + dir * tHit;
+            hitEntityID = ent.ID;
             hitAny = true;
         }
     }
@@ -807,7 +1163,7 @@ int H_Raycast(lua_State* L) { // hela.raycast(ox, oy, oz, dx, dy, dz [, maxDist]
 
 // ---- In-Game UI / HUD bindings ----------------------------------------------
 // Coordinates: values in [0, 1] are treated as normalized viewport fractions, > 1 as pixels.
-int H_UIText(lua_State* L) {   // hela.ui_text(x, y, text [, r, g, b, a])
+int H_UIText(lua_State* L) {   // hela.ui_text(x, y, text [, r, g, b, a, scale, centered])
     if (!g_Engine || !g_Engine->GetScene()) return 0;
     GameUICommand cmd;
     cmd.Type = GameUICommandType::Text;
@@ -820,6 +1176,8 @@ int H_UIText(lua_State* L) {   // hela.ui_text(x, y, text [, r, g, b, a])
         (float)luaL_optnumber(L, 6, 1.00),
         (float)luaL_optnumber(L, 7, 1.00)
     };
+    cmd.Scale = (float)luaL_optnumber(L, 8, 1.0);
+    cmd.Centered = (lua_gettop(L) >= 9 && lua_toboolean(L, 9) != 0);
     g_Engine->GetScene()->AddUICommand(cmd);
     return 0;
 }
@@ -875,7 +1233,7 @@ int H_UIBanner(lua_State* L) { // hela.ui_banner(title [, subtitle [, r, g, b]])
     g_Engine->GetScene()->AddUICommand(cmd);
     return 0;
 }
-int H_UIButton(lua_State* L) { // hela.ui_button(x, y, w, h, label [, r, g, b]) -> bool (clicked)
+int H_UIButton(lua_State* L) { // hela.ui_button(x, y, w, h, label [, r, g, b, a, scale]) -> bool (clicked)
     if (!g_Engine || !g_Engine->GetScene()) {
         lua_pushboolean(L, 0);
         return 1;
@@ -891,11 +1249,710 @@ int H_UIButton(lua_State* L) { // hela.ui_button(x, y, w, h, label [, r, g, b]) 
         (float)luaL_optnumber(L, 6, 0.14),
         (float)luaL_optnumber(L, 7, 0.42),
         (float)luaL_optnumber(L, 8, 0.82),
-        0.92f
+        (float)luaL_optnumber(L, 9, 0.92)
     };
+    cmd.Scale = (float)luaL_optnumber(L, 10, 1.0);
     g_Engine->GetScene()->AddUICommand(cmd);
     bool clicked = g_Engine->GetScene()->ConsumeUIButtonClicked(cmd.Text);
     lua_pushboolean(L, clicked ? 1 : 0);
+    return 1;
+}
+int H_UIImage(lua_State* L) { // hela.ui_image(x, y, w, h, path [, r, g, b, a])
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::Image;
+    cmd.X = (float)luaL_checknumber(L, 1);
+    cmd.Y = (float)luaL_checknumber(L, 2);
+    cmd.W = (float)luaL_checknumber(L, 3);
+    cmd.H = (float)luaL_checknumber(L, 4);
+    cmd.TexturePath = luaL_checkstring(L, 5);
+    cmd.SubText = cmd.TexturePath;
+    cmd.Color = {
+        (float)luaL_optnumber(L, 6, 1.0),
+        (float)luaL_optnumber(L, 7, 1.0),
+        (float)luaL_optnumber(L, 8, 1.0),
+        (float)luaL_optnumber(L, 9, 1.0)
+    };
+    g_Engine->GetScene()->AddUICommand(cmd);
+    return 0;
+}
+int H_UIRect(lua_State* L) { // hela.ui_rect(x, y, w, h, r, g, b, a [, br, bg, bb, ba, rounding])
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::Rect;
+    cmd.X = (float)luaL_checknumber(L, 1);
+    cmd.Y = (float)luaL_checknumber(L, 2);
+    cmd.W = (float)luaL_checknumber(L, 3);
+    cmd.H = (float)luaL_checknumber(L, 4);
+    cmd.Color = {
+        (float)luaL_optnumber(L, 5, 0.0),
+        (float)luaL_optnumber(L, 6, 0.0),
+        (float)luaL_optnumber(L, 7, 0.0),
+        (float)luaL_optnumber(L, 8, 1.0)
+    };
+    cmd.BorderColor = {
+        (float)luaL_optnumber(L, 9, 0.0),
+        (float)luaL_optnumber(L, 10, 0.0),
+        (float)luaL_optnumber(L, 11, 0.0),
+        (float)luaL_optnumber(L, 12, 0.0)
+    };
+    cmd.Rounding = (float)luaL_optnumber(L, 13, 0.0);
+    g_Engine->GetScene()->AddUICommand(cmd);
+    return 0;
+}
+int H_UIVignette(lua_State* L) { // hela.ui_vignette(r, g, b, intensity [, alpha])
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::Vignette;
+    cmd.Color = {
+        (float)luaL_optnumber(L, 1, 0.0),
+        (float)luaL_optnumber(L, 2, 0.0),
+        (float)luaL_optnumber(L, 3, 0.0),
+        (float)luaL_optnumber(L, 5, 0.88)
+    };
+    cmd.Value = std::clamp((float)luaL_checknumber(L, 4), 0.0f, 1.0f);
+    g_Engine->GetScene()->AddUICommand(cmd);
+    return 0;
+}
+int H_UILine(lua_State* L) { // hela.ui_line(x1, y1, x2, y2, r, g, b, a [, thickness])
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::Line;
+    cmd.X = (float)luaL_checknumber(L, 1);
+    cmd.Y = (float)luaL_checknumber(L, 2);
+    cmd.W = (float)luaL_checknumber(L, 3);
+    cmd.H = (float)luaL_checknumber(L, 4);
+    cmd.Color = {
+        (float)luaL_optnumber(L, 5, 1.0),
+        (float)luaL_optnumber(L, 6, 1.0),
+        (float)luaL_optnumber(L, 7, 1.0),
+        (float)luaL_optnumber(L, 8, 1.0)
+    };
+    cmd.Thickness = (float)luaL_optnumber(L, 9, 1.0);
+    g_Engine->GetScene()->AddUICommand(cmd);
+    return 0;
+}
+int H_UICircle(lua_State* L) { // hela.ui_circle(cx, cy, radY, r, g, b, a [, filled, thickness, segs])
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::Circle;
+    cmd.X = (float)luaL_checknumber(L, 1);
+    cmd.Y = (float)luaL_checknumber(L, 2);
+    cmd.W = (float)luaL_checknumber(L, 3);
+    cmd.Color = {
+        (float)luaL_optnumber(L, 4, 1.0),
+        (float)luaL_optnumber(L, 5, 1.0),
+        (float)luaL_optnumber(L, 6, 1.0),
+        (float)luaL_optnumber(L, 7, 1.0)
+    };
+    cmd.Rounding = (lua_gettop(L) >= 8 && lua_toboolean(L, 8) != 0) ? 1.0f : 0.0f;
+    cmd.Thickness = (float)luaL_optnumber(L, 9, 1.5);
+    cmd.Value = (float)luaL_optnumber(L, 10, 32.0);
+    g_Engine->GetScene()->AddUICommand(cmd);
+    return 0;
+}
+int H_UIArc(lua_State* L) { // hela.ui_arc(cx, cy, radY, startRad, endRad, r, g, b, a [, thickness, segs])
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::Arc;
+    cmd.X = (float)luaL_checknumber(L, 1);
+    cmd.Y = (float)luaL_checknumber(L, 2);
+    cmd.W = (float)luaL_checknumber(L, 3);
+    cmd.H = (float)luaL_checknumber(L, 4);
+    cmd.Value = (float)luaL_checknumber(L, 5);
+    cmd.Color = {
+        (float)luaL_optnumber(L, 6, 1.0),
+        (float)luaL_optnumber(L, 7, 1.0),
+        (float)luaL_optnumber(L, 8, 1.0),
+        (float)luaL_optnumber(L, 9, 1.0)
+    };
+    cmd.Thickness = (float)luaL_optnumber(L, 10, 2.0);
+    cmd.Rounding = (float)luaL_optnumber(L, 11, 24.0);
+    g_Engine->GetScene()->AddUICommand(cmd);
+    return 0;
+}
+int H_UIGradRect(lua_State* L) { // hela.ui_grad_rect(x, y, w, h, r1,g1,b1,a1, r2,g2,b2,a2 [, vertical])
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::GradientRect;
+    cmd.X = (float)luaL_checknumber(L, 1);
+    cmd.Y = (float)luaL_checknumber(L, 2);
+    cmd.W = (float)luaL_checknumber(L, 3);
+    cmd.H = (float)luaL_checknumber(L, 4);
+    cmd.Color = {
+        (float)luaL_optnumber(L, 5, 0.0), (float)luaL_optnumber(L, 6, 0.0),
+        (float)luaL_optnumber(L, 7, 0.0), (float)luaL_optnumber(L, 8, 1.0)
+    };
+    cmd.BorderColor = {
+        (float)luaL_optnumber(L, 9, 0.0),  (float)luaL_optnumber(L, 10, 0.0),
+        (float)luaL_optnumber(L, 11, 0.0), (float)luaL_optnumber(L, 12, 0.0)
+    };
+    cmd.Centered = (lua_gettop(L) >= 13 && lua_toboolean(L, 13) != 0);
+    g_Engine->GetScene()->AddUICommand(cmd);
+    return 0;
+}
+int H_UISlider(lua_State* L) { // hela.ui_slider(x, y, w, h, id, val, minVal, maxVal [, r, g, b]) -> newVal, changed
+    float val = (float)luaL_checknumber(L, 6);
+    float minV = (float)luaL_checknumber(L, 7);
+    float maxV = (float)luaL_checknumber(L, 8);
+    if (!g_Engine || !g_Engine->GetScene() || maxV <= minV) {
+        lua_pushnumber(L, val);
+        lua_pushboolean(L, 0);
+        return 2;
+    }
+    const std::string id = luaL_checkstring(L, 5);
+    float norm = std::clamp((val - minV) / (maxV - minV), 0.0f, 1.0f);
+    float updatedNorm = norm;
+    bool changed = g_Engine->GetScene()->ConsumeUISliderChanged(id, updatedNorm);
+    if (changed) {
+        norm = std::clamp(updatedNorm, 0.0f, 1.0f);
+        val = minV + norm * (maxV - minV);
+    }
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::Slider;
+    cmd.X = (float)luaL_checknumber(L, 1);
+    cmd.Y = (float)luaL_checknumber(L, 2);
+    cmd.W = (float)luaL_checknumber(L, 3);
+    cmd.H = (float)luaL_checknumber(L, 4);
+    cmd.SubText = id;
+    cmd.Value = norm;
+    cmd.Color = {
+        (float)luaL_optnumber(L, 9, 0.24),
+        (float)luaL_optnumber(L, 10, 0.90),
+        (float)luaL_optnumber(L, 11, 0.60),
+        1.0f
+    };
+    g_Engine->GetScene()->AddUICommand(cmd);
+    lua_pushnumber(L, val);
+    lua_pushboolean(L, changed ? 1 : 0);
+    return 2;
+}
+int H_UIButtonEx(lua_State* L) { // hela.ui_button_ex(x, y, w, h, id, label [, r, g, b, a, scale, selected]) -> clicked, hovered
+    if (!g_Engine || !g_Engine->GetScene()) {
+        lua_pushboolean(L, 0);
+        lua_pushboolean(L, 0);
+        return 2;
+    }
+    GameUICommand cmd;
+    cmd.Type = GameUICommandType::ButtonEx;
+    cmd.X = (float)luaL_checknumber(L, 1);
+    cmd.Y = (float)luaL_checknumber(L, 2);
+    cmd.W = (float)luaL_checknumber(L, 3);
+    cmd.H = (float)luaL_checknumber(L, 4);
+    cmd.SubText = luaL_checkstring(L, 5);
+    cmd.Text = luaL_checkstring(L, 6);
+    cmd.Color = {
+        (float)luaL_optnumber(L, 7, 0.22),
+        (float)luaL_optnumber(L, 8, 0.85),
+        (float)luaL_optnumber(L, 9, 0.56),
+        (float)luaL_optnumber(L, 10, 0.95)
+    };
+    cmd.Scale = (float)luaL_optnumber(L, 11, 1.0);
+    cmd.Centered = (lua_gettop(L) >= 12 && lua_toboolean(L, 12) != 0);
+    g_Engine->GetScene()->AddUICommand(cmd);
+    bool clicked = g_Engine->GetScene()->ConsumeUIButtonClicked(cmd.SubText) ||
+                   g_Engine->GetScene()->ConsumeUIButtonClicked(cmd.Text);
+    bool hovered = g_Engine->GetScene()->IsUIHovered(cmd.SubText);
+    lua_pushboolean(L, clicked ? 1 : 0);
+    lua_pushboolean(L, hovered ? 1 : 0);
+    return 2;
+}
+int H_MousePosNorm(lua_State* L) { // hela.mouse_pos_norm() -> nx, ny
+    Vec2 p = (g_Engine && g_Engine->GetScene()) ? g_Engine->GetScene()->GetViewportMouseNorm() : Vec2{0.5f, 0.5f};
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.y);
+    return 2;
+}
+int H_SetHUDTheme(lua_State* L) { // hela.set_hud_theme(theme)
+    if (g_Engine && g_Engine->GetScene()) {
+        g_Engine->GetScene()->SetHUDTheme(luaL_optstring(L, 1, ""));
+    }
+    return 0;
+}
+int H_SetHUDVisibility(lua_State* L) { // hela.set_hud_visibility(showCrosshair, showInteract)
+    if (g_Engine && g_Engine->GetScene()) {
+        bool cross = lua_toboolean(L, 1) != 0;
+        bool inter = (lua_gettop(L) >= 2) ? (lua_toboolean(L, 2) != 0) : cross;
+        g_Engine->GetScene()->SetHUDVisibility(cross, inter);
+    }
+    return 0;
+}
+int H_SetCaptureTab(lua_State* L) { // hela.set_capture_tab(bool)
+    if (g_Engine && g_Engine->GetScene()) {
+        g_Engine->GetScene()->SetCaptureTabInPlay(lua_toboolean(L, 1) != 0);
+    }
+    return 0;
+}
+int H_SetCaptureEsc(lua_State* L) { // hela.set_capture_esc(bool)
+    if (g_Engine && g_Engine->GetScene()) {
+        g_Engine->GetScene()->SetCaptureEscInPlay(lua_toboolean(L, 1) != 0);
+    }
+    return 0;
+}
+int H_Quit(lua_State* L) { // hela.quit()
+    (void)L;
+    if (g_Engine && g_Engine->GetScene()) {
+        g_Engine->GetScene()->RequestStopPlay();
+    }
+    return 0;
+}
+int H_SetInputFrozen(lua_State* L) { // hela.set_input_frozen(bool)
+    if (g_Engine && g_Engine->GetCamera()) {
+        g_Engine->GetCamera()->SetInputFrozen(lua_toboolean(L, 1) != 0);
+    }
+    return 0;
+}
+int H_SetCutsceneCamera(lua_State* L) { // hela.set_cutscene_camera(active [, x, y, z, yaw, pitch, fov])
+    if (g_Engine && g_Engine->GetCamera()) {
+        bool active = lua_toboolean(L, 1) != 0;
+        if (active) {
+            Vec3 pos{
+                (float)luaL_optnumber(L, 2, g_Engine->GetCamera()->GetPosition().x),
+                (float)luaL_optnumber(L, 3, g_Engine->GetCamera()->GetPosition().y),
+                (float)luaL_optnumber(L, 4, g_Engine->GetCamera()->GetPosition().z)
+            };
+            float yaw   = (float)luaL_optnumber(L, 5, g_Engine->GetCamera()->GetYaw());
+            float pitch = (float)luaL_optnumber(L, 6, g_Engine->GetCamera()->GetPitch());
+            float fov   = (float)luaL_optnumber(L, 7, 50.0);
+            g_Engine->GetCamera()->SetCutsceneCamera(true, pos, yaw, pitch, fov);
+        } else {
+            g_Engine->GetCamera()->SetCutsceneCamera(false);
+        }
+    }
+    return 0;
+}
+int H_SetCrouch(lua_State* L) { // hela.set_crouch(bool)
+    if (g_Engine && g_Engine->GetCamera()) {
+        g_Engine->GetCamera()->SetCrouching(lua_toboolean(L, 1) != 0);
+    }
+    return 0;
+}
+int H_IsCrouching(lua_State* L) { // hela.is_crouching() -> bool
+    bool c = (g_Engine && g_Engine->GetCamera() && g_Engine->GetCamera()->IsCrouching());
+    lua_pushboolean(L, c ? 1 : 0);
+    return 1;
+}
+int H_RequestStopPlay(lua_State* L) { // hela.request_stop_play()
+    if (g_Engine && g_Engine->GetScene()) {
+        g_Engine->GetScene()->RequestStopPlay();
+    }
+    return 0;
+}
+int H_FindByTag(lua_State* L) { // hela.find_by_tag(tag) -> table of entities
+    lua_newtable(L);
+    if (!g_Engine || !g_Engine->GetScene()) return 1;
+    const std::string tag = luaL_checkstring(L, 1);
+    int idx = 1;
+    for (const auto& rec : g_Engine->GetScene()->GetEntities()) {
+        if (rec.Tag.HasTag(tag)) {
+            PushEntityTable(L, rec.ID);
+            lua_rawseti(L, -2, idx++);
+        }
+    }
+    return 1;
+}
+int H_BindAction(lua_State* L) { // hela.bind_action(actionName, keyOrMouseName [, replaceExisting]) -> bool
+    const std::string action = luaL_checkstring(L, 1);
+    const std::string keyName = luaL_checkstring(L, 2);
+    const bool replace = (lua_gettop(L) >= 3 && lua_toboolean(L, 3) != 0);
+    bool ok = Input::BindActionByName(action, keyName, replace);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+int H_IsInputDown(lua_State* L) { // hela.is_input_down(keyOrMouseName) -> bool (supports keyboard + LMB/RMB/MMB/Mouse4..Mouse8!)
+    const int code = Input::CodeFromName(luaL_checkstring(L, 1));
+    bool down = false;
+    if (code >= INPUT_MOUSE_CODE_OFFSET && code < INPUT_MOUSE_CODE_OFFSET + 8) {
+        int btn = code - INPUT_MOUSE_CODE_OFFSET;
+        down = (g_Engine && g_Engine->QueryMouse(btn)) || Input::IsMouseButtonPressed(static_cast<MouseCode>(btn));
+    } else if (code >= 0) {
+        down = (g_Engine && g_Engine->QueryKey(code)) || Input::IsKeyPressed(static_cast<KeyCode>(code));
+    }
+    lua_pushboolean(L, down ? 1 : 0);
+    return 1;
+}
+int H_InputDisplayName(lua_State* L) { // hela.input_display_name(codeName) -> string
+    const int code = Input::CodeFromName(luaL_checkstring(L, 1));
+    lua_pushstring(L, Input::DisplayNameFromCode(code).c_str());
+    return 1;
+}
+int H_PollAnyInput(lua_State* L) { // hela.poll_any_input() -> codeName, displayName (or nil)
+    std::string codeName, dispName;
+    if (Input::PollAnyJustPressed(codeName, dispName)) {
+        lua_pushstring(L, codeName.c_str());
+        lua_pushstring(L, dispName.c_str());
+        return 2;
+    }
+    lua_pushnil(L);
+    return 1;
+}
+int H_SetEngineBinding(lua_State* L) { // hela.set_engine_binding(actionName, codeName) -> bool
+    std::string act = luaL_checkstring(L, 1);
+    std::transform(act.begin(), act.end(), act.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::string inputName = luaL_checkstring(L, 2);
+    const int code = Input::CodeFromName(inputName);
+    if (code < 0) { lua_pushboolean(L, 0); return 1; }
+    if (act == "move_forward") g_PlayerKeys.MoveForward = code;
+    else if (act == "move_backward") g_PlayerKeys.MoveBackward = code;
+    else if (act == "move_left") g_PlayerKeys.MoveLeft = code;
+    else if (act == "move_right") g_PlayerKeys.MoveRight = code;
+    else if (act == "sprint") g_PlayerKeys.Sprint = code;
+    else if (act == "crouch") g_PlayerKeys.Crouch = code;
+    else if (act == "jump") g_PlayerKeys.Jump = code;
+    else if (act == "interact") g_PlayerKeys.Interact = code;
+    else if (act == "reload") g_PlayerKeys.Reload = code;
+    else if (act == "melee") g_PlayerKeys.Melee = code;
+    else if (act == "throw" || act == "grenade") g_PlayerKeys.Throw = code;
+    else if (act == "toggle_camera") g_PlayerKeys.ToggleCamera = code;
+    else if (act == "swap_shoulder") g_PlayerKeys.SwapShoulder = code;
+    else if (act == "fire") g_PlayerKeys.Fire = code;
+    else if (act == "aim") g_PlayerKeys.Aim = code;
+    Input::BindActionByName(act, inputName, true);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+int H_GetEngineBinding(lua_State* L) { // hela.get_engine_binding(actionName) -> codeName
+    std::string act = luaL_checkstring(L, 1);
+    std::transform(act.begin(), act.end(), act.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    int code = -1;
+    if (act == "move_forward") code = g_PlayerKeys.MoveForward;
+    else if (act == "move_backward") code = g_PlayerKeys.MoveBackward;
+    else if (act == "move_left") code = g_PlayerKeys.MoveLeft;
+    else if (act == "move_right") code = g_PlayerKeys.MoveRight;
+    else if (act == "sprint") code = g_PlayerKeys.Sprint;
+    else if (act == "crouch") code = g_PlayerKeys.Crouch;
+    else if (act == "jump") code = g_PlayerKeys.Jump;
+    else if (act == "interact") code = g_PlayerKeys.Interact;
+    else if (act == "reload") code = g_PlayerKeys.Reload;
+    else if (act == "melee") code = g_PlayerKeys.Melee;
+    else if (act == "throw" || act == "grenade") code = g_PlayerKeys.Throw;
+    else if (act == "toggle_camera") code = g_PlayerKeys.ToggleCamera;
+    else if (act == "swap_shoulder") code = g_PlayerKeys.SwapShoulder;
+    else if (act == "fire") code = g_PlayerKeys.Fire;
+    else if (act == "aim") code = g_PlayerKeys.Aim;
+    lua_pushstring(L, Input::NameFromCode(code).c_str());
+    return 1;
+}
+int H_SetAiming(lua_State* L) { // hela.set_aiming(bool)
+    if (g_Engine && g_Engine->GetCamera()) {
+        g_Engine->GetCamera()->SetAiming(lua_toboolean(L, 1) != 0);
+    }
+    return 0;
+}
+int H_IsAiming(lua_State* L) { // hela.is_aiming() -> bool
+    lua_pushboolean(L, (g_Engine && g_Engine->GetCamera() && g_Engine->GetCamera()->IsAiming()) ? 1 : 0);
+    return 1;
+}
+int H_GetAimBlend(lua_State* L) { // hela.get_aim_blend() -> float
+    lua_pushnumber(L, (g_Engine && g_Engine->GetCamera()) ? g_Engine->GetCamera()->GetAimBlend() : 0.0);
+    return 1;
+}
+int H_SwapShoulder(lua_State* L) { // hela.swap_shoulder()
+    (void)L;
+    if (g_Engine && g_Engine->GetCamera()) g_Engine->GetCamera()->SwapShoulder();
+    return 0;
+}
+int H_SetShoulder(lua_State* L) { // hela.set_shoulder(side: +1 right / -1 left)
+    if (g_Engine && g_Engine->GetCamera()) g_Engine->GetCamera()->SetShoulderSide((float)luaL_checknumber(L, 1));
+    return 0;
+}
+int H_GetShoulder(lua_State* L) { // hela.get_shoulder() -> float
+    lua_pushnumber(L, (g_Engine && g_Engine->GetCamera()) ? g_Engine->GetCamera()->GetShoulderSide() : 1.0);
+    return 1;
+}
+int H_ApplyRecoil(lua_State* L) { // hela.apply_recoil(pitchKick, yawKick)
+    if (g_Engine && g_Engine->GetCamera()) {
+        g_Engine->GetCamera()->ApplyRecoilKick((float)luaL_checknumber(L, 1), (float)luaL_optnumber(L, 2, 0.0));
+    }
+    return 0;
+}
+int H_SetAimFovDelta(lua_State* L) { // hela.set_aim_fov_delta(deltaDeg)
+    if (g_Engine && g_Engine->GetCamera()) {
+        g_Engine->GetCamera()->SetAimFovDelta((float)luaL_checknumber(L, 1));
+    }
+    return 0;
+}
+int H_CharacterRightHand(lua_State* L) { // hela.character_right_hand() -> x, y, z
+    if (g_Engine && g_Engine->GetCharacter()) {
+        Mat4 rh = g_Engine->GetCharacter()->GetRightHandTransform();
+        Vec3 p{ rh.m[12], rh.m[13], rh.m[14] };
+        if (p.LengthSquared() > 1e-4f) return PushVec3(L, p);
+    }
+    if (g_Engine && g_Engine->GetCamera()) {
+        Vec3 feet = g_Engine->GetCamera()->GetPlayerPosition();
+        Vec3 r = g_Engine->GetCamera()->GetRight();
+        Vec3 f = g_Engine->GetCamera()->GetFront();
+        return PushVec3(L, feet + Vec3{0.0f, 1.32f, 0.0f} + r * 0.24f + f * 0.28f);
+    }
+    return PushVec3(L, {0.0f, 1.3f, 0.0f});
+}
+int H_TriggerCharacterRecoil(lua_State* L) { // hela.trigger_character_recoil([strength])
+    if (g_Engine && g_Engine->GetCharacter()) {
+        g_Engine->GetCharacter()->TriggerGunFire((float)luaL_optnumber(L, 1, 0.35));
+    }
+    return 0;
+}
+int H_TriggerCharacterReload(lua_State* L) { // hela.trigger_character_reload()
+    (void)L;
+    if (g_Engine && g_Engine->GetCharacter()) {
+        g_Engine->GetCharacter()->TriggerReload();
+    }
+    return 0;
+}
+
+static float g_SmoothedFps = 60.0f;
+static bool  g_VsyncEnabled = true;
+static bool  g_FullscreenActive = false;
+
+int H_GetFPS(lua_State* L) {
+    lua_pushnumber(L, g_SmoothedFps);
+    return 1;
+}
+
+int H_SetGraphics(lua_State* L) { // hela.set_graphics(key, value)
+    std::string k = luaL_checkstring(L, 1);
+    std::transform(k.begin(), k.end(), k.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const float v = lua_isboolean(L, 2) ? (lua_toboolean(L, 2) ? 1.0f : 0.0f) : static_cast<float>(luaL_checknumber(L, 2));
+
+    Camera3D* cam = g_Engine ? g_Engine->GetCamera() : nullptr;
+    Renderer3D* rend = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
+    Window* win = Engine::HasInstance() ? Engine::Get().GetWindow() : nullptr;
+
+    if (k == "fov" && cam) { cam->SetBaseFov(v); }
+    else if (k == "sensitivity" && cam) { cam->SetSensitivity(std::clamp(v, 0.01f, 0.80f)); }
+    else if (k == "invert_y" && cam) { cam->SetInvertY(v > 0.5f); }
+    else if (k == "head_bob" && cam) { cam->SetHeadBobScale(v); }
+    else if (k == "camera_shake" && cam) { cam->SetCameraShakeScale(v); }
+    else if (k == "tp_distance" && cam) { cam->SetThirdPersonDistance(v); }
+    else if (k == "shoulder_side" && cam) { cam->SetShoulderSide(v); }
+    else if (k == "vsync") {
+        g_VsyncEnabled = (v > 0.5f);
+        if (win && win->GetNativeWindow()) glfwSwapInterval(g_VsyncEnabled ? 1 : 0);
+    } else if (k == "fullscreen") {
+        bool wantFS = (v > 0.5f);
+        if (wantFS != g_FullscreenActive) {
+            g_FullscreenActive = wantFS;
+            if (win) win->ToggleFullscreen(Engine::HasInstance() ? Engine::Get().GetEditor() : nullptr);
+        }
+    } else if (rend) {
+        auto& ug = rend->GetUserGraphicsOverrides();
+        ug.Enabled = true;
+        if (k == "quality") {
+            int q = std::clamp(static_cast<int>(std::round(v)), 0, 3);
+            ug.QualityPreset = q;
+            if (q == 0) {
+                ug.EnableSSAO = false; ug.EnableSSR = false; ug.EnableBloom = true; ug.BloomIntensity = 0.30f;
+                ug.EnablePointShadows = false; ug.EnableChromaticAberration = false;
+                rend->ApplyQualityPreset("low");
+            } else if (q == 1) {
+                ug.EnableSSAO = true; ug.SSAOIntensity = 1.0f; ug.EnableSSR = false; ug.EnableBloom = true; ug.BloomIntensity = 0.45f;
+                ug.EnablePointShadows = true;
+                rend->ApplyQualityPreset("medium");
+            } else if (q == 2) {
+                ug.EnableSSAO = true; ug.SSAOIntensity = 1.30f; ug.EnableSSR = true; ug.SSRIntensity = 0.42f;
+                ug.EnableBloom = true; ug.BloomIntensity = 0.55f; ug.EnablePointShadows = true;
+                rend->ApplyQualityPreset("high");
+            } else {
+                ug.EnableSSAO = true; ug.SSAOIntensity = 1.45f; ug.EnableSSR = true; ug.SSRIntensity = 0.58f;
+                ug.EnableBloom = true; ug.BloomIntensity = 0.65f; ug.EnablePointShadows = true;
+                rend->ApplyQualityPreset("high");
+            }
+        }
+        else if (k == "ssao") { ug.EnableSSAO = (v > 0.5f); }
+        else if (k == "ssao_intensity") { ug.SSAOIntensity = std::clamp(v, 0.0f, 2.5f); }
+        else if (k == "ssr") { ug.EnableSSR = (v > 0.5f); }
+        else if (k == "ssr_intensity") { ug.SSRIntensity = std::clamp(v, 0.0f, 1.2f); }
+        else if (k == "bloom") { ug.EnableBloom = (v > 0.5f); }
+        else if (k == "bloom_intensity") { ug.BloomIntensity = std::clamp(v, 0.0f, 1.5f); }
+        else if (k == "exposure") { ug.Exposure = std::clamp(v, 0.5f, 2.4f); }
+        else if (k == "gamma") { ug.Gamma = std::clamp(v, 1.4f, 3.0f); }
+        else if (k == "contrast") { ug.Contrast = std::clamp(v, 0.7f, 1.6f); }
+        else if (k == "saturation") { ug.Saturation = std::clamp(v, 0.2f, 1.6f); }
+        else if (k == "film_grain") { ug.EnableFilmGrain = (v > 0.5f); }
+        else if (k == "film_grain_intensity") { ug.FilmGrainIntensity = std::clamp(v, 0.0f, 0.08f); ug.EnableFilmGrain = (v > 0.001f); }
+        else if (k == "chromatic_aberration") { ug.EnableChromaticAberration = (v > 0.0001f); ug.ChromaticAberration = (v > 0.5f) ? 0.0014f : std::clamp(v, 0.0f, 0.008f); }
+        else if (k == "point_shadows") { ug.EnablePointShadows = (v > 0.5f); }
+        else if (k == "fog_density" && g_Engine && g_Engine->GetScene()) { g_Engine->GetScene()->SetFogDensity(std::clamp(v, 0.0f, 1.5f)); }
+    }
+    return 0;
+}
+
+int H_GetGraphics(lua_State* L) { // hela.get_graphics(key) -> number
+    std::string k = luaL_checkstring(L, 1);
+    std::transform(k.begin(), k.end(), k.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    Camera3D* cam = g_Engine ? g_Engine->GetCamera() : nullptr;
+    Renderer3D* rend = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
+    float out = 0.0f;
+    if (k == "fov" && cam) out = cam->GetBaseFov();
+    else if (k == "sensitivity" && cam) out = cam->GetSensitivity();
+    else if (k == "invert_y" && cam) out = cam->GetInvertY() ? 1.0f : 0.0f;
+    else if (k == "head_bob" && cam) out = cam->GetHeadBobScale();
+    else if (k == "camera_shake" && cam) out = cam->GetCameraShakeScale();
+    else if (k == "tp_distance" && cam) out = cam->GetThirdPersonDistance();
+    else if (k == "shoulder_side" && cam) out = cam->GetShoulderSide();
+    else if (k == "vsync") out = g_VsyncEnabled ? 1.0f : 0.0f;
+    else if (k == "fullscreen") out = g_FullscreenActive ? 1.0f : 0.0f;
+    else if (rend) {
+        const auto& ug = rend->GetUserGraphicsOverrides();
+        if (k == "quality") out = static_cast<float>(ug.QualityPreset);
+        else if (k == "ssao") out = ug.EnableSSAO ? 1.0f : 0.0f;
+        else if (k == "ssao_intensity") out = ug.SSAOIntensity;
+        else if (k == "ssr") out = ug.EnableSSR ? 1.0f : 0.0f;
+        else if (k == "ssr_intensity") out = ug.SSRIntensity;
+        else if (k == "bloom") out = ug.EnableBloom ? 1.0f : 0.0f;
+        else if (k == "bloom_intensity") out = ug.BloomIntensity;
+        else if (k == "exposure") out = ug.Exposure;
+        else if (k == "gamma") out = ug.Gamma;
+        else if (k == "contrast") out = ug.Contrast;
+        else if (k == "saturation") out = ug.Saturation;
+        else if (k == "film_grain") out = ug.EnableFilmGrain ? 1.0f : 0.0f;
+        else if (k == "film_grain_intensity") out = ug.FilmGrainIntensity;
+        else if (k == "chromatic_aberration") out = ug.EnableChromaticAberration ? 1.0f : 0.0f;
+        else if (k == "point_shadows") out = ug.EnablePointShadows ? 1.0f : 0.0f;
+    }
+    lua_pushnumber(L, out);
+    return 1;
+}
+
+static std::string SettingsConfigPath() {
+    const std::string p = GetWritableDataPath("saves/acheron_user_settings.dat");
+    std::error_code ec;
+    const auto parent = std::filesystem::path(p).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+    return p;
+}
+int H_MouseDelta(lua_State* L) { // hela.mouse_delta() -> dx, dy
+    Vec2 d = Input::GetMouseDelta();
+    lua_pushnumber(L, d.x);
+    lua_pushnumber(L, d.y);
+    return 2;
+}
+int H_MouseScroll(lua_State* L) { // hela.mouse_scroll() -> scrollY
+    lua_pushnumber(L, Input::GetMouseScroll());
+    return 1;
+}
+int H_IsGamepadConnected(lua_State* L) { // hela.is_gamepad_connected([slot]) -> bool
+    int slot = static_cast<int>(luaL_optinteger(L, 1, 0));
+    int joy = GLFW_JOYSTICK_1 + std::clamp(slot, 0, 15);
+    lua_pushboolean(L, (glfwJoystickPresent(joy) == GLFW_TRUE && glfwJoystickIsGamepad(joy) == GLFW_TRUE) ? 1 : 0);
+    return 1;
+}
+int H_GamepadAxis(lua_State* L) { // hela.gamepad_axis(axisNameOrIdx [, slot]) -> float
+    int axis = -1;
+    if (lua_type(L, 1) == LUA_TNUMBER) {
+        axis = static_cast<int>(lua_tointeger(L, 1));
+    } else {
+        std::string a = luaL_checkstring(L, 1);
+        std::transform(a.begin(), a.end(), a.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (a == "left_x" || a == "lx") axis = GLFW_GAMEPAD_AXIS_LEFT_X;
+        else if (a == "left_y" || a == "ly") axis = GLFW_GAMEPAD_AXIS_LEFT_Y;
+        else if (a == "right_x" || a == "rx") axis = GLFW_GAMEPAD_AXIS_RIGHT_X;
+        else if (a == "right_y" || a == "ry") axis = GLFW_GAMEPAD_AXIS_RIGHT_Y;
+        else if (a == "left_trigger" || a == "lt") axis = GLFW_GAMEPAD_AXIS_LEFT_TRIGGER;
+        else if (a == "right_trigger" || a == "rt") axis = GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    }
+    int slot = static_cast<int>(luaL_optinteger(L, 2, 0));
+    int joy = GLFW_JOYSTICK_1 + std::clamp(slot, 0, 15);
+    GLFWgamepadstate state{};
+    if (axis >= 0 && axis <= GLFW_GAMEPAD_AXIS_LAST && glfwJoystickIsGamepad(joy) && glfwGetGamepadState(joy, &state)) {
+        lua_pushnumber(L, state.axes[axis]);
+    } else {
+        lua_pushnumber(L, 0.0);
+    }
+    return 1;
+}
+int H_GamepadButton(lua_State* L) { // hela.gamepad_button(btnNameOrIdx [, slot]) -> bool
+    int btn = -1;
+    if (lua_type(L, 1) == LUA_TNUMBER) {
+        btn = static_cast<int>(lua_tointeger(L, 1));
+    } else {
+        std::string b = luaL_checkstring(L, 1);
+        std::transform(b.begin(), b.end(), b.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (b == "a" || b == "cross") btn = GLFW_GAMEPAD_BUTTON_A;
+        else if (b == "b" || b == "circle") btn = GLFW_GAMEPAD_BUTTON_B;
+        else if (b == "x" || b == "square") btn = GLFW_GAMEPAD_BUTTON_X;
+        else if (b == "y" || b == "triangle") btn = GLFW_GAMEPAD_BUTTON_Y;
+        else if (b == "lb" || b == "left_bumper") btn = GLFW_GAMEPAD_BUTTON_LEFT_BUMPER;
+        else if (b == "rb" || b == "right_bumper") btn = GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER;
+        else if (b == "back" || b == "select") btn = GLFW_GAMEPAD_BUTTON_BACK;
+        else if (b == "start") btn = GLFW_GAMEPAD_BUTTON_START;
+        else if (b == "guide") btn = GLFW_GAMEPAD_BUTTON_GUIDE;
+        else if (b == "left_thumb" || b == "l3") btn = GLFW_GAMEPAD_BUTTON_LEFT_THUMB;
+        else if (b == "right_thumb" || b == "r3") btn = GLFW_GAMEPAD_BUTTON_RIGHT_THUMB;
+        else if (b == "dpad_up") btn = GLFW_GAMEPAD_BUTTON_DPAD_UP;
+        else if (b == "dpad_right") btn = GLFW_GAMEPAD_BUTTON_DPAD_RIGHT;
+        else if (b == "dpad_down") btn = GLFW_GAMEPAD_BUTTON_DPAD_DOWN;
+        else if (b == "dpad_left") btn = GLFW_GAMEPAD_BUTTON_DPAD_LEFT;
+    }
+    int slot = static_cast<int>(luaL_optinteger(L, 2, 0));
+    int joy = GLFW_JOYSTICK_1 + std::clamp(slot, 0, 15);
+    GLFWgamepadstate state{};
+    bool pressed = (btn >= 0 && btn <= GLFW_GAMEPAD_BUTTON_LAST && glfwJoystickIsGamepad(joy) &&
+                    glfwGetGamepadState(joy, &state) && state.buttons[btn] == GLFW_PRESS);
+    lua_pushboolean(L, pressed ? 1 : 0);
+    return 1;
+}
+int H_SetDefaultControls(lua_State* L) { // hela.set_default_controls(enabled)
+    if (g_Engine && g_Engine->GetScene()) {
+        g_Engine->GetScene()->SetUseDefaultShowcaseControls(lua_toboolean(L, 1) != 0);
+    }
+    return 0;
+}
+int H_GetDefaultControls(lua_State* L) { // hela.get_default_controls() -> bool
+    bool enabled = (!g_Engine || !g_Engine->GetScene()) ? true : g_Engine->GetScene()->UseDefaultShowcaseControls();
+    lua_pushboolean(L, enabled ? 1 : 0);
+    return 1;
+}
+
+int H_UIButtonClicked(lua_State* L) { // hela.ui_button_clicked(nameOrEvent) -> bool
+    if (!g_Engine || !g_Engine->GetScene()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const char* key = luaL_checkstring(L, 1);
+    bool clicked = g_Engine->GetScene()->ConsumeUIButtonClicked(key);
+    lua_pushboolean(L, clicked ? 1 : 0);
+    return 1;
+}
+
+int H_CanvasLoad(lua_State* L) { // hela.canvas_load(path) -> bool
+    if (!g_Engine || !g_Engine->GetScene()) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    const char* path = luaL_checkstring(L, 1);
+    auto& canvas = g_Engine->GetScene()->GetHUDCanvas();
+    const bool ok = canvas.Load(path);
+    if (ok) {
+        canvas.Enabled = true;
+        g_Engine->GetScene()->SetHUDCanvasEnabled(true);
+    }
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_CanvasClear(lua_State* L) { // hela.canvas_clear()
+    (void)L;
+    if (g_Engine && g_Engine->GetScene()) {
+        g_Engine->GetScene()->GetHUDCanvas().Clear();
+    }
+    return 0;
+}
+
+int H_CanvasSetEnabled(lua_State* L) { // hela.canvas_set_enabled(bool)
+    if (g_Engine && g_Engine->GetScene()) {
+        const bool enabled = (lua_toboolean(L, 1) != 0);
+        g_Engine->GetScene()->SetHUDCanvasEnabled(enabled);
+        g_Engine->GetScene()->GetHUDCanvas().Enabled = enabled;
+    }
+    return 0;
+}
+
+int H_CanvasIsEnabled(lua_State* L) { // hela.canvas_is_enabled() -> bool
+    const bool enabled = g_Engine && g_Engine->GetScene() &&
+                         g_Engine->GetScene()->IsHUDCanvasEnabled() &&
+                         g_Engine->GetScene()->GetHUDCanvas().Enabled;
+    lua_pushboolean(L, enabled ? 1 : 0);
     return 1;
 }
 
@@ -915,12 +1972,73 @@ int H_CanvasSetText(lua_State* L) { // hela.canvas_set_text(name, text)
     return 0;
 }
 
+int H_CanvasSetInputText(lua_State* L) { // hela.canvas_set_input_text(name, text)
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    const char* name = luaL_checkstring(L, 1);
+    const char* text = luaL_checkstring(L, 2);
+    g_Engine->GetScene()->GetHUDCanvas().SetElementInputText(name, text);
+    return 0;
+}
+
 int H_CanvasSetVisible(lua_State* L) { // hela.canvas_set_visible(name, bool)
     if (!g_Engine || !g_Engine->GetScene()) return 0;
     const char* name = luaL_checkstring(L, 1);
     bool vis = lua_toboolean(L, 2) != 0;
     g_Engine->GetScene()->GetHUDCanvas().SetElementVisible(name, vis);
     return 0;
+}
+
+int H_CanvasSetColor(lua_State* L) { // hela.canvas_set_color(name, r, g, b [, a])
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    const char* name = luaL_checkstring(L, 1);
+    float r = (float)luaL_checknumber(L, 2);
+    float g = (float)luaL_checknumber(L, 3);
+    float b = (float)luaL_checknumber(L, 4);
+    float a = (float)luaL_optnumber(L, 5, 1.0);
+    g_Engine->GetScene()->GetHUDCanvas().SetElementColor(name, {r, g, b, a});
+    return 0;
+}
+
+int H_CanvasSetTexture(lua_State* L) { // hela.canvas_set_texture(name, texturePath)
+    if (!g_Engine || !g_Engine->GetScene()) return 0;
+    const char* name = luaL_checkstring(L, 1);
+    const char* path = luaL_checkstring(L, 2);
+    g_Engine->GetScene()->GetHUDCanvas().SetElementTexture(name, path);
+    return 0;
+}
+
+int H_CanvasGetValue(lua_State* L) { // hela.canvas_get_value(name [, fallback]) -> number
+    const float fb = (float)luaL_optnumber(L, 2, 0.0);
+    if (!g_Engine || !g_Engine->GetScene()) {
+        lua_pushnumber(L, fb);
+        return 1;
+    }
+    const char* name = luaL_checkstring(L, 1);
+    lua_pushnumber(L, g_Engine->GetScene()->GetHUDCanvas().GetElementValue(name, fb));
+    return 1;
+}
+
+int H_CanvasGetToggle(lua_State* L) { // hela.canvas_get_toggle(name [, fallback]) -> bool
+    const bool fb = lua_isboolean(L, 2) ? (lua_toboolean(L, 2) != 0) : false;
+    if (!g_Engine || !g_Engine->GetScene()) {
+        lua_pushboolean(L, fb ? 1 : 0);
+        return 1;
+    }
+    const char* name = luaL_checkstring(L, 1);
+    lua_pushboolean(L, g_Engine->GetScene()->GetHUDCanvas().GetElementToggle(name, fb) ? 1 : 0);
+    return 1;
+}
+
+int H_CanvasGetText(lua_State* L) { // hela.canvas_get_text(name [, fallback]) -> string
+    const char* fb = luaL_optstring(L, 2, "");
+    if (!g_Engine || !g_Engine->GetScene()) {
+        lua_pushstring(L, fb);
+        return 1;
+    }
+    const char* name = luaL_checkstring(L, 1);
+    std::string txt = g_Engine->GetScene()->GetHUDCanvas().GetElementText(name, fb);
+    lua_pushlstring(L, txt.data(), txt.size());
+    return 1;
 }
 
 int H_CanvasNotify(lua_State* L) { // hela.canvas_notify(name, text [, duration])
@@ -1020,6 +2138,74 @@ int H_SetSunIntensity(lua_State* L) {
 }
 int H_GetSunIntensity(lua_State* L) {
     lua_pushnumber(L, (g_Engine && g_Engine->GetScene()) ? g_Engine->GetScene()->GetSunIntensity() : 1.0f);
+    return 1;
+}
+int H_SetWeather(lua_State* L) { // hela.set_weather("clear"|"overcast"|"rain"|"storm"|"snow" [, intensity])
+    Renderer3D* renderer = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
+    if (!renderer) return 0;
+    std::string mode = luaL_checkstring(L, 1);
+    std::transform(mode.begin(), mode.end(), mode.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    float intensity = static_cast<float>(luaL_optnumber(L, 2, 1.0));
+    WeatherType wt = WeatherType::Clear;
+    if (mode == "overcast") wt = WeatherType::Overcast;
+    else if (mode == "rain") wt = WeatherType::Rain;
+    else if (mode == "storm") wt = WeatherType::Storm;
+    else if (mode == "snow") wt = WeatherType::Snow;
+    renderer->SetWeather(wt, intensity);
+    return 0;
+}
+int H_TriggerLightning(lua_State* L) { // hela.trigger_lightning([intensity [, playAudio]])
+    Renderer3D* renderer = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
+    if (renderer) {
+        renderer->TriggerLightning(static_cast<float>(luaL_optnumber(L, 1, 1.15)));
+    }
+    bool playAudio = lua_isnoneornil(L, 2) ? true : (lua_toboolean(L, 2) != 0);
+    if (playAudio && g_Engine && g_Engine->GetAudioEngine()) {
+        g_Engine->GetAudioEngine()->PlaySoundFile("assets/audio/freesound/lightning_crack_thunder.wav", 0.90f);
+    }
+    return 0;
+}
+int H_SetFogTint(lua_State* L) { // hela.set_fog_tint(r, g, b [, enabled, heightFalloff, baseHeight])
+    Renderer3D* renderer = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
+    if (!renderer) return 0;
+    renderer->SetFogCustomTint({ (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3) });
+    renderer->SetUseCustomFogTint(lua_isnoneornil(L, 4) ? true : (lua_toboolean(L, 4) != 0));
+    if (lua_gettop(L) >= 5 && !lua_isnil(L, 5)) renderer->SetFogHeightFalloff((float)luaL_checknumber(L, 5));
+    if (lua_gettop(L) >= 6 && !lua_isnil(L, 6)) renderer->SetFogBaseHeight((float)luaL_checknumber(L, 6));
+    return 0;
+}
+int H_SetTimeCycle(lua_State* L) { // hela.set_time_cycle(enabled [, speed])
+    Renderer3D* renderer = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
+    if (!renderer) return 0;
+    renderer->SetTimeCycle(lua_toboolean(L, 1) != 0);
+    if (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) renderer->SetTimeSpeed((float)luaL_checknumber(L, 2));
+    return 0;
+}
+
+int H_GenerateBiome(lua_State* L) { // hela.generate_biome(seed [, preset [, worldSize [, heightScale]]]) -> bool
+    if (!g_Engine || !g_Engine->GetScene()) { lua_pushboolean(L, 0); return 1; }
+    BiomeGenConfig cfg{};
+    cfg.Seed = static_cast<int>(luaL_optinteger(L, 1, 1889));
+    cfg.Preset = ProceduralBiomeGenerator::ParsePresetName(luaL_optstring(L, 2, "upcountry"));
+    cfg.WorldSize = static_cast<float>(luaL_optnumber(L, 3, 140.0));
+    cfg.HeightScale = static_cast<float>(luaL_optnumber(L, 4, 18.0));
+    Renderer3D* renderer = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
+    auto res = ProceduralBiomeGenerator::Generate(cfg, *g_Engine->GetScene(), renderer);
+    lua_pushboolean(L, res.Success ? 1 : 0);
+    return 1;
+}
+
+int H_GenerateWfc(lua_State* L) { // hela.generate_wfc(seed [, kit [, width [, depth [, floors]]]]) -> bool
+    if (!g_Engine || !g_Engine->GetScene()) { lua_pushboolean(L, 0); return 1; }
+    WfcConfig cfg{};
+    cfg.Seed = static_cast<int>(luaL_optinteger(L, 1, 2026));
+    cfg.Kit = WaveFunctionCollapse::ParseKitName(luaL_optstring(L, 2, "outpost"));
+    cfg.Width = static_cast<int>(luaL_optinteger(L, 3, 7));
+    cfg.Depth = static_cast<int>(luaL_optinteger(L, 4, 7));
+    cfg.Floors = static_cast<int>(luaL_optinteger(L, 5, 2));
+    Renderer3D* renderer = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
+    auto res = WaveFunctionCollapse::GenerateAndSpawn(cfg, *g_Engine->GetScene(), renderer);
+    lua_pushboolean(L, res.Success ? 1 : 0);
     return 1;
 }
 
@@ -1127,15 +2313,22 @@ constexpr const char* kLegacySaveFilePath = "savegame.dat";
 static int g_ActiveSaveSlot = 1;
 
 std::string MakeSavePath(const std::string& scenePath, int slot = -1) {
-    int s = (slot >= 1) ? slot : g_ActiveSaveSlot;
+    int s = (slot >= 0) ? slot : g_ActiveSaveSlot;
     std::string stem = scenePath.empty() ? "sandbox" : std::filesystem::path(scenePath).stem().string();
     if (stem.empty()) stem = "sandbox";
-    std::error_code ec;
-    std::filesystem::create_directories("saves", ec);
-    if (s <= 1) {
-        return "saves/" + stem + ".dat";
+    std::string rel;
+    if (s == 0) {
+        rel = "saves/" + stem + "_checkpoint.dat";
+    } else if (s == 1) {
+        rel = "saves/" + stem + ".dat";
+    } else {
+        rel = "saves/" + stem + "_slot" + std::to_string(s) + ".dat";
     }
-    return "saves/" + stem + "_slot" + std::to_string(s) + ".dat";
+    const std::string resolved = GetWritableDataPath(rel);
+    std::error_code ec;
+    const auto parent = std::filesystem::path(resolved).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+    return resolved;
 }
 
 std::string CurrentSavePath() {
@@ -1223,10 +2416,10 @@ std::map<std::string, std::string> ReadSaveDataMap(const std::string& specificPa
                 std::string sceneStem = (g_Engine && g_Engine->GetScene()) ?
                     std::filesystem::path(g_Engine->GetScene()->GetCurrentScenePath()).stem().string() : "sandbox";
                 if (sceneStem.empty()) sceneStem = "sandbox";
-                std::string slot1Path = "saves/" + sceneStem + "_slot1.dat";
+                std::string slot1Path = GetReadableDataPath("saves/" + sceneStem + "_slot1.dat");
                 if (!ReadSaveFile(slot1Path, data)) {
                     data.clear();
-                    ReadSaveFile(kLegacySaveFilePath, data);     // read-only migration fallback
+                    ReadSaveFile(GetReadableDataPath(kLegacySaveFilePath), data);     // read-only migration fallback
                 }
             }
         }
@@ -1329,6 +2522,61 @@ int H_ClearSaveData(lua_State* L) {
     lua_pushboolean(L, WriteSaveDataMap(empty) ? 1 : 0);
     return 1;
 }
+int H_SaveSetting(lua_State* L) { // hela.save_setting(key, value) -> bool
+    const std::string key = luaL_checkstring(L, 1);
+    size_t len = 0;
+    const char* valStr = luaL_tolstring(L, 2, &len);
+    std::string val(valStr ? valStr : "", len);
+    lua_pop(L, 1);
+    const std::string cfgPath = SettingsConfigPath();
+    auto data = ReadSaveDataMap(cfgPath);
+    data[key] = val;
+    lua_pushboolean(L, WriteSaveDataMap(data, cfgPath) ? 1 : 0);
+    return 1;
+}
+int H_LoadSetting(lua_State* L) { // hela.load_setting(key [, default]) -> string|number|nil
+    const std::string key = luaL_checkstring(L, 1);
+    const std::string cfgPath = SettingsConfigPath();
+    auto data = ReadSaveDataMap(cfgPath);
+    auto it = data.find(key);
+    if (it == data.end()) {
+        if (lua_gettop(L) >= 2) { lua_pushvalue(L, 2); return 1; }
+        lua_pushnil(L);
+        return 1;
+    }
+    if (lua_gettop(L) >= 2 && lua_isnumber(L, 2)) {
+        try { lua_pushnumber(L, std::stod(it->second)); return 1; } catch (...) {}
+    }
+    lua_pushstring(L, it->second.c_str());
+    return 1;
+}
+int H_SaveSettingsTable(lua_State* L) { // hela.save_settings_table(tbl) -> bool (batch atomic write!)
+    luaL_checktype(L, 1, LUA_TTABLE);
+    const std::string cfgPath = SettingsConfigPath();
+    auto data = ReadSaveDataMap(cfgPath);
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0) {
+        if (lua_isstring(L, -2)) {
+            std::string k = lua_tostring(L, -2);
+            size_t len = 0;
+            const char* vs = luaL_tolstring(L, -1, &len);
+            data[k] = std::string(vs ? vs : "", len);
+            lua_pop(L, 1); // pop tolstring
+        }
+        lua_pop(L, 1); // pop value
+    }
+    lua_pushboolean(L, WriteSaveDataMap(data, cfgPath) ? 1 : 0);
+    return 1;
+}
+int H_LoadSettingsTable(lua_State* L) { // hela.load_settings_table() -> table
+    lua_newtable(L);
+    auto data = ReadSaveDataMap(SettingsConfigPath());
+    for (const auto& [k, v] : data) {
+        lua_pushstring(L, v.c_str());
+        lua_setfield(L, -2, k.c_str());
+    }
+    return 1;
+}
 
 int H_SetSaveSlot(lua_State* L) {
     int slot = static_cast<int>(luaL_checkinteger(L, 1));
@@ -1349,6 +2597,108 @@ int H_SaveGame(lua_State* L) {
     bool ok = ScriptEngine::SaveGameState(slot);
     lua_pushboolean(L, ok);
     return 1;
+}
+
+int H_SaveCheckpoint(lua_State* L) {
+    bool ok = ScriptEngine::SaveCheckpoint(
+        g_Engine ? g_Engine->GetScene() : nullptr,
+        g_Engine ? g_Engine->GetQuestManager() : nullptr,
+        g_Engine ? g_Engine->GetDialogueManager() : nullptr);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+int H_LoadCheckpoint(lua_State* L) {
+    bool ok = ScriptEngine::LoadCheckpoint(
+        g_Engine ? g_Engine->GetScene() : nullptr,
+        g_Engine ? g_Engine->GetQuestManager() : nullptr,
+        g_Engine ? g_Engine->GetDialogueManager() : nullptr);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+static SurvivalSystem* ResolveSurvivalForLua() {
+    if (Engine::HasInstance() && Engine::Get().GetGameplayManager()) {
+        return Engine::Get().GetGameplayManager()->GetSurvivalSystem();
+    }
+    if (Engine::HasInstance() && Engine::Get().GetRenderer()) {
+        return Engine::Get().GetRenderer()->GetSurvivalSystem();
+    }
+    return nullptr;
+}
+
+int H_SurvivalAliveCount(lua_State* L) {
+    SurvivalSystem* s = ResolveSurvivalForLua();
+    lua_pushinteger(L, s ? s->GetAliveInfectedCount() : 0);
+    return 1;
+}
+
+int H_SurvivalIsCrouching(lua_State* L) {
+    SurvivalSystem* s = ResolveSurvivalForLua();
+    lua_pushboolean(L, (s && s->IsCrouching()) ? 1 : 0);
+    return 1;
+}
+
+int H_SurvivalIsInCover(lua_State* L) {
+    SurvivalSystem* s = ResolveSurvivalForLua();
+    lua_pushboolean(L, (s && s->IsInCover()) ? 1 : 0);
+    return 1;
+}
+
+int H_SurvivalSetCrouch(lua_State* L) {
+    bool crouch = (lua_toboolean(L, 1) != 0);
+    SurvivalSystem* s = ResolveSurvivalForLua();
+    if (s && s->IsCrouching() != crouch && g_Engine && g_Engine->GetCamera()) {
+        s->ToggleCrouch(*g_Engine->GetCamera());
+    }
+    return 0;
+}
+
+int H_SurvivalGiveItem(lua_State* L) { // hela.survival_give_item(kind, count) -> bool
+    std::string kind = luaL_checkstring(L, 1);
+    int count = static_cast<int>(luaL_optinteger(L, 2, 1));
+    SurvivalSystem* s = ResolveSurvivalForLua();
+    if (!s || count == 0) { lua_pushboolean(L, 0); return 1; }
+    for (char& c : kind) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    auto& inv = s->GetInventoryMutable();
+    bool matched = true;
+    if (kind == "revolver" || kind == "pistol" || kind == "ammo") inv.RevolverAmmo = std::max(0, inv.RevolverAmmo + count);
+    else if (kind == "shotgun") inv.ShotgunAmmo = std::max(0, inv.ShotgunAmmo + count);
+    else if (kind == "rifle") inv.HuntingRifleAmmo = std::max(0, inv.HuntingRifleAmmo + count);
+    else if (kind == "medkit" || kind == "healthkit") inv.HealthKits = std::clamp(inv.HealthKits + count, 0, 5);
+    else if (kind == "shiv") inv.Shivs = std::clamp(inv.Shivs + count, 0, 5);
+    else if (kind == "molotov") inv.Molotovs = std::clamp(inv.Molotovs + count, 0, 5);
+    else if (kind == "nailbomb") inv.NailBombs = std::clamp(inv.NailBombs + count, 0, 5);
+    else if (kind == "rag" || kind == "rags") inv.Rags = std::clamp(inv.Rags + count, 0, 6);
+    else if (kind == "alcohol") inv.Alcohol = std::clamp(inv.Alcohol + count, 0, 6);
+    else if (kind == "blade" || kind == "blades") inv.Blades = std::clamp(inv.Blades + count, 0, 6);
+    else if (kind == "binding" || kind == "bindings") inv.Bindings = std::clamp(inv.Bindings + count, 0, 6);
+    else if (kind == "explosive" || kind == "explosives") inv.Explosives = std::clamp(inv.Explosives + count, 0, 6);
+    else if (kind == "sugar") inv.Sugar = std::clamp(inv.Sugar + count, 0, 6);
+    else matched = false;
+    lua_pushboolean(L, matched ? 1 : 0);
+    return 1;
+}
+
+int H_SurvivalAlertAt(lua_State* L) { // hela.survival_alert_at(x, y, z, radius)
+    float x = static_cast<float>(luaL_checknumber(L, 1));
+    float y = static_cast<float>(luaL_checknumber(L, 2));
+    float z = static_cast<float>(luaL_checknumber(L, 3));
+    float radius = static_cast<float>(luaL_optnumber(L, 4, 25.0));
+    SurvivalSystem* s = ResolveSurvivalForLua();
+    if (s) {
+        Vec3 soundPos{x, y, z};
+        for (auto& inf : s->GetInfectedMutable()) {
+            if (!inf.Alive) continue;
+            if ((inf.Position - soundPos).Length() <= radius && inf.State != InfectedAIState::SprintChasing) {
+                inf.LastSoundPos = soundPos;
+                inf.MoveTarget = soundPos;
+                inf.SoundInvestigateTimer = 7.0f;
+                inf.State = InfectedAIState::InvestigatingSound;
+            }
+        }
+    }
+    return 0;
 }
 
 int H_LoadGame(lua_State* L) {
@@ -1379,25 +2729,32 @@ int H_GetAxis(lua_State* L) {
     return 1;
 }
 
-int H_PlayCutscene(lua_State* L) {
-    const std::string path = luaL_checkstring(L, 1);
+int H_PlayCutscene(lua_State* L) { // hela.play_cutscene(pathOrBuiltin [, isMidGame]) -> bool
+    const std::string pathOrName = luaL_checkstring(L, 1);
+    bool isMidGame = true;
+    if (lua_gettop(L) >= 2 && lua_isboolean(L, 2)) {
+        isMidGame = (lua_toboolean(L, 2) != 0);
+    }
     if (!g_Engine || !g_Engine->GetCinematicSequencer() || !g_Engine->GetCamera() || !g_Engine->GetScene()) {
         lua_pushboolean(L, 0);
         return 1;
     }
-    Renderer3D* renderer = Engine::Get().GetRenderer();
+    Renderer3D* renderer = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
     if (!renderer) {
         lua_pushboolean(L, 0);
         return 1;
     }
-    bool ok = g_Engine->GetCinematicSequencer()->StartSequence(path, *g_Engine->GetCamera(), *renderer, *g_Engine->GetScene());
+    auto mode = isMidGame ? CutscenePlaybackMode::MidGameCutscene : CutscenePlaybackMode::IntroStory;
+    bool ok = g_Engine->GetCinematicSequencer()->StartPlayCutscene(
+        pathOrName, *g_Engine->GetCamera(), *renderer, *g_Engine->GetScene(), mode);
     lua_pushboolean(L, ok ? 1 : 0);
     return 1;
 }
 
 int H_StopCutscene(lua_State* L) {
     if (g_Engine && g_Engine->GetCinematicSequencer() && g_Engine->GetCamera()) {
-        g_Engine->GetCinematicSequencer()->StopDemo(*g_Engine->GetCamera());
+        g_Engine->GetCinematicSequencer()->StopCutscene(
+            *g_Engine->GetCamera(), g_Engine->GetScene(), false);
     }
     return 0;
 }
@@ -1655,7 +3012,7 @@ int H_GetLanguage(lua_State* L) { // hela.get_language() -> string
 }
 
 int H_ReloadShaders(lua_State* L) { // hela.reload_shaders() -> bool
-    Renderer3D* renderer = Engine::Get().GetRenderer();
+    Renderer3D* renderer = Engine::HasInstance() ? Engine::Get().GetRenderer() : nullptr;
     if (!renderer) {
         lua_pushboolean(L, 0);
         return 1;
@@ -1674,7 +3031,7 @@ const luaL_Reg kEntityMethods[] = {
     {"translate", E_Translate},      {"rotate", E_Rotate},
     {"get_name", E_GetName},         {"set_name", E_SetName},
     {"is_valid", E_IsValid},         {"is_active", E_IsActive}, {"set_active", E_SetActive},
-    {"set_emissive", E_SetEmissive}, {"set_light", E_SetLight}, {"destroy", E_Destroy},
+    {"set_emissive", E_SetEmissive}, {"set_light", E_SetLight}, {"set_spotlight", E_SetSpotlight}, {"set_post_process", E_SetPostProcess}, {"destroy", E_Destroy},
     {"get_health", E_GetHealth},     {"set_health", E_SetHealth},
     {"get_max_health", E_GetMaxHealth}, {"set_max_health", E_SetMaxHealth},
     {"damage", E_Damage},
@@ -1682,13 +3039,18 @@ const luaL_Reg kEntityMethods[] = {
     {"is_lit", E_IsLit},             {"set_lit", E_SetLit},
     {"set_parent", E_SetParent},     {"get_parent", E_GetParent},
     {"get_world_position", E_GetWorldPosition},
+    {"get_children", E_GetChildren},
     {"set_texture", E_SetTexture},   {"get_texture", E_GetTexture},
     {"set_model", E_SetModel},       {"get_model", E_GetModel},
-    {"set_collider", E_SetCollider},
+    {"set_collider", E_SetCollider}, {"set_collider_enabled", E_SetColliderEnabled}, {"is_trigger", E_IsTrigger},
     {"set_script", E_SetScript},     {"get_script", E_GetScript},
     {"look_at", E_LookAt},           {"distance_to", E_DistanceTo},
     {"set_material", E_SetMaterial}, {"get_material", E_GetMaterial},
     {"set_velocity", E_SetVelocity}, {"get_velocity", E_GetVelocity},
+    {"apply_impulse", E_ApplyImpulse}, {"apply_force", E_ApplyForce}, {"set_gravity_scale", E_SetGravityScale},
+    {"set_vehicle_input", E_SetVehicleInput}, {"get_vehicle_speed", E_GetVehicleSpeed},
+    {"get_tag", E_GetTag},           {"set_tag", E_SetTag},         {"has_tag", E_HasTag},
+    {"move_to", E_MoveTo},           {"stop_movement", E_StopMovement},
     {"play_animation", E_PlayAnimation}, {"attach_socket", E_AttachSocket},
     {"play_sound", E_PlaySound}, {"play_audio", E_PlayAudio}, {"stop_audio", E_StopAudio},
     {nullptr, nullptr}
@@ -1698,11 +3060,24 @@ const luaL_Reg kHelaFunctions[] = {
     {"log", H_Log}, {"time", H_Time}, {"key_down", H_KeyDown}, {"mouse_down", H_MouseDown},
     {"is_action_pressed", H_IsActionPressed}, {"is_action_just_pressed", H_IsActionJustPressed},
     {"get_axis", H_GetAxis},
-    {"find", H_Find},
+    {"bind_action", H_BindAction}, {"mouse_delta", H_MouseDelta}, {"mouse_scroll", H_MouseScroll},
+    {"is_input_down", H_IsInputDown}, {"input_display_name", H_InputDisplayName}, {"poll_any_input", H_PollAnyInput},
+    {"set_engine_binding", H_SetEngineBinding}, {"get_engine_binding", H_GetEngineBinding},
+    {"is_gamepad_connected", H_IsGamepadConnected}, {"gamepad_axis", H_GamepadAxis}, {"gamepad_button", H_GamepadButton},
+    {"set_default_controls", H_SetDefaultControls}, {"get_default_controls", H_GetDefaultControls},
+    {"find", H_Find}, {"find_by_tag", H_FindByTag},
     {"player_position", H_PlayerPosition}, {"set_player_position", H_SetPlayerPosition},
     {"push_player", H_PushPlayer}, {"player_velocity", H_PlayerVelocity}, {"player_grounded", H_PlayerGrounded},
-    {"camera_forward", H_CameraForward}, {"camera_position", H_CameraPosition}, {"camera_shake", H_CameraShake},
+    {"camera_forward", H_CameraForward}, {"camera_right", H_CameraRight}, {"camera_up", H_CameraUp},
+    {"camera_position", H_CameraPosition}, {"camera_rotation", H_CameraRotation},
+    {"set_camera_rotation", H_SetCameraRotation}, {"camera_look_at", H_CameraLookAt},
+    {"terrain_height", H_TerrainHeight}, {"camera_shake", H_CameraShake},
     {"set_third_person", H_SetThirdPerson}, {"is_third_person", H_IsThirdPerson},
+    {"set_aiming", H_SetAiming}, {"is_aiming", H_IsAiming}, {"get_aim_blend", H_GetAimBlend},
+    {"swap_shoulder", H_SwapShoulder}, {"set_shoulder", H_SetShoulder}, {"get_shoulder", H_GetShoulder},
+    {"apply_recoil", H_ApplyRecoil}, {"set_aim_fov_delta", H_SetAimFovDelta},
+    {"character_right_hand", H_CharacterRightHand}, {"trigger_character_recoil", H_TriggerCharacterRecoil}, {"trigger_character_reload", H_TriggerCharacterReload},
+    {"set_graphics", H_SetGraphics}, {"get_graphics", H_GetGraphics}, {"get_fps", H_GetFPS},
     {"load_scene", H_LoadScene}, {"current_scene", H_CurrentScene},
     {"notify", H_Notify}, {"set_objective", H_SetObjective}, {"spawn", H_Spawn}, {"clone", H_Clone},
     {"set_weapons_enabled", H_SetWeaponsEnabled}, {"weapons_enabled", H_WeaponsEnabled},
@@ -1710,13 +3085,27 @@ const luaL_Reg kHelaFunctions[] = {
     {"set_player_model", H_SetPlayerModel}, {"set_player_speed", H_SetPlayerSpeed},
     {"equip_weapon", H_EquipWeapon}, {"get_equipped_weapon", H_GetEquippedWeapon},
     {"raycast", H_Raycast},
-    {"ui_text", H_UIText}, {"ui_bar", H_UIBar}, {"ui_panel", H_UIPanel}, {"ui_banner", H_UIBanner}, {"ui_button", H_UIButton},
-    {"canvas_set_progress", H_CanvasSetProgress}, {"canvas_set_text", H_CanvasSetText}, {"canvas_set_visible", H_CanvasSetVisible}, {"canvas_notify", H_CanvasNotify},
+    {"ui_text", H_UIText}, {"ui_bar", H_UIBar}, {"ui_panel", H_UIPanel}, {"ui_banner", H_UIBanner}, {"ui_button", H_UIButton}, {"ui_image", H_UIImage},
+    {"ui_rect", H_UIRect}, {"ui_vignette", H_UIVignette}, {"ui_line", H_UILine},
+    {"ui_circle", H_UICircle}, {"ui_arc", H_UIArc}, {"ui_grad_rect", H_UIGradRect},
+    {"ui_slider", H_UISlider}, {"ui_button_ex", H_UIButtonEx}, {"ui_button_clicked", H_UIButtonClicked}, {"mouse_pos_norm", H_MousePosNorm},
+    {"set_hud_theme", H_SetHUDTheme}, {"set_hud_visibility", H_SetHUDVisibility}, {"set_capture_tab", H_SetCaptureTab}, {"set_capture_esc", H_SetCaptureEsc},
+    {"set_input_frozen", H_SetInputFrozen}, {"set_cutscene_camera", H_SetCutsceneCamera},
+    {"set_crouch", H_SetCrouch}, {"is_crouching", H_IsCrouching}, {"request_stop_play", H_RequestStopPlay}, {"quit", H_Quit},
+    {"save_setting", H_SaveSetting}, {"load_setting", H_LoadSetting},
+    {"save_settings_table", H_SaveSettingsTable}, {"load_settings_table", H_LoadSettingsTable},
+    {"canvas_load", H_CanvasLoad}, {"canvas_clear", H_CanvasClear}, {"canvas_set_enabled", H_CanvasSetEnabled}, {"canvas_is_enabled", H_CanvasIsEnabled},
+    {"canvas_set_progress", H_CanvasSetProgress}, {"canvas_set_text", H_CanvasSetText}, {"canvas_set_input_text", H_CanvasSetInputText},
+    {"canvas_set_visible", H_CanvasSetVisible}, {"canvas_set_color", H_CanvasSetColor}, {"canvas_set_texture", H_CanvasSetTexture},
+    {"canvas_get_value", H_CanvasGetValue}, {"canvas_get_toggle", H_CanvasGetToggle}, {"canvas_get_text", H_CanvasGetText},
+    {"canvas_notify", H_CanvasNotify},
     {"set_cursor_visible", H_SetCursorVisible}, {"is_cursor_visible", H_IsCursorVisible},
     {"spawn_sparks", H_SpawnSparks}, {"spawn_shockwave", H_SpawnShockwave}, {"spawn_explosion", H_SpawnExplosion}, {"spawn_tracer", H_SpawnTracer},
-    {"set_time_of_day", H_SetTimeOfDay}, {"get_time_of_day", H_GetTimeOfDay},
-    {"set_fog", H_SetFog}, {"get_fog", H_GetFog},
+    {"set_time_of_day", H_SetTimeOfDay}, {"get_time_of_day", H_GetTimeOfDay}, {"set_time_cycle", H_SetTimeCycle},
+    {"set_fog", H_SetFog}, {"get_fog", H_GetFog}, {"set_fog_tint", H_SetFogTint},
+    {"set_weather", H_SetWeather}, {"trigger_lightning", H_TriggerLightning},
     {"set_sun_intensity", H_SetSunIntensity}, {"get_sun_intensity", H_GetSunIntensity},
+    {"generate_biome", H_GenerateBiome}, {"generate_wfc", H_GenerateWfc},
     {"play_sound", H_PlaySound}, {"play_music", H_PlayMusic}, {"stop_music", H_StopMusic},
     {"play_dialogue", H_PlayDialogue},
     {"set_audio_bus_volume", H_SetAudioBusVolume}, {"get_audio_bus_volume", H_GetAudioBusVolume},
@@ -1738,9 +3127,16 @@ const luaL_Reg kHelaFunctions[] = {
     {"set_language", H_SetLanguage}, {"get_language", H_GetLanguage},
     {"reload_shaders", H_ReloadShaders},
     {"save_game", H_SaveGame}, {"load_game", H_LoadGame},
+    {"save_checkpoint", H_SaveCheckpoint}, {"load_checkpoint", H_LoadCheckpoint},
     {"save_data", H_SaveData}, {"load_data", H_LoadData}, {"clear_save_data", H_ClearSaveData},
     {"set_save_slot", H_SetSaveSlot}, {"get_save_slot", H_GetSaveSlot},
     {"set_global", H_SetGlobal}, {"get_global", H_GetGlobal},
+    {"survival_alive_count", H_SurvivalAliveCount},
+    {"survival_is_crouching", H_SurvivalIsCrouching},
+    {"survival_is_in_cover", H_SurvivalIsInCover},
+    {"survival_set_crouch", H_SurvivalSetCrouch},
+    {"survival_give_item", H_SurvivalGiveItem},
+    {"survival_alert_at", H_SurvivalAlertAt},
     {nullptr, nullptr}
 };
 
@@ -1755,7 +3151,11 @@ void ScriptEngine::SetInputCallbacks(KeyQuery key, MouseQuery mouse) {
 }
 
 void ScriptEngine::Log(const std::string& msg) {
-    std::cout << "[LUA] " << msg << std::endl;
+    std::ostream& out = Logger::IsRedirectedToStdErr() ? std::cerr : std::cout;
+    out << "[LUA] " << msg << std::endl;
+    const bool isErr = (msg.find("ERROR") != std::string::npos || msg.find("error") != std::string::npos ||
+                        (msg.find("failed") != std::string::npos && msg.find("0 failed") == std::string::npos));
+    Logger::RecordQuiet(isErr ? LogLevel::Error : LogLevel::Info, "[LUA] " + msg);
     if (m_LogCallback) m_LogCallback(msg);
 }
 
@@ -1769,8 +3169,9 @@ int ScriptEngine::GetSaveSlot() {
     return g_ActiveSaveSlot;
 }
 
-bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, DialogueManager* dialogue) {
+bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, DialogueManager* dialogue, SurvivalSystem* survival) {
     if (slot > 0) SetSaveSlot(slot);
+    const int targetSlot = (slot >= 0) ? slot : g_ActiveSaveSlot;
     if (!scene && g_Engine) scene = g_Engine->GetScene();
     if (!quests && g_Engine) {
         quests = g_Engine->GetQuestManager();
@@ -1778,11 +3179,29 @@ bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, D
     if (!dialogue && g_Engine) {
         dialogue = g_Engine->GetDialogueManager();
     }
+    SurvivalSystem* surv = survival;
+    CombatSystem* combat = nullptr;
+    Camera3D* cam = (g_Engine && g_Engine->GetCamera()) ? g_Engine->GetCamera() : (Engine::HasInstance() ? &Engine::Get().GetCamera() : nullptr);
+    if (!surv && Engine::HasInstance() && Engine::Get().GetGameplayManager()) {
+        surv = Engine::Get().GetGameplayManager()->GetSurvivalSystem();
+    }
+    if (Engine::HasInstance() && Engine::Get().GetGameplayManager()) {
+        combat = Engine::Get().GetGameplayManager()->GetCombatSystem();
+    }
 
     std::string scenePath = scene ? scene->GetCurrentScenePath() : (g_Engine && g_Engine->GetScene() ? g_Engine->GetScene()->GetCurrentScenePath() : "");
-    std::string targetPath = MakeSavePath(scenePath, g_ActiveSaveSlot);
+    std::string targetPath = MakeSavePath(scenePath, targetSlot);
 
     auto data = ReadSaveDataMap(targetPath);
+
+    // Purge stale custom flags, blackboard entries, and previous survival enemy list
+    for (auto it = data.begin(); it != data.end(); ) {
+        if (it->first.rfind("__flag_", 0) == 0 || it->first.rfind("__lua_bb_", 0) == 0 || it->first.rfind("__surv_", 0) == 0) {
+            it = data.erase(it);
+        } else {
+            ++it;
+        }
+    }
 
     // 1. Timestamp & Metadata
     auto now = std::chrono::system_clock::now();
@@ -1790,12 +3209,21 @@ bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, D
     char timeBuf[64];
     std::strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%d %H:%M", std::localtime(&now_c));
     data["__meta_timestamp"] = timeBuf;
-    data["__meta_save_version"] = "1.1";
+    data["__meta_save_version"] = "2.0";
     data["__meta_engine_version"] = "0.4.0";
 
-    // 2. Player Entity State
+    if (cam) {
+        data["__cam_yaw"] = std::to_string(cam->GetYaw());
+        data["__cam_pitch"] = std::to_string(cam->GetPitch());
+    }
+
+    // 2. Player Entity State & Scene Blackboard Flags
     if (scene) {
         data["__meta_scene"] = scene->GetCurrentScenePath();
+        data["__scene_objective"] = scene->GetObjective();
+        for (const auto& [fk, fv] : scene->GetCustomFlags()) {
+            data["__flag_" + fk] = fv ? "1" : "0";
+        }
         for (const auto& ent : scene->GetEntities()) {
             if (IsPlayerEntity(ent)) {
                 Vec3 pos = scene->GetWorldPosition(ent.ID);
@@ -1823,7 +3251,17 @@ bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, D
         }
     }
 
-    // 3. Quest States
+    // 3. Lua In-Memory Blackboard
+    for (const auto& [bk, bv] : g_Blackboard) {
+        data["__lua_bb_" + bk] = std::to_string(bv);
+    }
+
+    // 4. Survival System State (inventory, infected, pickups, Echo)
+    if (surv && surv->IsInitialized()) {
+        surv->ExportSaveState(data, combat);
+    }
+
+    // 5. Quest States
     if (quests) {
         for (const auto* q : quests->GetAllQuests()) {
             if (!q) continue;
@@ -1835,7 +3273,7 @@ bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, D
         }
     }
 
-    // 4. Active Dialogue State
+    // 6. Active Dialogue State
     if (dialogue && dialogue->IsActive()) {
         data["__dlg_active"] = "1";
         data["__dlg_file"] = dialogue->GetCurrentFilePath();
@@ -1847,8 +3285,9 @@ bool ScriptEngine::SaveGameState(int slot, Scene* scene, QuestManager* quests, D
     return WriteSaveDataMap(data, targetPath);
 }
 
-bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests, DialogueManager* dialogue) {
+bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests, DialogueManager* dialogue, SurvivalSystem* survival) {
     if (slot > 0) SetSaveSlot(slot);
+    const int targetSlot = (slot >= 0) ? slot : g_ActiveSaveSlot;
     if (!scene && g_Engine) scene = g_Engine->GetScene();
     if (!quests && g_Engine) {
         quests = g_Engine->GetQuestManager();
@@ -1856,16 +3295,25 @@ bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests, D
     if (!dialogue && g_Engine) {
         dialogue = g_Engine->GetDialogueManager();
     }
+    SurvivalSystem* surv = survival;
+    CombatSystem* combat = nullptr;
+    Camera3D* cam = (g_Engine && g_Engine->GetCamera()) ? g_Engine->GetCamera() : (Engine::HasInstance() ? &Engine::Get().GetCamera() : nullptr);
+    if (!surv && Engine::HasInstance() && Engine::Get().GetGameplayManager()) {
+        surv = Engine::Get().GetGameplayManager()->GetSurvivalSystem();
+    }
+    if (Engine::HasInstance() && Engine::Get().GetGameplayManager()) {
+        combat = Engine::Get().GetGameplayManager()->GetCombatSystem();
+    }
 
     std::string scenePath = scene ? scene->GetCurrentScenePath() : (g_Engine && g_Engine->GetScene() ? g_Engine->GetScene()->GetCurrentScenePath() : "");
-    std::string targetPath = MakeSavePath(scenePath, g_ActiveSaveSlot);
+    std::string targetPath = MakeSavePath(scenePath, targetSlot);
 
     auto data = ReadSaveDataMap(targetPath);
     if (data.empty()) {
-        if (g_ActiveSaveSlot == 1) {
+        if (targetSlot == 1) {
             std::string stem = scenePath.empty() ? "sandbox" : std::filesystem::path(scenePath).stem().string();
-            data = ReadSaveDataMap("saves/" + stem + "_slot1.dat");
-            if (data.empty()) data = ReadSaveDataMap("saves/" + stem + ".dat");
+            data = ReadSaveDataMap(GetReadableDataPath("saves/" + stem + "_slot1.dat"));
+            if (data.empty()) data = ReadSaveDataMap(GetReadableDataPath("saves/" + stem + ".dat"));
         }
         if (data.empty()) return false;
     }
@@ -1918,7 +3366,11 @@ bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests, D
                             auto colon = itSlot->second.find(':');
                             if (colon != std::string::npos) {
                                 ent.Inventory.Slots[s].ID = itSlot->second.substr(0, colon);
-                                ent.Inventory.Slots[s].Count = std::stoi(itSlot->second.substr(colon + 1));
+                                try {
+                                    ent.Inventory.Slots[s].Count = std::stoi(itSlot->second.substr(colon + 1));
+                                } catch (...) {
+                                    ent.Inventory.Slots[s].Count = 0;
+                                }
                             }
                         }
                     }
@@ -1933,13 +3385,16 @@ bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests, D
         for (const auto& [k, v] : data) {
             if (k.rfind("__quest_", 0) == 0 && k.find("_state") != std::string::npos) {
                 std::string qId = k.substr(8, k.length() - 8 - 6);
-                int stateInt = std::stoi(v);
+                int stateInt = 0;
+                try { stateInt = std::stoi(v); } catch (...) { continue; }
                 Quest* q = quests->GetQuest(qId);
                 if (q) {
                     q->State = static_cast<QuestState>(stateInt);
                     for (auto& obj : q->Objectives) {
                         auto itCnt = data.find("__quest_" + qId + "_" + obj.Id + "_cnt");
-                        if (itCnt != data.end()) obj.CurrentCount = std::stoi(itCnt->second);
+                        if (itCnt != data.end()) {
+                            try { obj.CurrentCount = std::stoi(itCnt->second); } catch (...) {}
+                        }
                         auto itDone = data.find("__quest_" + qId + "_" + obj.Id + "_done");
                         if (itDone != data.end()) obj.IsCompleted = (itDone->second == "1");
                     }
@@ -1961,7 +3416,63 @@ bool ScriptEngine::LoadGameState(int slot, Scene* scene, QuestManager* quests, D
         }
     }
 
+    // Restore Scene Flags & Objective
+    if (scene) {
+        scene->ClearCustomFlags();
+        auto itObj = data.find("__scene_objective");
+        if (itObj != data.end() && !itObj->second.empty()) {
+            scene->SetObjective(itObj->second);
+        }
+        for (const auto& [k, v] : data) {
+            if (k.rfind("__flag_", 0) == 0 && k.size() > 7) {
+                scene->SetFlag(k.substr(7), v == "1");
+            }
+        }
+    }
+
+    // Restore Lua Blackboard
+    g_Blackboard.clear();
+    for (const auto& [k, v] : data) {
+        if (k.rfind("__lua_bb_", 0) == 0 && k.size() > 9) {
+            try {
+                g_Blackboard[k.substr(9)] = std::stod(v);
+            } catch (...) {}
+        }
+    }
+
+    // Sync Camera & Physics Virtual Character Position + Orientation on Load
+    if (cam) {
+        auto itPos = data.find("__player_pos");
+        if (itPos != data.end()) {
+            std::istringstream ss(itPos->second);
+            Vec3 pos;
+            if (ss >> pos.x >> pos.y >> pos.z) {
+                cam->SetPlayerFeetPosition(pos);
+            }
+        }
+        auto itYaw = data.find("__cam_yaw");
+        auto itPitch = data.find("__cam_pitch");
+        if (itYaw != data.end() && itPitch != data.end()) {
+            try {
+                cam->SetRotation(std::stof(itYaw->second), std::stof(itPitch->second));
+            } catch (...) {}
+        }
+    }
+
+    // Restore Survival System State (inventory, infected, pickups, Echo)
+    if (surv) {
+        surv->ImportSaveState(data, cam, combat);
+    }
+
     return true;
+}
+
+bool ScriptEngine::SaveCheckpoint(Scene* scene, QuestManager* quests, DialogueManager* dialogue, SurvivalSystem* survival) {
+    return SaveGameState(0, scene, quests, dialogue, survival);
+}
+
+bool ScriptEngine::LoadCheckpoint(Scene* scene, QuestManager* quests, DialogueManager* dialogue, SurvivalSystem* survival) {
+    return LoadGameState(0, scene, quests, dialogue, survival);
 }
 
 bool ScriptEngine::GetSlotMetadata(int slot, const std::string& scenePath, std::string& outTimestamp, std::string& outDetails) {
@@ -1971,8 +3482,8 @@ bool ScriptEngine::GetSlotMetadata(int slot, const std::string& scenePath, std::
     std::map<std::string, std::string> data;
     if (!ReadSaveFile(path, data)) {
         if (slot == 1) {
-            if (!ReadSaveFile("saves/" + stem + "_slot1.dat", data) &&
-                !ReadSaveFile("saves/" + stem + ".dat", data)) return false;
+            if (!ReadSaveFile(GetReadableDataPath("saves/" + stem + "_slot1.dat"), data) &&
+                !ReadSaveFile(GetReadableDataPath("saves/" + stem + ".dat"), data)) return false;
         } else {
             return false;
         }
@@ -2002,6 +3513,7 @@ size_t ScriptEngine::Start(Scene* scene) {
     if (!m_L) { Log("ERROR: could not create Lua state"); return 0; }
     g_Engine = this;
     g_Blackboard.clear();
+    Localization::Get().ScanLocales("assets/locales");
 
     // Sandbox: only safe libraries (no io / os / package / debug).
     const luaL_Reg libs[] = {
@@ -2157,6 +3669,50 @@ bool ScriptEngine::CallCallback(Instance& inst, const char* name, bool pushDt, f
     return true;
 }
 
+bool ScriptEngine::CallCollisionCallback(Instance& inst, const char* name, uint32_t otherID, const Vec3& normal, float impulse) {
+    if (!m_L || inst.Failed || inst.EnvRef < 0) return false;
+    lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.EnvRef);
+    lua_getfield(m_L, -1, name);
+    lua_remove(m_L, -2);
+    if (!lua_isfunction(m_L, -1)) { lua_pop(m_L, 1); return true; }
+    PushEntity(inst.EntityID);
+    PushEntity(otherID);
+    lua_pushnumber(m_L, normal.x);
+    lua_pushnumber(m_L, normal.y);
+    lua_pushnumber(m_L, normal.z);
+    lua_pushnumber(m_L, impulse);
+    lua_sethook(m_L, ScriptBudgetHook, LUA_MASKCOUNT, kMaxInstructionsPerCall);
+    const int callResult = lua_pcall(m_L, 6, 0, 0);
+    lua_sethook(m_L, nullptr, 0, 0);
+    if (callResult != LUA_OK) {
+        Log("ERROR in " + inst.Path + ":" + name + ": " + lua_tostring(m_L, -1) + "  (script disabled)");
+        lua_pop(m_L, 1);
+        inst.Failed = true;
+        return false;
+    }
+    return true;
+}
+
+bool ScriptEngine::CallTriggerCallback(Instance& inst, const char* name, uint32_t activatorID) {
+    if (!m_L || inst.Failed || inst.EnvRef < 0) return false;
+    lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.EnvRef);
+    lua_getfield(m_L, -1, name);
+    lua_remove(m_L, -2);
+    if (!lua_isfunction(m_L, -1)) { lua_pop(m_L, 1); return true; }
+    PushEntity(inst.EntityID);
+    PushEntity(activatorID);
+    lua_sethook(m_L, ScriptBudgetHook, LUA_MASKCOUNT, kMaxInstructionsPerCall);
+    const int callResult = lua_pcall(m_L, 2, 0, 0);
+    lua_sethook(m_L, nullptr, 0, 0);
+    if (callResult != LUA_OK) {
+        Log("ERROR in " + inst.Path + ":" + name + ": " + lua_tostring(m_L, -1) + "  (script disabled)");
+        lua_pop(m_L, 1);
+        inst.Failed = true;
+        return false;
+    }
+    return true;
+}
+
 void ScriptEngine::ProcessPendingSceneLoad() {
     if (!m_Scene || !m_Scene->HasPendingSceneLoad()) return;
     std::string nextPath = m_Scene->ConsumePendingSceneLoad();
@@ -2183,16 +3739,43 @@ void ScriptEngine::Update(float deltaTime, Camera3D& camera) {
     g_Engine = this;
     m_Camera = &camera;
     m_Time += deltaTime;
+    if (deltaTime > 0.0005f) {
+        const float instFps = std::clamp(1.0f / deltaTime, 1.0f, 500.0f);
+        g_SmoothedFps = g_SmoothedFps * 0.92f + instFps * 0.08f;
+    }
 
     const Vec3 playerFeet = camera.GetPlayerPosition();
     const Vec3 playerTorso = playerFeet + Vec3(0.0f, 0.9f, 0.0f);
+
+    uint32_t playerID = 0;
+    if (m_Scene) {
+        for (const auto& e : m_Scene->GetEntities()) {
+            if (IsPlayerEntity(e)) { playerID = e.ID; break; }
+        }
+    }
+
+    // 1. Process Physical Collision Events from Jolt Physics (Physical hits/impacts & separations)
+    if (m_Physics) {
+        auto collisionEvents = m_Physics->PopCollisionEvents();
+        for (const auto& evt : collisionEvents) {
+            const char* cbName = evt.IsAdded ? "OnCollisionEnter" : "OnCollisionExit";
+            for (size_t i = 0; i < m_Instances.size(); ++i) {
+                if (m_Instances[i].Failed) continue;
+                if (m_Instances[i].EntityID == evt.EntityA) {
+                    CallCollisionCallback(m_Instances[i], cbName, evt.EntityB, evt.Normal, evt.RelativeVelocity);
+                } else if (m_Instances[i].EntityID == evt.EntityB) {
+                    CallCollisionCallback(m_Instances[i], cbName, evt.EntityA, Vec3{-evt.Normal.x, -evt.Normal.y, -evt.Normal.z}, evt.RelativeVelocity);
+                }
+            }
+        }
+    }
 
     for (size_t i = 0; i < m_Instances.size(); ++i) {
         if (m_Instances[i].Failed) continue;
         const EntityRecord* rec = m_Scene->FindRecord(m_Instances[i].EntityID);
         if (!rec || !rec->Tag.Active) continue;
 
-        // Check Trigger Volume (Collider.IsTrigger) enter/exit transitions
+        // Check Trigger Volume (Collider.IsTrigger) enter/exit transitions for all overlapping activators
         if (rec->HasCollider && rec->Collider.Enabled && rec->Collider.IsTrigger) {
             TransformComponent worldTf = rec->Transform;
             if (rec->ParentID != 0) {
@@ -2204,13 +3787,46 @@ void ScriptEngine::Update(float deltaTime, Camera3D& camera) {
                        p.y >= trigBox.min.y && p.y <= trigBox.max.y &&
                        p.z >= trigBox.min.z && p.z <= trigBox.max.z;
             };
-            bool nowInside = containsPt(playerFeet) || containsPt(playerTorso);
-            if (nowInside && !m_Instances[i].InsideTrigger) {
-                m_Instances[i].InsideTrigger = true;
-                CallCallback(m_Instances[i], "OnTriggerEnter", false, 0.0f);
-            } else if (!nowInside && m_Instances[i].InsideTrigger) {
-                m_Instances[i].InsideTrigger = false;
-                CallCallback(m_Instances[i], "OnTriggerExit", false, 0.0f);
+
+            std::unordered_set<uint32_t> currentActivators;
+            if (containsPt(playerFeet) || containsPt(playerTorso)) {
+                currentActivators.insert(playerID);
+            }
+            if (m_Scene) {
+                for (const auto& other : m_Scene->GetEntities()) {
+                    if (other.ID == rec->ID || other.ID == playerID || !other.Tag.Active) continue;
+                    if (!other.HasRigidBody && !other.HasCollider) continue;
+                    Vec3 oPos = m_Scene->GetWorldPosition(other.ID);
+                    if (containsPt(oPos)) {
+                        currentActivators.insert(other.ID);
+                    }
+                }
+            }
+
+            std::vector<uint32_t> entered;
+            std::vector<uint32_t> exited;
+            for (uint32_t id : currentActivators) {
+                if (m_Instances[i].ActiveTriggerActivators.find(id) == m_Instances[i].ActiveTriggerActivators.end()) {
+                    entered.push_back(id);
+                }
+            }
+            for (uint32_t id : m_Instances[i].ActiveTriggerActivators) {
+                if (currentActivators.find(id) == currentActivators.end()) {
+                    exited.push_back(id);
+                }
+            }
+            m_Instances[i].ActiveTriggerActivators = std::move(currentActivators);
+            m_Instances[i].InsideTrigger = !m_Instances[i].ActiveTriggerActivators.empty();
+
+            for (uint32_t id : entered) {
+                if (!m_Instances[i].Failed) {
+                    CallTriggerCallback(m_Instances[i], "OnTriggerEnter", id);
+                }
+            }
+            for (uint32_t id : exited) {
+                if (!m_Instances[i].Failed) {
+                    CallTriggerCallback(m_Instances[i], "OnTriggerExit", id);
+                }
             }
         }
 
@@ -2221,6 +3837,97 @@ void ScriptEngine::Update(float deltaTime, Camera3D& camera) {
     }
     ProcessPendingSceneLoad();
     m_Camera = nullptr;
+}
+
+bool ScriptEngine::InvokeUIButtonClick(const std::string& elementName, const std::string& eventName) {
+    if (!m_L || !m_Scene) return false;
+    ScriptEngine* prevEngine = g_Engine;
+    g_Engine = this;
+
+    bool invoked = false;
+    for (auto& inst : m_Instances) {
+        if (inst.Failed || inst.EnvRef < 0) continue;
+        lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.EnvRef);
+        lua_getfield(m_L, -1, "OnUIButtonClick");
+        lua_remove(m_L, -2);
+        if (lua_isfunction(m_L, -1)) {
+            PushEntity(inst.EntityID);
+            lua_pushlstring(m_L, elementName.data(), elementName.size());
+            lua_pushlstring(m_L, eventName.data(), eventName.size());
+            lua_sethook(m_L, ScriptBudgetHook, LUA_MASKCOUNT, kMaxInstructionsPerCall);
+            const int callResult = lua_pcall(m_L, 3, 0, 0);
+            lua_sethook(m_L, nullptr, 0, 0);
+            if (callResult != LUA_OK) {
+                Log("ERROR in " + inst.Path + ":OnUIButtonClick: " + lua_tostring(m_L, -1) + "  (script disabled)");
+                lua_pop(m_L, 1);
+                inst.Failed = true;
+            } else {
+                invoked = true;
+            }
+        } else {
+            lua_pop(m_L, 1);
+        }
+    }
+
+    ProcessPendingSceneLoad();
+    g_Engine = prevEngine;
+    return invoked;
+}
+
+bool ScriptEngine::InvokeCustomEvent(const std::string& eventName, Camera3D* camera) {
+    if (!m_L || !m_Scene || eventName.empty()) return false;
+    ScriptEngine* prevEngine = g_Engine;
+    Camera3D* prevCam = m_Camera;
+    g_Engine = this;
+    if (camera) m_Camera = camera;
+
+    bool invoked = false;
+    for (auto& inst : m_Instances) {
+        if (inst.Failed || inst.EnvRef < 0) continue;
+        // 1. Try generic OnCustomEvent(self, eventName)
+        lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.EnvRef);
+        lua_getfield(m_L, -1, "OnCustomEvent");
+        lua_remove(m_L, -2);
+        if (lua_isfunction(m_L, -1)) {
+            PushEntity(inst.EntityID);
+            lua_pushlstring(m_L, eventName.data(), eventName.size());
+            lua_sethook(m_L, ScriptBudgetHook, LUA_MASKCOUNT, kMaxInstructionsPerCall);
+            const int res = lua_pcall(m_L, 2, 0, 0);
+            lua_sethook(m_L, nullptr, 0, 0);
+            if (res != LUA_OK) {
+                Log("ERROR in " + inst.Path + ":OnCustomEvent: " + lua_tostring(m_L, -1));
+                lua_pop(m_L, 1);
+            } else {
+                invoked = true;
+            }
+        } else {
+            lua_pop(m_L, 1);
+        }
+
+        // 2. Try matching function name directly in script environment (e.g. "on_intro_done")
+        lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.EnvRef);
+        lua_getfield(m_L, -1, eventName.c_str());
+        lua_remove(m_L, -2);
+        if (lua_isfunction(m_L, -1)) {
+            PushEntity(inst.EntityID);
+            lua_sethook(m_L, ScriptBudgetHook, LUA_MASKCOUNT, kMaxInstructionsPerCall);
+            const int res = lua_pcall(m_L, 1, 0, 0);
+            lua_sethook(m_L, nullptr, 0, 0);
+            if (res != LUA_OK) {
+                Log("ERROR in " + inst.Path + ":" + eventName + ": " + lua_tostring(m_L, -1));
+                lua_pop(m_L, 1);
+            } else {
+                invoked = true;
+            }
+        } else {
+            lua_pop(m_L, 1);
+        }
+    }
+
+    ProcessPendingSceneLoad();
+    m_Camera = prevCam;
+    g_Engine = prevEngine;
+    return invoked;
 }
 
 bool ScriptEngine::InvokeInteract(uint32_t entityID, Camera3D* camera) {
@@ -2306,6 +4013,11 @@ void ScriptEngine::Stop() {
     m_Instances.clear();
     m_Scene = nullptr;
     m_Camera = nullptr;
+}
+
+double ScriptEngine::GetGlobalNumber(const std::string& key, double defaultVal) const {
+    auto it = g_Blackboard.find(key);
+    return (it != g_Blackboard.end()) ? it->second : defaultVal;
 }
 
 } // namespace Hela

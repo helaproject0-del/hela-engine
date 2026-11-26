@@ -5,9 +5,14 @@
 #include <cstdint>
 #include <fstream>
 #include <cstring>
+#include <GLFW/glfw3.h>
 #include "../Vendor/stb_image.h"
 
 namespace Hela {
+
+static bool HasActiveGLContext() noexcept {
+    return glGenVertexArrays != nullptr && glCreateShader != nullptr && glfwGetCurrentContext() != nullptr;
+}
 
 Terrain::Terrain() {
 }
@@ -17,20 +22,21 @@ Terrain::~Terrain() {
 }
 
 void Terrain::Destroy() {
+    const bool glReady = HasActiveGLContext();
     if (m_VAO) {
-        glDeleteVertexArrays(1, &m_VAO);
+        if (glReady) glDeleteVertexArrays(1, &m_VAO);
         m_VAO = 0;
     }
     if (m_VBO) {
-        glDeleteBuffers(1, &m_VBO);
+        if (glReady) glDeleteBuffers(1, &m_VBO);
         m_VBO = 0;
     }
     if (m_EBO) {
-        glDeleteBuffers(1, &m_EBO);
+        if (glReady) glDeleteBuffers(1, &m_EBO);
         m_EBO = 0;
     }
     if (m_ShaderProgram) {
-        glDeleteProgram(m_ShaderProgram);
+        if (glReady) glDeleteProgram(m_ShaderProgram);
         m_ShaderProgram = 0;
     }
     m_Initialized = false;
@@ -323,6 +329,11 @@ void Terrain::BuildMesh() {
 
     m_IndexCount = static_cast<unsigned int>(m_Indices.size());
 
+    if (!HasActiveGLContext()) {
+        ++m_MeshRevision;
+        return;
+    }
+
     // GPU VAO / VBO Upload
     if (!m_VAO) glGenVertexArrays(1, &m_VAO);
     if (!m_VBO) glGenBuffers(1, &m_VBO);
@@ -458,7 +469,7 @@ void Terrain::ApplyPaintedWeights(int minX, int maxX, int minZ, int maxZ) {
                                                   automatic.z * (1.0f - coverage) + painted.z * coverage,
                                                   automatic.w * (1.0f - coverage) + painted.w * coverage);
         }
-        if (m_VBO) {
+        if (m_VBO && HasActiveGLContext()) {
             const size_t first = static_cast<size_t>(z * m_GridResolution + minX);
             const size_t count = static_cast<size_t>(maxX - minX + 1);
             glBindBuffer(GL_ARRAY_BUFFER, m_VBO);
@@ -466,7 +477,9 @@ void Terrain::ApplyPaintedWeights(int minX, int maxX, int minZ, int maxZ) {
                             static_cast<GLsizeiptr>(count * sizeof(TerrainVertex)), m_Vertices.data() + first);
         }
     }
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    if (m_VBO && HasActiveGLContext()) {
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
     ++m_MeshRevision;
 }
 
@@ -997,6 +1010,9 @@ bool Terrain::Raycast(const Ray& ray, float maxDist, Vec3& outHitPoint, Vec3& ou
 // Shaders & Rendering Pipeline
 // =============================================================================
 void Terrain::BuildShaders() {
+    if (!HasActiveGLContext()) {
+        return;
+    }
     const char* vertexShaderSource = R"(
         #version 330 core
         layout (location = 0) in vec3 aPos;
@@ -1007,6 +1023,7 @@ void Terrain::BuildShaders() {
 
         out vec3 vFragPos;
         out vec3 vNormal;
+        out vec3 vTangent;
         out vec2 vTexCoord;
         out vec4 vSplatWeights;
         out vec4 vFragPosLightSpaceNear;
@@ -1023,7 +1040,9 @@ void Terrain::BuildShaders() {
         void main() {
             vec4 worldPos = u_Model * vec4(aPos, 1.0);
             vFragPos = worldPos.xyz;
-            vNormal = mat3(transpose(inverse(u_Model))) * aNormal;
+            mat3 normalMat = mat3(transpose(inverse(u_Model)));
+            vNormal = normalize(normalMat * aNormal);
+            vTangent = normalize(mat3(u_Model) * aTangent);
             vTexCoord = aTexCoord;
             vSplatWeights = aSplatWeights;
 
@@ -1039,6 +1058,7 @@ void Terrain::BuildShaders() {
         #version 330 core
         in vec3 vFragPos;
         in vec3 vNormal;
+        in vec3 vTangent;
         in vec2 vTexCoord;
         in vec4 vSplatWeights;
         in vec4 vFragPosLightSpaceNear;
@@ -1081,6 +1101,73 @@ void Terrain::BuildShaders() {
         uniform float u_FogBaseHeight;
         uniform vec3  u_FogCustomTint;
         uniform float u_UseCustomFogTint;
+        uniform float u_Wetness;
+        uniform sampler2D u_HDRIMap;
+        uniform int       u_HasHDRI;
+        uniform float     u_HDRIIntensity;
+        uniform float     u_HDRIRotation;
+        uniform sampler3D u_LightProbeTex;
+        uniform int       u_HasLightProbes;
+        uniform vec3      u_ProbeBoundsMin;
+        uniform vec3      u_ProbeBoundsMax;
+
+        vec2 TerrainDirToEquirectUV(vec3 d, float rotRad) {
+            float c = cos(rotRad);
+            float s = sin(rotRad);
+            vec3 rd = vec3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+            vec2 uv = vec2(atan(rd.z, rd.x) * 0.15915494 + 0.5,
+                           asin(clamp(rd.y, -1.0, 1.0)) * 0.31830989 + 0.5);
+            uv.y = 1.0 - uv.y;
+            return uv;
+        }
+
+        struct TerrainLocalLight {
+            vec3 position;
+            vec3 color;
+            float intensity;
+            float radius;
+            vec3 direction;
+            float innerCos;
+            float outerCos;
+            float isSpot;
+        };
+        uniform TerrainLocalLight u_LocalLights[8];
+        uniform int       u_LocalLightCount;
+        uniform sampler2D u_SpotShadowMap;
+        uniform mat4      u_SpotLightSpaceMatrix;
+        uniform int       u_HasSpotShadow;
+        uniform float     u_SpotShadowBias;
+        uniform int       u_SpotShadowLightIdx;
+
+        float CalculateSpotShadow(vec3 worldPos) {
+            if (u_HasSpotShadow == 0) return 0.0;
+            vec4 lsPos = u_SpotLightSpaceMatrix * vec4(worldPos, 1.0);
+            if (lsPos.w <= 0.0) return 0.0;
+            vec3 projCoords = lsPos.xyz / lsPos.w * 0.5 + 0.5;
+            if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
+                return 0.0;
+            }
+            float currentDepth = projCoords.z;
+            float bias = max(u_SpotShadowBias, 0.0006);
+            vec2 texelSize = (1.65 / vec2(textureSize(u_SpotShadowMap, 0)));
+            float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            float angle = noise * 6.2831853;
+            float s = sin(angle);
+            float c = cos(angle);
+            mat2 rot = mat2(c, -s, s, c);
+            const vec2 poisson[12] = vec2[](
+                vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696,  0.457),
+                vec2(-0.203,  0.621), vec2( 0.962, -0.195), vec2( 0.473, -0.480),
+                vec2( 0.519,  0.767), vec2( 0.185, -0.893), vec2( 0.507,  0.064),
+                vec2( 0.896,  0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598)
+            );
+            float shadow = 0.0;
+            for (int i = 0; i < 12; ++i) {
+                float pcfDepth = texture(u_SpotShadowMap, projCoords.xy + (rot * poisson[i]) * texelSize).r;
+                shadow += (currentDepth - bias > pcfDepth) ? 1.0 : 0.0;
+            }
+            return shadow / 12.0;
+        }
 
         float CalculateShadow(vec4 fragPosLightSpace, sampler2D shadowMap, vec3 normal, vec3 lightDir) {
             vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
@@ -1088,24 +1175,34 @@ void Terrain::BuildShaders() {
             if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) return 0.0;
 
             float currentDepth = projCoords.z;
-            float bias = max(0.0018 * (1.0 - dot(normal, lightDir)), 0.00035);
-
+            float bias = max(0.0016 * (1.0 - dot(normal, lightDir)), 0.00030);
+            vec2 texelSize = (1.35 / vec2(textureSize(shadowMap, 0)));
+            float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            float angle = noise * 6.2831853;
+            float s = sin(angle);
+            float c = cos(angle);
+            mat2 rot = mat2(c, -s, s, c);
+            const vec2 poisson[12] = vec2[](
+                vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696,  0.457),
+                vec2(-0.203,  0.621), vec2( 0.962, -0.195), vec2( 0.473, -0.480),
+                vec2( 0.519,  0.767), vec2( 0.185, -0.893), vec2( 0.507,  0.064),
+                vec2( 0.896,  0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598)
+            );
             float shadow = 0.0;
-            vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
-            for (int x = -1; x <= 1; ++x) {
-                for (int y = -1; y <= 1; ++y) {
-                    float pcfDepth = texture(shadowMap, projCoords.xy + vec2(x, y) * texelSize).r;
-                    float depthDiff = (currentDepth - bias) - pcfDepth;
-                    shadow += clamp(depthDiff * 3000.0, 0.0, 1.0);
-                }
+            for (int i = 0; i < 12; ++i) {
+                float pcfDepth = texture(shadowMap, projCoords.xy + (rot * poisson[i]) * texelSize).r;
+                float depthDiff = (currentDepth - bias) - pcfDepth;
+                shadow += clamp(depthDiff * 3000.0, 0.0, 1.0);
             }
-            return shadow / 9.0;
+            return shadow / 12.0;
         }
 
         void main() {
-            vec3 N = normalize(vNormal);
+            vec3 geomN = normalize(vNormal);
+            vec3 N = geomN;
             vec3 L = normalize(u_LightDir);
             vec3 V = normalize(u_ViewPos - vFragPos);
+            float dist = length(u_ViewPos - vFragPos);
 
             vec3 albedo = vec3(0.5);
             float roughness = 0.85;
@@ -1138,7 +1235,7 @@ void Terrain::BuildShaders() {
                 roughness = 0.60;
             } else {
                 // =========================================================================
-                // MULTI-LAYER PBR TEXTURED TERRAIN WITH USER TEXTURES & SPLAT BLENDING
+                // AAA PHOTOREAL MULTI-LAYER PBR TERRAIN (HEIGHT-CONTRAST + MICRO-DETAIL)
                 // =========================================================================
                 vec4 weights = vSplatWeights;
                 float totalWeight = weights.x + weights.y + weights.z + weights.w;
@@ -1148,76 +1245,357 @@ void Terrain::BuildShaders() {
                     weights = vec4(1.0, 0.0, 0.0, 0.0);
                 }
 
-                // Layer 0
+                // Rotated second-octave matrix avoids axis-aligned pattern repetition on distant hills
+                const mat2 rot2 = mat2(0.80, -0.60, 0.60, 0.80);
+                float microFade = 1.0 - smoothstep(4.0, 22.0, dist);
+
+                // Layer 0 (dual-octave rotated anti-tiling breakup + close micro-detail)
                 vec2 uv0 = vFragPos.xz * (u_LayerTiling[0] * 0.0625);
-                vec3 col0 = (u_HasLayerTex[0] == 1) ? texture(u_Layer0_Albedo, uv0).rgb * u_LayerTint[0] : u_LayerTint[0];
+                vec2 uv0B = (rot2 * uv0) * 0.43 + vec2(0.37, 0.71);
+                vec3 col0 = u_LayerTint[0];
+                vec3 tanN0 = vec3(0.0, 0.0, 1.0);
+                if (u_HasLayerTex[0] == 1) {
+                    vec3 tex0A = texture(u_Layer0_Albedo, uv0).rgb;
+                    vec3 tex0B = texture(u_Layer0_Albedo, uv0B).rgb;
+                    col0 = mix(tex0A, tex0B, 0.42) * u_LayerTint[0];
+                    vec3 n0A = texture(u_Layer0_Normal, uv0).rgb * 2.0 - 1.0;
+                    vec3 n0B = texture(u_Layer0_Normal, uv0B).rgb * 2.0 - 1.0;
+                    vec3 n0Micro = texture(u_Layer0_Normal, uv0 * 2.85 + vec2(0.17, 0.43)).rgb * 2.0 - 1.0;
+                    tanN0 = normalize(mix(n0A, n0B, 0.42) + vec3(n0Micro.xy * 0.35 * microFade, 0.0));
+                }
                 float rough0 = u_LayerRoughness[0];
 
-                // Layer 1
+                // Layer 1 (dual-octave rotated anti-tiling breakup)
                 vec2 uv1 = vFragPos.xz * (u_LayerTiling[1] * 0.0625);
-                vec3 col1 = (u_HasLayerTex[1] == 1) ? texture(u_Layer1_Albedo, uv1).rgb * u_LayerTint[1] : u_LayerTint[1];
+                vec2 uv1B = (rot2 * uv1) * 0.44 + vec2(0.51, 0.19);
+                vec3 col1 = u_LayerTint[1];
+                vec3 tanN1 = vec3(0.0, 0.0, 1.0);
+                if (u_HasLayerTex[1] == 1) {
+                    col1 = mix(texture(u_Layer1_Albedo, uv1).rgb, texture(u_Layer1_Albedo, uv1B).rgb, 0.42) * u_LayerTint[1];
+                    vec3 n1A = texture(u_Layer1_Normal, uv1).rgb * 2.0 - 1.0;
+                    vec3 n1B = texture(u_Layer1_Normal, uv1B).rgb * 2.0 - 1.0;
+                    vec3 n1Micro = texture(u_Layer1_Normal, uv1 * 2.75 + vec2(0.31, 0.61)).rgb * 2.0 - 1.0;
+                    tanN1 = normalize(mix(n1A, n1B, 0.42) + vec3(n1Micro.xy * 0.32 * microFade, 0.0));
+                }
                 float rough1 = u_LayerRoughness[1];
 
-                // Layer 2
+                // Layer 2 (dual-octave rotated anti-tiling breakup)
                 vec2 uv2 = vFragPos.xz * (u_LayerTiling[2] * 0.0625);
-                vec3 col2 = (u_HasLayerTex[2] == 1) ? texture(u_Layer2_Albedo, uv2).rgb * u_LayerTint[2] : u_LayerTint[2];
+                vec2 uv2B = (rot2 * uv2) * 0.42 + vec2(0.23, 0.83);
+                vec3 col2 = u_LayerTint[2];
+                vec3 tanN2 = vec3(0.0, 0.0, 1.0);
+                if (u_HasLayerTex[2] == 1) {
+                    col2 = mix(texture(u_Layer2_Albedo, uv2).rgb, texture(u_Layer2_Albedo, uv2B).rgb, 0.42) * u_LayerTint[2];
+                    vec3 n2A = texture(u_Layer2_Normal, uv2).rgb * 2.0 - 1.0;
+                    vec3 n2B = texture(u_Layer2_Normal, uv2B).rgb * 2.0 - 1.0;
+                    tanN2 = normalize(mix(n2A, n2B, 0.42));
+                }
                 float rough2 = u_LayerRoughness[2];
 
-                // Layer 3
-                vec2 uv3 = vFragPos.xz * (u_LayerTiling[3] * 0.0625);
-                vec3 col3 = (u_HasLayerTex[3] == 1) ? texture(u_Layer3_Albedo, uv3).rgb * u_LayerTint[3] : u_LayerTint[3];
+                // Layer 3 (dual-octave rotated anti-tiling + steep-slope triplanar projection on cliffs/embankments!)
+                float tile3 = u_LayerTiling[3] * 0.0625;
+                vec2 uv3 = vFragPos.xz * tile3;
+                vec2 uv3B = (rot2 * uv3) * 0.41 + vec2(0.67, 0.29);
+                vec3 col3 = u_LayerTint[3];
+                vec3 tanN3 = vec3(0.0, 0.0, 1.0);
+                if (u_HasLayerTex[3] == 1) {
+                    vec3 tex3A = texture(u_Layer3_Albedo, uv3).rgb;
+                    vec3 tex3B = texture(u_Layer3_Albedo, uv3B).rgb;
+                    vec3 flatCol3 = mix(tex3A, tex3B, 0.42);
+                    vec3 n3A = texture(u_Layer3_Normal, uv3).rgb * 2.0 - 1.0;
+                    vec3 n3B = texture(u_Layer3_Normal, uv3B).rgb * 2.0 - 1.0;
+                    vec3 flatN3 = normalize(mix(n3A, n3B, 0.42));
+
+                    float slopeMask = smoothstep(0.84, 0.56, geomN.y);
+                    if (slopeMask > 0.01) {
+                        vec2 uv3X = vFragPos.zy * (tile3 * 1.15);
+                        vec2 uv3Z = vFragPos.xy * (tile3 * 1.15);
+                        float wx = abs(geomN.x);
+                        float wz = abs(geomN.z);
+                        float wSum = max(wx + wz, 0.001);
+                        vec3 sideCol = (texture(u_Layer3_Albedo, uv3X).rgb * wx + texture(u_Layer3_Albedo, uv3Z).rgb * wz) / wSum;
+                        vec3 sideN = normalize(((texture(u_Layer3_Normal, uv3X).rgb * 2.0 - 1.0) * wx +
+                                                (texture(u_Layer3_Normal, uv3Z).rgb * 2.0 - 1.0) * wz) / wSum);
+                        flatCol3 = mix(flatCol3, sideCol, slopeMask);
+                        flatN3 = normalize(mix(flatN3, sideN, slopeMask));
+                    }
+                    col3 = flatCol3 * u_LayerTint[3];
+                    tanN3 = flatN3;
+                }
                 float rough3 = u_LayerRoughness[3];
 
-                // Subtle micro-surface harmonic detail noise
-                float micro = sin(vFragPos.x * 12.0) * cos(vFragPos.z * 12.0) * 0.015;
+                // Height-Contrast Splat Blending (sharp organic transitions between leaves, soil, moss & stones)
+                vec4 layerHeight = vec4(
+                    dot(col0, vec3(0.299, 0.587, 0.114)),
+                    dot(col1, vec3(0.299, 0.587, 0.114)),
+                    dot(col2, vec3(0.299, 0.587, 0.114)),
+                    dot(col3, vec3(0.299, 0.587, 0.114))
+                );
+                vec4 hb = weights + layerHeight * weights * 0.65;
+                float maxH = max(max(hb.x, hb.y), max(hb.z, hb.w)) - 0.18;
+                vec4 hWeights = max(hb - vec4(maxH), vec4(0.0));
+                float hwSum = hWeights.x + hWeights.y + hWeights.z + hWeights.w;
+                weights = (hwSum > 1e-4) ? (hWeights / hwSum) : weights;
 
-                albedo = col0 * weights.x + col1 * weights.y + col2 * weights.z + col3 * weights.w + vec3(micro);
+                // Blend tangent normals with crisp relief strength and reconstruct orthonormal TBN
+                vec3 blendedTanN = normalize(tanN0 * weights.x + tanN1 * weights.y + tanN2 * weights.z + tanN3 * weights.w);
+                float normalFade = 1.0 - smoothstep(32.0, 110.0, dist);
+                blendedTanN.xy *= 1.45 * normalFade;
+                blendedTanN = normalize(blendedTanN);
+
+                vec3 T = vTangent - dot(vTangent, geomN) * geomN;
+                float tLen = length(T);
+                T = (tLen > 1e-4) ? (T / tLen) : vec3(1.0, 0.0, 0.0);
+                vec3 B = normalize(cross(T, geomN));
+                mat3 TBN = mat3(T, B, geomN);
+                N = normalize(TBN * blendedTanN);
+
+                // Multi-frequency organic ground macro variation (eliminates flat tiling look!)
+                float patchA = sin(vFragPos.x * 0.17 + vFragPos.z * 0.13 + sin(vFragPos.z * 0.07) * 1.4);
+                float patchB = cos(vFragPos.x * 0.09 - vFragPos.z * 0.21 + 1.4);
+                float patchC = sin(vFragPos.x * 0.47 - vFragPos.z * 0.39) * 0.5 + 0.5;
+                float macroTone = 1.0 + (patchA * 0.55 + patchB * 0.45) * 0.16;
+                vec3 soilShift = mix(vec3(0.92, 0.96, 0.88), vec3(1.06, 0.98, 0.90), patchC);
+
+                albedo = (col0 * weights.x + col1 * weights.y + col2 * weights.z + col3 * weights.w) * macroTone * soilShift;
                 roughness = rough0 * weights.x + rough1 * weights.y + rough2 * weights.z + rough3 * weights.w;
+
+                // Micro-cavity & pebble roughness breakup from texture luminance
+                float albedoLuma = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+                float cavityVar = clamp(0.68 + albedoLuma * 0.72, 0.55, 1.0);
+                roughness = clamp(roughness + (0.5 - albedoLuma) * 0.18 + (patchC - 0.5) * 0.12, 0.25, 0.96);
+
+                // Sample Sheltered Sky Visibility & Indirect Probe Bounce
+                float tSkyVis = 1.0;
+                if (u_HasLightProbes != 0) {
+                    vec3 bSpan = max(u_ProbeBoundsMax - u_ProbeBoundsMin, vec3(0.001));
+                    vec3 pUVW = (vFragPos + vec3(0.0, 0.5, 0.0) - u_ProbeBoundsMin) / bSpan;
+                    if (pUVW.x >= 0.0 && pUVW.x <= 1.0 && pUVW.y >= 0.0 && pUVW.y <= 1.0 && pUVW.z >= 0.0 && pUVW.z <= 1.0) {
+                        tSkyVis = clamp(texture(u_LightProbeTex, pUVW).a, 0.12, 1.0);
+                    }
+                }
+
+                // Weather-Driven Organic Rain-Dampened Soil & Basin Puddles (Respects u_Wetness + Sheltered Roofs!)
+                float wetScale = clamp(max(u_Wetness, 0.18), 0.0, 1.0) * smoothstep(0.35, 0.78, tSkyVis);
+                float puddleWave1 = sin(vFragPos.x * 0.37 + vFragPos.z * 0.31 + sin(vFragPos.z * 0.16) * 1.5);
+                float puddleWave2 = cos(vFragPos.x * 0.23 - vFragPos.z * 0.41 + cos(vFragPos.x * 0.13) * 1.4);
+                float puddleField = (puddleWave1 * 0.5 + puddleWave2 * 0.5) * 0.5 + 0.5;
+                float flatGround = smoothstep(0.93, 0.994, geomN.y);
+                float dampMask = flatGround * smoothstep(0.48, 0.74, puddleField) * wetScale;
+                float puddleMask = flatGround * smoothstep(0.74, 0.89, puddleField) * (1.0 - smoothstep(18.0, 44.0, dist)) * clamp(u_Wetness, 0.08, 1.0) * smoothstep(0.45, 0.82, tSkyVis);
+
+                albedo *= mix(1.0, 0.62, dampMask * 0.40 + puddleMask * 0.55);
+                roughness = mix(roughness, 0.38, dampMask * 0.50);
+                roughness = mix(roughness, 0.09, puddleMask * 0.85);
+                N = normalize(mix(N, geomN, puddleMask * 0.80));
+                albedo *= cavityVar;
             }
 
-            // CSM 3 Cascades Selection
-            float dist = length(u_ViewPos - vFragPos);
+            // CSM 3 Cascades Selection with Smooth Blending (Extended 96m Far Coverage!)
             float shadow = 0.0;
-            if (dist < 11.0) {
+            if (dist < 5.8) {
                 shadow = CalculateShadow(vFragPosLightSpaceNear, u_ShadowMapNear, N, L);
-            } else if (dist < 32.0) {
+            } else if (dist < 6.8) {
+                float sN = CalculateShadow(vFragPosLightSpaceNear, u_ShadowMapNear, N, L);
+                float sM = CalculateShadow(vFragPosLightSpaceMid,  u_ShadowMapMid,  N, L);
+                shadow = mix(sN, sM, (dist - 5.8) / 1.0);
+            } else if (dist < 20.5) {
                 shadow = CalculateShadow(vFragPosLightSpaceMid, u_ShadowMapMid, N, L);
-            } else {
-                shadow = CalculateShadow(vFragPosLightSpaceFar, u_ShadowMapFar, N, L);
+            } else if (dist < 23.0) {
+                float sM = CalculateShadow(vFragPosLightSpaceMid, u_ShadowMapMid, N, L);
+                float sF = CalculateShadow(vFragPosLightSpaceFar, u_ShadowMapFar, N, L);
+                shadow = mix(sM, sF, (dist - 20.5) / 2.5);
+            } else if (dist < 94.0) {
+                shadow = CalculateShadow(vFragPosLightSpaceFar, u_ShadowMapFar, N, L) * (1.0 - smoothstep(82.0, 94.0, dist));
             }
 
-            // Direct Lighting (Half-Lambert for organic ground lighting)
-            float NdotL = max(dot(N, L), 0.0);
-            float halfLambert = pow(NdotL * 0.65 + 0.35, 1.35);
-            vec3 directDiff = albedo * u_LightColor * halfLambert * (1.0 - shadow * 0.78);
-
-            // Subtle specular highlight on rocks/surfaces
+            // Physically-Based Direct Cook-Torrance GGX + Disney Burley Diffuse (Zero Fake Half-Lambert Washout!)
+            const float PI_T = 3.14159265359;
             vec3 H = normalize(L + V);
+            float NoV = max(dot(N, V), 0.001);
+            float NdotL = max(dot(N, L), 0.0);
             float NdotH = max(dot(N, H), 0.0);
-            float spec = pow(NdotH, (1.0 - roughness) * 48.0 + 4.0) * (1.0 - roughness) * 0.18;
-            vec3 directSpec = u_LightColor * spec * (1.0 - shadow);
+            float LoH = max(dot(L, H), 0.0);
 
-            // Ambient & Sky Hemisphere Bounce Lighting
-            vec3 ambient = albedo * (u_AmbientColor * 1.45 + vec3(0.05, 0.07, 0.09));
+            // Horizon micro-shadowing on terrain relief bumps
+            float geomNdotL = max(dot(geomN, L), 0.0);
+            float microShadow = mix(0.22, 1.0, clamp((NdotL / (geomNdotL + 0.12)) * (geomNdotL * 3.2), 0.0, 1.0));
+            float directVis = (1.0 - shadow * 0.96) * microShadow;
 
-            vec3 finalColor = directDiff + directSpec + ambient;
+            // Smith-GGX Specular
+            float a = roughness * roughness;
+            float a2 = a * a;
+            float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+            float NDF = a2 / max(PI_T * denom * denom, 0.0001);
+            float ggxV = NdotL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+            float ggxL = NoV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
+            float Vis = 0.5 / max(ggxV + ggxL, 0.001);
+            float F0 = mix(0.035, 0.055, clamp((0.35 - roughness) * 2.5, 0.0, 1.0));
+            float F = F0 + (1.0 - F0) * pow(clamp(1.0 - LoH, 0.0, 1.0), 5.0);
+            vec3 directSpec = clamp(vec3(NDF * Vis * F) * NdotL, vec3(0.0), vec3(8.0)) * u_LightColor * directVis;
 
-            // Exponential Atmospheric Height Fog & Solar Forward Scattering
-            float heightDensity = exp(-max(vFragPos.y - u_FogBaseHeight, 0.0) * u_FogHeightFalloff);
-            float fogDensity = 0.014 * heightDensity * u_AtmosphericFogDensity;
-            float maxFog = clamp(0.35 + u_AtmosphericFogDensity * 0.35, 0.0, 0.95);
-            float fogFactor = clamp(1.0 - exp(-max(dist - 5.0, 0.0) * fogDensity), 0.0, maxFog);
+            // Disney Burley Diffuse
+            float f90 = 0.5 + 2.0 * roughness * LoH * LoH;
+            float burley = (1.0 + (f90 - 1.0) * pow(clamp(1.0 - NdotL, 0.0, 1.0), 5.0)) *
+                           (1.0 + (f90 - 1.0) * pow(clamp(1.0 - NoV, 0.0, 1.0), 5.0)) / PI_T;
+            float slopeAO = mix(1.0, 0.72, clamp((1.0 - geomN.y) * 1.45, 0.0, 1.0));
+            vec3 directDiff = albedo * (1.0 - F) * burley * u_LightColor * NdotL * directVis;
+
+            // Physical Sky / HDRI Hemisphere IBL + Sheltered LightProbe GI (Matches pbr_fragment.glsl 1:1!)
+            float skyVis = 1.0;
+            vec3 probeBounce = vec3(0.0);
+            if (u_HasLightProbes != 0) {
+                vec3 bSpan = max(u_ProbeBoundsMax - u_ProbeBoundsMin, vec3(0.001));
+                vec3 pUVW = (vFragPos + vec3(0.0, 0.5, 0.0) - u_ProbeBoundsMin) / bSpan;
+                if (pUVW.x >= 0.0 && pUVW.x <= 1.0 && pUVW.y >= 0.0 && pUVW.y <= 1.0 && pUVW.z >= 0.0 && pUVW.z <= 1.0) {
+                    vec4 ps = texture(u_LightProbeTex, pUVW);
+                    probeBounce = ps.rgb;
+                    skyVis = clamp(ps.a, 0.12, 1.0);
+                }
+            }
+
+            float dayMask = clamp(dot(u_AmbientColor, vec3(0.333)) * 8.0, 0.0, 1.0);
+            float skyHem = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
+            float gndHem = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
+            vec3 lumenSky = u_AmbientColor * mix(vec3(0.40, 0.52, 0.76), vec3(1.02, 1.05, 1.12), skyHem) * 1.12;
+            if (u_HasHDRI != 0) {
+                vec3 hdriIrr = min(textureLod(u_HDRIMap, TerrainDirToEquirectUV(N, u_HDRIRotation), 7.5).rgb * max(u_HDRIIntensity, 0.0), vec3(4.0));
+                lumenSky = mix(lumenSky, max(hdriIrr * 0.82, u_AmbientColor * 0.88), 0.68);
+            }
+            lumenSky *= skyVis;
+            vec3 lumenGround = min(u_LightColor, vec3(2.8)) * vec3(0.36, 0.28, 0.20) * gndHem * 0.16 * mix(1.0, 0.40, shadow) * mix(0.25, 1.0, skyVis);
+            vec3 ambient = albedo * (lumenSky + lumenGround + probeBounce * 0.28) * slopeAO;
+
+            // Sky / HDRI Specular Reflection strictly on damp soil & liquid puddles (Matches actual sky — zero fake blue glow!)
+            vec3 refDir = reflect(-V, N);
+            refDir.y = abs(refDir.y);
+            float smoothness = clamp(1.0 - roughness, 0.0, 1.0);
+            float fresnelIBL = F0 + (max(smoothness, F0) - F0) * pow(clamp(1.0 - NoV, 0.0, 1.0), 5.0);
+            float goldenT = clamp(1.0 - abs(L.y - 0.10) * 4.2, 0.0, 1.0) * smoothstep(-0.10, 0.02, L.y);
+            vec3 skyRefZenith = mix(u_AmbientColor * 1.1, vec3(0.09, 0.24, 0.58), dayMask);
+            vec3 skyRefHoriz = mix(u_AmbientColor * 1.4, mix(vec3(0.50, 0.64, 0.82), vec3(0.95, 0.58, 0.28), goldenT * 0.72), dayMask);
+            vec3 envRef = mix(skyRefHoriz, skyRefZenith, pow(clamp(max(refDir.y, 0.0), 0.0, 1.0), 0.55));
+            if (u_HasHDRI != 0) {
+                float mip = clamp(roughness * roughness * 7.0, 0.3, 7.0);
+                envRef = min(textureLod(u_HDRIMap, TerrainDirToEquirectUV(refDir, u_HDRIRotation), mip).rgb * max(u_HDRIIntensity, 0.0), vec3(8.0));
+            }
+            ambient += envRef * fresnelIBL * pow(smoothness, 2.2) * slopeAO * mix(0.20, 1.0, skyVis) * mix(1.0, 0.65, shadow);
+
+            // Local Dynamic Point & Conical Spot Lights (Flashlight + Diya/Brazier Flames) + Lumen GI Bounce + Volumetric Mist Halo
+            float wetness = clamp((0.35 - roughness) * 2.5, 0.0, 1.0);
+            vec3 localLights = vec3(0.0);
+            vec3 localLumenBounce = vec3(0.0);
+            vec3 localVolumetric = vec3(0.0);
+            vec3 rayDir = (dist > 0.001) ? ((vFragPos - u_ViewPos) / dist) : vec3(0.0, 0.0, -1.0);
+            float marchDist = min(dist, 12.0);
+            float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            for (int i = 0; i < 8; ++i) {
+                if (i >= u_LocalLightCount) break;
+                if (u_LocalLights[i].intensity <= 0.001) continue;
+                vec3 pDir = u_LocalLights[i].position - vFragPos;
+                float pDist = length(pDir);
+                if (pDist < u_LocalLights[i].radius * 1.45 && pDist > 0.001) {
+                    pDir /= pDist;
+                    float dRatio = pDist / u_LocalLights[i].radius;
+                    float smoothCutoff = clamp(1.0 - dRatio * dRatio * dRatio * dRatio, 0.0, 1.0);
+                    float attenuation = (smoothCutoff * smoothCutoff) / (pDist * pDist + 1.0);
+                    float spotFactor = 1.0;
+                    if (u_LocalLights[i].isSpot > 0.5) {
+                        float theta = dot(-pDir, normalize(u_LocalLights[i].direction));
+                        float eps = max(u_LocalLights[i].innerCos - u_LocalLights[i].outerCos, 0.001);
+                        spotFactor = clamp((theta - u_LocalLights[i].outerCos) / eps, 0.0, 1.0);
+                        spotFactor = spotFactor * spotFactor * (3.0 - 2.0 * spotFactor);
+                    }
+                    vec3 radiance = u_LocalLights[i].color * u_LocalLights[i].intensity * attenuation * spotFactor * 3.0;
+                    if (i == u_SpotShadowLightIdx && u_HasSpotShadow != 0) {
+                        radiance *= (1.0 - CalculateSpotShadow(vFragPos));
+                    }
+                    float pNdotL = max(dot(N, pDir), 0.0);
+                    vec3 pH = normalize(pDir + V);
+                    float pNdotH = max(dot(N, pH), 0.0);
+                    float pDenom = pNdotH * pNdotH * (a2 - 1.0) + 1.0;
+                    float pNDF = a2 / max(PI_T * pDenom * pDenom, 0.0001);
+                    float pSpec = clamp(pNDF * 0.25 * F0 * pNdotL, 0.0, 4.0) * (1.0 + wetness * 2.5);
+                    localLights += (albedo * (pNdotL / PI_T) + vec3(pSpec)) * radiance;
+
+                    // Subtle diffuse surface bounce across surrounding ground
+                    float bounceAtten = 1.0 / (pDist * pDist + 1.5);
+                    float shWrap = clamp(dot(N, pDir) * 0.5 + 0.5, 0.2, 1.0);
+                    localLumenBounce += albedo * u_LocalLights[i].color * (u_LocalLights[i].intensity * bounceAtten * spotFactor * shWrap * 0.09);
+                }
+
+                // Analytical closest-approach volumetric mist halo for point lights & raymarched cone for spot light
+                if (u_LocalLights[i].isSpot > 0.5) {
+                    const int VSTEPS = 8;
+                    float stepLen = marchDist / float(VSTEPS);
+                    vec3 spotAccum = vec3(0.0);
+                    vec3 sDir = normalize(u_LocalLights[i].direction);
+                    float eps = max(u_LocalLights[i].innerCos - u_LocalLights[i].outerCos, 0.001);
+                    for (int s = 0; s < VSTEPS; ++s) {
+                        float t = (float(s) + ign) * stepLen;
+                        vec3 samplePos = u_ViewPos + rayDir * t;
+                        vec3 toSample = samplePos - u_LocalLights[i].position;
+                        float sDist = length(toSample);
+                        if (sDist > 0.35 && sDist < 11.5) {
+                            float theta = dot(toSample / sDist, sDir);
+                            if (theta > u_LocalLights[i].outerCos) {
+                                float cone = clamp((theta - u_LocalLights[i].outerCos) / eps, 0.0, 1.0);
+                                cone = pow(cone, 2.2);
+                                float att = exp(-sDist * 0.34) / (1.0 + sDist * sDist * 0.25);
+                                float vis = 1.0;
+                                if (i == u_SpotShadowLightIdx && u_HasSpotShadow != 0) {
+                                    vec4 ls = u_SpotLightSpaceMatrix * vec4(samplePos, 1.0);
+                                    if (ls.w > 0.0) {
+                                        vec3 pc = ls.xyz / ls.w * 0.5 + 0.5;
+                                        if (pc.x >= 0.0 && pc.x <= 1.0 && pc.y >= 0.0 && pc.y <= 1.0 && pc.z <= 1.0) {
+                                            float sd = texture(u_SpotShadowMap, pc.xy).r;
+                                            vis = (pc.z - 0.0015 > sd) ? 0.05 : 1.0;
+                                        }
+                                    }
+                                }
+                                spotAccum += u_LocalLights[i].color * u_LocalLights[i].intensity * cone * att * vis * stepLen;
+                            }
+                        }
+                    }
+                    localVolumetric += spotAccum * 0.0042 * clamp(u_AtmosphericFogDensity, 0.25, 2.0);
+                } else {
+                    float tClosest = clamp(dot(u_LocalLights[i].position - u_ViewPos, rayDir), 0.0, min(dist, 24.0));
+                    vec3 closestPt = u_ViewPos + rayDir * tClosest;
+                    float cDist = length(closestPt - u_LocalLights[i].position);
+                    float haloRad = min(u_LocalLights[i].radius * 0.32, 3.2);
+                    if (cDist < haloRad) {
+                        float cRatio = cDist / max(haloRad, 0.001);
+                        float halo = pow(clamp(1.0 - cRatio, 0.0, 1.0), 3.0) / (1.0 + cDist * cDist * 2.8);
+                        localVolumetric += u_LocalLights[i].color * u_LocalLights[i].intensity * halo * 0.012 * clamp(u_AtmosphericFogDensity, 0.25, 2.0);
+                    }
+                }
+            }
+
+            vec3 finalColor = directDiff + directSpec + ambient + localLights + localLumenBounce;
+
+            // Exponential Atmospheric Height Fog & Aerial Perspective (Matches pbr_fragment.glsl 1:1)
+            float heightDensity = exp(-max(vFragPos.y - u_FogBaseHeight, 0.0) * max(u_FogHeightFalloff, 0.08));
+            float fogDensity = 0.0085 * heightDensity * u_AtmosphericFogDensity;
+            float maxFog = clamp(0.28 + u_AtmosphericFogDensity * 0.32, 0.0, 0.90);
+            float fogStart = 8.0;
+            float fogFactor = clamp(1.0 - exp(-max(dist - fogStart, 0.0) * fogDensity), 0.0, maxFog);
 
             float cosSunView = max(dot(-V, L), 0.0);
             float mieLobe = pow(cosSunView, 8.0) * 0.65;
-            float rayleighLobe = pow(cosSunView, 2.0) * 0.25;
-            float sunScattering = mieLobe + rayleighLobe;
+            float rayleighLobe = pow(cosSunView, 2.0) * 0.28;
+            float sunScattering = clamp(mieLobe + rayleighLobe, 0.0, 1.0);
 
-            vec3 fogSunTone = mix(u_LightColor * 1.15, vec3(1.0, 0.88, 0.68), 0.40);
-            vec3 fogSkyTone = mix(u_AmbientColor * 1.30, vec3(0.55, 0.68, 0.82), 0.35);
-            vec3 naturalFog = mix(fogSkyTone, fogSunTone, sunScattering);
+            vec3 fogSunTone = mix(min(u_LightColor, vec3(2.2)) * 0.62, vec3(0.95, 0.68, 0.40) * dayMask, 0.35);
+            vec3 fogSkyTone = mix(u_AmbientColor * 1.45, vec3(0.32, 0.44, 0.62) * dayMask, 0.38);
+            if (u_HasHDRI != 0) {
+                vec3 horizDir = normalize(vec3(-V.x, 0.04, -V.z) + vec3(1e-5, 0.0, 0.0));
+                vec3 hdriFog = min(textureLod(u_HDRIMap, TerrainDirToEquirectUV(horizDir, u_HDRIRotation), 5.5).rgb * max(u_HDRIIntensity, 0.0), vec3(2.5));
+                fogSkyTone = mix(fogSkyTone, hdriFog * 0.72, 0.82);
+            }
+            vec3 naturalFog = mix(fogSkyTone, fogSunTone, sunScattering * (u_HasHDRI != 0 ? 0.45 : 1.0));
             vec3 finalFog = mix(naturalFog, u_FogCustomTint, clamp(u_UseCustomFogTint, 0.0, 1.0));
-            finalColor = mix(finalColor, finalFog, fogFactor);
+            finalColor = mix(finalColor, finalFog, fogFactor) + localVolumetric;
+            finalColor = clamp(finalColor, vec3(0.0), vec3(40.0));
 
             FragColor = vec4(finalColor, 1.0);
             FragNormal = vec4(N * 0.5 + 0.5, roughness);
@@ -1289,6 +1667,33 @@ void Terrain::BuildShaders() {
     m_LocFogBaseHeight      = glGetUniformLocation(m_ShaderProgram, "u_FogBaseHeight");
     m_LocFogCustomTint      = glGetUniformLocation(m_ShaderProgram, "u_FogCustomTint");
     m_LocUseCustomFogTint   = glGetUniformLocation(m_ShaderProgram, "u_UseCustomFogTint");
+    m_LocWetness            = glGetUniformLocation(m_ShaderProgram, "u_Wetness");
+    m_LocHDRIMap            = glGetUniformLocation(m_ShaderProgram, "u_HDRIMap");
+    m_LocHasHDRI            = glGetUniformLocation(m_ShaderProgram, "u_HasHDRI");
+    m_LocHDRIIntensity      = glGetUniformLocation(m_ShaderProgram, "u_HDRIIntensity");
+    m_LocHDRIRotation       = glGetUniformLocation(m_ShaderProgram, "u_HDRIRotation");
+    m_LocLightProbeTex      = glGetUniformLocation(m_ShaderProgram, "u_LightProbeTex");
+    m_LocHasLightProbes     = glGetUniformLocation(m_ShaderProgram, "u_HasLightProbes");
+    m_LocProbeBoundsMin     = glGetUniformLocation(m_ShaderProgram, "u_ProbeBoundsMin");
+    m_LocProbeBoundsMax     = glGetUniformLocation(m_ShaderProgram, "u_ProbeBoundsMax");
+
+    for (int i = 0; i < MAX_TERRAIN_LIGHTS; ++i) {
+        std::string b = "u_LocalLights[" + std::to_string(i) + "].";
+        m_LocLocalLightPos[i]    = glGetUniformLocation(m_ShaderProgram, (b + "position").c_str());
+        m_LocLocalLightCol[i]    = glGetUniformLocation(m_ShaderProgram, (b + "color").c_str());
+        m_LocLocalLightInt[i]    = glGetUniformLocation(m_ShaderProgram, (b + "intensity").c_str());
+        m_LocLocalLightRad[i]    = glGetUniformLocation(m_ShaderProgram, (b + "radius").c_str());
+        m_LocLocalLightDir[i]    = glGetUniformLocation(m_ShaderProgram, (b + "direction").c_str());
+        m_LocLocalLightInner[i]  = glGetUniformLocation(m_ShaderProgram, (b + "innerCos").c_str());
+        m_LocLocalLightOuter[i]  = glGetUniformLocation(m_ShaderProgram, (b + "outerCos").c_str());
+        m_LocLocalLightIsSpot[i] = glGetUniformLocation(m_ShaderProgram, (b + "isSpot").c_str());
+    }
+    m_LocLocalLightCount       = glGetUniformLocation(m_ShaderProgram, "u_LocalLightCount");
+    m_LocSpotShadowMap         = glGetUniformLocation(m_ShaderProgram, "u_SpotShadowMap");
+    m_LocSpotLightSpaceMatrix  = glGetUniformLocation(m_ShaderProgram, "u_SpotLightSpaceMatrix");
+    m_LocHasSpotShadow         = glGetUniformLocation(m_ShaderProgram, "u_HasSpotShadow");
+    m_LocSpotShadowBias        = glGetUniformLocation(m_ShaderProgram, "u_SpotShadowBias");
+    m_LocSpotShadowLightIdx    = glGetUniformLocation(m_ShaderProgram, "u_SpotShadowLightIdx");
 }
 
 void Terrain::Render(const Camera3D& camera, const Mat4& projection,
@@ -1330,12 +1735,50 @@ void Terrain::Render(const Camera3D& camera, const Mat4& projection,
     // Upload Dev Grid Toggle
     glUniform1i(m_LocUseDevGrid, m_UseDevGrid ? 1 : 0);
 
-    // Upload Atmosphere & Volumetric Exponential Fog
+    // Upload Atmosphere, Wetness, HDRI (Unit 14), & LightProbe 3D (Unit 15)
     glUniform1f(m_LocFogDensity, m_AtmosphericFogDensity);
     glUniform1f(m_LocFogHeightFalloff, m_FogHeightFalloff);
     glUniform1f(m_LocFogBaseHeight, m_FogBaseHeight);
     glUniform3f(m_LocFogCustomTint, m_FogCustomTint.x, m_FogCustomTint.y, m_FogCustomTint.z);
     glUniform1f(m_LocUseCustomFogTint, m_UseCustomFogTint ? 1.0f : 0.0f);
+    if (m_LocWetness >= 0) glUniform1f(m_LocWetness, m_Wetness);
+
+    if (m_LocHasHDRI >= 0) glUniform1i(m_LocHasHDRI, m_HDRITex != 0 ? 1 : 0);
+    if (m_LocHDRIIntensity >= 0) glUniform1f(m_LocHDRIIntensity, m_HDRIIntensity);
+    if (m_LocHDRIRotation >= 0) glUniform1f(m_LocHDRIRotation, ToRadians(m_HDRIRotationDeg));
+    if (m_LocHDRIMap >= 0) {
+        glActiveTexture(GL_TEXTURE14);
+        glBindTexture(GL_TEXTURE_2D, m_HDRITex);
+        glUniform1i(m_LocHDRIMap, 14);
+    }
+    if (m_LocHasLightProbes >= 0) glUniform1i(m_LocHasLightProbes, m_LightProbeTex3D != 0 ? 1 : 0);
+    if (m_LocProbeBoundsMin >= 0) glUniform3f(m_LocProbeBoundsMin, m_ProbeBoundsMin.x, m_ProbeBoundsMin.y, m_ProbeBoundsMin.z);
+    if (m_LocProbeBoundsMax >= 0) glUniform3f(m_LocProbeBoundsMax, m_ProbeBoundsMax.x, m_ProbeBoundsMax.y, m_ProbeBoundsMax.z);
+    if (m_LocLightProbeTex >= 0) {
+        glActiveTexture(GL_TEXTURE15);
+        glBindTexture(GL_TEXTURE_3D, m_LightProbeTex3D);
+        glUniform1i(m_LocLightProbeTex, 15);
+    }
+
+    // Upload Local Dynamic Point / Spot Lights & Spot Shadow Map on Unit 13
+    glUniform1i(m_LocLocalLightCount, m_LocalLightCount);
+    for (int i = 0; i < MAX_TERRAIN_LIGHTS; ++i) {
+        glUniform3f(m_LocLocalLightPos[i],    m_LocalLights[i].Position.x, m_LocalLights[i].Position.y, m_LocalLights[i].Position.z);
+        glUniform3f(m_LocLocalLightCol[i],    m_LocalLights[i].Color.x,    m_LocalLights[i].Color.y,    m_LocalLights[i].Color.z);
+        glUniform1f(m_LocLocalLightInt[i],    m_LocalLights[i].Intensity);
+        glUniform1f(m_LocLocalLightRad[i],    m_LocalLights[i].Radius);
+        glUniform3f(m_LocLocalLightDir[i],    m_LocalLights[i].Direction.x, m_LocalLights[i].Direction.y, m_LocalLights[i].Direction.z);
+        glUniform1f(m_LocLocalLightInner[i],  m_LocalLights[i].InnerCos);
+        glUniform1f(m_LocLocalLightOuter[i],  m_LocalLights[i].OuterCos);
+        glUniform1f(m_LocLocalLightIsSpot[i], m_LocalLights[i].IsSpot);
+    }
+    glActiveTexture(GL_TEXTURE13);
+    glBindTexture(GL_TEXTURE_2D, m_HasSpotShadow ? m_SpotShadowMap : 0);
+    glUniform1i(m_LocSpotShadowMap, 13);
+    glUniform1i(m_LocHasSpotShadow, m_HasSpotShadow ? 1 : 0);
+    glUniformMatrix4fv(m_LocSpotLightSpaceMatrix, 1, GL_FALSE, m_SpotLightMatrix.m);
+    glUniform1f(m_LocSpotShadowBias, m_SpotShadowBias);
+    glUniform1i(m_LocSpotShadowLightIdx, m_SpotShadowLightIdx);
 
     // Bind Layer 0..3 Albedo Textures (Units 5..8) and Normal Textures (Units 9..12)
     auto defaultWhite = Texture2D::GetDefaultWhite();

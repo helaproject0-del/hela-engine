@@ -3,6 +3,7 @@
 #include <cmath>
 #include <algorithm>
 
+#include <cstring>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -133,6 +134,9 @@ VRSystem::~VRSystem() {
 
 void VRSystem::DetectOpenXRRuntime() {
     m_OpenXRInfo.Available = false;
+    m_OpenXRInfo.SupportsVulkanXR = false;
+    m_OpenXRInfo.LoaderProbed = true;
+    m_OpenXRInfo.VulkanExtensions.clear();
     m_OpenXRInfo.RuntimeName = "HELA Desktop VR Simulator (6-DoF)";
     m_OpenXRInfo.SystemName = "Simulated Virtual Headset";
     m_OpenXRInfo.TargetWidthPerEye = 1832;
@@ -140,12 +144,51 @@ void VRSystem::DetectOpenXRRuntime() {
     m_OpenXRInfo.TargetRefreshRate = 90.0f;
 
 #ifdef _WIN32
-    // Check if openxr_loader.dll exists on the system
+    // Modular dynamic probe against Khronos OpenXR 1.0 C ABI (zero hard DLL dependency)
     HMODULE hLoader = LoadLibraryA("openxr_loader.dll");
     if (hLoader) {
+        using PFN_xrGetInstanceProcAddr = int(__stdcall*)(void*, const char*, void**);
+        using PFN_xrEnumerateInstanceExtensionProperties =
+            int(__stdcall*)(const char*, uint32_t, uint32_t*, void*);
+        struct XrExtPropsABI {
+            int32_t type;
+            void* next;
+            char extensionName[128];
+            uint32_t extensionVersion;
+        };
+
         m_OpenXRInfo.Available = true;
-        m_OpenXRInfo.RuntimeName = "Hardware OpenXR Loader Active";
+        m_OpenXRInfo.RuntimeName = "Hardware OpenXR 1.0 Loader Active";
         m_TrackingState = VRTrackingState::Connected;
+
+        auto pGetProc = reinterpret_cast<PFN_xrGetInstanceProcAddr>(GetProcAddress(hLoader, "xrGetInstanceProcAddr"));
+        auto pEnumExt = reinterpret_cast<PFN_xrEnumerateInstanceExtensionProperties>(
+            GetProcAddress(hLoader, "xrEnumerateInstanceExtensionProperties"));
+        if (!pEnumExt && pGetProc) {
+            void* fnPtr = nullptr;
+            if (pGetProc(nullptr, "xrEnumerateInstanceExtensionProperties", &fnPtr) == 0) {
+                pEnumExt = reinterpret_cast<PFN_xrEnumerateInstanceExtensionProperties>(fnPtr);
+            }
+        }
+        if (pEnumExt) {
+            uint32_t extCount = 0;
+            if (pEnumExt(nullptr, 0, &extCount, nullptr) >= 0 && extCount > 0 && extCount < 256u) {
+                std::vector<XrExtPropsABI> props(extCount);
+                for (auto& p : props) {
+                    std::memset(&p, 0, sizeof(p));
+                    p.type = 2; // XR_TYPE_EXTENSION_PROPERTIES
+                }
+                if (pEnumExt(nullptr, extCount, &extCount, props.data()) == 0) {
+                    for (const auto& p : props) {
+                        std::string extName(p.extensionName);
+                        if (extName == "XR_KHR_vulkan_enable" || extName == "XR_KHR_vulkan_enable2") {
+                            m_OpenXRInfo.SupportsVulkanXR = true;
+                            m_OpenXRInfo.VulkanExtensions.push_back(extName);
+                        }
+                    }
+                }
+            }
+        }
         FreeLibrary(hLoader);
     }
 

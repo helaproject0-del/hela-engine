@@ -25,7 +25,7 @@ bool GameplayManager::Initialize() {
     m_CombatSystem = std::make_unique<CombatSystem>();
     m_RogueGuardian = std::make_unique<RogueGuardian>();
     m_BattleRoyale = std::make_unique<BattleRoyaleSystem>();
-    m_SurvivalSystem = std::make_unique<TheLastOfUsSystem>();
+    m_SurvivalSystem = std::make_unique<SurvivalSystem>();
     m_DialogueManager = std::make_unique<DialogueManager>();
     m_QuestManager = std::make_unique<QuestManager>();
     return true;
@@ -58,7 +58,12 @@ void GameplayManager::Update(float deltaTime, Scene* scene, Camera3D& camera, Au
             if (!m_SurvivalSystem->IsInitialized()) {
                 m_SurvivalSystem->ResetGame(&camera, m_CombatSystem.get());
             }
-            m_SurvivalSystem->Update(deltaTime, camera, m_CombatSystem.get(), particles, audio, terrain);
+            std::vector<AABB> activeCols;
+            if (scene) {
+                activeCols = scene->GetActiveColliders();
+            }
+            m_SurvivalSystem->Update(deltaTime, camera, m_CombatSystem.get(), particles, audio, terrain,
+                                     scene ? &activeCols : nullptr);
         }
     }
 }

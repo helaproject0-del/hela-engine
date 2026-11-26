@@ -3,12 +3,14 @@
 #include <vector>
 #include <string>
 #include <memory>
+#include <map>
 #include <cmath>
 #include <algorithm>
 #include "../Math/HelaMath.h"
 #include "../Renderer/Camera.h"
 #include "../Renderer/Model.h"
 #include "../Renderer/Texture.h"
+#include "../AI/Navigation.h"
 
 namespace Hela {
 
@@ -18,12 +20,17 @@ class AudioEngine;
 class Terrain;
 
 // =============================================================================
-// The Last of Us: Infected Archetypes & AI States
+// Post-Apocalyptic Survival: Infected Archetypes & AI States
 // =============================================================================
 enum class InfectedType {
-    Runner,     // Fast, agile, partial eyesight (90-deg vision cone), swarms in packs
-    Clicker,    // Blind, echolocation (acoustic hearing only), instant kill if grabbed without Shiv
-    Bloater     // Heavy armored tank, throws toxic spore clusters, weak to fire/Molotovs
+    Feral,      // Fast, agile, partial eyesight (90-deg vision cone), swarms in packs
+    Stalker,    // Blind, echolocation (acoustic hearing only), instant kill if grabbed without Blade
+    Behemoth,   // Heavy armored tank, throws toxic spore clusters, weak to fire/Molotovs
+
+    // Aliases for backwards compatibility
+    Runner  = Feral,
+    Clicker = Stalker,
+    Bloater = Behemoth
 };
 
 enum class InfectedAIState {
@@ -69,10 +76,10 @@ struct InfectedEntity {
 };
 
 // =============================================================================
-// Ellie Companion AI ("The Kid")
+// Echo Companion AI ("The Companion")
 // =============================================================================
 struct CompanionEntity {
-    std::string Name = "ELLIE";
+    std::string Name = "ECHO";
     Vec3 Position = {0.0f, 0.0f, 0.0f};
     Vec3 Velocity = {0.0f, 0.0f, 0.0f};
     float Yaw = 0.0f;
@@ -127,7 +134,7 @@ enum class MeleeWeaponType {
 };
 
 struct BackpackInventory {
-    // Raw Crafting Ingredients (Max 6 each, authentic TLOU caps!)
+    // Raw Crafting Ingredients (Max 6 each)
     int Alcohol = 2;
     int Rags = 3;
     int Blades = 1;
@@ -164,12 +171,14 @@ struct ThrownProjectile {
     float Life = 0.0f;
     bool IsMolotov = false;
     bool IsNailBomb = false;
+    bool IsSporeBomb = false; // Corrosive spore sac thrown by Behemoth
+    float FuseTimer = 0.0f;
 };
 
 // =============================================================================
-// The Last of Us Survival & Narrative Cinematic System
+// Post-Apocalyptic Survival & Narrative Cinematic System
 // =============================================================================
-class TheLastOfUsSystem {
+class SurvivalSystem {
 private:
     bool m_Enabled = false;
     bool m_Initialized = false;
@@ -191,13 +200,13 @@ private:
     int m_TakedownVictimIdx = -1;
     bool m_TakedownIsShiv = false;
 
-    // Grapple / Struggle QTE with Clickers
-    bool m_IsGrappledByClicker = false;
+    // Grapple / Struggle QTE with Stalkers
+    bool m_IsGrappledByStalker = false;
     int m_GrappleAttackerIdx = -1;
     float m_GrappleQTETimer = 0.0f;
 
-    // Companion Ellie & Infected Army
-    CompanionEntity m_Ellie;
+    // Companion Echo & Infected Army
+    CompanionEntity m_Echo;
     std::vector<InfectedEntity> m_Infected;
     std::vector<ScavengePickup> m_Pickups;
     std::vector<ThrownProjectile> m_Projectiles;
@@ -209,7 +218,7 @@ private:
 
     // Narrative, Subtitles & Cinematic Widescreen
     std::string m_ChapterTitle = "CHAPTER 1: THE OUTSKIRTS // OVERGROWN METRO";
-    std::string m_CurrentObjective = "Sneak past the Clickers in the collapsed station to reach the State House.";
+    std::string m_CurrentObjective = "Sneak past the Stalkers in the collapsed station to reach the State House.";
     float m_ChapterBannerTimer = 7.0f;
     std::string m_ActiveSubtitle = "";
     std::string m_SubtitleSpeaker = "";
@@ -248,8 +257,8 @@ private:
 
     // PBR Textures
     std::unique_ptr<Texture2D> m_TexRunnerFlesh;
-    std::unique_ptr<Texture2D> m_TexClickerFungus;
-    std::unique_ptr<Texture2D> m_TexEllieShirt;
+    std::unique_ptr<Texture2D> m_TexStalkerSpore;
+    std::unique_ptr<Texture2D> m_TexEchoShirt;
     std::unique_ptr<Texture2D> m_TexDarkCloth;
     std::unique_ptr<Texture2D> m_TexFlatNormal;
 
@@ -257,9 +266,22 @@ private:
     void EmitAcousticNoise(const Vec3& soundPos, float radius, bool isGunfire = false);
     void SpawnSporeParticles(ParticleSystem* particles, const Vec3& center, float radius);
 
+    // Environment Occlusion, Hard Cover & Obstacle Navigation
+    std::vector<AABB> m_SceneColliders;
+    NavGrid m_SurvivalNavGrid{100, 130, 1.0f, Vec3(-50.0f, 0.0f, -105.0f)};
+    size_t m_LastColliderSignature = 0;
+    bool m_NavGridDirty = true;
+    Vec3 m_CoverSpotPos{0.0f, 0.0f, 0.0f};
+    std::string m_ActiveStoryNoteTitle;
+    std::string m_ActiveStoryNoteBody;
+    bool m_StoryNoteOpen = false;
+    float m_MovementNoiseCooldown = 0.0f;
+    float m_BehemothSporeTimer = 0.0f;
+    float m_TotalTime = 0.0f;
+
 public:
-    TheLastOfUsSystem();
-    ~TheLastOfUsSystem();
+    SurvivalSystem();
+    ~SurvivalSystem();
 
     bool Initialize();
     [[nodiscard]] bool IsInitialized() const noexcept { return m_Initialized; }
@@ -270,7 +292,8 @@ public:
 
     // Main Frame Update Loop
     void Update(float deltaTime, Camera3D& camera, CombatSystem* combat,
-                ParticleSystem* particles, AudioEngine* audio, Terrain* terrain);
+                ParticleSystem* particles, AudioEngine* audio, Terrain* terrain,
+                const std::vector<AABB>* sceneColliders = nullptr);
 
     // Rendering Passes
     void Render3D(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
@@ -312,8 +335,36 @@ public:
     [[nodiscard]] bool IsListenModeActive() const noexcept { return m_ListenModeActive; }
     [[nodiscard]] bool IsBackpackOpen() const noexcept { return m_BackpackOpen; }
     [[nodiscard]] bool IsAimingThrow() const noexcept { return m_AimingThrow; }
-    [[nodiscard]] bool IsGrappledByClicker() const noexcept { return m_IsGrappledByClicker; }
+    [[nodiscard]] bool IsGrappledByStalker() const noexcept { return m_IsGrappledByStalker; }
+    [[nodiscard]] bool IsGrappledByClicker() const noexcept { return m_IsGrappledByStalker; }
     [[nodiscard]] const BackpackInventory& GetInventory() const noexcept { return m_Inventory; }
+    [[nodiscard]] BackpackInventory& GetInventoryMutable() noexcept { return m_Inventory; }
+    [[nodiscard]] const std::vector<InfectedEntity>& GetInfected() const noexcept { return m_Infected; }
+    [[nodiscard]] std::vector<InfectedEntity>& GetInfectedMutable() noexcept { return m_Infected; }
+    [[nodiscard]] const CompanionEntity& GetEcho() const noexcept { return m_Echo; }
+    [[nodiscard]] std::vector<ScavengePickup>& GetPickupsMutable() noexcept { return m_Pickups; }
+    [[nodiscard]] int GetAliveInfectedCount() const noexcept {
+        int cnt = 0;
+        for (const auto& inf : m_Infected) if (inf.Alive) ++cnt;
+        return cnt;
+    }
+
+    // Scene Collision, LOS Occlusion, Cover & Navigation
+    void SetSceneColliders(const std::vector<AABB>& colliders);
+    [[nodiscard]] bool HasLineOfSight(const Vec3& from, const Vec3& to) const noexcept;
+    [[nodiscard]] bool DetectCoverNearby(const Vec3& playerPos, Vec3& outNormal) const noexcept;
+    [[nodiscard]] Vec3 ComputeNavSteer(const Vec3& from, const Vec3& to) const;
+    void ThrowNailBomb(const Vec3& origin, const Vec3& dir, AudioEngine* audio);
+    void RegisterPlayerMovementNoise(const Vec3& pos, float level);
+    void OpenStoryNote(const std::string& title, const std::string& body);
+    void CloseStoryNote() noexcept { m_StoryNoteOpen = false; }
+    [[nodiscard]] bool IsStoryNoteOpen() const noexcept { return m_StoryNoteOpen; }
+
+    // Persistence / Checkpoints
+    void ExportSaveState(std::map<std::string, std::string>& out, const CombatSystem* combat = nullptr) const;
+    void ImportSaveState(const std::map<std::string, std::string>& in, Camera3D* camera = nullptr, CombatSystem* combat = nullptr);
 };
+
+using TheLastOfUsSystem = SurvivalSystem;
 
 } // namespace Hela

@@ -1,4 +1,7 @@
 #include "Renderer.h"
+#include "LightProbeVolume.h"
+#include <GLFW/glfw3.h>
+#include "../Core/HelaProfile.h"
 #include "../Audio/AudioEngine.h"
 #include "../Gameplay/GameplayManager.h"
 #include "../Combat/CombatSystem.h"
@@ -10,16 +13,26 @@
 #include <unordered_set>
 #include "../Scene/Scene.h"
 #include "../Asset/MaterialAsset.h"
+#include "../RHI/RHIManager.h"
+#include "../Core/Log.h"
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <iostream>
 #include <vector>
 #include <iomanip>
 #include <sstream>
+#include <filesystem>
 
 namespace Hela {
 
 static const char* s_ShadowVertexShaderSource = R"(
 #version 330 core
 layout (location = 0) in vec3 aPos;
+layout (location = 3) in vec2 aTexCoord;
 layout (location = 5) in uvec4 aSkinIndices;
 layout (location = 6) in vec4 aSkinWeights;
 layout (location = 7) in mat4 aInstanceMatrix;
@@ -29,6 +42,8 @@ uniform mat4 uModel;
 uniform int uUseInstancing;
 uniform sampler2D uSkinMatrixTexture;
 uniform int uSkinningEnabled;
+
+out vec2 vTexCoord;
 
 mat4 GetSkinMatrix(uint boneIndex) {
     int row = int(boneIndex);
@@ -47,6 +62,7 @@ void main() {
         localPosition += GetSkinMatrix(aSkinIndices.z) * vec4(aPos, 1.0) * aSkinWeights.z;
         localPosition += GetSkinMatrix(aSkinIndices.w) * vec4(aPos, 1.0) * aSkinWeights.w;
     }
+    vTexCoord = aTexCoord;
     mat4 modelMat = (uUseInstancing != 0) ? aInstanceMatrix : uModel;
     gl_Position = uLightSpaceMatrix * modelMat * localPosition;
 }
@@ -54,7 +70,67 @@ void main() {
 
 static const char* s_ShadowFragmentShaderSource = R"(
 #version 330 core
+in vec2 vTexCoord;
+uniform sampler2D uAlbedoMap;
 void main() {
+    if (texture(uAlbedoMap, vTexCoord).a < 0.25) discard;
+}
+)";
+
+static const char* s_PointShadowVertexShaderSource = R"(
+#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 3) in vec2 aTexCoord;
+layout (location = 5) in uvec4 aSkinIndices;
+layout (location = 6) in vec4 aSkinWeights;
+layout (location = 7) in mat4 aInstanceMatrix;
+
+uniform mat4 uLightSpaceMatrix;
+uniform mat4 uModel;
+uniform int uUseInstancing;
+uniform sampler2D uSkinMatrixTexture;
+uniform int uSkinningEnabled;
+
+out vec4 vWorldPos;
+out vec2 vTexCoord;
+
+mat4 GetSkinMatrix(uint boneIndex) {
+    int row = int(boneIndex);
+    return mat4(texelFetch(uSkinMatrixTexture, ivec2(0, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(1, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(2, row), 0),
+                texelFetch(uSkinMatrixTexture, ivec2(3, row), 0));
+}
+
+void main() {
+    vec4 localPosition = vec4(aPos, 1.0);
+    if (uSkinningEnabled != 0 && dot(aSkinWeights, vec4(1.0)) > 0.0) {
+        localPosition = vec4(0.0);
+        localPosition += GetSkinMatrix(aSkinIndices.x) * vec4(aPos, 1.0) * aSkinWeights.x;
+        localPosition += GetSkinMatrix(aSkinIndices.y) * vec4(aPos, 1.0) * aSkinWeights.y;
+        localPosition += GetSkinMatrix(aSkinIndices.z) * vec4(aPos, 1.0) * aSkinWeights.z;
+        localPosition += GetSkinMatrix(aSkinIndices.w) * vec4(aPos, 1.0) * aSkinWeights.w;
+    }
+    vTexCoord = aTexCoord;
+    mat4 modelMat = (uUseInstancing != 0) ? aInstanceMatrix : uModel;
+    vWorldPos = modelMat * localPosition;
+    gl_Position = uLightSpaceMatrix * vWorldPos;
+}
+)";
+
+static const char* s_PointShadowFragmentShaderSource = R"(
+#version 330 core
+in vec4 vWorldPos;
+in vec2 vTexCoord;
+
+uniform vec3 uLightPos;
+uniform float uFarPlane;
+uniform sampler2D uAlbedoMap;
+
+void main() {
+    if (texture(uAlbedoMap, vTexCoord).a < 0.25) discard;
+    float lightDistance = length(vWorldPos.xyz - uLightPos);
+    gl_FragDepth = clamp(lightDistance / max(uFarPlane, 0.001), 0.0, 1.0);
 }
 )";
 
@@ -162,6 +238,10 @@ struct PointLight {
     vec3 color;
     float intensity;
     float radius;
+    vec3 direction;
+    float innerCos;
+    float outerCos;
+    float isSpot;
 };
 
 uniform mat4 uLightSpaceMatrixNear;
@@ -187,6 +267,20 @@ uniform sampler2D uShadowMapNear;
 uniform sampler2D uShadowMapMid;
 uniform sampler2D uShadowMapFar;
 uniform sampler2D uShadowMap;
+uniform sampler2D uSpotShadowMap;
+uniform mat4 uSpotLightSpaceMatrix;
+uniform int uHasSpotShadow;
+uniform float uSpotShadowBias;
+uniform int uSpotShadowLightIdx;
+
+// Omnidirectional Point Light Dynamic Shadows (Wicked Engine Style)
+uniform samplerCube uPointShadowCube0;
+uniform samplerCube uPointShadowCube1;
+uniform samplerCube uPointShadowCube2;
+uniform samplerCube uPointShadowCube3;
+uniform int uPointShadowLightIdx[4];
+uniform float uPointShadowFarPlane[4];
+uniform int uNumPointShadows;
 
 // Lumen Dynamic Indirect Lighting & Soft Shadow Uniforms
 uniform float uLumenBounceIntensity;
@@ -224,6 +318,23 @@ float DistributionGGX(vec3 N, vec3 H, float roughness) {
     return nom / max(denom, 0.0000001);
 }
 
+// Heitz (2014) Height-Correlated Smith GGX Visibility Function (UE5 / Google Filament Standard)
+float V_SmithGGXCorrelated(float NoV, float NoL, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float ggxV = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+    float ggxL = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+    return 0.5 / max(ggxV + ggxL, 0.0001);
+}
+
+// Brent Burley (2012) Physically-Based Disney Diffuse BRDF (Retro-reflection on rough stone/cloth/skin)
+float Fd_Burley(float NoV, float NoL, float LoH, float roughness) {
+    float f90 = 0.5 + 2.0 * roughness * LoH * LoH;
+    float lightScatter = 1.0 + (f90 - 1.0) * pow(clamp(1.0 - NoL, 0.0, 1.0), 5.0);
+    float viewScatter  = 1.0 + (f90 - 1.0) * pow(clamp(1.0 - NoV, 0.0, 1.0), 5.0);
+    return (lightScatter * viewScatter) / PI;
+}
+
 float GeometrySchlickGGX(float NdotV, float roughness) {
     float r = (roughness + 1.0);
     float k = (r * r) / 8.0;
@@ -256,6 +367,24 @@ vec2 EnvBRDFApprox(float roughness, float NoV) {
     return vec2(-1.04, 0.04) * a004 + r.zw;
 }
 
+// Roughness-Prefiltered 3-Zone Analytic Sky / Horizon / Ground Environment Radiance (UE5 SkyLight IBL)
+vec3 SampleProceduralSkyIBL(vec3 refDir, vec3 sunDir, vec3 sunColor, vec3 ambColor, float rough, float dayMask, float shadow) {
+    float hBlur = mix(0.03, 0.65, rough * rough);
+    float skyMask = smoothstep(-hBlur, hBlur, refDir.y);
+    float zenithGrad = pow(clamp(max(refDir.y, 0.0), 0.0, 1.0), mix(0.55, 0.25, rough));
+    vec3 zenithCol = ambColor * 1.65 + vec3(0.04, 0.09, 0.20) * dayMask;
+    vec3 horizonCol = ambColor * 2.15 + sunColor * 0.22 * (1.0 - rough * 0.5) + vec3(0.10, 0.14, 0.20) * dayMask;
+    vec3 groundCol = ambColor * vec3(0.36, 0.32, 0.28) + sunColor * vec3(0.08, 0.06, 0.04) * (1.0 - shadow * 0.7);
+    float horizonBelt = exp(-abs(refDir.y) * mix(6.5, 1.8, rough));
+    vec3 skyHem = mix(horizonCol, zenithCol, zenithGrad);
+    vec3 baseEnv = mix(groundCol, skyHem, skyMask) + horizonCol * horizonBelt * 0.28;
+    float refSunDot = max(dot(refDir, sunDir), 0.0);
+    float specExp = mix(160.0, 6.0, sqrt(rough));
+    float specNorm = mix(2.2, 0.35, rough);
+    vec3 sunLobe = sunColor * pow(refSunDot, specExp) * specNorm * (1.0 - shadow * 0.88);
+    return baseEnv + sunLobe;
+}
+
 // 16-Sample Poisson Disk Distribution for Cinematic Soft Shadows
 const vec2 poissonDisk[16] = vec2[](
     vec2(-0.94201624, -0.39906216),
@@ -276,7 +405,7 @@ const vec2 poissonDisk[16] = vec2[](
     vec2(0.14383161, -0.14100790)
 );
 
-// Contact-Hardening Percentage Closer Soft Shadows (PCSS)
+// Contact-Hardening Percentage Closer Soft Shadows (PCSS) with Temporal/Spatial IGN Rotation (UE5 VSM Style)
 float SampleCascadeShadowPCSS(sampler2D shadowMap, vec4 lightSpacePos, vec3 normal, vec3 lightDir, float baseRadius) {
     vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w * 0.5 + 0.5;
     if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
@@ -287,13 +416,19 @@ float SampleCascadeShadowPCSS(sampler2D shadowMap, vec4 lightSpacePos, vec3 norm
     float bias = max(0.0012 * (1.0 - NdotL), 0.00025);
     vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
 
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float angle = ign * 6.2831853;
+    float s = sin(angle);
+    float c = cos(angle);
+    mat2 rot = mat2(c, -s, s, c);
+
     // STEP 1: Blocker Search (4 representative Poisson samples)
     float blockerDepthSum = 0.0;
     int numBlockers = 0;
     float searchRadius = baseRadius * 1.5;
 
     for (int i = 0; i < 4; ++i) {
-        float sampleDepth = texture(shadowMap, projCoords.xy + poissonDisk[i * 4] * texelSize * searchRadius).r;
+        float sampleDepth = texture(shadowMap, projCoords.xy + (rot * poissonDisk[i * 4]) * texelSize * searchRadius).r;
         if (sampleDepth < projCoords.z - bias) {
             blockerDepthSum += sampleDepth;
             numBlockers++;
@@ -322,7 +457,7 @@ float SampleCascadeShadowPCSS(sampler2D shadowMap, vec4 lightSpacePos, vec3 norm
     // STEP 3: 16-Tap Percentage Closer Filtering (PCF) with sub-texel smooth ramp
     float shadow = 0.0;
     for (int i = 0; i < 16; ++i) {
-        float pcfDepth = texture(shadowMap, projCoords.xy + poissonDisk[i] * texelSize * filterRadius).r;
+        float pcfDepth = texture(shadowMap, projCoords.xy + (rot * poissonDisk[i]) * texelSize * filterRadius).r;
         float depthDiff = (projCoords.z - bias) - pcfDepth;
         shadow += clamp(depthDiff * 3000.0, 0.0, 1.0);
     }
@@ -336,10 +471,10 @@ float CalculateCascadedShadow(vec3 worldPos, vec3 normal, vec3 lightDir, vec3 vi
     // Cascade 0 (Near Contact): 0m to 5.5m (blend zone 4.8m - 5.5m)
     // Cascade 1 (Mid Courtyard): 5.5m to 16.0m (blend zone 14.5m - 16.0m)
     // Cascade 2 (Far Sanctuary): 16.0m to 45.0m
-    float split0 = 4.8;
-    float blend0 = 0.7;
-    float split1 = 14.5;
-    float blend1 = 1.5;
+    float split0 = 5.8;
+    float blend0 = 1.0;
+    float split1 = 20.5;
+    float blend1 = 2.5;
 
     float rNear = 0.85 * max(uShadowSoftness, 0.2);
     float rMid  = 1.15 * max(uShadowSoftness, 0.2);
@@ -373,6 +508,82 @@ float CalculateCascadedShadow(vec3 worldPos, vec3 normal, vec3 lightDir, vec3 vi
     }
 }
 
+float CalculateSpotShadow(vec3 worldPos, vec3 normal) {
+    if (uHasSpotShadow == 0) return 0.0;
+    vec4 lsPos = uSpotLightSpaceMatrix * vec4(worldPos, 1.0);
+    if (lsPos.w <= 0.0) return 0.0;
+    vec3 projCoords = lsPos.xyz / lsPos.w * 0.5 + 0.5;
+    if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
+        return 0.0;
+    }
+    float currentDepth = projCoords.z;
+    float bias = max(uSpotShadowBias * 0.75, 0.00055);
+    vec2 texelSize = (1.65 / vec2(textureSize(uSpotShadowMap, 0)));
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float angle = ign * 6.2831853;
+    float s = sin(angle);
+    float c = cos(angle);
+    mat2 rot = mat2(c, -s, s, c);
+    float shadow = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        float pcfDepth = texture(uSpotShadowMap, projCoords.xy + (rot * poissonDisk[i]) * texelSize).r;
+        shadow += (currentDepth - bias > pcfDepth) ? 1.0 : 0.0;
+    }
+    return shadow / 16.0;
+}
+
+const vec3 s_PoissonSphere20[20] = vec3[](
+    vec3( 0.5381,  0.1856, -0.4319),
+    vec3( 0.1379,  0.2486,  0.4430),
+    vec3( 0.3371,  0.5679, -0.0057),
+    vec3(-0.6999, -0.0451, -0.0019),
+    vec3( 0.0689, -0.1598, -0.8547),
+    vec3( 0.0560,  0.0069, -0.1843),
+    vec3(-0.0146,  0.1402,  0.0762),
+    vec3( 0.0100, -0.1924, -0.0344),
+    vec3(-0.3577, -0.5301, -0.4358),
+    vec3(-0.3169,  0.1063,  0.0158),
+    vec3( 0.0103, -0.5869,  0.0046),
+    vec3(-0.0897, -0.4940,  0.3287),
+    vec3( 0.7119, -0.0154, -0.0918),
+    vec3(-0.0533,  0.0596, -0.5411),
+    vec3( 0.0352, -0.0631,  0.5460),
+    vec3(-0.0242, -0.0064,  0.9230),
+    vec3( 0.4107, -0.2449, -0.3361),
+    vec3(-0.5288, -0.2221,  0.2647),
+    vec3( 0.1189,  0.3151, -0.2476),
+    vec3(-0.3015,  0.4126, -0.1502)
+);
+
+float SamplePointCubeDepth(int shadowIdx, vec3 dir) {
+    if (shadowIdx == 0) return texture(uPointShadowCube0, dir).r;
+    if (shadowIdx == 1) return texture(uPointShadowCube1, dir).r;
+    if (shadowIdx == 2) return texture(uPointShadowCube2, dir).r;
+    if (shadowIdx == 3) return texture(uPointShadowCube3, dir).r;
+    return 1.0;
+}
+
+float CalculatePointShadow(int shadowIdx, vec3 fragPos, vec3 lightPos, float farPlane, vec3 normal) {
+    vec3 lightToFrag = fragPos - lightPos;
+    float currentDepth = length(lightToFrag) / max(farPlane, 0.001);
+    if (currentDepth >= 1.0) return 0.0;
+
+    vec3 L = normalize(-lightToFrag);
+    float cosTheta = clamp(dot(normal, L), 0.0, 1.0);
+    float bias = max(0.004 * (1.0 - cosTheta), 0.0015);
+
+    float diskRadius = (1.0 + (length(lightToFrag) / farPlane)) / 65.0 * uShadowSoftness;
+    float shadow = 0.0;
+    for (int i = 0; i < 20; ++i) {
+        vec3 sampleDir = lightToFrag + s_PoissonSphere20[i] * diskRadius;
+        float sampledDepth = SamplePointCubeDepth(shadowIdx, sampleDir);
+        if (currentDepth - bias > sampledDepth) {
+            shadow += 1.0;
+        }
+    }
+    return shadow / 20.0;
+}
+
 vec3 ACESFilm(vec3 x) {
     float a = 2.51;
     float b = 0.03;
@@ -384,22 +595,27 @@ vec3 ACESFilm(vec3 x) {
 
 void main() {
     vec3 geomN = normalize(Normal);
+    if (!gl_FrontFacing) geomN = -geomN;
     vec3 albedo;
     vec3 N = geomN;
     float cavityAO = 1.0;
+    float isFoliageCutout = 0.0;
+    float camDist = length(uViewPos - FragPos);
 
     float mapRoughness = 0.0;
-    if (uUseTriplanar > 0.5) {
-        // World-Space Triplanar PBR Mapping (Guaranteed 0% Stretching on ALL architecture!)
+    if (uUseTriplanar > 0.5 && uUseMetallicRoughnessMap < 0.5) {
+        // World-Space Triplanar PBR Mapping with Dual-Octave Rotated Anti-Tiling Breakup
         vec3 blendWeights = pow(abs(geomN), vec3(8.0));
         blendWeights /= (blendWeights.x + blendWeights.y + blendWeights.z);
 
+        const mat2 rot2 = mat2(0.80, -0.60, 0.60, 0.80);
         vec2 uvX = FragPos.zy * uTriplanarScale;
         vec2 uvY = FragPos.xz * uTriplanarScale;
+        vec2 uvY2 = (rot2 * uvY) * 0.43 + vec2(0.37, 0.71);
         vec2 uvZ = FragPos.xy * uTriplanarScale;
 
         vec4 colX = texture(uAlbedoMap, uvX);
-        vec4 colY = texture(uAlbedoMap, uvY);
+        vec4 colY = mix(texture(uAlbedoMap, uvY), texture(uAlbedoMap, uvY2), 0.45);
         vec4 colZ = texture(uAlbedoMap, uvZ);
         albedo = (colX.rgb * blendWeights.x + colY.rgb * blendWeights.y + colZ.rgb * blendWeights.z) * Color;
 
@@ -410,12 +626,13 @@ void main() {
         albedo *= macroTint * (0.92 + 0.15 * macroWash);
 
         vec4 normX = texture(uNormalMap, uvX);
-        vec4 normY = texture(uNormalMap, uvY);
+        vec4 normY = mix(texture(uNormalMap, uvY), texture(uNormalMap, uvY2), 0.45);
         vec4 normZ = texture(uNormalMap, uvZ);
 
         cavityAO = clamp((colX.a * blendWeights.x + colY.a * blendWeights.y + colZ.a * blendWeights.z), 0.20, 1.0);
-        mapRoughness = (normX.a * blendWeights.x + normY.a * blendWeights.y + normZ.a * blendWeights.z);
-        mapRoughness = clamp(mapRoughness * (0.92 + 0.16 * macroWarp), 0.04, 1.0);
+        // Normal-map alpha is not a roughness channel for ordinary RGBA normal maps.
+        // Keep material roughness authoritative; the explicit ORM path below overrides it.
+        mapRoughness = 0.0;
 
         vec3 tnormX = normX.rgb * 2.0 - 1.0;
         vec3 tnormY = normY.rgb * 2.0 - 1.0;
@@ -428,26 +645,40 @@ void main() {
         N = normalize(worldNormalX * blendWeights.x + worldNormalY * blendWeights.y + worldNormalZ * blendWeights.z);
     } else {
         vec4 colSample = texture(uAlbedoMap, TexCoord);
-        if (colSample.a < 0.25) discard;
+        float alphaClip = mix(0.36, 0.18, clamp(camDist / 65.0, 0.0, 1.0));
+        if (colSample.a < alphaClip) discard;
         albedo = (length(Color) > 0.05) ? (colSample.rgb * Color) : colSample.rgb;
-        cavityAO = clamp(colSample.a, 0.20, 1.0);
+
+        float greenDom = colSample.g - max(colSample.r, colSample.b) * 0.65;
+        if (!gl_FrontFacing || colSample.a < 0.99 || (greenDom > 0.035 && uMetallic < 0.12)) {
+            isFoliageCutout = 1.0;
+        }
+        // Never use colSample.a as cavityAO on foliage cutouts (prevents dark halos around leaf edges)
+        cavityAO = (isFoliageCutout > 0.5) ? 1.0 : clamp(colSample.a, 0.20, 1.0);
 
         vec4 normalSample = texture(uNormalMap, TexCoord);
         vec3 tangentNormal = normalSample.rgb * 2.0 - 1.0;
-        tangentNormal.xy *= 1.35; // Enhanced normal depth for razor-sharp micro-crevices
+        tangentNormal.xy *= (isFoliageCutout > 0.5) ? 0.85 : 1.35;
         tangentNormal = normalize(tangentNormal);
         if (length(tangentNormal) > 0.1 && length(TBN[0]) > 0.1) {
             N = normalize(TBN * tangentNormal);
+            if (!gl_FrontFacing) N = -N;
         } else {
             N = geomN;
         }
-        mapRoughness = normalSample.a;
+        // Spherical Canopy Normal Bending for Foliage Cards (eliminates harsh flat-card intersection seams)
+        if (isFoliageCutout > 0.5) {
+            N = normalize(mix(N, normalize(vec3(N.x * 0.65, max(abs(N.y), 0.52), N.z * 0.65)), 0.32));
+            geomN = normalize(mix(geomN, N, 0.50));
+        }
+        // Do not reinterpret normal-map alpha as roughness. Dedicated material/ORM
+        // roughness data is applied below when uUseMetallicRoughnessMap is enabled.
+        mapRoughness = 0.0;
     }
     albedo *= uBaseColor;
 
     vec3 V = normalize(uViewPos - FragPos);
     vec3 L = normalize(uLightDir);
-    vec3 H = normalize(V + L);
 
     // Clamped Roughness against specular aliasing/fireflies
     float rough = (mapRoughness > 0.01) ? clamp(mapRoughness, 0.04, 1.0) : max(uRoughness, 0.04);
@@ -460,35 +691,86 @@ void main() {
         metallic = clamp(arm.b, 0.0, 1.0);
     }
 
-    // Base Reflectivity F0
+    // UE5 Nanite Sub-Pixel Geometric Specular Anti-Aliasing (Kaplanyan & Hill 2016) + Micro-Facet Cavity Shadowing
+    vec3 dndu = dFdx(N);
+    vec3 dndv = dFdy(N);
+    float normalVariance = clamp(dot(dndu, dndu) + dot(dndv, dndv), 0.0, 0.28);
+    rough = clamp(sqrt(rough * rough + normalVariance * 0.45), 0.04, 1.0);
+    float naniteMicroCavity = clamp(1.0 - sqrt(normalVariance) * 0.55, 0.48, 1.0);
+    cavityAO *= naniteMicroCavity;
+
+    // UE5 Procedural Monsoon Rain-Soaked Wetness & Puddle Mirror Reflections (Ground Courtyard Only)
+    float puddleMask = 0.0;
+    float dampMask = 0.0;
+    if (uEmissive < 0.05 && geomN.y > 0.92 && abs(FragPos.y) < 0.35) {
+        float pw1 = sin(FragPos.x * 0.37 + FragPos.z * 0.29 + sin(FragPos.z * 0.16) * 1.5);
+        float pw2 = cos(FragPos.x * 0.23 - FragPos.z * 0.39 + cos(FragPos.x * 0.13) * 1.4);
+        float puddleField = (pw1 * 0.5 + pw2 * 0.5) * 0.5 + 0.5;
+        float upMask = smoothstep(0.92, 0.99, geomN.y) * (1.0 - smoothstep(0.15, 0.35, abs(FragPos.y)));
+        dampMask = upMask * smoothstep(0.28, 0.58, puddleField);
+        puddleMask = upMask * smoothstep(0.60, 0.78, puddleField) * (1.0 - smoothstep(18.0, 42.0, camDist));
+
+        albedo *= mix(1.0, 0.68, dampMask * 0.55 + puddleMask * 0.45);
+        rough = mix(rough, 0.28, dampMask * 0.55);
+        rough = mix(rough, 0.12, puddleMask * 0.85);
+        N = normalize(mix(N, vec3(0.0, 1.0, 0.0), puddleMask * 0.65));
+    }
+
+    vec3 H = normalize(V + L);
+    float NoV = max(dot(N, V), 0.0001);
+    float NdotL = max(dot(N, L), 0.0);
+    float LoH = max(dot(L, H), 0.0);
+
+    // Base Reflectivity F0 (Boosted on wet puddles for mirror-like golden lamp reflections)
     vec3 F0 = vec3(0.04);
     F0 = mix(F0, albedo, metallic);
+    F0 = max(F0, vec3(0.055) * (dampMask * 0.35 + puddleMask * 0.85));
 
-    // 2. Directional Sun/Moon Cook-Torrance BRDF
+    // Kulla-Conty (2017) Multi-Scattering Direct & Indirect Energy Compensation
+    vec2 envBRDF = EnvBRDFApprox(rough, NoV);
+    vec3 energyCompensation = 1.0 + F0 * (1.0 / max(envBRDF.x + envBRDF.y, 0.001) - 1.0);
+
+    // Dual-Lobe Automotive / Robotic Clear-Coat Strength (active on metallic/smooth surfaces & wet sheen)
+    float clearCoatStrength = clamp((metallic * 0.38 + (1.0 - rough) * 0.25 + puddleMask * 0.55) * (1.0 - isFoliageCutout), 0.0, 0.65);
+    float clearCoatRough = mix(0.09, 0.22, rough);
+
+    // 2. Directional Sun/Moon UE5 Correlated Smith-GGX + Burley Diffuse + Clear-Coat BRDF
     float NDF = DistributionGGX(N, H, rough);
-    float G   = GeometrySmith(N, V, L, rough);
-    vec3 F    = FresnelSchlick(max(dot(H, V), 0.0), F0);
+    float Vis = V_SmithGGXCorrelated(NoV, max(NdotL, 0.0001), rough);
+    vec3 F    = FresnelSchlick(LoH, F0);
+    vec3 specular = (NDF * Vis * F) * energyCompensation;
 
-    vec3 numerator    = NDF * G * F;
-    float denominator = 4.0 * max(dot(N, V), 0.0) * max(dot(N, L), 0.0) + 0.0001;
-    vec3 specular     = numerator / denominator;
+    // Secondary Clear-Coat Specular Lobe
+    float ccNDF = DistributionGGX(N, H, clearCoatRough);
+    float ccVis = V_SmithGGXCorrelated(NoV, max(NdotL, 0.0001), clearCoatRough);
+    float ccF   = (0.04 + 0.96 * pow(clamp(1.0 - LoH, 0.0, 1.0), 5.0)) * clearCoatStrength;
+    specular = specular * (1.0 - ccF) + vec3(ccNDF * ccVis * ccF);
 
     vec3 kS = F;
-    vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
+    vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic) * (1.0 - ccF);
+    float burleyDiff = Fd_Burley(NoV, NdotL, LoH, rough);
 
-    float NdotL = max(dot(N, L), 0.0);
     float geomNdotL = max(dot(geomN, L), 0.0);
+    float foliageWrapNdotL = clamp((dot(N, L) + 0.40) / 1.40, 0.0, 1.0);
+    float effNdotL = mix(NdotL, foliageWrapNdotL, isFoliageCutout * 0.78);
 
     // Smooth Horizon-Based Micro-Shadowing
     float horizonFactor = clamp((NdotL / (geomNdotL + 0.12)) * (geomNdotL * 3.2), 0.0, 1.0);
-    float microShadow = mix(0.20, 1.0, horizonFactor);
+    float microShadow = mix(mix(0.20, 1.0, horizonFactor), 1.0, isFoliageCutout * 0.82);
 
     float shadow = CalculateCascadedShadow(FragPos, N, L, uViewPos);
-    float totalDirectOcclusion = (1.0 - shadow) * microShadow;
-    vec3 directSun = (kD * albedo / PI + specular) * uLightColor * NdotL * totalDirectOcclusion;
+    float effShadow = shadow * mix(1.0, 0.72, isFoliageCutout);
+    float totalDirectOcclusion = (1.0 - effShadow) * microShadow;
+    vec3 sssTint = albedo * vec3(1.14, 1.36, 0.62); // UE5 Two-Sided Foliage Chlorophyll Subsurface Transmission
+    float backSun = max(dot(-N, L), 0.0) * 0.55 + pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.65;
+    vec3 foliageSunSSS = sssTint * uLightColor * backSun * (1.0 - effShadow * 0.60) * 0.46 * isFoliageCutout;
+    vec3 directSun = (kD * albedo * burleyDiff + specular) * uLightColor * effNdotL * totalDirectOcclusion + foliageSunSSS;
 
-    // 3. 8 Local Dynamic Cook-Torrance Point Lights with Physical Inverse-Square Falloff
+    // 3. 16 Local Dynamic Cook-Torrance Point & Conical Spot Lights with Physical Inverse-Square Falloff
     vec3 localLights = vec3(0.0);
+    vec3 localRim = vec3(0.0);
+    float rimGraze = pow(1.0 - NoV, 3.2);
+    float cachedSpotShadow = -1.0;
     for (int i = 0; i < 16; ++i) {
         if (uPointLights[i].intensity <= 0.001) continue;
         vec3 pLightDir = uPointLights[i].position - FragPos;
@@ -498,93 +780,147 @@ void main() {
             vec3 pH = normalize(V + pLightDir);
 
             float pNdotL = max(dot(N, pLightDir), 0.0);
+            float pLoH = max(dot(pLightDir, pH), 0.0);
+            float pWrapNdotL = clamp((dot(N, pLightDir) + 0.38) / 1.38, 0.0, 1.0);
+            float effPNdotL = mix(pNdotL, pWrapNdotL, isFoliageCutout * 0.75);
             float pGeomNdotL = max(dot(geomN, pLightDir), 0.0);
             float pHorizon = clamp((pNdotL / (pGeomNdotL + 0.12)) * (pGeomNdotL * 3.2), 0.0, 1.0);
-            float pMicroShadow = mix(0.25, 1.0, pHorizon);
+            float pMicroShadow = mix(mix(0.25, 1.0, pHorizon), 1.0, isFoliageCutout * 0.80);
 
             // Smooth physical inverse-square attenuation with smooth radius window cutoff
             float dRatio = dist / uPointLights[i].radius;
             float smoothCutoff = clamp(1.0 - dRatio * dRatio * dRatio * dRatio, 0.0, 1.0);
             float attenuation = (smoothCutoff * smoothCutoff) / (dist * dist + 1.0);
-            vec3 radiance = uPointLights[i].color * uPointLights[i].intensity * attenuation * 3.2;
+
+            float spotFactor = 1.0;
+            if (uPointLights[i].isSpot > 0.5) {
+                float theta = dot(-pLightDir, normalize(uPointLights[i].direction));
+                float epsilon = max(uPointLights[i].innerCos - uPointLights[i].outerCos, 0.001);
+                spotFactor = clamp((theta - uPointLights[i].outerCos) / epsilon, 0.0, 1.0);
+                spotFactor = spotFactor * spotFactor * (3.0 - 2.0 * spotFactor);
+            }
+
+            vec3 radiance = uPointLights[i].color * uPointLights[i].intensity * attenuation * spotFactor * 3.5;
+            if (i == uSpotShadowLightIdx && uHasSpotShadow != 0) {
+                if (cachedSpotShadow < 0.0) {
+                    cachedSpotShadow = CalculateSpotShadow(FragPos, N);
+                }
+                radiance *= (1.0 - cachedSpotShadow * mix(1.0, 0.72, isFoliageCutout));
+            } else {
+                for (int s = 0; s < uNumPointShadows && s < 4; ++s) {
+                    if (uPointShadowLightIdx[s] == i) {
+                        float pShadow = CalculatePointShadow(s, FragPos, uPointLights[i].position, uPointShadowFarPlane[s], N);
+                        radiance *= (1.0 - pShadow * mix(1.0, 0.72, isFoliageCutout));
+                        break;
+                    }
+                }
+            }
 
             float pNDF = DistributionGGX(N, pH, rough);
-            float pG   = GeometrySmith(N, V, pLightDir, rough);
-            vec3 pF    = FresnelSchlick(max(dot(pH, V), 0.0), F0);
+            float pVis = V_SmithGGXCorrelated(NoV, max(pNdotL, 0.0001), rough);
+            vec3 pF    = FresnelSchlick(pLoH, F0);
 
-            vec3 pSpec = (pNDF * pG * pF) / (4.0 * max(dot(N, V), 0.0) * max(dot(N, pLightDir), 0.0) + 0.0001);
+            vec3 pSpec = (pNDF * pVis * pF) * energyCompensation;
             vec3 pkS = pF;
             vec3 pkD = (vec3(1.0) - pkS) * (1.0 - metallic);
+            float pBurley = Fd_Burley(NoV, pNdotL, pLoH, rough);
 
-            localLights += (pkD * albedo / PI + pSpec) * radiance * pNdotL * pMicroShadow;
+            float pBackTrans = (max(dot(-N, pLightDir), 0.0) * 0.50 + pow(clamp(dot(V, -pLightDir), 0.0, 1.0), 2.5) * 0.55) * isFoliageCutout;
+            vec3 pFoliageSSS = sssTint * radiance * pBackTrans * 0.38;
+
+            localLights += (pkD * albedo * pBurley + pSpec * (1.0 + puddleMask * 2.2 + dampMask * 0.6)) * radiance * effPNdotL * pMicroShadow + pFoliageSSS;
+
+            // UE5 Subsurface / Grazing Rim Backscatter on Silhouettes
+            float backWrap = clamp(dot(N, pLightDir) * 0.5 + 0.5, 0.0, 1.0);
+            localRim += radiance * rimGraze * backWrap * 0.14 * albedo;
         }
     }
 
-    // 4. Split-Sum IBL & Hemispheric Diffuse Bounce (Multi-Lobe Indirect GI)
+    // 4. Split-Sum IBL, Roughness-Prefiltered Sky/Horizon/Ground Reflections & Multi-Lobe Indirect GI
+    float dayMask = clamp(dot(uAmbientColor, vec3(0.333)) * 8.0, 0.0, 1.0);
     vec3 refDir = reflect(-V, N);
-    float refSkyBlend = clamp(refDir.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 envSkyColor = mix(uAmbientColor * 0.55, uAmbientColor * 2.2 + vec3(0.08, 0.14, 0.22), refSkyBlend);
-    float refSunDot = max(dot(refDir, L), 0.0);
-    vec3 envSunColor = uLightColor * pow(refSunDot, mix(96.0, 8.0, rough)) * 1.5;
-    vec3 envRadiance = envSkyColor + envSunColor;
+    vec3 envRadiance = SampleProceduralSkyIBL(refDir, L, uLightColor, uAmbientColor, rough, dayMask, shadow);
 
-    float NoV = max(dot(N, V), 0.0);
-    vec2 envBRDF = EnvBRDFApprox(rough, NoV);
-    vec3 iblSpecular = envRadiance * (F0 * envBRDF.x + vec3(envBRDF.y)) * uAO * cavityAO;
+    vec3 FssEss = F0 * envBRDF.x + vec3(envBRDF.y) * mix(0.16, 1.0, metallic);
+    float Ess = envBRDF.x + envBRDF.y;
+    float Ems = 1.0 - Ess;
+    vec3 Favg = F0 + (vec3(1.0) - F0) / 21.0;
+    vec3 FmsEms = Ems * FssEss * Favg / max(vec3(1.0) - Favg * Ems, vec3(0.0001));
+    float horizonSpecAO = clamp(pow(NoV + uAO * cavityAO, exp2(-16.0 * rough - 1.0)) - 1.0 + uAO * cavityAO, 0.0, 1.0);
+    vec3 ccEnv = SampleProceduralSkyIBL(refDir, L, uLightColor, uAmbientColor, clearCoatRough, dayMask, shadow);
+    float ccF_IBL = (0.04 + 0.96 * pow(clamp(1.0 - NoV, 0.0, 1.0), 5.0)) * clearCoatStrength;
+    vec3 iblSpecular = (envRadiance * (FssEss + FmsEms) * (1.0 - ccF_IBL) + ccEnv * ccF_IBL * 0.45) * uAO * cavityAO * horizonSpecAO;
 
-    // Dynamic Multi-Lobe Indirect Global Illumination
-    // 1. Hemispheric Sky Dome Diffuse
+    // Cinematic Moonlit Rim-Lighting for 3D Depth Separation on Vertical Silhouettes (Zero Horizontal Frost)
+    float silhouetteMask = clamp(1.0 - abs(geomN.y), 0.0, 1.0);
+    vec3 moonRimColor = albedo * uLightColor * rimGraze * silhouetteMask * max(dot(geomN, L) * 0.5 + 0.5, 0.0) * 0.28 * uAO * cavityAO;
+
+    // Dynamic Multi-Lobe Indirect Global Illumination (UE5 Lumen Surface Cache + Directional SH + Specular Radiance Injection)
     float skyHemisphere = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
     vec3 skyLobe = uAmbientColor * mix(vec3(0.42, 0.58, 0.82), vec3(0.95, 0.98, 1.05), skyHemisphere);
 
-    // 2. Secondary Sunlit Ground Bounce (Golden Stone Albedo Radiation into underside of arches/hero)
     vec3 groundAlbedo = vec3(0.55, 0.48, 0.38);
     float groundHemisphere = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
     float directGroundBounce = max(-N.y, 0.0);
-    vec3 groundLobe = uLightColor * groundAlbedo * (directGroundBounce * 0.45 + groundHemisphere * 0.20) * uLumenGroundBounce;
+    vec3 groundLobe = uLightColor * groundAlbedo * (directGroundBounce * 0.48 + groundHemisphere * 0.24) * uLumenGroundBounce;
 
-    // 3. Lateral Diffuse Wall-to-Wall Color Bleeding (Sun bounce on vertical surfaces)
     float lateralSunAngle = max(-dot(N, L), 0.0);
     float verticalMask = clamp(1.0 - abs(N.y), 0.0, 1.0);
-    vec3 lateralLobe = uLightColor * albedo * (lateralSunAngle * verticalMask * 0.30) * uLumenWallBleed;
+    vec3 lateralLobe = uLightColor * albedo * (lateralSunAngle * verticalMask * 0.34) * uLumenWallBleed;
 
-    // 4. Local Dynamic Light Indirect Spherical Radiance (Soft fire bounce into shadowed alcoves)
     vec3 pointLightBounce = vec3(0.0);
+    vec3 lumenSpecularGI = vec3(0.0);
     for (int i = 0; i < 16; ++i) {
         if (uPointLights[i].intensity <= 0.001) continue;
         vec3 toLight = uPointLights[i].position - FragPos;
         float pDist = length(toLight);
-        if (pDist < uPointLights[i].radius * 1.5 && pDist > 0.01) {
+        if (pDist < uPointLights[i].radius * 1.65 && pDist > 0.01) {
+            vec3 lDir = toLight / pDist;
             float pAtten = 1.0 / (pDist * pDist + 1.0);
-            pointLightBounce += uPointLights[i].color * (uPointLights[i].intensity * pAtten * 0.10);
+            float bounceSpot = 1.0;
+            if (uPointLights[i].isSpot > 0.5) {
+                float theta = dot(-lDir, normalize(uPointLights[i].direction));
+                float epsilon = max(uPointLights[i].innerCos - uPointLights[i].outerCos, 0.001);
+                bounceSpot = clamp((theta - uPointLights[i].outerCos) / epsilon, 0.0, 1.0);
+            }
+            if (i == uSpotShadowLightIdx && uHasSpotShadow != 0 && cachedSpotShadow >= 0.0) {
+                bounceSpot *= mix(1.0, 0.22, cachedSpotShadow);
+            }
+            // Directional spherical harmonic wrap + ground-plane secondary bounce
+            float shWrap = clamp(dot(N, lDir) * 0.55 + 0.45, 0.15, 1.0);
+            float floorBounce = clamp(-N.y * 0.4 + 0.6, 0.2, 1.0) * exp(-abs(FragPos.y) * 0.35);
+            vec3 bounceRad = uPointLights[i].color * (uPointLights[i].intensity * pAtten * bounceSpot);
+            pointLightBounce += bounceRad * (shWrap * 0.16 + floorBounce * 0.08 * uLumenGroundBounce);
+
+            // Lumen Indirect Specular Reflection Lobe from local light surface cache
+            float specWrap = pow(max(dot(refDir, lDir), 0.0), mix(28.0, 3.0, rough));
+            lumenSpecularGI += bounceRad * specWrap * (FssEss + FmsEms) * 0.22 * horizonSpecAO;
         }
     }
 
     vec3 totalLumenGI = (skyLobe + groundLobe + lateralLobe + pointLightBounce) * uLumenBounceIntensity;
     vec3 iblDiffuse = totalLumenGI * albedo * uAO * cavityAO * (vec3(1.0) - F0) * (1.0 - metallic);
+    iblSpecular += lumenSpecularGI * uLumenBounceIntensity;
 
     // 5. Emissive Core
     vec3 emissive = albedo * uEmissive * uEmissiveColor;
 
     // 6. Total HDR Radiance
-    vec3 color = iblDiffuse + iblSpecular + directSun + localLights + emissive;
+    vec3 color = iblDiffuse + iblSpecular + moonRimColor + localRim + directSun + localLights + emissive;
 
-    // 7. Ghost of Tsushima / UE5 Cinematic Volumetric God Rays & Henyey-Greenstein Light Scattering
+    // 7. UE5 Cinematic Volumetric God Rays, Volumetric Flashlight Cone & Point-Light Mist Halos
+    vec3 rayVector = FragPos - uViewPos;
+    float rayDist = length(rayVector);
+    vec3 rayDir = rayVector / max(rayDist, 0.0001);
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+
     if (uVolumetricRayIntensity > 0.0001) {
-        vec3 rayVector = FragPos - uViewPos;
-        float rayDist = length(rayVector);
-        vec3 rayDir = rayVector / max(rayDist, 0.0001);
-
         float maxMarch = max(uGodRayMaxDistance, 10.0);
         float marchDist = min(rayDist, maxMarch);
-        const int NUM_STEPS = 28;
+        const int NUM_STEPS = 24;
         float stepSize = marchDist / float(NUM_STEPS);
-
-        // Jimenez Interleaved Gradient Noise (suppresses banding artifact seamlessly)
-        float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         float currentDist = stepSize * (ign * 0.90 + 0.05);
 
-        // Dual-Lobe Henyey-Greenstein Phase Function (Forward Mie golden shaft + subtle Back-scatter silver rim)
         float cosTheta = dot(rayDir, uLightDir);
         float g1 = clamp(uGodRayMieG, 0.30, 0.96);
         float g1_2 = g1 * g1;
@@ -600,7 +936,6 @@ void main() {
         for (int s = 0; s < NUM_STEPS; ++s) {
             vec3 samplePos = uViewPos + rayDir * currentDist;
 
-            // Dual Cascade Shadow Occlusion: Near Cascade for foreground arches/statues, Mid Cascade for midground
             vec4 sampleNear = uLightSpaceMatrixNear * vec4(samplePos, 1.0);
             vec3 projNear = sampleNear.xyz / sampleNear.w * 0.5 + 0.5;
 
@@ -627,7 +962,6 @@ void main() {
             }
 
             if (validSample && sampleZ < shadowDepth) {
-                // Height-based exponential attenuation & Beer-Lambert transmittance extinction
                 float heightDens = exp(-max(samplePos.y - uFogBaseHeight, 0.0) * uFogHeightFalloff);
                 float stepExtinction = heightDens * max(uAtmosphericFogDensity, 0.2) * 0.035;
                 float stepTransmittance = exp(-stepExtinction * stepSize);
@@ -642,8 +976,59 @@ void main() {
         color += clamp(volumetricLight, vec3(0.0), vec3(2.5)) * (uVolumetricRayIntensity * 12.0);
     }
 
+    // 7b. Raymarched Volumetric Flashlight Beam & Analytical Point-Light Volumetric Fog Halos
+    vec3 localVolumetric = vec3(0.0);
+    float localMarchDist = min(rayDist, 12.0);
+    float fogScale = clamp(uAtmosphericFogDensity, 0.25, 2.0);
+    for (int i = 0; i < 16; ++i) {
+        if (uPointLights[i].intensity <= 0.01) continue;
+        if (uPointLights[i].isSpot > 0.5) {
+            const int SPOT_STEPS = 10;
+            float sStep = localMarchDist / float(SPOT_STEPS);
+            vec3 spotAccum = vec3(0.0);
+            vec3 sDir = normalize(uPointLights[i].direction);
+            float eps = max(uPointLights[i].innerCos - uPointLights[i].outerCos, 0.001);
+            for (int s = 0; s < SPOT_STEPS; ++s) {
+                float t = (float(s) + ign) * sStep;
+                vec3 samplePos = uViewPos + rayDir * t;
+                vec3 toSample = samplePos - uPointLights[i].position;
+                float sDist = length(toSample);
+                if (sDist > 0.35 && sDist < 11.5) {
+                    float theta = dot(toSample / sDist, sDir);
+                    if (theta > uPointLights[i].outerCos) {
+                        float cone = clamp((theta - uPointLights[i].outerCos) / eps, 0.0, 1.0);
+                        cone = pow(cone, 2.2);
+                        float att = exp(-sDist * 0.34) / (1.0 + sDist * sDist * 0.25);
+                        float vis = 1.0;
+                        if (i == uSpotShadowLightIdx && uHasSpotShadow != 0) {
+                            vec4 ls = uSpotLightSpaceMatrix * vec4(samplePos, 1.0);
+                            if (ls.w > 0.0) {
+                                vec3 pc = ls.xyz / ls.w * 0.5 + 0.5;
+                                if (pc.x >= 0.0 && pc.x <= 1.0 && pc.y >= 0.0 && pc.y <= 1.0 && pc.z <= 1.0) {
+                                    float sd = texture(uSpotShadowMap, pc.xy).r;
+                                    vis = (pc.z - 0.0015 > sd) ? 0.05 : 1.0;
+                                }
+                            }
+                        }
+                        spotAccum += uPointLights[i].color * uPointLights[i].intensity * cone * att * vis * sStep;
+                    }
+                }
+            }
+            localVolumetric += spotAccum * 0.0042 * fogScale;
+        } else {
+            float tClosest = clamp(dot(uPointLights[i].position - uViewPos, rayDir), 0.0, min(rayDist, 24.0));
+            vec3 closestPt = uViewPos + rayDir * tClosest;
+            float cDist = length(closestPt - uPointLights[i].position);
+            float haloRad = min(uPointLights[i].radius * 0.32, 3.2);
+            if (cDist < haloRad) {
+                float cRatio = cDist / max(haloRad, 0.001);
+                float halo = pow(clamp(1.0 - cRatio, 0.0, 1.0), 3.0) / (1.0 + cDist * cDist * 2.8);
+                localVolumetric += uPointLights[i].color * uPointLights[i].intensity * halo * 0.012 * fogScale;
+            }
+        }
+    }
+
     // 8. Exponential Atmospheric Height Fog & Solar Depth Haze
-    float camDist = length(uViewPos - FragPos);
     float fogStart = 3.5; // Immediate hero foreground stays crisp
     float effectiveDist = max(camDist - fogStart, 0.0);
 
@@ -659,12 +1044,12 @@ void main() {
     float rayleighLobe = pow(cosSunView, 2.0) * 0.25; // Broad warm atmospheric wash
     float sunScattering = mieLobe + rayleighLobe;
 
-    vec3 fogSunTone = mix(uLightColor * 1.15, vec3(1.0, 0.88, 0.68), 0.40);
-    vec3 fogSkyTone = mix(uAmbientColor * 1.30, vec3(0.55, 0.68, 0.82), 0.35);
+    vec3 fogSunTone = mix(uLightColor * 1.15, vec3(1.0, 0.88, 0.68) * dayMask, 0.40);
+    vec3 fogSkyTone = mix(uAmbientColor * 1.30, vec3(0.55, 0.68, 0.82) * dayMask, 0.35);
     vec3 naturalFogColor = mix(fogSkyTone, fogSunTone, sunScattering);
     vec3 finalFogColor = mix(naturalFogColor, uFogCustomTint, clamp(uUseCustomFogTint, 0.0, 1.0));
 
-    color = mix(color, finalFogColor, fogFactor);
+    color = mix(color, finalFogColor, fogFactor) + clamp(localVolumetric, vec3(0.0), vec3(1.8));
 
     // 9. Output Linear High-Dynamic Range (HDR) Color and World Normal + Roughness for SSAO & SSR
     FragColor = vec4(color, 1.0);
@@ -713,6 +1098,7 @@ void Renderer3D::SetupShaderUniformLocations() {
     m_LocEmissiveColor = glGetUniformLocation(m_ShaderProgram, "uEmissiveColor");
     m_LocMetallic = glGetUniformLocation(m_ShaderProgram, "uMetallic");
     m_LocRoughness = glGetUniformLocation(m_ShaderProgram, "uRoughness");
+    m_LocWetness = glGetUniformLocation(m_ShaderProgram, "uWetness");
     m_LocAO = glGetUniformLocation(m_ShaderProgram, "uAO");
     m_LocEmissive = glGetUniformLocation(m_ShaderProgram, "uEmissive");
 
@@ -724,6 +1110,21 @@ void Renderer3D::SetupShaderUniformLocations() {
     m_LocShadowMapMid  = glGetUniformLocation(m_ShaderProgram, "uShadowMapMid");
     m_LocShadowMapFar  = glGetUniformLocation(m_ShaderProgram, "uShadowMapFar");
     m_LocShadowMap     = glGetUniformLocation(m_ShaderProgram, "uShadowMap");
+    m_LocSpotLightSpaceMatrix = glGetUniformLocation(m_ShaderProgram, "uSpotLightSpaceMatrix");
+    m_LocSpotShadowMap        = glGetUniformLocation(m_ShaderProgram, "uSpotShadowMap");
+    m_LocHasSpotShadow        = glGetUniformLocation(m_ShaderProgram, "uHasSpotShadow");
+    m_LocSpotShadowBias       = glGetUniformLocation(m_ShaderProgram, "uSpotShadowBias");
+    m_LocSpotShadowLightIdx   = glGetUniformLocation(m_ShaderProgram, "uSpotShadowLightIdx");
+
+    m_LocNumPointShadows      = glGetUniformLocation(m_ShaderProgram, "uNumPointShadows");
+    for (uint32_t i = 0; i < MAX_SHADOWED_POINT_LIGHTS; ++i) {
+        std::string cubeName = "uPointShadowCube" + std::to_string(i);
+        m_LocPointShadowCube[i] = glGetUniformLocation(m_ShaderProgram, cubeName.c_str());
+        std::string idxName = "uPointShadowLightIdx[" + std::to_string(i) + "]";
+        m_LocPointShadowLightIdx[i] = glGetUniformLocation(m_ShaderProgram, idxName.c_str());
+        std::string farName = "uPointShadowFarPlane[" + std::to_string(i) + "]";
+        m_LocPointShadowFarPlanePbr[i] = glGetUniformLocation(m_ShaderProgram, farName.c_str());
+    }
 
     m_LocLumenBounceIntensity = glGetUniformLocation(m_ShaderProgram, "uLumenBounceIntensity");
     m_LocLumenGroundBounce    = glGetUniformLocation(m_ShaderProgram, "uLumenGroundBounce");
@@ -738,12 +1139,29 @@ void Renderer3D::SetupShaderUniformLocations() {
     m_LocFogCustomTint        = glGetUniformLocation(m_ShaderProgram, "uFogCustomTint");
     m_LocUseCustomFogTint     = glGetUniformLocation(m_ShaderProgram, "uUseCustomFogTint");
 
+    m_LocHDRIMap              = glGetUniformLocation(m_ShaderProgram, "uHDRIMap");
+    m_LocHasHDRI              = glGetUniformLocation(m_ShaderProgram, "uHasHDRI");
+    m_LocHDRIIntensity        = glGetUniformLocation(m_ShaderProgram, "uHDRIIntensity");
+    m_LocHDRIRotation         = glGetUniformLocation(m_ShaderProgram, "uHDRIRotation");
+    m_LocLightProbeTex        = glGetUniformLocation(m_ShaderProgram, "uLightProbeTex");
+    m_LocHasLightProbes       = glGetUniformLocation(m_ShaderProgram, "uHasLightProbes");
+    m_LocProbeBoundsMin       = glGetUniformLocation(m_ShaderProgram, "uProbeBoundsMin");
+    m_LocProbeBoundsMax       = glGetUniformLocation(m_ShaderProgram, "uProbeBoundsMax");
+    m_LocProbeIntensity       = glGetUniformLocation(m_ShaderProgram, "uProbeIntensity");
+    m_LocIsFoliage            = glGetUniformLocation(m_ShaderProgram, "uIsFoliage");
+    m_LocSSSStrength          = glGetUniformLocation(m_ShaderProgram, "uSSSStrength");
+    m_LocAlphaCutoff          = glGetUniformLocation(m_ShaderProgram, "uAlphaCutoff");
+
     for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
         std::string base = "uPointLights[" + std::to_string(i) + "].";
-        m_LocPointLightPos[i] = glGetUniformLocation(m_ShaderProgram, (base + "position").c_str());
-        m_LocPointLightCol[i] = glGetUniformLocation(m_ShaderProgram, (base + "color").c_str());
-        m_LocPointLightInt[i] = glGetUniformLocation(m_ShaderProgram, (base + "intensity").c_str());
-        m_LocPointLightRad[i] = glGetUniformLocation(m_ShaderProgram, (base + "radius").c_str());
+        m_LocPointLightPos[i]      = glGetUniformLocation(m_ShaderProgram, (base + "position").c_str());
+        m_LocPointLightCol[i]      = glGetUniformLocation(m_ShaderProgram, (base + "color").c_str());
+        m_LocPointLightInt[i]      = glGetUniformLocation(m_ShaderProgram, (base + "intensity").c_str());
+        m_LocPointLightRad[i]      = glGetUniformLocation(m_ShaderProgram, (base + "radius").c_str());
+        m_LocPointLightDir[i]      = glGetUniformLocation(m_ShaderProgram, (base + "direction").c_str());
+        m_LocPointLightInnerCos[i] = glGetUniformLocation(m_ShaderProgram, (base + "innerCos").c_str());
+        m_LocPointLightOuterCos[i] = glGetUniformLocation(m_ShaderProgram, (base + "outerCos").c_str());
+        m_LocPointLightIsSpot[i]   = glGetUniformLocation(m_ShaderProgram, (base + "isSpot").c_str());
     }
 }
 
@@ -852,6 +1270,9 @@ bool Renderer3D::ReloadShaders() {
 }
 
 bool Renderer3D::Initialize(LinearArena& frameArena) {
+    m_FrameArena = &frameArena;
+    const bool glRenderActive = (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::OpenGL);
+    if (glRenderActive) {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     if (m_MSAAEnabled) {
@@ -1036,13 +1457,178 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
         createShadowMap(m_ShadowFBONear, m_ShadowMapNear);
         createShadowMap(m_ShadowFBOMid,  m_ShadowMapMid);
         createShadowMap(m_ShadowFBOFar,  m_ShadowMapFar);
+        createShadowMap(m_SpotShadowFBO, m_SpotShadowMap);
     }
 
-    // Initialize 2048x2048 Ultra-High-Resolution PBR Materials with Rain Puddles & Screen-Space Reflections
-    m_FloorMaterial = PBRMaterial::CreateStoneFloor(2048);
-    m_RelicMaterial = PBRMaterial::CreateGoldRelic(2048);
-    m_PillarMaterial = PBRMaterial::CreateMarblePillar(2048);
-    m_WoodMaterial = PBRMaterial::CreateWoodPlank(2048);
+    // Compile Omnidirectional Point Shadow Shader (Wicked Engine style)
+    {
+        unsigned int vs = glCreateShader(GL_VERTEX_SHADER);
+        glShaderSource(vs, 1, &s_PointShadowVertexShaderSource, nullptr);
+        glCompileShader(vs);
+
+        unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(fs, 1, &s_PointShadowFragmentShaderSource, nullptr);
+        glCompileShader(fs);
+
+        m_PointShadowShader = glCreateProgram();
+        glAttachShader(m_PointShadowShader, vs);
+        glAttachShader(m_PointShadowShader, fs);
+        glLinkProgram(m_PointShadowShader);
+
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+
+        m_LocPointShadowLightSpaceMatrix = glGetUniformLocation(m_PointShadowShader, "uLightSpaceMatrix");
+        m_LocPointShadowModel            = glGetUniformLocation(m_PointShadowShader, "uModel");
+        m_LocPointShadowUseInstancing    = glGetUniformLocation(m_PointShadowShader, "uUseInstancing");
+        m_LocPointShadowLightPos         = glGetUniformLocation(m_PointShadowShader, "uLightPos");
+        m_LocPointShadowFarPlane         = glGetUniformLocation(m_PointShadowShader, "uFarPlane");
+    }
+
+    // Create 1024x1024 Omnidirectional Point Shadow Cube Maps (up to MAX_SHADOWED_POINT_LIGHTS)
+    for (uint32_t i = 0; i < MAX_SHADOWED_POINT_LIGHTS; ++i) {
+        glGenFramebuffers(1, &m_PointShadowFBO[i]);
+        glGenTextures(1, &m_PointShadowCubeMap[i]);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, m_PointShadowCubeMap[i]);
+        for (unsigned int face = 0; face < 6; ++face) {
+            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_DEPTH_COMPONENT32F,
+                         POINT_SHADOW_RES, POINT_SHADOW_RES, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+        }
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, m_PointShadowFBO[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_CUBE_MAP_POSITIVE_X, m_PointShadowCubeMap[i], 0);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    // Create 3D Projected Decal Shader (Depth-Buffer Reconstructed Conformal Surface Decals)
+    {
+        const char* decalVS = R"(#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aNormal;
+layout (location = 2) in vec2 aTexCoords;
+
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+out vec4 ClipPos;
+
+void main() {
+    vec4 worldPos = uModel * vec4(aPos, 1.0);
+    ClipPos = uViewProj * worldPos;
+    gl_Position = ClipPos;
+}
+)";
+
+        const char* decalFS = R"(#version 330 core
+layout (location = 0) out vec4 FragColor;
+in vec4 ClipPos;
+
+uniform sampler2D uDecalTexture;
+uniform sampler2D uSceneDepth;
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform float uEmissive;
+uniform int uProjectForward;
+uniform mat4 uInvModel;
+uniform mat4 uInvViewProj;
+uniform vec3 uDecalAxis;
+uniform float uAngleFade;
+uniform vec3 uLightDir;
+uniform vec3 uLightColor;
+uniform vec3 uAmbientColor;
+
+void main() {
+    vec2 screenUV = (ClipPos.xy / max(ClipPos.w, 0.0001)) * 0.5 + 0.5;
+    if (screenUV.x < 0.0 || screenUV.x > 1.0 || screenUV.y < 0.0 || screenUV.y > 1.0) discard;
+
+    float depth = texture(uSceneDepth, screenUV).r;
+    if (depth >= 0.99985) discard; // Never project onto sky
+
+    vec4 ndc = vec4(screenUV * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec4 wp = uInvViewProj * ndc;
+    if (abs(wp.w) < 0.0001) discard;
+    vec3 worldPos = wp.xyz / wp.w;
+
+    vec4 localPos = uInvModel * vec4(worldPos, 1.0);
+    vec3 p = localPos.xyz;
+    if (abs(p.x) > 0.5 || abs(p.y) > 0.5 || abs(p.z) > 0.5) {
+        discard;
+    }
+
+    // Reconstruct geometric surface normal from screen-space worldPos derivatives
+    vec3 dx = dFdx(worldPos);
+    vec3 dy = dFdy(worldPos);
+    vec3 crossN = cross(dx, dy);
+    vec3 surfN = (length(crossN) > 1e-6) ? normalize(crossN) : normalize(uDecalAxis);
+
+    // Angle fade prevents stretching across surfaces perpendicular to projection axis
+    float align = abs(dot(surfN, normalize(uDecalAxis)));
+    float fadeStart = clamp(uAngleFade, 0.0, 0.92);
+    float angleMask = smoothstep(fadeStart, min(fadeStart + 0.25, 0.99), align);
+    if (angleMask < 0.01) discard;
+
+    vec2 uv = (uProjectForward != 0) ? (p.xy + vec2(0.5, 0.5)) : (p.xz + vec2(0.5, 0.5));
+    float projDepthCoord = (uProjectForward != 0) ? abs(p.z) : abs(p.y);
+    float depthEdgeFade = 1.0 - smoothstep(0.32, 0.50, projDepthCoord);
+    float edgeFadeX = 1.0 - smoothstep(0.42, 0.50, abs(uv.x - 0.5));
+    float edgeFadeY = 1.0 - smoothstep(0.42, 0.50, abs(uv.y - 0.5));
+    uv.y = 1.0 - uv.y;
+
+    vec4 tex = texture(uDecalTexture, uv);
+    float alpha = tex.a * uOpacity * angleMask * depthEdgeFade * edgeFadeX * edgeFadeY;
+    if (alpha < 0.01) discard;
+
+    float ndotl = max(dot(surfN, normalize(uLightDir)), 0.0);
+    vec3 sceneLighting = uAmbientColor * 0.95 + min(uLightColor, vec3(2.5)) * (ndotl * 0.55);
+    vec3 litCol = tex.rgb * uColor * sceneLighting;
+    vec3 finalCol = litCol + tex.rgb * uColor * (uEmissive * 2.0);
+    FragColor = vec4(finalCol, alpha);
+}
+)";
+        unsigned int vs = glCreateShader(GL_VERTEX_SHADER);
+        glShaderSource(vs, 1, &decalVS, nullptr);
+        glCompileShader(vs);
+
+        unsigned int fs = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(fs, 1, &decalFS, nullptr);
+        glCompileShader(fs);
+
+        m_DecalShader = glCreateProgram();
+        glAttachShader(m_DecalShader, vs);
+        glAttachShader(m_DecalShader, fs);
+        glLinkProgram(m_DecalShader);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+
+        m_LocDecalModel          = glGetUniformLocation(m_DecalShader, "uModel");
+        m_LocDecalViewProj       = glGetUniformLocation(m_DecalShader, "uViewProj");
+        m_LocDecalInvViewProj    = glGetUniformLocation(m_DecalShader, "uInvViewProj");
+        m_LocDecalInvModel       = glGetUniformLocation(m_DecalShader, "uInvModel");
+        m_LocDecalTexture        = glGetUniformLocation(m_DecalShader, "uDecalTexture");
+        m_LocDecalSceneDepth     = glGetUniformLocation(m_DecalShader, "uSceneDepth");
+        m_LocDecalColor          = glGetUniformLocation(m_DecalShader, "uColor");
+        m_LocDecalOpacity        = glGetUniformLocation(m_DecalShader, "uOpacity");
+        m_LocDecalEmissive       = glGetUniformLocation(m_DecalShader, "uEmissive");
+        m_LocDecalProjectForward = glGetUniformLocation(m_DecalShader, "uProjectForward");
+        m_LocDecalAxis           = glGetUniformLocation(m_DecalShader, "uDecalAxis");
+        m_LocDecalAngleFade      = glGetUniformLocation(m_DecalShader, "uAngleFade");
+        m_LocDecalLightDir       = glGetUniformLocation(m_DecalShader, "uLightDir");
+        m_LocDecalLightColor     = glGetUniformLocation(m_DecalShader, "uLightColor");
+        m_LocDecalAmbientColor   = glGetUniformLocation(m_DecalShader, "uAmbientColor");
+    }
+    } // end if (glRenderActive)
+
+    // Initialize 1024x1024 Procedural PBR Materials with Rain Puddles & Screen-Space Reflections
+    m_FloorMaterial = PBRMaterial::CreateStoneFloor(1024);
+    m_RelicMaterial = PBRMaterial::CreateGoldRelic(1024);
+    m_PillarMaterial = PBRMaterial::CreateMarblePillar(1024);
+    m_WoodMaterial = PBRMaterial::CreateWoodPlank(1024);
 
     m_Skybox = std::make_unique<Skybox>();
     if (!m_Skybox->Initialize()) {
@@ -1069,7 +1655,7 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     }
 
     m_Character = std::make_unique<CharacterModel>();
-    if (!m_Character->Initialize()) {
+    if (!m_Character->Initialize(false)) {
         std::cerr << "[HELA ERROR] Failed to initialize CharacterModel!" << std::endl;
         return false;
     }
@@ -1113,28 +1699,73 @@ bool Renderer3D::Initialize(LinearArena& frameArena) {
     m_MotionMatching = std::make_unique<MotionMatchingController>();
 
     m_PostProcessing = std::make_unique<PostProcessing>();
-    if (!m_PostProcessing->Initialize(1280, 720)) {
+    if (glRenderActive && !m_PostProcessing->Initialize(1280, 720)) {
         std::cerr << "[HELA ERROR] Failed to initialize PostProcessing Pipeline!" << std::endl;
         return false;
     }
 
     // Initialize AMD FidelityFX Super Resolution 3 (FSR 3) Subsystem
-    m_FSRSystem = std::make_unique<FSRSystem>();
-    if (!m_FSRSystem->Initialize(1280, 720)) {
+    m_FSRSystem = (m_FSRSystem ? std::move(m_FSRSystem) : std::make_unique<FSRSystem>());
+    if (glRenderActive && !m_FSRSystem->Initialize(1280, 720)) {
         std::cerr << "[HELA WARN] FSR 3 Subsystem initialization failed (falling back to native)." << std::endl;
     }
 
     // Initialize VR/XR Stereoscopic Subsystem (OpenXR & 3D Dual-Eye Rig)
     m_VRSystem = std::make_unique<VRSystem>();
-    if (!m_VRSystem->Initialize(1280, 720)) {
+    if (glRenderActive && !m_VRSystem->Initialize(1280, 720)) {
         std::cerr << "[HELA WARN] VR/XR Subsystem initialized in fallback mode." << std::endl;
+    }
+
+    // Initialize 3D Gaussian Splatting (Standard) & HELA NEXUS (Morton BVH + Parallel Radix Sort)
+    m_GaussianSplatSystem = std::make_unique<GaussianSplatSystem>();
+    if (glRenderActive && !m_GaussianSplatSystem->Initialize()) {
+        std::cerr << "[HELA WARN] 3D Gaussian Splatting Subsystem initialization failed." << std::endl;
+    }
+
+    // Initialize HELA 2D PBR Micro-Surfel Subsystem (.hsurf)
+    m_SurfelSystem = std::make_unique<SurfelSystem>();
+    if (glRenderActive && !m_SurfelSystem->Initialize()) {
+        std::cerr << "[HELA WARN] 2D Surfel Subsystem initialization failed." << std::endl;
+    }
+
+    // Initialize OpenGL resources for NEXUS Gaussian Rasterizer only when GL is active
+    if (!m_NexusRasterizer) {
+        m_NexusRasterizer = std::make_unique<NEXUS::GLGaussianRasterizer>();
+    }
+    if (glRenderActive) {
+        if (!m_NexusRasterizer->Initialize()) {
+            std::cerr << "[HELA WARN] NEXUS Gaussian Rasterizer initialization failed." << std::endl;
+        }
     }
 
     // Graphics quality preset from the HELA_QUALITY env var (set by the launcher or --quality flag).
     if (const char* q = std::getenv("HELA_QUALITY")) {
         ApplyQualityPreset(q);
     } else {
-        ApplyQualityPreset("high");
+        ApplyQualityPreset("ultra");
+    }
+
+    // Optional AMD FSR 3 upscaling override via HELA_FSR env var or --fsr=<mode> CLI flag.
+    if (m_FSRSystem) {
+        if (const char* fsrEnv = std::getenv("HELA_FSR")) {
+            std::string f = fsrEnv;
+            for (char& c : f) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (f == "ultra-quality" || f == "ultra_quality" || f == "ultra" || f == "uq") {
+                m_FSRSystem->SetQualityMode(FSR3QualityMode::UltraQuality);
+            } else if (f == "quality" || f == "q" || f == "on" || f == "1") {
+                m_FSRSystem->SetQualityMode(FSR3QualityMode::Quality);
+            } else if (f == "balanced" || f == "b") {
+                m_FSRSystem->SetQualityMode(FSR3QualityMode::Balanced);
+            } else if (f == "performance" || f == "perf" || f == "p") {
+                m_FSRSystem->SetQualityMode(FSR3QualityMode::Performance);
+            } else if (f == "ultra-performance" || f == "ultra_performance" || f == "up") {
+                m_FSRSystem->SetQualityMode(FSR3QualityMode::UltraPerformance);
+            } else if (f == "off" || f == "native" || f == "0") {
+                m_FSRSystem->SetQualityMode(FSR3QualityMode::Off);
+            }
+            std::cout << "[HELA FSR] Configured from HELA_FSR=" << fsrEnv
+                      << " (scale=" << m_FSRSystem->GetRenderScale() << "x)" << std::endl;
+        }
     }
 
     std::cout << "[HELA OK] AAA Anti-Aliased Horizon Micro-Shadows, God Rays, 2500 GPU Particles, Spells, Combat System, Post-Processing (ACES + Bloom) & 3rd-Person Hero Initialized!" << std::endl;
@@ -1181,31 +1812,150 @@ void Renderer3D::ApplyQualityPreset(const std::string& name) {
     for (char& c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (!m_PostProcessing) return;
     PostProcessSettings& ps = m_PostProcessing->GetSettings();
+    const bool glRenderActive = (Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::OpenGL);
 
     if (q == "low") {
         // Fill-rate focus: no SSAO/SSR/Bloom/MSAA/vignette/CA. Fastest, softest look.
+        ps.Tonemapper = TonemapperType::ACESFilm;
+        ps.Exposure = 1.0f;
+        ps.Gamma = 2.2f;
         ps.EnableSSAO = false;
         ps.EnableSSR = false;
         ps.EnableBloom = false;
         ps.EnableVignette = false;
         ps.EnableChromaticAberration = false;
+        ps.EnableColorGrade = false;
+        ps.EnableFilmGrain = false;
+        ps.EnableTAA = false;
+        ps.TAASharpness = 0.0f;
+        ps.EnableDOF = false;
+        ps.DOFFocusDistance = 0.0f;
+        ps.SSSStrength = 0.0f;
+        ps.ContactShadowStrength = 0.0f;
         m_MSAAEnabled = false;
-        glDisable(GL_MULTISAMPLE);
+        if (glRenderActive) glDisable(GL_MULTISAMPLE);
         std::cout << "[HELA QUALITY] Preset LOW applied: SSAO/SSR/Bloom/MSAA/Vignette/CA OFF" << std::endl;
     } else if (q == "medium") {
         // Balanced: SSAO on (tighter), SSR off, Bloom on, MSAA off.
+        ps.Tonemapper = TonemapperType::ACESFilm;
+        ps.Exposure = 1.0f;
+        ps.Gamma = 2.2f;
+        ps.EnableSSAO = true;
         ps.EnableSSR = false;
         ps.SSAORadius = 0.45f;
         ps.SSAOIntensity = 1.1f;
+        ps.SSAOPower = 1.8f;
+        ps.EnableBloom = true;
         ps.EnableChromaticAberration = false;
         ps.BloomIntensity = 0.05f;
+        ps.BloomThreshold = 1.25f;
+        ps.EnableVignette = false;
+        ps.EnableColorGrade = false;
+        ps.EnableTAA = true;
+        ps.TAASharpness = 0.25f;
+        ps.EnableDOF = false;
+        ps.DOFFocusDistance = 0.0f;
+        ps.SSSStrength = 0.30f;
+        ps.ContactShadowStrength = 0.45f;
         m_MSAAEnabled = false;
-        glDisable(GL_MULTISAMPLE);
+        if (glRenderActive) glDisable(GL_MULTISAMPLE);
         std::cout << "[HELA QUALITY] Preset MEDIUM applied: SSR OFF, SSAO tightened, MSAA OFF" << std::endl;
-    } else if (q == "high" || q == "ultra" || q.empty()) {
-        std::cout << "[HELA QUALITY] Preset HIGH applied: engine defaults" << std::endl;
+    } else if (q == "high") {
+        // High is a real cinematic preset, not a pass-through to disabled struct defaults.
+        m_QualityPreset = "high";
+        ps.Tonemapper = TonemapperType::AgX;
+        ps.Exposure = 1.02f;
+        ps.Gamma = 2.2f;
+        ps.EnableSSAO = true;
+        ps.SSAORadius = 0.58f;
+        ps.SSAOBias = 0.022f;
+        ps.SSAOIntensity = 1.30f;
+        ps.SSAOPower = 1.78f;
+        ps.EnableSSR = true;
+        ps.SSRIntensity = 0.34f;
+        ps.SSRMaxSteps = 56;
+        ps.SSRBinarySteps = 6;
+        ps.EnableBloom = true;
+        ps.BloomIntensity = 0.080f;
+        ps.BloomThreshold = 1.12f;
+        ps.BloomSoftKnee = 0.52f;
+        ps.EnableVignette = true;
+        ps.VignetteStrength = 0.07f;
+        ps.EnableChromaticAberration = false;
+        ps.EnableColorGrade = true;
+        ps.ShadowTealTint = 0.05f;
+        ps.HighlightWarmTint = 0.06f;
+        ps.Saturation = 1.03f;
+        ps.Contrast = 1.05f;
+        ps.EnableFilmGrain = false;
+        ps.EnableLensFlare = true;
+        ps.LensFlareIntensity = 0.28f;
+        ps.AnamorphicStreakStrength = 0.18f;
+        ps.LensGhostIntensity = 0.15f;
+        ps.LensStarburstIntensity = 0.18f;
+        ps.EnableTAA = true;
+        ps.TAASharpness = 0.35f;
+        ps.EnableDOF = false;
+        ps.DOFFocusDistance = 0.0f;
+        ps.DOFFocalRange = 24.0f;
+        ps.DOFMaxBlur = 1.0f;
+        ps.SSSStrength = 0.55f;
+        ps.ContactShadowStrength = 0.78f;
+        m_MSAAEnabled = true;
+        if (glRenderActive) glEnable(GL_MULTISAMPLE);
+        std::cout << "[HELA QUALITY] Preset HIGH applied: ACES + SSAO + SSR + Bloom + MSAA" << std::endl;
+    } else if (q == "ultra" || q.empty()) {
+        // Ultra (UE5 Cinematic Default): full Lumen GI + GTAO/SSAO + 64-step SSR + CAS + Volumetric Sky + Optical Glare.
+        m_QualityPreset = "ultra";
+        ps.Tonemapper = TonemapperType::AgX;
+        ps.Exposure = 1.05f;
+        ps.Gamma = 2.2f;
+        ps.EnableSSAO = true;
+        ps.SSAORadius = 0.65f;
+        ps.SSAOBias = 0.016f;
+        ps.SSAOIntensity = 1.28f;
+        ps.SSAOPower = 1.55f;
+        ps.EnableSSR = true;
+        ps.SSRIntensity = 0.36f;
+        ps.SSRMaxSteps = 48;
+        ps.SSRBinarySteps = 5;
+        ps.SSRRayStep = 0.12f;
+        ps.SSRThickness = 0.38f;
+        ps.EnableBloom = true;
+        ps.BloomIntensity = 0.082f;
+        ps.BloomThreshold = 1.18f;
+        ps.BloomSoftKnee = 0.52f;
+        ps.EnableVignette = true;
+        ps.VignetteStrength = 0.06f;
+        ps.EnableChromaticAberration = false;
+        ps.EnableColorGrade = true;
+        ps.ShadowTealTint = 0.05f;
+        ps.HighlightWarmTint = 0.09f;
+        ps.Saturation = 1.10f;
+        ps.Contrast = 1.07f;
+        ps.EnableFilmGrain = false;
+        ps.FilmGrainIntensity = 0.0f;
+        ps.EnableLensFlare = true;
+        ps.LensFlareIntensity = 0.30f;
+        ps.AnamorphicStreakStrength = 0.18f;
+        ps.LensGhostIntensity = 0.14f;
+        ps.LensStarburstIntensity = 0.16f;
+        ps.EnableTAA = true;
+        ps.TAASharpness = 0.22f;
+        ps.EnableDOF = true;
+        ps.DOFFocusDistance = 42.0f;
+        ps.DOFFocalRange = 36.0f;
+        ps.DOFMaxBlur = 1.25f;
+        ps.SSSStrength = 0.65f;
+        ps.ContactShadowStrength = 0.85f;
+        m_EnableNanite = true;
+        m_EnableRayTracing = true;
+        m_MSAAEnabled = true;
+        if (glRenderActive) glEnable(GL_MULTISAMPLE);
+        std::cout << "[HELA QUALITY] Preset ULTRA (HELA Cinematic) applied: high-resolution cinematic pipeline" << std::endl;
     } else {
-        std::cout << "[HELA QUALITY] Unknown preset '" << q << "', using HIGH (engine defaults)" << std::endl;
+        std::cout << "[HELA QUALITY] Unknown preset '" << q << "', using ULTRA" << std::endl;
+        ApplyQualityPreset("ultra");
     }
 }
 
@@ -1237,6 +1987,66 @@ void Renderer3D::SyncSceneTerrains(Scene& scene) {
         if (component.PendingRestore && !component.Heights.empty()) {
             terrain->SetHeightSamples(component.Heights, component.Resolution, component.WorldSize,
                                       component.HeightScale);
+            const TerrainSnapshot& snap = scene.GetTerrainSnapshot();
+            if (snap.HasData) {
+                terrain->SetUseDevGrid(snap.UseDevGrid);
+                bool anyTex = false;
+                for (int l = 0; l < 4; ++l) {
+                    if (!snap.LayerAlbedo[l].empty()) {
+                        terrain->SetLayerTexture(l, snap.LayerAlbedo[l], snap.LayerNormal[l]);
+                        anyTex = true;
+                    }
+                    auto& lay = terrain->GetLayer(l);
+                    lay.Tiling = snap.LayerTiling[l];
+                    lay.Roughness = snap.LayerRoughness[l];
+                    lay.TintColor = snap.LayerTint[l];
+                }
+                if (!anyTex && !snap.UseDevGrid) {
+                    terrain->ApplyWildernessPreset();
+                }
+                if (!snap.PaintedWeights.empty() && snap.PaintedWeights.size() == component.Heights.size()) {
+                    terrain->SetPaintedWeights(snap.PaintedWeights, snap.PaintCoverage);
+                } else if (!scene.GetCurrentScenePath().empty()) {
+                    const std::string paintPath = scene.GetCurrentScenePath() + ".paint";
+                    if (std::filesystem::exists(paintPath) && terrain->LoadMaterialPaint(paintPath)) {
+                        terrain->SetUseDevGrid(false);
+                        std::cout << "[HELA TERRAIN] Loaded sidecar terrain splat paint: " << paintPath << std::endl;
+                    }
+                }
+            }
+            if (!snap.InitialFoliage.empty() && m_Foliage) {
+                m_Foliage->SetInstances(snap.InitialFoliage);
+            } else if (m_Foliage && !scene.GetCurrentScenePath().empty() &&
+                       std::filesystem::exists(scene.GetCurrentScenePath() + ".foliage")) {
+                const std::string folPath = scene.GetCurrentScenePath() + ".foliage";
+                if (m_Foliage->LoadFoliage(folPath)) {
+                    std::cout << "[HELA FOLIAGE] Loaded sidecar living foliage (" << m_Foliage->GetInstanceCount()
+                              << " wind-animated instances): " << folPath << std::endl;
+                }
+            } else if (scene.GetCurrentScenePath() == "assets/scenes/serendib_sanctuary.hela" &&
+                m_Foliage && m_Foliage->GetInstances().empty()) {
+                // Forest hillside grass wisps & fern clumps strictly outside the stone approach & camp clearing
+                for (int ring = 0; ring < 32; ++ring) {
+                    float a = static_cast<float>(ring) * 0.6180339f * 6.283185f;
+                    float rad = 11.5f + static_cast<float>(ring % 6) * 4.2f;
+                    float fx = std::cos(a) * rad;
+                    float fz = std::sin(a) * rad;
+                    const float distCourtyard = std::sqrt(fx * fx + (fz + 1.0f) * (fz + 1.0f));
+                    const float distCamp = std::sqrt((fx - 5.4f) * (fx - 5.4f) + (fz - 11.2f) * (fz - 11.2f));
+                    if (distCourtyard < 10.5f || distCamp < 4.2f) continue;
+                    if (std::abs(fx) < 4.8f && fz > -10.0f && fz < 22.0f) continue;
+                    m_Foliage->PaintFoliageClump({fx, 0.0f, fz}, 3.4f, 12, 0, 0.20f, 0.38f, terrain);
+                    m_Foliage->PaintFoliageClump({fx + 0.6f, 0.0f, fz - 0.4f}, 2.4f, 4, 1, 0.26f, 0.46f, terrain);
+                }
+                // Tone-match procedural blades into realistic muted Sri Lankan jungle olive-moss tones
+                std::vector<FoliageInstance> toned = m_Foliage->GetInstances();
+                for (auto& inst : toned) {
+                    inst.Color.x *= 0.18f;
+                    inst.Color.y *= 0.25f;
+                    inst.Color.z *= 0.14f;
+                }
+                m_Foliage->SetInstances(std::move(toned));
+            }
             component.PendingRestore = false;
             m_TerrainSyncedRevisions[record.ID] = terrain->GetMeshRevision();
         }
@@ -1261,6 +2071,65 @@ void Renderer3D::SyncSceneTerrains(Scene& scene) {
         }
     }
     m_SceneHasTerrain = primaryAssigned || !m_SceneTerrains.empty() || scene.GetTerrainSnapshot().HasData;
+
+    const TerrainSnapshot& waterSnap = scene.GetTerrainSnapshot();
+    m_AllowTerrainWater = waterSnap.WaterEnabled;
+    if (m_Water) {
+        if (waterSnap.WaterEnabled) {
+            m_Water->SetPosition(waterSnap.WaterCenter);
+            m_Water->SetSize(waterSnap.WaterSize);
+            m_Water->SetTint(waterSnap.WaterShallowColor, waterSnap.WaterDeepColor);
+            m_Water->SetEnabled(true);
+        } else if (m_SceneHasTerrain) {
+            m_Water->SetEnabled(false);
+        }
+    }
+}
+
+void Renderer3D::SyncPhysicsEnvironment() {
+    if (!m_Scene) {
+        m_SceneHasTerrain = false;
+        if (m_PhysicsEngine) m_PhysicsEngine->SetActiveTerrain(nullptr);
+        return;
+    }
+    if (m_Terrain) {
+        SyncSceneTerrains(*m_Scene);
+    }
+    const bool isBattleRoyaleScene = (m_Scene->GetGameplayMode() == GameplayMode::BattleRoyale);
+    const bool sceneHasTerrain = m_SceneHasTerrain || m_Scene->HasAnyTerrain() ||
+                                 m_Scene->GetTerrainSnapshot().HasData || isBattleRoyaleScene;
+    m_SceneHasTerrain = sceneHasTerrain;
+    if (m_PhysicsEngine) {
+        m_PhysicsEngine->SetActiveTerrain(sceneHasTerrain ? m_Terrain.get() : nullptr);
+        m_PhysicsEngine->SyncSceneCollidersFromScene(*m_Scene);
+    }
+}
+
+Vec3 Renderer3D::PreparePlayPhysicsAndSpawn(const Scene* scene) {
+    SyncPhysicsEnvironment();
+    const Scene* activeScene = scene ? scene : m_Scene.get();
+    Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
+    if (!activeScene) return spawnFeet;
+    if (m_PhysicsEngine && activeScene != m_Scene.get()) {
+        m_PhysicsEngine->SyncSceneCollidersFromScene(*activeScene);
+    }
+    for (const auto& ent : activeScene->GetEntities()) {
+        if (IsPlayerEntity(ent)) {
+            spawnFeet = ent.Transform.Position;
+            break;
+        }
+    }
+    const bool hasTerrain =
+        m_SceneHasTerrain || activeScene->HasAnyTerrain() ||
+        activeScene->GetTerrainSnapshot().HasData ||
+        (activeScene->GetGameplayMode() == GameplayMode::BattleRoyale);
+    if (hasTerrain && m_Terrain && m_Terrain->IsInitialized()) {
+        const float terrainH = m_Terrain->GetHeightAt(spawnFeet.x, spawnFeet.z);
+        if (spawnFeet.y < terrainH + 0.08f) {
+            spawnFeet.y = terrainH + 0.08f;
+        }
+    }
+    return spawnFeet;
 }
 
 void Renderer3D::SetScene(std::shared_ptr<Scene> scene) noexcept {
@@ -1268,21 +2137,77 @@ void Renderer3D::SetScene(std::shared_ptr<Scene> scene) noexcept {
     if (m_Scene) {
         m_Scene->BindTerrain(m_Terrain.get());
         m_Scene->BindFoliage(m_Foliage.get());
+
+        // Restore header terrain snapshot, .paint splatmap, and .foliage sidecar if scene was loaded before Renderer initialized
+        const TerrainSnapshot& snap = m_Scene->GetTerrainSnapshot();
+        const std::string& scenePath = m_Scene->GetCurrentScenePath();
+        if (m_Terrain && snap.HasData && !snap.Heights.empty()) {
+            m_Terrain->SetHeightSamples(snap.Heights, snap.Resolution, snap.WorldSize, snap.HeightScale);
+            m_Terrain->SetUseDevGrid(snap.UseDevGrid);
+            for (int l = 0; l < 4; ++l) {
+                if (!snap.LayerAlbedo[l].empty()) {
+                    m_Terrain->SetLayerTexture(l, snap.LayerAlbedo[l], snap.LayerNormal[l]);
+                }
+                auto& lay = m_Terrain->GetLayer(l);
+                lay.Tiling = snap.LayerTiling[l];
+                lay.Roughness = snap.LayerRoughness[l];
+                lay.TintColor = snap.LayerTint[l];
+            }
+            if (!snap.PaintedWeights.empty() && snap.PaintedWeights.size() == snap.Heights.size()) {
+                m_Terrain->SetPaintedWeights(snap.PaintedWeights, snap.PaintCoverage);
+            } else if (!scenePath.empty() && std::filesystem::exists(scenePath + ".paint")) {
+                if (m_Terrain->LoadMaterialPaint(scenePath + ".paint")) {
+                    m_Terrain->SetUseDevGrid(false);
+                }
+            }
+        }
+        if (m_Foliage) {
+            if (!snap.InitialFoliage.empty()) {
+                m_Foliage->SetInstances(snap.InitialFoliage);
+            } else if (!scenePath.empty() && std::filesystem::exists(scenePath + ".foliage")) {
+                if (m_Foliage->LoadFoliage(scenePath + ".foliage")) {
+                    std::cout << "[HELA FOLIAGE] Restored sidecar living foliage (" << m_Foliage->GetInstanceCount()
+                              << " instances): " << scenePath << ".foliage" << std::endl;
+                }
+            }
+        }
         if (m_Character) {
             const auto& profPath = m_Scene->GetSettings().CharacterProfilePath;
             if (!profPath.empty() && std::filesystem::exists(profPath)) {
                 m_Character->LoadProfile(profPath);
+            } else if (!m_Character->GetPlayerModel()) {
+                if (std::filesystem::exists("assets/characters/default_mannequin.hela_char")) {
+                    m_Character->LoadProfile("assets/characters/default_mannequin.hela_char");
+                } else {
+                    m_Character->ApplyProfile(CharacterProfile::CreateDefaultMannequin());
+                }
             }
         }
     }
+    SyncPhysicsEnvironment();
 }
 
-void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj) {
-    int locModel = isShadowPass ? m_LocShadowModel : m_LocModel;
-    int locUseInstancing = isShadowPass ? m_LocShadowUseInstancing : m_LocUseInstancing;
+bool Renderer3D::IsViewmodelEntity(const EntityRecord& ent) noexcept {
+    if (ent.Tag.HasTag("viewmodel")) return true;
+    const std::string& nm = ent.Tag.Tag;
+    if (nm.rfind("VM_", 0) == 0) return true;
+    if (nm == "HandheldFlashlight") return true;
+    return false;
+}
+
+void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj, bool viewmodelPass) {
+    const bool isPointShadowPass = (shaderProgram == m_PointShadowShader);
+    int locModel = isPointShadowPass ? m_LocPointShadowModel : (isShadowPass ? m_LocShadowModel : m_LocModel);
+    int locUseInstancing = isPointShadowPass ? m_LocPointShadowUseInstancing : (isShadowPass ? m_LocShadowUseInstancing : m_LocUseInstancing);
 
     if (locUseInstancing >= 0) {
         glUniform1i(locUseInstancing, 0);
+    }
+
+    if (isShadowPass) {
+        if (auto defWhite = Texture2D::GetDefaultWhite()) {
+            defWhite->Bind(0);
+        }
     }
 
     // Frustum planes for this pass's view (camera for the main pass, light-space for cascades).
@@ -1337,6 +2262,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
         for (const auto& entity : m_Scene->GetEntities()) {
             if (!entity.Tag.Active || (!entity.HasMesh && !entity.HasSkeletalMesh)) continue;
             if (m_Character && IsPlayerEntity(entity)) continue;
+            const bool isVM = IsViewmodelEntity(entity);
+            if (viewmodelPass) {
+                if (!isVM) continue;
+            } else {
+                if (isVM) continue;
+            }
 
             if (entity.HasMesh) {
                 // Optimization 1: Skip non-shadow-casting meshes during shadow cascades!
@@ -1355,7 +2286,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
                 // Optimization 4: Shadow Cascade Horizon Pruning
                 // Directional shadows beyond 115m have sub-pixel screen footprint
-                if (isShadowPass && distSq > (115.0f * 115.0f)) continue;
+                if (isShadowPass && !isPointShadowPass && distSq > (115.0f * 115.0f)) continue;
 
                 // Optimization 5: Bounding sphere estimation
                 const Vec3 scl = entity.Transform.Scale;
@@ -1373,8 +2304,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     radius = (extent.Length() + halfC.Length()) * maxScale;
                 }
 
-                // Optimization 6: Frustum Culling
-                if (viewProj && !SphereInFrustum(frustum, center, radius)) {
+                // Optimization 6: Frustum Culling (never cull close first-person viewmodels!)
+                if (viewProj && !viewmodelPass && !SphereInFrustum(frustum, center, radius)) {
                     ++m_CulledEntityCount;
                     continue;
                 }
@@ -1382,11 +2313,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 // Optimization 7: Sub-Pixel Screen-Coverage Rejection & Small Clutter Culling
                 const float dist = std::sqrt(std::max(distSq, 0.001f));
                 if (isShadowPass) {
-                    // Tiny objects (radius < 0.45m) do not produce visible shadows past 35m
-                    if (radius < 0.45f && dist > 35.0f) continue;
-                    // Small props (radius < 1.0m) do not produce visible shadows past 70m
-                    if (radius < 1.0f && dist > 70.0f) continue;
-                } else {
+                    // Tiny objects (radius < 0.45m) do not produce visible shadows past 25m
+                    if (radius < 0.45f && dist > 25.0f) continue;
+                    // Small props & ground plants (radius < 1.35m) do not need distant shadow rasterization
+                    if (radius < 1.35f && dist > 45.0f) continue;
+                    if (customModel && customModel->HasAlphaCutout() && radius < 2.0f && dist > 24.0f) continue;
+                } else if (!viewmodelPass) {
                     // Main camera pass: skip sub-pixel objects (< 1.6 pixels screen diameter)
                     const float screenHeight = (m_PostProcessing && m_PostProcessing->GetHeight() > 0) ? static_cast<float>(m_PostProcessing->GetHeight()) : 1080.0f;
                     const float projectedPixels = (radius * 2.0f / dist) * screenHeight * 0.5f;
@@ -1423,7 +2355,12 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     } else {
                         batchKey += "PBR:" + std::to_string(static_cast<int>(entity.Mesh.MaterialType));
                     }
-                    batchKey += ":" + std::to_string(entity.Mesh.Emissive) + ":" + std::to_string(entity.Mesh.TriplanarScale);
+                    char propKey[96];
+                    std::snprintf(propKey, sizeof(propKey), ":%.2f:%.2f:%.2f:%.2f:%.2f:%.2f:%.2f",
+                                  entity.Mesh.BaseColor.x, entity.Mesh.BaseColor.y, entity.Mesh.BaseColor.z,
+                                  entity.Mesh.Roughness, entity.Mesh.Metallic,
+                                  entity.Mesh.Emissive, entity.Mesh.TriplanarScale);
+                    batchKey += propKey;
 
                     auto it = primitiveBatches.find(batchKey);
                     if (it == primitiveBatches.end() || it->second.Transforms.empty()) {
@@ -1438,7 +2375,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         if (!isShadowPass && !entity.Mesh.AlbedoTexturePath.empty()) {
                             b.CustomAlbedo = Texture2D::GetOrLoad(entity.Mesh.AlbedoTexturePath, true);
                             if (!entity.Mesh.NormalTexturePath.empty()) b.CustomNormal = Texture2D::GetOrLoad(entity.Mesh.NormalTexturePath);
-                            if (!entity.Mesh.RoughnessTexturePath.empty()) b.CustomORM = Texture2D::GetOrLoad(entity.Mesh.RoughnessTexturePath);
+                            if (!entity.Mesh.RoughnessTexturePath.empty()) b.CustomORM = Texture2D::GetOrLoadPackedORM("", entity.Mesh.RoughnessTexturePath, "");
                         }
                         b.BaseColor = entity.Mesh.BaseColor;
                         b.UVScale = entity.Mesh.UVScale;
@@ -1507,19 +2444,26 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     }
                 }
                 if (matAsset && !isShadowPass) {
+                    if (m_LocIsFoliage >= 0) glUniform1f(m_LocIsFoliage, 0.0f);
+                    if (m_LocSSSStrength >= 0) glUniform1f(m_LocSSSStrength, 0.0f);
                     matAsset->BindTextures(0, 1, 5, 3);
-                    glUniform3f(m_LocBaseColor, matAsset->BaseColor.x, matAsset->BaseColor.y, matAsset->BaseColor.z);
+                    glUniform3f(m_LocBaseColor,
+                                matAsset->BaseColor.x * entity.Mesh.BaseColor.x,
+                                matAsset->BaseColor.y * entity.Mesh.BaseColor.y,
+                                matAsset->BaseColor.z * entity.Mesh.BaseColor.z);
                     glUniform3f(m_LocEmissiveColor, matAsset->EmissiveColor.x, matAsset->EmissiveColor.y, matAsset->EmissiveColor.z);
                     glUniform1f(m_LocUseMetallicRoughnessMap, matAsset->HasORMMap() ? 1.0f : 0.0f);
                     glUniform2f(m_LocUVScale, matAsset->UVScale.x, matAsset->UVScale.y);
-                    glUniform1f(m_LocMetallic, matAsset->Metallic);
+                    glUniform1f(m_LocMetallic, std::max(matAsset->Metallic, entity.Mesh.Metallic));
                     glUniform1f(m_LocRoughness, matAsset->Roughness);
                     glUniform1f(m_LocAO, matAsset->AO);
-                    glUniform1f(m_LocEmissive, matAsset->Emissive);
+                    glUniform1f(m_LocEmissive, std::max(matAsset->Emissive, entity.Mesh.Emissive));
                     glUniform1f(m_LocUseTriplanar, matAsset->UseTriplanar ? 1.0f : 0.0f);
-                    glUniform1f(m_LocTriplanarScale, matAsset->TriplanarScale);
+                    glUniform1f(m_LocTriplanarScale, matAsset->TriplanarScale * entity.Mesh.TriplanarScale);
                 } else if (customEntityTex && customEntityTex->GetRendererID() != 0) {
                     if (!isShadowPass) {
+                        if (m_LocIsFoliage >= 0) glUniform1f(m_LocIsFoliage, 0.0f);
+                        if (m_LocSSSStrength >= 0) glUniform1f(m_LocSSSStrength, 0.0f);
                         customEntityTex->Bind(0);
                         glUniform3f(m_LocBaseColor, entity.Mesh.BaseColor.x, entity.Mesh.BaseColor.y, entity.Mesh.BaseColor.z);
                         glUniform3f(m_LocEmissiveColor, 1.0f, 1.0f, 1.0f);
@@ -1532,7 +2476,7 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         }
 
                         if (!entity.Mesh.RoughnessTexturePath.empty()) {
-                            auto customOrm = Texture2D::GetOrLoad(entity.Mesh.RoughnessTexturePath);
+                            auto customOrm = Texture2D::GetOrLoadPackedORM("", entity.Mesh.RoughnessTexturePath, "");
                             if (customOrm && customOrm->GetRendererID() != 0) {
                                 customOrm->Bind(5);
                                 glUniform1f(m_LocUseMetallicRoughnessMap, 1.0f);
@@ -1548,7 +2492,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         glUniform1f(m_LocRoughness, entity.Mesh.Roughness * (1.0f - m_Wetness * 0.65f));
                         glUniform1f(m_LocAO, entity.Mesh.AO);
                         glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
-                        glUniform1f(m_LocUseTriplanar, entity.Mesh.UseTriplanar ? 1.0f : 0.0f);
+                        const bool useTriplanar = (entity.Mesh.Shape != MeshShape::CustomModel) && entity.Mesh.UseTriplanar;
+                        glUniform1f(m_LocUseTriplanar, useTriplanar ? 1.0f : 0.0f);
                         glUniform1f(m_LocTriplanarScale, entity.Mesh.TriplanarScale);
                     }
                 } else if (hasImportedAlbedo) {
@@ -1556,13 +2501,18 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         customModel->BindCustomTextures();
                         glUniform3f(m_LocBaseColor, entity.Mesh.BaseColor.x, entity.Mesh.BaseColor.y, entity.Mesh.BaseColor.z);
                         glUniform3f(m_LocEmissiveColor, 1.0f, 1.0f, 1.0f);
-                        glUniform2f(m_LocUVScale, 1.0f, 1.0f);
-                        glUniform1f(m_LocMetallic, 0.15f);
-                        glUniform1f(m_LocRoughness, 0.50f);
-                        glUniform1f(m_LocAO, 1.0f);
+                        glUniform2f(m_LocUVScale,
+                                    (entity.Mesh.UVScale.x > 0.001f) ? entity.Mesh.UVScale.x : 1.0f,
+                                    (entity.Mesh.UVScale.y > 0.001f) ? entity.Mesh.UVScale.y : 1.0f);
+                        // Respect physical dielectric defaults (never force 15% plastic metallic onto stone/wood/foliage!)
+                        glUniform1f(m_LocMetallic, std::clamp(entity.Mesh.Metallic, 0.0f, 1.0f));
+                        glUniform1f(m_LocRoughness, std::clamp(entity.Mesh.Roughness, 0.06f, 1.0f));
+                        glUniform1f(m_LocAO, std::clamp(entity.Mesh.AO, 0.1f, 1.0f));
                         glUniform1f(m_LocEmissive, entity.Mesh.Emissive);
                         glUniform1f(m_LocUseTriplanar, 0.0f); // Real UV mapping for model textures
                         glUniform1f(m_LocTriplanarScale, 1.0f);
+                        if (m_LocIsFoliage >= 0) glUniform1f(m_LocIsFoliage, customModel->IsFoliage() ? 1.0f : 0.0f);
+                        if (m_LocSSSStrength >= 0) glUniform1f(m_LocSSSStrength, std::max(entity.Mesh.SSSStrength, customModel->GetSSSStrength()));
 
                         if (customModel->GetRoughnessMap() && customModel->GetRoughnessMap()->GetRendererID() != 0) {
                             customModel->GetRoughnessMap()->Bind(5);
@@ -1573,6 +2523,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     }
                 } else {
                     if (!isShadowPass) {
+                        if (m_LocIsFoliage >= 0) glUniform1f(m_LocIsFoliage, 0.0f);
+                        if (m_LocSSSStrength >= 0) glUniform1f(m_LocSSSStrength, 0.0f);
                         glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
                     }
                     PBRMaterial* mat = nullptr;
@@ -1617,7 +2569,25 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
                 if (entity.Mesh.Shape == MeshShape::CustomModel) {
                     const int lod = (m_ForcedLODLevel >= 0) ? m_ForcedLODLevel : customModel->CalculateLOD(dist, radius, isShadowPass);
-                    customModel->Draw(shaderProgram, lod);
+                    bool preserveExternalTex = true;
+                    if (isShadowPass) {
+                        if (customModel->HasAlphaCutout()) {
+                            preserveExternalTex = false;
+                        } else if (auto defWhite = Texture2D::GetDefaultWhite()) {
+                            defWhite->Bind(0);
+                            preserveExternalTex = true;
+                        }
+                    } else {
+                        const bool isMultiSubmeshWithTextures = (customModel->GetSubmeshes().size() > 1 && hasImportedAlbedo);
+                        preserveExternalTex = !isMultiSubmeshWithTextures &&
+                                              (matAsset != nullptr || (customEntityTex && customEntityTex->GetRendererID() != 0) || !hasImportedAlbedo);
+                    }
+                    customModel->Draw(shaderProgram, lod, preserveExternalTex);
+                    if (isShadowPass && customModel->HasAlphaCutout()) {
+                        if (auto defWhite = Texture2D::GetDefaultWhite()) {
+                            defWhite->Bind(0);
+                        }
+                    }
                     ++m_DrawCallCount;
                     const size_t baseTris = customModel->GetLODTriangleCount(0);
                     const size_t actualTris = customModel->GetLODTriangleCount(lod);
@@ -1653,18 +2623,29 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                 }
                 auto skelModel = ModelManager::GetOrLoadModel(entity.SkeletalMesh.ModelPath);
                 if (skelModel && skelModel->IsLoaded()) {
-                    if (skelModel->HasSkeletalAnimation() && entity.SkeletalMesh.ActiveClipIndex >= 0) {
-                        AnimPose pose;
-                        if (!entity.SkeletalMesh.CachedPoseData.empty() &&
-                            entity.SkeletalMesh.CachedClipIndex == entity.SkeletalMesh.ActiveClipIndex &&
-                            std::abs(entity.SkeletalMesh.CachedTime - entity.SkeletalMesh.CurrentTime) <= 1e-6f &&
-                            entity.SkeletalMesh.CachedLoop == entity.SkeletalMesh.Loop) {
-                            pose.Data = entity.SkeletalMesh.CachedPoseData;
-                        } else {
-                            skelModel->SampleAnimationPose(entity.SkeletalMesh.ActiveClipIndex, entity.SkeletalMesh.CurrentTime, entity.SkeletalMesh.Loop, pose);
+                    if (skelModel->HasSkeletalAnimation()) {
+                        int clipIdx = entity.SkeletalMesh.ActiveClipIndex;
+                        if (clipIdx < 0 && !entity.SkeletalMesh.ActiveClipName.empty()) {
+                            for (size_t i = 0; i < skelModel->GetAnimationCount(); ++i) {
+                                if (skelModel->GetAnimationName(i).find(entity.SkeletalMesh.ActiveClipName) != std::string::npos) {
+                                    clipIdx = static_cast<int>(i);
+                                    break;
+                                }
+                            }
                         }
-                        if (pose.Valid()) {
-                            skelModel->ApplyAnimationPose(pose);
+                        if (clipIdx >= 0 && static_cast<size_t>(clipIdx) < skelModel->GetAnimationCount()) {
+                            AnimPose pose;
+                            if (!entity.SkeletalMesh.CachedPoseData.empty() &&
+                                entity.SkeletalMesh.CachedClipIndex == clipIdx &&
+                                std::abs(entity.SkeletalMesh.CachedTime - entity.SkeletalMesh.CurrentTime) <= 1e-6f &&
+                                entity.SkeletalMesh.CachedLoop == entity.SkeletalMesh.Loop) {
+                                pose.Data = entity.SkeletalMesh.CachedPoseData;
+                            } else {
+                                skelModel->SampleAnimationPose(clipIdx, entity.SkeletalMesh.CurrentTime, entity.SkeletalMesh.Loop, pose);
+                            }
+                            if (pose.Valid()) {
+                                skelModel->ApplyAnimationPose(pose);
+                            }
                         }
                     }
 
@@ -1676,18 +2657,22 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                         if (customEntityTex && customEntityTex->GetRendererID() != 0) {
                             customEntityTex->Bind(0);
                             if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) flatNorm->Bind(1);
+                            glUniform3f(m_LocBaseColor, 1.0f, 1.0f, 1.0f);
+                            glUniform3f(m_LocEmissiveColor, 1.0f, 1.0f, 1.0f);
                             glUniform2f(m_LocUVScale, 1.0f, 1.0f);
-                            glUniform1f(m_LocMetallic, 0.15f);
-                            glUniform1f(m_LocRoughness, 0.50f);
+                            glUniform1f(m_LocMetallic, std::clamp(entity.SkeletalMesh.Metallic, 0.0f, 1.0f));
+                            glUniform1f(m_LocRoughness, std::clamp(entity.SkeletalMesh.Roughness, 0.05f, 1.0f));
                             glUniform1f(m_LocAO, 1.0f);
                             glUniform1f(m_LocEmissive, 0.0f);
                             glUniform1f(m_LocUseTriplanar, 0.0f);
                             glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
                         } else if (skelModel->HasCustomTextures()) {
                             skelModel->BindCustomTextures();
+                            glUniform3f(m_LocBaseColor, 1.0f, 1.0f, 1.0f);
+                            glUniform3f(m_LocEmissiveColor, 1.0f, 1.0f, 1.0f);
                             glUniform2f(m_LocUVScale, 1.0f, 1.0f);
-                            glUniform1f(m_LocMetallic, 0.15f);
-                            glUniform1f(m_LocRoughness, 0.50f);
+                            glUniform1f(m_LocMetallic, std::clamp(entity.SkeletalMesh.Metallic, 0.0f, 1.0f));
+                            glUniform1f(m_LocRoughness, std::clamp(entity.SkeletalMesh.Roughness, 0.05f, 1.0f));
                             glUniform1f(m_LocAO, 1.0f);
                             glUniform1f(m_LocEmissive, 0.0f);
                             glUniform1f(m_LocUseTriplanar, 0.0f);
@@ -1712,7 +2697,8 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
                     glUniformMatrix4fv(locModel, 1, GL_FALSE, model.Data());
                     const float skelDist = std::sqrt(distSq);
                     const int lod = (m_ForcedLODLevel >= 0) ? m_ForcedLODLevel : skelModel->CalculateLOD(skelDist, 2.2f * maxScale, isShadowPass);
-                    skelModel->Draw(shaderProgram, lod);
+                    const bool preserveSkelTex = !isShadowPass && (!entity.SkeletalMesh.AlbedoTexturePath.empty() || !skelModel->HasCustomTextures());
+                    skelModel->Draw(shaderProgram, lod, preserveSkelTex);
                     ++m_DrawCallCount;
                     ++m_DrawnEntityCount;
                     const size_t baseTris = skelModel->GetLODTriangleCount(0);
@@ -1737,18 +2723,23 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
             }
 
             if (!isShadowPass) {
+                if (m_LocIsFoliage >= 0) glUniform1f(m_LocIsFoliage, 0.0f);
+                if (m_LocSSSStrength >= 0) glUniform1f(m_LocSSSStrength, 0.0f);
                 if (batch.MatAsset) {
                     batch.MatAsset->BindTextures(0, 1, 5, 3);
-                    glUniform3f(m_LocBaseColor, batch.MatAsset->BaseColor.x, batch.MatAsset->BaseColor.y, batch.MatAsset->BaseColor.z);
+                    glUniform3f(m_LocBaseColor,
+                                batch.MatAsset->BaseColor.x * batch.BaseColor.x,
+                                batch.MatAsset->BaseColor.y * batch.BaseColor.y,
+                                batch.MatAsset->BaseColor.z * batch.BaseColor.z);
                     glUniform3f(m_LocEmissiveColor, batch.MatAsset->EmissiveColor.x, batch.MatAsset->EmissiveColor.y, batch.MatAsset->EmissiveColor.z);
                     glUniform1f(m_LocUseMetallicRoughnessMap, batch.MatAsset->HasORMMap() ? 1.0f : 0.0f);
                     glUniform2f(m_LocUVScale, batch.MatAsset->UVScale.x, batch.MatAsset->UVScale.y);
-                    glUniform1f(m_LocMetallic, batch.MatAsset->Metallic);
+                    glUniform1f(m_LocMetallic, std::max(batch.MatAsset->Metallic, batch.Metallic));
                     glUniform1f(m_LocRoughness, batch.MatAsset->Roughness * (1.0f - m_Wetness * 0.65f));
                     glUniform1f(m_LocAO, batch.MatAsset->AO);
-                    glUniform1f(m_LocEmissive, batch.MatAsset->Emissive);
+                    glUniform1f(m_LocEmissive, std::max(batch.MatAsset->Emissive, batch.Emissive));
                     glUniform1f(m_LocUseTriplanar, batch.MatAsset->UseTriplanar ? 1.0f : 0.0f);
-                    glUniform1f(m_LocTriplanarScale, batch.MatAsset->TriplanarScale);
+                    glUniform1f(m_LocTriplanarScale, batch.MatAsset->TriplanarScale * batch.TriplanarScale);
                 } else if (batch.CustomAlbedo && batch.CustomAlbedo->GetRendererID() != 0) {
                     batch.CustomAlbedo->Bind(0);
                     glUniform3f(m_LocBaseColor, batch.BaseColor.x, batch.BaseColor.y, batch.BaseColor.z);
@@ -1811,10 +2802,57 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
 
             if (disableCull) glEnable(GL_CULL_FACE);
         }
+
+        // =========================================================================
+        // Render Unreal Engine-Style 3D Cinema Camera Rig for Camera Actors (Editor Mode Only)
+        // =========================================================================
+        if (!isShadowPass && m_IsEditFlyMode) {
+            std::vector<CharacterRenderPart> camParts;
+            for (const auto& entity : m_Scene->GetEntities()) {
+                if (!entity.Tag.Active) continue;
+                const bool isCamActor = entity.HasCamera || (entity.Tag.Tag.find("Camera") != std::string::npos);
+                if (!isCamActor) continue;
+                if (m_PilotedCameraEntityID == entity.ID) continue;
+                if (m_RenderingCameraPreview && m_PreviewCameraEntityID == entity.ID) continue;
+
+                const Vec3 worldPos = m_Scene->GetWorldPosition(entity.ID);
+                if ((worldPos - m_CameraPos).LengthSquared() < 0.04f) continue;
+
+                camParts.clear();
+                const Mat4 camWorld = m_Scene->GetWorldTransform(entity.ID);
+                const bool isSelCam = (m_SelectedCameraEntityID == entity.ID);
+                CollectCameraActorRenderParts(camWorld, isSelCam, camParts);
+
+                if (auto defWhite = Texture2D::GetDefaultWhite()) defWhite->Bind(0);
+                if (auto flatNorm = Texture2D::GetDefaultFlatNormal()) flatNorm->Bind(1);
+                glUniform1f(m_LocUseMetallicRoughnessMap, 0.0f);
+                glUniform1f(m_LocUseTriplanar, 0.0f);
+                glUniform2f(m_LocUVScale, 1.0f, 1.0f);
+                if (locUseInstancing >= 0) glUniform1i(locUseInstancing, 0);
+
+                for (const auto& part : camParts) {
+                    const bool isCyl = (part.Primitive == CharacterPartPrimitive::Cylinder);
+                    glBindVertexArray(isCyl ? m_CylinderVAO : m_CubeVAO);
+                    glUniform3f(m_LocBaseColor, part.BaseColor.x, part.BaseColor.y, part.BaseColor.z);
+                    glUniform3f(m_LocEmissiveColor, part.BaseColor.x, part.BaseColor.y, part.BaseColor.z);
+                    glUniform1f(m_LocMetallic, part.Metallic);
+                    glUniform1f(m_LocRoughness, part.Roughness);
+                    glUniform1f(m_LocAO, part.AO);
+                    glUniform1f(m_LocEmissive, part.Emissive);
+                    glUniformMatrix4fv(locModel, 1, GL_FALSE, part.WorldTransform.Data());
+                    const int vCount = isCyl ? m_CylinderVertexCount : 36;
+                    glDrawArrays(GL_TRIANGLES, 0, vCount);
+                    ++m_DrawCallCount;
+                    m_RenderedTriangles += vCount / 3;
+                }
+                ++m_DrawnEntityCount;
+            }
+        }
         return;
     }
 
     // 1. Ground Floor Platform (World-Space Triplanar Cobblestones)
+    if (m_CubeVAO == 0) return;
     glBindVertexArray(m_CubeVAO);
     if (m_FloorMaterial) applyMat(*m_FloorMaterial, 1.0f, 1.0f, 0.0f, 1.0f, 0.40f);
     {
@@ -2111,25 +3149,97 @@ void Renderer3D::RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPa
     }
 }
 
-void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio,
-                           float vpX, float vpY, float vpW, float vpH) {
-    if (vpW <= 0.0f || vpH <= 0.0f) {
-        vpX = 0.0f;
-        vpY = 0.0f;
-        vpW = static_cast<float>(windowWidth);
-        vpH = static_cast<float>(windowHeight);
-    }
+void Renderer3D::CollectCameraActorRenderParts(const Mat4& camWorld, bool isSelected, std::vector<CharacterRenderPart>& outParts) {
+    outParts.reserve(outParts.size() + 12);
+    auto pushPart = [&](CharacterPartPrimitive prim, const Mat4& localXform, const Vec3& color,
+                        float metallic, float roughness, float ao = 1.0f, float emissive = 0.0f) {
+        CharacterRenderPart part;
+        part.Primitive = prim;
+        part.WorldTransform = camWorld * localXform;
+        part.BaseColor = color;
+        part.Metallic = metallic;
+        part.Roughness = roughness;
+        part.AO = ao;
+        part.Emissive = emissive;
+        outParts.push_back(part);
+    };
 
+    // 1. Main Anodized Cinema Camera Body (Matte Charcoal / Obsidian)
+    pushPart(CharacterPartPrimitive::Box,
+             Mat4::Translation({0.0f, 0.0f, 0.08f}) * Mat4::Scale({0.20f, 0.21f, 0.28f}),
+             {0.13f, 0.14f, 0.17f}, 0.45f, 0.38f);
+
+    // 2. Side Machined Titanium Cage & Cooling Fins
+    pushPart(CharacterPartPrimitive::Box,
+             Mat4::Translation({0.0f, 0.0f, 0.08f}) * Mat4::Scale({0.22f, 0.13f, 0.20f}),
+             {0.25f, 0.28f, 0.33f}, 0.78f, 0.26f);
+
+    // 3. Front 35mm Cinema Film Reel Magazine (Top-Mounted, Rotated 90 deg Z so reels face +/-X)
+    pushPart(CharacterPartPrimitive::Cylinder,
+             Mat4::Translation({0.0f, 0.20f, 0.00f}) * Mat4::RotateZ(ToRadians(90.0f)) * Mat4::Scale({0.18f, 0.07f, 0.18f}),
+             {0.64f, 0.68f, 0.74f}, 0.85f, 0.22f);
+
+    // 4. Rear 35mm Cinema Film Reel Magazine
+    pushPart(CharacterPartPrimitive::Cylinder,
+             Mat4::Translation({0.0f, 0.20f, 0.18f}) * Mat4::RotateZ(ToRadians(90.0f)) * Mat4::Scale({0.18f, 0.07f, 0.18f}),
+             {0.64f, 0.68f, 0.74f}, 0.85f, 0.22f);
+
+    // 5. Front & Rear Reel Gold Anodized Center Hubs
+    pushPart(CharacterPartPrimitive::Cylinder,
+             Mat4::Translation({0.0f, 0.20f, 0.00f}) * Mat4::RotateZ(ToRadians(90.0f)) * Mat4::Scale({0.065f, 0.085f, 0.065f}),
+             {0.88f, 0.68f, 0.26f}, 0.88f, 0.20f);
+    pushPart(CharacterPartPrimitive::Cylinder,
+             Mat4::Translation({0.0f, 0.20f, 0.18f}) * Mat4::RotateZ(ToRadians(90.0f)) * Mat4::Scale({0.065f, 0.085f, 0.065f}),
+             {0.88f, 0.68f, 0.26f}, 0.88f, 0.20f);
+
+    // 6. Telephoto Cinema Lens Barrel (Pointing forward along -Z)
+    pushPart(CharacterPartPrimitive::Cylinder,
+             Mat4::Translation({0.0f, 0.0f, -0.14f}) * Mat4::RotateX(ToRadians(90.0f)) * Mat4::Scale({0.15f, 0.18f, 0.15f}),
+             {0.09f, 0.10f, 0.12f}, 0.68f, 0.24f);
+
+    // 7. Precision Machined Focus Ring Accent
+    const Vec3 focusRingCol = isSelected ? Vec3(0.25f, 0.82f, 1.0f) : Vec3(0.35f, 0.70f, 0.92f);
+    pushPart(CharacterPartPrimitive::Cylinder,
+             Mat4::Translation({0.0f, 0.0f, -0.15f}) * Mat4::RotateX(ToRadians(90.0f)) * Mat4::Scale({0.162f, 0.04f, 0.162f}),
+             focusRingCol, 0.88f, 0.18f, 1.0f, isSelected ? 0.35f : 0.05f);
+
+    // 8. Front Cinema Matte Box / Sun Hood
+    pushPart(CharacterPartPrimitive::Box,
+             Mat4::Translation({0.0f, 0.0f, -0.27f}) * Mat4::Scale({0.24f, 0.17f, 0.09f}),
+             {0.08f, 0.09f, 0.11f}, 0.25f, 0.45f);
+
+    // 9. Multi-Coated Sapphire Optical Front Lens Glass Element
+    pushPart(CharacterPartPrimitive::Sphere,
+             Mat4::Translation({0.0f, 0.0f, -0.29f}) * Mat4::Scale({0.13f, 0.13f, 0.04f}),
+             {0.15f, 0.72f, 0.98f}, 0.92f, 0.06f, 1.0f, isSelected ? 0.65f : 0.22f);
+
+    // 10. Side Operator Electronic Viewfinder (EVF) Tube
+    pushPart(CharacterPartPrimitive::Cylinder,
+             Mat4::Translation({-0.15f, 0.04f, 0.02f}) * Mat4::RotateX(ToRadians(90.0f)) * Mat4::Scale({0.06f, 0.18f, 0.06f}),
+             {0.16f, 0.17f, 0.20f}, 0.60f, 0.30f);
+
+    // 11. Tripod Dovetail Mounting Baseplate
+    pushPart(CharacterPartPrimitive::Box,
+             Mat4::Translation({0.0f, -0.125f, 0.07f}) * Mat4::Scale({0.15f, 0.04f, 0.22f}),
+             {0.42f, 0.45f, 0.50f}, 0.80f, 0.25f);
+
+    // 12. Recording Tally LED Indicator
+    const Vec3 tallyCol = isSelected ? Vec3(0.20f, 0.98f, 0.45f) : Vec3(1.0f, 0.22f, 0.18f);
+    pushPart(CharacterPartPrimitive::Sphere,
+             Mat4::Translation({0.08f, 0.07f, -0.23f}) * Mat4::Scale({0.028f, 0.028f, 0.028f}),
+             tallyCol, 0.10f, 0.20f, 1.0f, 2.8f);
+}
+
+void Renderer3D::StepSimulation(Camera3D& camera, float deltaTime, AudioEngine* audio) {
+    m_SimulationSteppedThisFrame = true;
     m_CameraPos = camera.GetPosition();
+    m_IsEditFlyMode = camera.IsFlyMode();
     m_GlobalRotation += deltaTime * 40.0f;
     m_FlameFlickerTimer += deltaTime * 8.0f;
     UpdateHitmarker(deltaTime);
 
-    m_DrawCallCount = 0;
-    m_CulledEntityCount = 0;
-    m_DrawnEntityCount = 0;
-    m_RenderedTriangles = 0;
-    m_SavedLODTriangles = 0;
+    // Sync scene terrain components before gameplay/camera/physics consume m_Terrain (Vulkan skips DrawScene).
+    if (m_Scene) SyncSceneTerrains(*m_Scene);
 
     // 0. Update Gameplay Systems (Delegated to GameplayManager if running in fallback mode)
     if (m_DefaultGameplay) {
@@ -2161,32 +3271,17 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         }
     }
 
-    // Connect Camera Elevation to Terrain & Battle Royale Mode
-    if (m_Scene) SyncSceneTerrains(*m_Scene);
-
     bool isBattleRoyaleScene = (m_Scene && m_Scene->GetGameplayMode() == GameplayMode::BattleRoyale);
     bool isTLOUScene = (m_Scene && m_Scene->GetGameplayMode() == GameplayMode::Survival);
     bool sceneHasTerrain = m_SceneHasTerrain ||
         (m_Scene && (m_Scene->HasAnyTerrain() || m_Scene->GetTerrainSnapshot().HasData || isBattleRoyaleScene));
+    m_SceneHasTerrain = sceneHasTerrain;
     if (sceneHasTerrain && m_Terrain) {
         camera.SetTerrainCallback([](float x, float z, void* userData) -> float {
             return static_cast<Terrain*>(userData)->GetHeightAt(x, z);
         }, m_Terrain.get());
     } else {
         camera.SetTerrainCallback(nullptr, nullptr);
-    }
-
-    // Post-processing overrides disabled so the viewport stays clean and post-process-free by default
-    if (m_PostProcessing) {
-        m_PostProcessing->ClearCustomPreset();
-    }
-    m_LastTLOUScene = isTLOUScene;
-
-    // ---- Next-Gen Technologies: Nanite & Hardware Ray Tracing feature switches ----
-    if (m_EnableNanite) {
-        // Nanite-style virtualized static geometry: elevate full-scene indirect GI quality
-        m_LumenBounceIntensity = (m_LumenBounceIntensity < 0.80f) ? 0.80f : m_LumenBounceIntensity;
-        m_LumenGroundBounce = (m_LumenGroundBounce < 0.70f) ? 0.70f : m_LumenGroundBounce;
     }
 
     if (!m_DefaultGameplay) {
@@ -2196,41 +3291,86 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
     // Sync Scene Entities with Physics Engine
     if (m_PhysicsEngine && m_Scene) {
-        static uint64_t lastColliderSyncFrame = 0;
-        m_PhysicsEngine->SetActiveTerrain(m_SceneHasTerrain ? m_Terrain.get() : nullptr);
-        m_PhysicsEngine->SyncSceneColliders(m_Scene->GetActiveColliders());
+        m_PhysicsEngine->SetActiveTerrain(sceneHasTerrain ? m_Terrain.get() : nullptr);
+        const bool waterActive = m_Water && m_Water->IsEnabled() && (!sceneHasTerrain || m_AllowTerrainWater);
+        m_PhysicsEngine->SetWaterSurface(
+            waterActive ? m_Water->GetPosition() : Vec3{0.0f, 0.0f, 0.0f},
+            waterActive ? m_Water->GetSize() : Vec2{0.0f, 0.0f},
+            waterActive
+        );
+        m_PhysicsEngine->SyncSceneCollidersFromScene(*m_Scene);
+
+        auto mapPhysicsColliderShape = [](PhysicsColliderType c) -> ColliderShape {
+            switch (c) {
+                case PhysicsColliderType::Sphere:     return ColliderShape::Sphere;
+                case PhysicsColliderType::Capsule:    return ColliderShape::Capsule;
+                case PhysicsColliderType::Plane:      return ColliderShape::Plane;
+                case PhysicsColliderType::ConvexHull: return ColliderShape::ConvexHull;
+                case PhysicsColliderType::Mesh:       return ColliderShape::Mesh;
+                default:                              return ColliderShape::Box;
+            }
+        };
 
         std::unordered_set<uint32_t> sceneBodyIDs;
         for (const auto& e : m_Scene->GetEntities()) {
             if (e.HasRigidBody) {
                 sceneBodyIDs.insert(e.ID);
+                const BodyType bodyType = e.RigidBody.IsDynamic ? BodyType::Dynamic : BodyType::Static;
+                const ColliderShape colliderShape = mapPhysicsColliderShape(e.RigidBody.Collider);
                 RigidBody* b = m_PhysicsEngine->GetBodyByEntityID(e.ID);
                 if (!b) {
-                    BodyType bt = e.RigidBody.IsDynamic ? BodyType::Dynamic : BodyType::Static;
-                    ColliderShape cs = (e.RigidBody.Collider == PhysicsColliderType::Sphere) ? ColliderShape::Sphere : ColliderShape::Box;
-                    b = m_PhysicsEngine->CreateBody(e.ID, bt, cs, e.RigidBody.Mass);
+                    b = m_PhysicsEngine->CreateBody(e.ID, bodyType, colliderShape, e.RigidBody.Mass);
                     b->Position = e.Transform.Position;
                     b->Rotation = Quat::FromEuler(ToRadians(e.Transform.Rotation.x), ToRadians(e.Transform.Rotation.y), ToRadians(e.Transform.Rotation.z));
                     b->LinearVelocity = e.RigidBody.LinearVelocity;
                     b->Restitution = e.RigidBody.Restitution;
                     b->Friction = e.RigidBody.Friction;
+                    b->GravityScale = e.RigidBody.GravityScale;
                     b->BoxHalfExtents = e.RigidBody.BoxExtents;
                     b->SphereRadius = e.RigidBody.SphereRadius;
+                    b->CapsuleRadius = e.RigidBody.CapsuleRadius;
+                    b->CapsuleHeight = e.RigidBody.CapsuleHeight;
+                    b->IsTrigger = e.RigidBody.IsTrigger;
+                    b->BuoyancyEnabled = e.RigidBody.BuoyancyEnabled;
+                    b->Buoyancy = e.RigidBody.Buoyancy;
+                    b->LinearDragInWater = e.RigidBody.LinearDragInWater;
+                    b->AngularDragInWater = e.RigidBody.AngularDragInWater;
                 }
-                const BodyType bodyType = e.RigidBody.IsDynamic ? BodyType::Dynamic : BodyType::Static;
-                const ColliderShape colliderShape = e.RigidBody.Collider == PhysicsColliderType::Sphere
-                    ? ColliderShape::Sphere : ColliderShape::Box;
                 if (b->Type != bodyType || b->Shape != colliderShape) {
                     b->Type = bodyType;
                     b->Shape = colliderShape;
                 }
+                b->IsTrigger = e.RigidBody.IsTrigger;
+                b->BuoyancyEnabled = e.RigidBody.BuoyancyEnabled;
+                b->Buoyancy = e.RigidBody.Buoyancy;
+                b->LinearDragInWater = e.RigidBody.LinearDragInWater;
+                b->AngularDragInWater = e.RigidBody.AngularDragInWater;
                 b->SetMass(e.RigidBody.Mass);
+                if ((colliderShape == ColliderShape::ConvexHull || colliderShape == ColliderShape::Mesh) &&
+                    b->MeshVertices.empty() && e.HasMesh && !e.Mesh.ModelPath.empty()) {
+                    if (auto mdl = ModelManager::GetOrLoadModel(e.Mesh.ModelPath)) {
+                        for (const auto& sub : mdl->GetSubmeshes()) {
+                            const uint32_t baseV = static_cast<uint32_t>(b->MeshVertices.size());
+                            for (const auto& v : sub.CPUBuffers_Vertices) {
+                                b->MeshVertices.push_back({
+                                    v.Position.x * e.Transform.Scale.x,
+                                    v.Position.y * e.Transform.Scale.y,
+                                    v.Position.z * e.Transform.Scale.z
+                                });
+                            }
+                            for (uint32_t idx : sub.CPUBuffers_Indices) {
+                                b->MeshIndices.push_back(baseV + idx);
+                            }
+                        }
+                    }
+                }
                 const bool simulating = m_Scene->GetState() == SceneState::Play && e.RigidBody.IsDynamic;
                 if (!simulating) {
                     b->Position = e.Transform.Position;
                     b->Rotation = Quat::FromEuler(ToRadians(e.Transform.Rotation.x), ToRadians(e.Transform.Rotation.y), ToRadians(e.Transform.Rotation.z));
                     b->LinearVelocity = e.RigidBody.LinearVelocity;
                     b->AngularVelocity = {0.0f, 0.0f, 0.0f};
+                    b->GravityScale = e.RigidBody.GravityScale;
                 }
                 b->Restitution = std::clamp(e.RigidBody.Restitution, 0.0f, 1.0f);
                 b->Friction = std::max(e.RigidBody.Friction, 0.0f);
@@ -2239,7 +3379,63 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
                                      std::max(std::abs(e.RigidBody.BoxExtents.z * e.Transform.Scale.z), 0.001f)};
                 const float sphereScale = std::max({std::abs(e.Transform.Scale.x), std::abs(e.Transform.Scale.y), std::abs(e.Transform.Scale.z)});
                 b->SphereRadius = std::max(std::abs(e.RigidBody.SphereRadius) * sphereScale, 0.001f);
+                const float xzScale = std::max(std::abs(e.Transform.Scale.x), std::abs(e.Transform.Scale.z));
+                b->CapsuleRadius = std::max(std::abs(e.RigidBody.CapsuleRadius) * xzScale, 0.001f);
+                b->CapsuleHeight = std::max(std::abs(e.RigidBody.CapsuleHeight) * std::abs(e.Transform.Scale.y), b->CapsuleRadius * 2.0f + 0.01f);
                 b->ComputeInertia();
+            }
+
+            if (e.HasVehicle && e.Vehicle.Enabled) {
+                if (!m_PhysicsEngine->HasVehicle(e.ID) || m_Scene->GetState() != SceneState::Play) {
+                    PhysicsEngine::VehicleDesc vd;
+                    vd.IsMotorcycle = e.Vehicle.IsMotorcycle;
+                    vd.ChassisHalfExtents = e.Vehicle.ChassisHalfExtents;
+                    vd.Mass = e.Vehicle.Mass;
+                    vd.WheelRadius = e.Vehicle.WheelRadius;
+                    vd.WheelWidth = e.Vehicle.WheelWidth;
+                    vd.WheelBaseHalf = e.Vehicle.WheelBaseHalf;
+                    vd.TrackHalfWidth = e.Vehicle.TrackHalfWidth;
+                    vd.SuspensionMinLength = e.Vehicle.SuspensionMinLength;
+                    vd.SuspensionMaxLength = e.Vehicle.SuspensionMaxLength;
+                    vd.SuspensionFrequency = e.Vehicle.SuspensionFrequency;
+                    vd.SuspensionDamping = e.Vehicle.SuspensionDamping;
+                    vd.MaxEngineTorque = e.Vehicle.MaxEngineTorque;
+                    vd.MaxSteerAngleDeg = e.Vehicle.MaxSteerAngleDeg;
+                    vd.AllWheelDrive = e.Vehicle.AllWheelDrive;
+                    if (m_Scene->GetState() != SceneState::Play || !m_PhysicsEngine->HasVehicle(e.ID)) {
+                        const Quat rot = Quat::FromEuler(ToRadians(e.Transform.Rotation.x),
+                                                         ToRadians(e.Transform.Rotation.y),
+                                                         ToRadians(e.Transform.Rotation.z));
+                        m_PhysicsEngine->CreateVehicle(e.ID, e.Transform.Position, rot, vd);
+                    }
+                }
+                if (m_Scene->GetState() == SceneState::Play) {
+                    m_PhysicsEngine->UpdateVehicleInput(
+                        e.ID, e.Vehicle.Throttle, e.Vehicle.Steering, e.Vehicle.Brake, e.Vehicle.Handbrake
+                    );
+                }
+            } else if (m_PhysicsEngine->HasVehicle(e.ID)) {
+                m_PhysicsEngine->DestroyVehicle(e.ID);
+            }
+
+            if (e.HasSoftBody && e.SoftBody.Enabled) {
+                if (!m_PhysicsEngine->HasSoftBody(e.ID)) {
+                    PhysicsEngine::SoftBodyClothDesc sbDesc;
+                    sbDesc.GridWidth = e.SoftBody.GridWidth;
+                    sbDesc.GridHeight = e.SoftBody.GridHeight;
+                    sbDesc.Size = e.SoftBody.Size;
+                    sbDesc.VertexCompliance = e.SoftBody.VertexCompliance;
+                    sbDesc.BendCompliance = e.SoftBody.BendCompliance;
+                    sbDesc.PinTopEdge = e.SoftBody.PinTopEdge;
+                    sbDesc.GravityScale = e.SoftBody.GravityScale;
+                    const Quat rot = Quat::FromEuler(ToRadians(e.Transform.Rotation.x),
+                                                     ToRadians(e.Transform.Rotation.y),
+                                                     ToRadians(e.Transform.Rotation.z));
+                    m_PhysicsEngine->CreateSoftBodyCloth(e.ID, e.Transform.Position, rot, sbDesc);
+                }
+                m_PhysicsEngine->SetSoftBodyWind(e.ID, e.SoftBody.WindVelocity);
+            } else if (m_PhysicsEngine->HasSoftBody(e.ID)) {
+                m_PhysicsEngine->DestroySoftBody(e.ID);
             }
         }
         std::vector<uint32_t> staleBodyIDs;
@@ -2255,8 +3451,24 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
                 if (e.HasRigidBody && e.RigidBody.IsDynamic) {
                     if (RigidBody* b = m_PhysicsEngine->GetBodyByEntityID(e.ID)) {
                         e.Transform.Position = b->Position;
+                        e.Transform.Rotation = b->Rotation.ToEulerDegrees();
                         e.RigidBody.LinearVelocity = b->LinearVelocity;
                     }
+                }
+                if (e.HasVehicle && e.Vehicle.Enabled) {
+                    PhysicsEngine::VehicleState vs;
+                    if (m_PhysicsEngine->GetVehicleState(e.ID, vs)) {
+                        e.Transform.Position = vs.Position;
+                        e.Transform.Rotation = vs.Rotation.ToEulerDegrees();
+                        e.Vehicle.SpeedKmh = vs.SpeedKmh;
+                        e.Vehicle.EngineRPM = vs.EngineRPM;
+                        e.Vehicle.CurrentGear = vs.CurrentGear;
+                        e.Vehicle.WheelCount = vs.WheelCount;
+                        e.Vehicle.WheelLocalTransforms = vs.WheelLocalTransforms;
+                    }
+                }
+                if (e.HasSoftBody && e.SoftBody.Enabled) {
+                    m_PhysicsEngine->GetSoftBodyVertices(e.ID, e.SoftBody.DeformedVertices);
                 }
             }
             m_PhysicsEngine->ResolveCharacterKinematics(camera.GetPlayerPosition(), 0.45f, camera.GetMovementVelocity(), deltaTime);
@@ -2308,7 +3520,6 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
                 playerBase.y + 1.70f + bob,
                 playerBase.z + std::sin(m_RelicOrbitAngle) * orbitDist
             };
-            // Glide smoothly towards companion orbit position
             m_RelicCurrentPos = m_RelicCurrentPos + (targetPos - m_RelicCurrentPos) * std::clamp(deltaTime * 10.0f, 0.0f, 1.0f);
         } else {
             float altarBob = std::sin(ToRadians(m_GlobalRotation * 2.0f)) * 0.12f;
@@ -2337,7 +3548,9 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
                 m_LightningTimer = 4.0f + static_cast<float>(rand() % 9);
                 m_LightningFlash = 1.0f;
                 if (audio) {
-                    audio->PlaySoundFile("assets/audio/thunder.wav");
+                    if (!audio->PlaySoundFile("assets/audio/thunder.wav")) {
+                        audio->PlaySoundFile("assets/audio/freesound/lightning_crack_thunder.wav", 0.90f);
+                    }
                 }
             }
         }
@@ -2361,6 +3574,194 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         m_VRSystem->Update(deltaTime, camera);
     }
 
+    // Update Hero Character State & Environment Simulation (CPU only, shared across backends)
+    if (m_Character) {
+        if (m_Scene) {
+            m_Character->SetWeaponVisible(m_Scene->AreWeaponsEnabled());
+        }
+        float recoil = m_SpellSystem ? m_SpellSystem->GetRecoilIntensity() : 0.0f;
+        SpellElement elem = m_SpellSystem ? m_SpellSystem->GetElement() : SpellElement::CyberArcane;
+        m_Character->Update(deltaTime, camera, recoil, elem, audio, m_ParticleSystem.get(),
+                            m_MotionMatching.get(), m_PhysicsEngine.get());
+    }
+    if (m_Foliage && m_Foliage->GetVertexCount() > 0) {
+        m_Foliage->Update(deltaTime);
+    }
+    if (m_Water && m_Water->IsEnabled() && (!sceneHasTerrain || m_AllowTerrainWater)) {
+        m_Water->Update(deltaTime);
+    }
+    if (m_ParticleSystem) {
+        // Tick scene ParticleEmitterComponent actors (AmbientDust, CampfireFlame, TorchEmbers, SmokePlume, MagicPortal)
+        if (m_Scene) {
+            const Vec3 camPos = camera.GetPosition();
+            auto randSigned = []() -> float {
+                return (static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX)) * 2.0f - 1.0f;
+            };
+            for (auto& ent : m_Scene->GetEntities()) {
+                if (!ent.Tag.Active || !ent.HasParticleEmitter || !ent.ParticleEmitter.Enabled) continue;
+                auto& pe = ent.ParticleEmitter;
+                if (pe.SpawnRate <= 0.0f) continue;
+                const Vec3 wPos = m_Scene->GetWorldPosition(ent.ID);
+                if ((wPos - camPos).LengthSquared() > (42.0f * 42.0f)) continue;
+
+                pe.SpawnTimer += deltaTime * pe.SpawnRate;
+                const int toSpawn = std::min(static_cast<int>(pe.SpawnTimer), 6);
+                pe.SpawnTimer -= static_cast<float>(toSpawn);
+                if (toSpawn <= 0) continue;
+
+                const float rad = std::max(0.05f, pe.SpawnRadius);
+                const float life = std::clamp(pe.Lifetime, 0.15f, 8.0f);
+                const float sz = std::clamp(pe.ParticleSize, 0.015f, 1.5f);
+                for (int s = 0; s < toSpawn; ++s) {
+                    Vec3 pos = {
+                        wPos.x + randSigned() * rad,
+                        wPos.y + randSigned() * (pe.Type == EmitterEffectType::AmbientDust ? rad * 0.65f : rad * 0.25f),
+                        wPos.z + randSigned() * rad
+                    };
+                    Vec3 vel = {0.0f, 0.0f, 0.0f};
+                    Vec4 col = {pe.TintColor.x, pe.TintColor.y, pe.TintColor.z, 0.72f};
+                    switch (pe.Type) {
+                        case EmitterEffectType::AmbientDust:
+                            vel = {randSigned() * 0.12f * pe.Speed, (randSigned() * 0.08f + 0.03f) * pe.Speed, randSigned() * 0.12f * pe.Speed};
+                            col.w = 0.42f;
+                            break;
+                        case EmitterEffectType::CampfireFlame:
+                        case EmitterEffectType::TorchEmbers:
+                            vel = {randSigned() * 0.28f * pe.Speed, (0.45f + std::abs(randSigned()) * 0.75f) * pe.Speed, randSigned() * 0.28f * pe.Speed};
+                            col.w = 0.90f;
+                            break;
+                        case EmitterEffectType::SmokePlume:
+                            vel = {randSigned() * 0.22f * pe.Speed, (0.35f + std::abs(randSigned()) * 0.40f) * pe.Speed, randSigned() * 0.22f * pe.Speed};
+                            col.w = 0.34f;
+                            break;
+                        case EmitterEffectType::MagicPortal:
+                            vel = {randSigned() * 0.55f * pe.Speed, (randSigned() * 0.45f) * pe.Speed, randSigned() * 0.55f * pe.Speed};
+                            col.w = 0.85f;
+                            break;
+                    }
+                    m_ParticleSystem->SpawnSpellTrail(pos, vel, col, sz, life);
+                }
+            }
+        }
+
+        bool activeBraziers[4] = {false, false, false, false};
+        if (!m_Scene) {
+            for (int i = 0; i < 4; ++i) activeBraziers[i] = m_BrazierLit[i];
+        } else {
+            for (const auto& ent : m_Scene->GetEntities()) {
+                if (ent.Tag.Active && ent.HasInteractive && ent.Interactive.Type == InteractiveType::Brazier) {
+                    int idx = ent.Interactive.Index;
+                    if (idx >= 0 && idx < 4 && ent.Interactive.IsLit) {
+                        activeBraziers[idx] = true;
+                    }
+                }
+            }
+        }
+        m_ParticleSystem->Update(deltaTime, activeBraziers);
+    }
+}
+
+void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio,
+                           float vpX, float vpY, float vpW, float vpH) {
+    HELA_PROFILE_ZONE("Renderer::DrawScene");
+    if (vpW <= 0.0f || vpH <= 0.0f) {
+        vpX = 0.0f;
+        vpY = 0.0f;
+        vpW = static_cast<float>(windowWidth);
+        vpH = static_cast<float>(windowHeight);
+    }
+
+    if (!m_SimulationSteppedThisFrame) {
+        StepSimulation(camera, deltaTime, audio);
+    }
+    m_SimulationSteppedThisFrame = false;
+
+    m_DrawCallCount = 0;
+    m_CulledEntityCount = 0;
+    m_DrawnEntityCount = 0;
+    m_RenderedTriangles = 0;
+    m_SavedLODTriangles = 0;
+
+    // Connect Camera Elevation to Terrain & Battle Royale Mode
+    if (m_Scene && !m_SimulationSteppedThisFrame) SyncSceneTerrains(*m_Scene);
+
+    bool isBattleRoyaleScene = (m_Scene && m_Scene->GetGameplayMode() == GameplayMode::BattleRoyale);
+    bool isTLOUScene = (m_Scene && m_Scene->GetGameplayMode() == GameplayMode::Survival);
+    bool sceneHasTerrain = m_SceneHasTerrain ||
+        (m_Scene && (m_Scene->HasAnyTerrain() || m_Scene->GetTerrainSnapshot().HasData || isBattleRoyaleScene));
+    m_SceneHasTerrain = sceneHasTerrain;
+
+    // Post-processing overrides disabled so the viewport stays clean and post-process-free by default
+    if (m_PostProcessing) {
+        m_PostProcessing->ClearCustomPreset();
+        if (m_Scene) {
+            const EntityRecord* bestPP = nullptr;
+            for (const auto& ent : m_Scene->GetEntities()) {
+                if (!ent.Tag.Active || !ent.HasPostProcessVolume || !ent.PostProcessVolume.Enabled) continue;
+                if (!ent.PostProcessVolume.Contains(ent.Transform.Position, camera.GetPosition())) continue;
+                if (!bestPP || ent.PostProcessVolume.Priority > bestPP->PostProcessVolume.Priority) {
+                    bestPP = &ent;
+                }
+            }
+            if (bestPP || m_UserGraphics.Enabled) {
+                PostProcessSettings ps = m_PostProcessing->GetSettings();
+                if (bestPP) {
+                    const auto& vol = bestPP->PostProcessVolume;
+                    ps.Tonemapper = TonemapperType::AgX;
+                    ps.EnableSSAO = true;
+                    ps.SSAORadius = 0.62f;
+                    ps.SSAOBias = 0.020f;
+                    ps.SSAOIntensity = 1.30f;
+                    ps.SSAOPower = 1.68f;
+                    ps.EnableSSR = true;
+                    ps.SSRIntensity = 0.38f;
+                    ps.SSRMaxSteps = 64;
+                    ps.SSRBinarySteps = 6;
+                    ps.EnableColorGrade = true;
+                    ps.ShadowTealTint = 0.05f;
+                    ps.HighlightWarmTint = 0.07f;
+                    ps.Exposure = vol.Exposure;
+                    ps.Contrast = vol.Contrast;
+                    ps.Saturation = vol.Saturation;
+                    ps.EnableBloom = vol.EnableBloom;
+                    ps.BloomIntensity = vol.BloomIntensity;
+                    ps.BloomThreshold = vol.BloomThreshold;
+                    ps.EnableVignette = vol.EnableVignette;
+                    ps.VignetteStrength = vol.Vignette;
+                    ps.EnableChromaticAberration = vol.EnableChromaticAberration;
+                    ps.ChromaticAberration = vol.ChromaticAberration;
+                    ps.EnableFilmGrain = vol.EnableFilmGrain;
+                    ps.FilmGrainIntensity = vol.FilmGrainIntensity;
+                }
+                if (m_UserGraphics.Enabled) {
+                    ps.EnableSSAO = m_UserGraphics.EnableSSAO;
+                    ps.SSAOIntensity = m_UserGraphics.SSAOIntensity;
+                    ps.EnableSSR = m_UserGraphics.EnableSSR;
+                    ps.SSRIntensity = m_UserGraphics.SSRIntensity;
+                    ps.SSRMaxSteps = (m_UserGraphics.QualityPreset >= 3) ? 64 : ((m_UserGraphics.QualityPreset == 2) ? 48 : 28);
+                    ps.EnableBloom = m_UserGraphics.EnableBloom;
+                    ps.BloomIntensity = m_UserGraphics.BloomIntensity;
+                    ps.Exposure = m_UserGraphics.Exposure;
+                    ps.Gamma = m_UserGraphics.Gamma;
+                    ps.Contrast = m_UserGraphics.Contrast;
+                    ps.Saturation = m_UserGraphics.Saturation;
+                    ps.EnableFilmGrain = m_UserGraphics.EnableFilmGrain;
+                    ps.FilmGrainIntensity = m_UserGraphics.FilmGrainIntensity;
+                    ps.EnableChromaticAberration = m_UserGraphics.EnableChromaticAberration;
+                    ps.ChromaticAberration = m_UserGraphics.ChromaticAberration;
+                }
+                m_PostProcessing->SetCustomPreset(ps);
+            }
+        }
+    }
+    m_LastTLOUScene = isTLOUScene;
+
+    // ---- GI bounce boost toggle ----
+    if (m_EnableNanite) {
+        m_LumenBounceIntensity = (m_LumenBounceIntensity < 0.80f) ? 0.80f : m_LumenBounceIntensity;
+        m_LumenGroundBounce = (m_LumenGroundBounce < 0.70f) ? 0.70f : m_LumenGroundBounce;
+    }
+
     float sunAngle = ((m_TimeOfDay - 6.0f) / 24.0f) * 2.0f * PI;
     Vec3 sunDir = Vec3(std::cos(sunAngle), std::sin(sunAngle), 0.35f).Normalized();
     float sunHeight = sunDir.y;
@@ -2369,20 +3770,33 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     Vec3 lightColor;
     Vec3 ambientColor;
 
-    if (sunHeight > 0.08f) {
+    // Continuous Physical Sun-to-Sky Radiance Curve (High HDR Contrast for ACES Filmic Photorealism)
+    if (sunHeight > 0.02f) {
         lightDir = sunDir;
-        float dayT = std::clamp((sunHeight - 0.08f) / 0.40f, 0.0f, 1.0f);
-        lightColor = Vec3(1.0f, 0.95f, 0.88f) * ((1.25f + 0.35f * dayT) * m_SunIntensityMultiplier);
-        ambientColor = Vec3(0.14f, 0.18f, 0.26f) * (0.65f + 0.20f * dayT);
-    } else if (sunHeight > -0.15f) {
+        // Smooth transition from Golden Hour (0.02..0.32) to Crisp Daylight (0.32..1.0)
+        float dayT = std::clamp((sunHeight - 0.02f) / 0.34f, 0.0f, 1.0f);
+        float smoothDay = dayT * dayT * (3.0f - 2.0f * dayT);
+
+        // Golden Hour = warm rich amber-gold (3400K); Midday = crisp sunlit daylight (5600K)
+        Vec3 goldenSunCol = Vec3(1.00f, 0.64f, 0.30f);
+        Vec3 noonSunCol   = Vec3(1.00f, 0.95f, 0.87f);
+        Vec3 sunHue = goldenSunCol * (1.0f - smoothDay) + noonSunCol * smoothDay;
+        float sunPower = (2.35f + 0.85f * smoothDay) * m_SunIntensityMultiplier;
+        lightColor = sunHue * sunPower;
+
+        // Atmospheric sky-fill gives rich TLOU/RDR2 cool-shadow vs golden-sun depth while keeping shadow detail readable
+        Vec3 goldenSkyAmb = Vec3(0.14f, 0.18f, 0.27f);
+        Vec3 noonSkyAmb   = Vec3(0.17f, 0.23f, 0.32f);
+        ambientColor = goldenSkyAmb * (1.0f - smoothDay) + noonSkyAmb * smoothDay;
+    } else if (sunHeight > -0.14f) {
         lightDir = sunDir;
-        float sunsetT = (sunHeight + 0.15f) / 0.23f;
-        lightColor = Vec3(1.0f, 0.58f, 0.24f) * ((0.95f + 0.55f * sunsetT) * m_SunIntensityMultiplier);
-        ambientColor = Vec3(0.16f, 0.12f, 0.18f) * (0.60f + 0.25f * sunsetT);
+        float sunsetT = std::clamp((sunHeight + 0.14f) / 0.16f, 0.0f, 1.0f);
+        lightColor = Vec3(1.00f, 0.44f, 0.16f) * ((0.45f + 1.85f * sunsetT) * m_SunIntensityMultiplier);
+        ambientColor = Vec3(0.06f, 0.08f, 0.15f) + Vec3(0.05f, 0.05f, 0.08f) * sunsetT;
     } else {
         lightDir = (sunDir * -1.0f).Normalized();
-        lightColor = Vec3(0.22f, 0.32f, 0.52f) * (0.70f * m_SunIntensityMultiplier);
-        ambientColor = Vec3(0.04f, 0.06f, 0.10f);
+        lightColor = Vec3(0.26f, 0.38f, 0.62f) * (0.85f * m_SunIntensityMultiplier);
+        ambientColor = Vec3(0.032f, 0.048f, 0.088f);
     }
 
     // Weather Atmospheric Light Modulation
@@ -2422,14 +3836,77 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         spellLightCount = std::clamp(spellLightCount, 0, 3);
     }
 
-    // Distance-sort active scene PointLight components so the closest lights to the camera are always rendered!
+    const EntityRecord* spotShadowEnt = nullptr;
+    float bestSpotDistSq = 1e30f;
+    if (m_Scene) {
+        const Vec3 camEye = camera.GetPosition();
+        for (const auto& ent : m_Scene->GetEntities()) {
+            if (!ent.Tag.Active || !ent.HasPointLight || ent.PointLight.Intensity <= 0.0f) continue;
+            if (!ent.PointLight.CastShadows) continue;
+            float dSq = (m_Scene->GetWorldPosition(ent.ID) - camEye).LengthSquared();
+            if (ent.PointLight.IsSpotLight) dSq *= 0.01f; // Prioritize active spotlight (e.g. Flashlight)
+            if (!spotShadowEnt || dSq < bestSpotDistSq) {
+                spotShadowEnt = &ent;
+                bestSpotDistSq = dSq;
+            }
+        }
+    }
+    int spotShadowSlotIdx = -1;
+
+    // Up to 4 Real-Time Omnidirectional Point Light Dynamic Shadows (Wicked Engine style)
+    struct ShadowedPointLightInfo {
+        uint32_t entityID = 0;
+        int slotIdx = -1;
+        Vec3 pos = {0.0f, 0.0f, 0.0f};
+        float radius = 10.0f;
+        float bias = 0.0025f;
+    };
+    ShadowedPointLightInfo pointShadowLights[MAX_SHADOWED_POINT_LIGHTS];
+    int numPointShadows = 0;
+
+    if (m_Scene && (!m_UserGraphics.Enabled || m_UserGraphics.EnablePointShadows)) {
+        const Vec3 camEye = camera.GetPosition();
+        struct CandPointShadow {
+            const EntityRecord* ent = nullptr;
+            float distSq = 0.0f;
+        };
+        std::vector<CandPointShadow> candPointShadows;
+        for (const auto& ent : m_Scene->GetEntities()) {
+            if (!ent.Tag.Active || !ent.HasPointLight || ent.PointLight.Intensity <= 0.0f) continue;
+            if (ent.PointLight.IsSpotLight) continue;
+            if (!ent.PointLight.CastShadows) continue;
+            float dSq = (m_Scene->GetWorldPosition(ent.ID) - camEye).LengthSquared();
+            candPointShadows.push_back({ &ent, dSq });
+        }
+        std::sort(candPointShadows.begin(), candPointShadows.end(), [](const CandPointShadow& a, const CandPointShadow& b) {
+            return a.distSq < b.distSq;
+        });
+        int take = std::min(static_cast<int>(candPointShadows.size()), static_cast<int>(MAX_SHADOWED_POINT_LIGHTS));
+        for (int i = 0; i < take; ++i) {
+            pointShadowLights[i].entityID = candPointShadows[i].ent->ID;
+            pointShadowLights[i].pos = m_Scene->GetWorldPosition(candPointShadows[i].ent->ID);
+            pointShadowLights[i].radius = std::max(candPointShadows[i].ent->PointLight.Radius, 0.5f);
+            pointShadowLights[i].bias = candPointShadows[i].ent->PointLight.ShadowBias;
+            numPointShadows++;
+        }
+    }
+
+    // Distance-sort active scene PointLight & SpotLight components using per-frame LinearArena scratch.
     if (m_Scene) {
         struct CandidateLight {
             PointLight Light;
             float DistSq = 0.0f;
+            uint32_t EntityID = 0;
         };
-        std::vector<CandidateLight> candidates;
-        candidates.reserve(m_Scene->GetEntities().size());
+        const size_t entityCount = m_Scene->GetEntities().size();
+        CandidateLight* arenaCandidates = (m_FrameArena && entityCount > 0)
+            ? m_FrameArena->AllocateTyped<CandidateLight>(entityCount)
+            : nullptr;
+        std::vector<CandidateLight> fallbackCandidates;
+        if (!arenaCandidates && entityCount > 0) {
+            fallbackCandidates.reserve(entityCount);
+        }
+        size_t candidateCount = 0;
         const Vec3 camEye = camera.GetPosition();
 
         for (const auto& ent : m_Scene->GetEntities()) {
@@ -2438,17 +3915,61 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
                 (std::sin(m_FlameFlickerTimer * (ent.PointLight.FlickerSpeed * 0.25f)) * 0.15f + 1.0f) : 1.0f;
             Vec3 worldPos = m_Scene->GetWorldPosition(ent.ID);
             float distSq = (worldPos - camEye).LengthSquared();
-            candidates.push_back({ { worldPos, ent.PointLight.Color, ent.PointLight.Intensity * flicker, ent.PointLight.Radius }, distSq });
+
+            PointLight pl;
+            pl.Position = worldPos;
+            pl.Color = ent.PointLight.Color;
+            pl.Intensity = ent.PointLight.Intensity * flicker;
+            pl.Radius = ent.PointLight.Radius;
+            if (ent.PointLight.IsSpotLight) {
+                const Mat4 rotM = Mat4::RotateY(ToRadians(ent.Transform.Rotation.y)) *
+                                  Mat4::RotateX(ToRadians(ent.Transform.Rotation.x)) *
+                                  Mat4::RotateZ(ToRadians(ent.Transform.Rotation.z));
+                pl.Direction = rotM.TransformPoint(Vec3(0.0f, 0.0f, -1.0f)).Normalized();
+                float innerDeg = std::clamp(ent.PointLight.InnerConeAngle, 1.0f, 85.0f);
+                float outerDeg = std::clamp(std::max(ent.PointLight.OuterConeAngle, innerDeg + 1.0f), innerDeg + 0.5f, 89.0f);
+                pl.InnerCos = std::cos(ToRadians(innerDeg));
+                pl.OuterCos = std::cos(ToRadians(outerDeg));
+                pl.IsSpot = 1.0f;
+            }
+
+            CandidateLight item{ pl, distSq, ent.ID };
+            if (arenaCandidates) {
+                arenaCandidates[candidateCount++] = item;
+            } else {
+                fallbackCandidates.push_back(item);
+            }
         }
 
-        std::sort(candidates.begin(), candidates.end(), [](const CandidateLight& a, const CandidateLight& b) {
+        CandidateLight* candidatePtr = arenaCandidates ? arenaCandidates : fallbackCandidates.data();
+        const size_t totalCandidates = arenaCandidates ? candidateCount : fallbackCandidates.size();
+        const uint32_t spotEntID = spotShadowEnt ? spotShadowEnt->ID : 0;
+        auto isPrioritized = [&](uint32_t id) -> bool {
+            if (spotEntID != 0 && id == spotEntID) return true;
+            for (int ps = 0; ps < numPointShadows; ++ps) {
+                if (pointShadowLights[ps].entityID == id) return true;
+            }
+            return false;
+        };
+        std::sort(candidatePtr, candidatePtr + totalCandidates, [&](const CandidateLight& a, const CandidateLight& b) {
+            bool aPrio = isPrioritized(a.EntityID);
+            bool bPrio = isPrioritized(b.EntityID);
+            if (aPrio != bPrio) return aPrio;
             return a.DistSq < b.DistSq;
         });
 
         const int maxSceneLights = MAX_POINT_LIGHTS - spellLightCount;
-        const int count = std::min(static_cast<int>(candidates.size()), maxSceneLights);
+        const int count = std::min(static_cast<int>(totalCandidates), maxSceneLights);
         for (int i = 0; i < count; ++i) {
-            pointLights[i] = candidates[i].Light;
+            pointLights[i] = candidatePtr[i].Light;
+            if (spotEntID != 0 && candidatePtr[i].EntityID == spotEntID) {
+                spotShadowSlotIdx = i;
+            }
+            for (int ps = 0; ps < numPointShadows; ++ps) {
+                if (candidatePtr[i].EntityID == pointShadowLights[ps].entityID) {
+                    pointShadowLights[ps].slotIdx = i;
+                }
+            }
         }
         for (int i = 0; i < spellLightCount; ++i) {
             pointLights[maxSceneLights + i] = { spellPos[i], spellCol[i], spellInt[i], spellRad[i] };
@@ -2492,26 +4013,16 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
     Vec3 cameraPos = camera.GetPosition();
     Vec3 nearFocus = cameraPos;
-    nearFocus.y = 0.5f;
-    Mat4 lightSpaceMatrixNear = CreateStabilizedCascadeMatrix(nearFocus, 5.5f, 1.0f, 48.0f, 20.0f);
+    Mat4 lightSpaceMatrixNear = CreateStabilizedCascadeMatrix(nearFocus, 7.0f, 0.5f, 75.0f, 30.0f);
 
     Vec3 midFocus = cameraPos;
-    midFocus.y = 0.5f;
-    Mat4 lightSpaceMatrixMid = CreateStabilizedCascadeMatrix(midFocus, 16.0f, 1.0f, 58.0f, 28.0f);
+    Mat4 lightSpaceMatrixMid = CreateStabilizedCascadeMatrix(midFocus, 24.0f, 0.5f, 110.0f, 48.0f);
 
-    Vec3 farFocus = Vec3(0.0f, 0.0f, 0.0f);
-    Mat4 lightSpaceMatrixFar = CreateStabilizedCascadeMatrix(farFocus, 42.0f, 1.0f, 75.0f, 38.0f);
+    // Cascade 2 (4096x4096) spans ±96m (192m valley-wide shadow coverage across distant hills & evergreen forests!)
+    Vec3 farFocus = cameraPos;
+    Mat4 lightSpaceMatrixFar = CreateStabilizedCascadeMatrix(farFocus, 96.0f, 0.5f, 240.0f, 105.0f);
 
-    // Update the character once before all four render passes so the color pass and
-    // each shadow cascade use the same animation pose.
-    if (m_Character) {
-        if (m_Scene) {
-            m_Character->SetWeaponVisible(m_Scene->AreWeaponsEnabled());
-        }
-        float recoil = m_SpellSystem ? m_SpellSystem->GetRecoilIntensity() : 0.0f;
-        SpellElement elem = m_SpellSystem ? m_SpellSystem->GetElement() : SpellElement::CyberArcane;
-        m_Character->Update(deltaTime, camera, recoil, elem, audio, m_ParticleSystem.get(), m_MotionMatching.get());
-    }
+    // Note: Character update now runs in StepSimulation() prior to rendering.
 
     // -------------------------------------------------------------------------
     // PASS 1A: Render Near Contact Shadow Map (Cascade 0, 2048x2048)
@@ -2583,9 +4094,15 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
         m_SurvivalSystem->Render3D(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
+    if (m_Foliage && m_Foliage->GetVertexCount() > 0) {
+        m_Foliage->RenderShadowPass(camera, lightSpaceMatrixMid, 32.0f);
+        glUseProgram(m_ShadowShader);
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_FRONT);
+    }
 
     // -------------------------------------------------------------------------
-    // PASS 1C: Render Far Landscape Shadow Map (Cascade 2, 2048x2048)
+    // PASS 1C: Render Far Landscape Shadow Map (Cascade 2, 4096x4096)
     // -------------------------------------------------------------------------
     glBindFramebuffer(GL_FRAMEBUFFER, m_ShadowFBOFar);
     glClear(GL_DEPTH_BUFFER_BIT);
@@ -2616,6 +4133,101 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
         m_SurvivalSystem->Render3D(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera, true);
     }
+    if (m_Foliage && m_Foliage->GetVertexCount() > 0) {
+        m_Foliage->RenderShadowPass(camera, lightSpaceMatrixFar, 108.0f);
+        glUseProgram(m_ShadowShader);
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_FRONT);
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 1D: Local Key / Spot Light Dynamic Shadow Map (1024x1024)
+    // -------------------------------------------------------------------------
+    bool hasSpotShadow = false;
+    Mat4 spotLightSpaceMatrix = Mat4::Identity();
+    float spotShadowBias = 0.0025f;
+
+    if (spotShadowEnt) {
+        hasSpotShadow = true;
+        spotShadowBias = spotShadowEnt->PointLight.ShadowBias;
+        Vec3 lightPos = m_Scene->GetWorldPosition(spotShadowEnt->ID);
+        Vec3 lightDir = Vec3(0.0f, -1.0f, 0.0f);
+        if (spotShadowEnt->PointLight.IsSpotLight) {
+            const Mat4 rotM = Mat4::RotateY(ToRadians(spotShadowEnt->Transform.Rotation.y)) *
+                              Mat4::RotateX(ToRadians(spotShadowEnt->Transform.Rotation.x)) *
+                              Mat4::RotateZ(ToRadians(spotShadowEnt->Transform.Rotation.z));
+            lightDir = rotM.TransformPoint(Vec3(0.0f, 0.0f, -1.0f)).Normalized();
+        }
+        Vec3 up = std::abs(lightDir.y) > 0.99f ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
+        float outerDeg = std::clamp(std::max(spotShadowEnt->PointLight.OuterConeAngle, spotShadowEnt->PointLight.InnerConeAngle + 1.0f), 5.0f, 89.0f);
+        float fovDeg = spotShadowEnt->PointLight.IsSpotLight ? std::min(outerDeg * 2.0f + 4.0f, 160.0f) : 90.0f;
+        Mat4 lightProj = Mat4::Perspective(ToRadians(fovDeg), 1.0f, 0.15f, std::max(spotShadowEnt->PointLight.Radius, 5.0f));
+        Mat4 lightView = Mat4::LookAt(lightPos, lightPos + lightDir, up);
+        spotLightSpaceMatrix = lightProj * lightView;
+    }
+
+    if (hasSpotShadow && m_SpotShadowFBO) {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_SpotShadowFBO);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glUniformMatrix4fv(m_LocShadowLightSpaceMatrix, 1, GL_FALSE, spotLightSpaceMatrix.Data());
+        RenderSceneGeometry(m_ShadowShader, true, &spotLightSpaceMatrix);
+        if (m_Character) {
+            m_Character->Render(m_ShadowShader, m_LocShadowModel, -1, -1, -1, -1, -1, camera);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // PASS 1E: Omnidirectional Point Light Dynamic Shadows (Wicked Engine style)
+    // -------------------------------------------------------------------------
+    if (numPointShadows > 0 && m_PointShadowShader) {
+        glViewport(0, 0, POINT_SHADOW_RES, POINT_SHADOW_RES);
+        glUseProgram(m_PointShadowShader);
+
+        struct CubeFaceTarget {
+            Vec3 targetOffset;
+            Vec3 up;
+        };
+        static const CubeFaceTarget faceTargets[6] = {
+            { { 1.0f,  0.0f,  0.0f}, {0.0f, -1.0f,  0.0f} }, // +X
+            { {-1.0f,  0.0f,  0.0f}, {0.0f, -1.0f,  0.0f} }, // -X
+            { { 0.0f,  1.0f,  0.0f}, {0.0f,  0.0f,  1.0f} }, // +Y
+            { { 0.0f, -1.0f,  0.0f}, {0.0f,  0.0f, -1.0f} }, // -Y
+            { { 0.0f,  0.0f,  1.0f}, {0.0f, -1.0f,  0.0f} }, // +Z
+            { { 0.0f,  0.0f, -1.0f}, {0.0f, -1.0f,  0.0f} }  // -Z
+        };
+
+        for (int ps = 0; ps < numPointShadows; ++ps) {
+            if (pointShadowLights[ps].slotIdx < 0) continue;
+            unsigned int fbo = m_PointShadowFBO[ps];
+            unsigned int cubeTex = m_PointShadowCubeMap[ps];
+            if (!fbo || !cubeTex) continue;
+
+            Vec3 lightPos = pointShadowLights[ps].pos;
+            float farPlane = pointShadowLights[ps].radius;
+            Mat4 shadowProj = Mat4::Perspective(ToRadians(90.0f), 1.0f, 0.1f, farPlane);
+
+            glUniform3f(m_LocPointShadowLightPos, lightPos.x, lightPos.y, lightPos.z);
+            glUniform1f(m_LocPointShadowFarPlane, farPlane);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+
+            for (unsigned int face = 0; face < 6; ++face) {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                       GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, cubeTex, 0);
+                glClear(GL_DEPTH_BUFFER_BIT);
+
+                Mat4 shadowView = Mat4::LookAt(lightPos, lightPos + faceTargets[face].targetOffset, faceTargets[face].up);
+                Mat4 lightSpaceMatrix = shadowProj * shadowView;
+                glUniformMatrix4fv(m_LocPointShadowLightSpaceMatrix, 1, GL_FALSE, lightSpaceMatrix.Data());
+
+                RenderSceneGeometry(m_PointShadowShader, true, &lightSpaceMatrix);
+                if (m_Character) {
+                    m_Character->Render(m_PointShadowShader, m_LocPointShadowModel, -1, -1, -1, -1, -1, camera);
+                }
+            }
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
 
     glCullFace(GL_BACK);
     glDisable(GL_CULL_FACE);
@@ -2628,39 +4240,132 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
     int renderH = std::max(static_cast<int>(vpH), 100);
 
     bool vrActive = (m_VRSystem && m_VRSystem->IsVREnabled());
+    // Note: Foliage, Water, and Particle simulation now run in StepSimulation() prior to rendering.
 
-    // Single-frame simulation updates (run once per frame, shared across eyes)
-    if (m_Foliage && m_Foliage->GetVertexCount() > 0) {
-        m_Foliage->Update(deltaTime);
-    }
-    if (m_Water && m_Water->IsEnabled() && !sceneHasTerrain) {
-        m_Water->Update(deltaTime);
-    }
-    if (m_ParticleSystem) {
-        bool activeBraziers[4] = {false, false, false, false};
-        if (!m_Scene) {
-            for (int i = 0; i < 4; ++i) activeBraziers[i] = m_BrazierLit[i];
-        } else {
-            for (const auto& ent : m_Scene->GetEntities()) {
-                if (ent.Tag.Active && ent.HasInteractive && ent.Interactive.Type == InteractiveType::Brazier) {
-                    int idx = ent.Interactive.Index;
-                    if (idx >= 0 && idx < 4 && ent.Interactive.IsLit) {
-                        activeBraziers[idx] = true;
-                    }
-                }
+    // Pre-gather active GaussianSplatComponent entities once per frame using m_FrameArena
+    const EntityRecord** arenaSplatPtrs = nullptr;
+    std::vector<const EntityRecord*> fallbackSplats;
+    size_t splatEntityCount = 0;
+    if (m_Scene && (m_GaussianSplatSystem || m_NexusRasterizer)) {
+        const size_t totalEnts = m_Scene->GetEntities().size();
+        if (m_FrameArena && totalEnts > 0) {
+            arenaSplatPtrs = m_FrameArena->AllocateTyped<const EntityRecord*>(totalEnts);
+        }
+        for (const auto& rec : m_Scene->GetEntities()) {
+            if (!rec.Tag.Active || !rec.HasGaussianSplat || !rec.GaussianSplat.Enabled) continue;
+            if (arenaSplatPtrs) {
+                arenaSplatPtrs[splatEntityCount++] = &rec;
+            } else {
+                fallbackSplats.push_back(&rec);
             }
         }
-        m_ParticleSystem->Update(deltaTime, activeBraziers);
+        if (!arenaSplatPtrs) {
+            splatEntityCount = fallbackSplats.size();
+        }
+    }
+    const EntityRecord* const* splatList = arenaSplatPtrs ? arenaSplatPtrs : fallbackSplats.data();
+
+    auto syncFloorColliderFromBounds = [this](uint32_t entityID, const Vec3& minB, const Vec3& maxB,
+                                              float groundHeight, const Mat4& worldTransform, float heightOffset) {
+        if (!m_PhysicsEngine) return;
+        if (m_PhysicsEngine->GetBodyByEntityID(entityID)) return;
+        RigidBody* rb = m_PhysicsEngine->CreateBody(entityID, BodyType::Static, ColliderShape::Box, 0.0f);
+        if (!rb) return;
+        const Vec3 size = maxB - minB;
+        const float extentX = std::max(size.x * 0.5f, 5.0f);
+        const float extentZ = std::max(size.z * 0.5f, 5.0f);
+        const float extentY = 0.5f;
+        rb->BoxHalfExtents = { extentX, extentY, extentZ };
+        const Vec3 localFloor = {
+            (minB.x + maxB.x) * 0.5f,
+            groundHeight - extentY + heightOffset,
+            (minB.z + maxB.z) * 0.5f
+        };
+        rb->Position = worldTransform.TransformPoint(localFloor);
+        rb->Restitution = 0.1f;
+        rb->Friction = 0.8f;
+    };
+
+    // Sync Scene Equirectangular HDRI Skybox & IBL Texture
+    unsigned int activeHDRIGL = 0;
+    float activeHDRIIntensity = 1.0f;
+    float activeHDRIRotation = 0.0f;
+    if (m_Scene) {
+        const std::string& hdriPath = m_Scene->GetHDRIPath();
+        activeHDRIIntensity = m_Scene->GetHDRIIntensity();
+        activeHDRIRotation = m_Scene->GetHDRIRotation();
+        if (hdriPath != m_ActiveHDRIPath) {
+            m_ActiveHDRIPath = hdriPath;
+            m_ActiveHDRITex.reset();
+            if (!hdriPath.empty() && std::filesystem::exists(hdriPath)) {
+                m_ActiveHDRITex = Texture2D::GetOrLoadHDR(hdriPath);
+            }
+        }
+        if (m_ActiveHDRITex && m_ActiveHDRITex->GetRendererID() != 0) {
+            activeHDRIGL = m_ActiveHDRITex->GetRendererID();
+        }
     }
 
-    auto renderSceneEye = [&](const Mat4& eyeView, const Mat4& eyeProj, const Vec3& eyeCamPos) {
+    // Sync & Upload 3D Sheltered LightProbeVolume Texture (auto-bakes once per scene load/mutation)
+    auto& probeVol = LightProbeVolume::Get();
+    if (m_Scene && probeVol.IsEnabled() && glfwGetCurrentContext() != nullptr && glGenTextures != nullptr && glTexImage3D != nullptr) {
+        size_t sHash = m_Scene->GetEntities().size();
+        sHash ^= std::hash<std::string>{}(m_Scene->GetCurrentScenePath()) + 0x9e3779b9u + (sHash << 6) + (sHash >> 2);
+        if (sHash != m_LightProbeSceneHash || probeVol.GetBakeCount() == 0) {
+            m_LightProbeSceneHash = sHash;
+            Vec3 minB = {-48.0f, -2.0f, -48.0f};
+            Vec3 maxB = { 48.0f, 18.0f,  48.0f};
+            bool anyMesh = false;
+            for (const auto& rec : m_Scene->GetEntities()) {
+                if (!rec.Tag.Active || !rec.HasMesh) continue;
+                Vec3 wp = m_Scene->GetWorldPosition(rec.ID);
+                if (!anyMesh) { minB = wp; maxB = wp; anyMesh = true; }
+                else {
+                    minB.x = std::min(minB.x, wp.x); minB.y = std::min(minB.y, wp.y); minB.z = std::min(minB.z, wp.z);
+                    maxB.x = std::max(maxB.x, wp.x); maxB.y = std::max(maxB.y, wp.y); maxB.z = std::max(maxB.z, wp.z);
+                }
+            }
+            if (anyMesh) {
+                minB = minB - Vec3(8.0f, 2.0f, 8.0f);
+                maxB = maxB + Vec3(8.0f, 8.0f, 8.0f);
+                // Keep reasonable probe volume density
+                minB.x = std::max(minB.x, -75.0f); maxB.x = std::min(maxB.x, 75.0f);
+                minB.z = std::max(minB.z, -75.0f); maxB.z = std::min(maxB.z, 75.0f);
+                minB.y = std::max(minB.y, -8.0f);  maxB.y = std::min(maxB.y, 28.0f);
+                probeVol.SetBounds(minB, maxB);
+            }
+            probeVol.BakeScene(m_Scene.get(), m_TimeOfDay, m_SunIntensityMultiplier);
+        }
+        if (m_LightProbeTex3D == 0 || m_LightProbeUploadedBakeCount != probeVol.GetBakeCount()) {
+            std::vector<float> rgbaData;
+            probeVol.BuildGPUVolumeRGBA(rgbaData);
+            if (m_LightProbeTex3D == 0) {
+                glGenTextures(1, &m_LightProbeTex3D);
+            }
+            glBindTexture(GL_TEXTURE_3D, m_LightProbeTex3D);
+            glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA16F,
+                         probeVol.GetResX(), probeVol.GetResY(), probeVol.GetResZ(),
+                         0, GL_RGBA, GL_FLOAT, rgbaData.data());
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_3D, 0);
+            m_LightProbeUploadedBakeCount = probeVol.GetBakeCount();
+        }
+    }
+
+    auto renderSceneEye = [&](const Mat4& eyeView, const Mat4& eyeProj, const Vec3& eyeCamPos, int eyeW, int eyeH) {
         if (m_Skybox) {
             m_Skybox->Render(eyeView, eyeProj, sunDir, m_TimeOfDay, lightSpaceMatrixFar, m_ShadowMapFar, lightColor, eyeCamPos,
                              m_VolumetricRayIntensity, m_AtmosphericFogDensity, m_GodRayMieG,
-                             m_FogBaseHeight, m_FogHeightFalloff, m_FogCustomTint, m_UseCustomFogTint);
+                             m_FogBaseHeight, m_FogHeightFalloff, m_FogCustomTint, m_UseCustomFogTint,
+                             activeHDRIGL, activeHDRIIntensity, activeHDRIRotation);
         }
 
         glUseProgram(m_ShaderProgram);
+        glUniform1f(m_LocWetness, m_Wetness);
         glUniformMatrix4fv(m_LocView, 1, GL_FALSE, eyeView.Data());
         glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, eyeProj.Data());
         glUniformMatrix4fv(m_LocLightSpaceMatrixNear, 1, GL_FALSE, lightSpaceMatrixNear.Data());
@@ -2673,12 +4378,16 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         glUniform2f(m_LocResolution, static_cast<float>(windowWidth), static_cast<float>(windowHeight));
         glUniform3f(m_LocViewPos, eyeCamPos.x, eyeCamPos.y, eyeCamPos.z);
 
-        // Upload 8 Point Lights (Relic, 4 Braziers, 3 Dynamic Spell Projectile / Flash Lights)
+        // Upload 16 Local Point & Conical Spot Lights
         for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
             glUniform3f(m_LocPointLightPos[i], pointLights[i].Position.x, pointLights[i].Position.y, pointLights[i].Position.z);
             glUniform3f(m_LocPointLightCol[i], pointLights[i].Color.x, pointLights[i].Color.y, pointLights[i].Color.z);
             glUniform1f(m_LocPointLightInt[i], pointLights[i].Intensity);
             glUniform1f(m_LocPointLightRad[i], pointLights[i].Radius);
+            glUniform3f(m_LocPointLightDir[i], pointLights[i].Direction.x, pointLights[i].Direction.y, pointLights[i].Direction.z);
+            glUniform1f(m_LocPointLightInnerCos[i], pointLights[i].InnerCos);
+            glUniform1f(m_LocPointLightOuterCos[i], pointLights[i].OuterCos);
+            glUniform1f(m_LocPointLightIsSpot[i], pointLights[i].IsSpot);
         }
 
         glUniform1i(m_LocAlbedoMap, 0);
@@ -2701,6 +4410,29 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         glUniform1i(m_LocShadowMapFar, 4);
         glUniform1i(m_LocShadowMap, 4); // legacy compat
 
+        // Texture Unit 6: Local Key / Spot Light Dynamic Shadow Map
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D, m_SpotShadowMap);
+        glUniform1i(m_LocSpotShadowMap, 6);
+        glUniform1i(m_LocHasSpotShadow, hasSpotShadow ? 1 : 0);
+        glUniformMatrix4fv(m_LocSpotLightSpaceMatrix, 1, GL_FALSE, spotLightSpaceMatrix.Data());
+        glUniform1f(m_LocSpotShadowBias, spotShadowBias);
+        glUniform1i(m_LocSpotShadowLightIdx, spotShadowSlotIdx);
+
+        // Texture Units 8..11: Real-Time Omnidirectional Point Light Dynamic Shadow Cubemaps
+        if (m_LocNumPointShadows >= 0) glUniform1i(m_LocNumPointShadows, numPointShadows);
+        for (uint32_t i = 0; i < MAX_SHADOWED_POINT_LIGHTS; ++i) {
+            glActiveTexture(GL_TEXTURE8 + i);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, (i < static_cast<uint32_t>(numPointShadows)) ? m_PointShadowCubeMap[i] : 0);
+            if (m_LocPointShadowCube[i] >= 0) glUniform1i(m_LocPointShadowCube[i], 8 + i);
+            if (m_LocPointShadowLightIdx[i] >= 0) {
+                glUniform1i(m_LocPointShadowLightIdx[i], (i < static_cast<uint32_t>(numPointShadows)) ? pointShadowLights[i].slotIdx : -1);
+            }
+            if (m_LocPointShadowFarPlanePbr[i] >= 0) {
+                glUniform1f(m_LocPointShadowFarPlanePbr[i], (i < static_cast<uint32_t>(numPointShadows)) ? pointShadowLights[i].radius : 10.0f);
+            }
+        }
+
         // Upload Dynamic Lumen Indirect Lighting & Soft Shadow Uniforms
         glUniform1f(m_LocLumenBounceIntensity, m_LumenBounceIntensity);
         glUniform1f(m_LocLumenGroundBounce,    m_LumenGroundBounce);
@@ -2716,18 +4448,70 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         glUniform1f(m_LocUseCustomFogTint,     m_UseCustomFogTint ? 1.0f : 0.0f);
         glUniform1i(m_LocShadowMap, 3); // legacy compat
 
+        // Bind Equirectangular HDRI IBL (Unit 12) & 3D Sheltered LightProbeVolume (Unit 13)
+        glActiveTexture(GL_TEXTURE12);
+        glBindTexture(GL_TEXTURE_2D, activeHDRIGL);
+        if (m_LocHDRIMap >= 0) glUniform1i(m_LocHDRIMap, 12);
+        if (m_LocHasHDRI >= 0) glUniform1i(m_LocHasHDRI, activeHDRIGL != 0 ? 1 : 0);
+        if (m_LocHDRIIntensity >= 0) glUniform1f(m_LocHDRIIntensity, activeHDRIIntensity);
+        if (m_LocHDRIRotation >= 0) glUniform1f(m_LocHDRIRotation, ToRadians(activeHDRIRotation));
+
+        const bool hasProbes = (m_LightProbeTex3D != 0 && probeVol.IsEnabled());
+        glActiveTexture(GL_TEXTURE13);
+        glBindTexture(GL_TEXTURE_3D, hasProbes ? m_LightProbeTex3D : 0);
+        if (m_LocLightProbeTex >= 0) glUniform1i(m_LocLightProbeTex, 13);
+        if (m_LocHasLightProbes >= 0) glUniform1i(m_LocHasLightProbes, hasProbes ? 1 : 0);
+        if (m_LocProbeBoundsMin >= 0) {
+            Vec3 bMin = probeVol.GetBoundsMin();
+            glUniform3f(m_LocProbeBoundsMin, bMin.x, bMin.y, bMin.z);
+        }
+        if (m_LocProbeBoundsMax >= 0) {
+            Vec3 bMax = probeVol.GetBoundsMax();
+            glUniform3f(m_LocProbeBoundsMax, bMax.x, bMax.y, bMax.z);
+        }
+        if (m_LocProbeIntensity >= 0) glUniform1f(m_LocProbeIntensity, probeVol.GetIntensity());
+        if (m_LocIsFoliage >= 0) glUniform1f(m_LocIsFoliage, 0.0f);
+        if (m_LocSSSStrength >= 0) glUniform1f(m_LocSSSStrength, 0.0f);
+        if (m_LocAlphaCutoff >= 0) glUniform1f(m_LocAlphaCutoff, 0.0f);
+        glActiveTexture(GL_TEXTURE0);
+
         if (sceneHasTerrain) {
+            Terrain::TerrainLocalLight tLights[Terrain::MAX_TERRAIN_LIGHTS_PUBLIC];
+            int tLightCount = 0;
+            int terrainSpotIdx = -1;
+            for (int i = 0; i < MAX_POINT_LIGHTS && tLightCount < Terrain::MAX_TERRAIN_LIGHTS_PUBLIC; ++i) {
+                if (pointLights[i].Intensity <= 0.001f) continue;
+                if (i == spotShadowSlotIdx) terrainSpotIdx = tLightCount;
+                tLights[tLightCount++] = {
+                    pointLights[i].Position, pointLights[i].Color, pointLights[i].Intensity, pointLights[i].Radius,
+                    pointLights[i].Direction, pointLights[i].InnerCos, pointLights[i].OuterCos, pointLights[i].IsSpot
+                };
+            }
             auto renderTerrainLayer = [&](Terrain* terrainLayer) {
                 if (!terrainLayer || !terrainLayer->IsInitialized()) return;
-                terrainLayer->SetAtmosphereFog(m_AtmosphericFogDensity, m_FogHeightFalloff, m_FogBaseHeight, m_FogCustomTint, m_UseCustomFogTint);
+                terrainLayer->SetAtmosphereFog(m_AtmosphericFogDensity, m_FogHeightFalloff, m_FogBaseHeight, m_FogCustomTint, m_UseCustomFogTint,
+                                               m_Wetness, activeHDRIGL, activeHDRIIntensity, activeHDRIRotation,
+                                               hasProbes ? m_LightProbeTex3D : 0, probeVol.GetBoundsMin(), probeVol.GetBoundsMax());
+                terrainLayer->SetLocalLights(tLights, tLightCount, hasSpotShadow, m_SpotShadowMap, spotLightSpaceMatrix, spotShadowBias, terrainSpotIdx);
                 terrainLayer->Render(camera, eyeProj, lightSpaceMatrixNear, lightSpaceMatrixMid,
                                      lightSpaceMatrixFar, m_ShadowMapNear, m_ShadowMapMid, m_ShadowMapFar,
                                      lightDir, lightColor, ambientColor);
             };
             renderTerrainLayer(m_Terrain.get());
             for (auto& terrainEntry : m_SceneTerrains) renderTerrainLayer(terrainEntry.second.get());
-            // Restore main PBR shader program after Terrain shader finishes!
+            // Restore main PBR shader program & texture units clobbered by Terrain layers (Units 5..13)!
             glUseProgram(m_ShaderProgram);
+            glActiveTexture(GL_TEXTURE6);
+            glBindTexture(GL_TEXTURE_2D, m_SpotShadowMap);
+            for (uint32_t i = 0; i < MAX_SHADOWED_POINT_LIGHTS; ++i) {
+                glActiveTexture(GL_TEXTURE8 + i);
+                glBindTexture(GL_TEXTURE_CUBE_MAP, (i < static_cast<uint32_t>(numPointShadows)) ? m_PointShadowCubeMap[i] : 0);
+            }
+            glActiveTexture(GL_TEXTURE12);
+            glBindTexture(GL_TEXTURE_2D, activeHDRIGL);
+            glActiveTexture(GL_TEXTURE13);
+            glBindTexture(GL_TEXTURE_3D, hasProbes ? m_LightProbeTex3D : 0);
+            glActiveTexture(GL_TEXTURE0);
         }
 
         const Mat4 viewProjEye = eyeProj * eyeView;
@@ -2758,14 +4542,205 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         }
 
         // -------------------------------------------------------------------------
-        // Courtyard foliage and reflecting pool
+        // Forest / Courtyard Foliage Pass (with 3-Cascade Shadows & HDRI Horizon Fog)
         // -------------------------------------------------------------------------
         if (m_Foliage && m_Foliage->GetVertexCount() > 0) {
+            m_Foliage->SetAdditionalCascades(lightSpaceMatrixNear, m_ShadowMapNear, lightSpaceMatrixMid, m_ShadowMapMid);
+            m_Foliage->SetAtmosphereFog(m_AtmosphericFogDensity, m_FogHeightFalloff, m_FogBaseHeight, m_FogCustomTint, m_UseCustomFogTint,
+                                        activeHDRIGL, activeHDRIIntensity, activeHDRIRotation);
             m_Foliage->Render(camera, eyeView, eyeProj, lightSpaceMatrixFar, m_ShadowMapFar, lightDir, lightColor, ambientColor);
         }
 
-        if (m_Water && m_Water->IsEnabled() && !sceneHasTerrain) {
+        // -------------------------------------------------------------------------
+        // 3D Depth-Projected Conformal Surface Decal Actor Pass (Feedback-Safe Depth Copy!)
+        // Rendered BEFORE Water so road cracks, fallen leaves & moss appear underwater!
+        // -------------------------------------------------------------------------
+        if (m_Scene && m_DecalShader && m_PostProcessing && m_PostProcessing->GetHDRDepthTexture() != 0) {
+            bool anyDecal = false;
+            for (const auto& rec : m_Scene->GetEntities()) {
+                if (rec.Tag.Active && rec.HasDecal) { anyDecal = true; break; }
+            }
+            if (anyDecal) {
+                m_PostProcessing->SnapshotSceneDepth();
+                unsigned int safeDepthTex = m_PostProcessing->GetSceneDepthCopyTexture();
+                if (safeDepthTex == 0) safeDepthTex = m_PostProcessing->GetHDRDepthTexture();
+
+                const GLboolean prevCull = glIsEnabled(GL_CULL_FACE);
+                GLenum colorOnly[1] = { GL_COLOR_ATTACHMENT0 };
+                glDrawBuffers(1, colorOnly);
+
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glDepthMask(GL_FALSE);
+                glDisable(GL_DEPTH_TEST);
+                glEnable(GL_CULL_FACE);
+                glCullFace(GL_FRONT); // Render back-faces so decals stay visible even when camera enters the box
+
+                glUseProgram(m_DecalShader);
+                Mat4 viewProj = eyeProj * eyeView;
+                Mat4 invViewProj = viewProj.Inverse();
+                glUniformMatrix4fv(m_LocDecalViewProj, 1, GL_FALSE, viewProj.Data());
+                if (m_LocDecalInvViewProj >= 0) glUniformMatrix4fv(m_LocDecalInvViewProj, 1, GL_FALSE, invViewProj.Data());
+                if (m_LocDecalLightDir >= 0) glUniform3f(m_LocDecalLightDir, lightDir.x, lightDir.y, lightDir.z);
+                if (m_LocDecalLightColor >= 0) glUniform3f(m_LocDecalLightColor, lightColor.x, lightColor.y, lightColor.z);
+                if (m_LocDecalAmbientColor >= 0) glUniform3f(m_LocDecalAmbientColor, ambientColor.x, ambientColor.y, ambientColor.z);
+
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, safeDepthTex);
+                if (m_LocDecalSceneDepth >= 0) glUniform1i(m_LocDecalSceneDepth, 1);
+
+                for (const auto& rec : m_Scene->GetEntities()) {
+                    if (!rec.Tag.Active || !rec.HasDecal) continue;
+
+                    std::shared_ptr<Texture2D> tex = rec.Decal.Texture;
+                    if (!tex && !rec.Decal.TexturePath.empty()) {
+                        tex = Texture2D::GetOrLoad(rec.Decal.TexturePath);
+                        const_cast<EntityRecord&>(rec).Decal.Texture = tex;
+                    }
+                    if (!tex || tex->GetRendererID() == 0) continue;
+
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, tex->GetRendererID());
+                    glUniform1i(m_LocDecalTexture, 0);
+
+                    Vec3 wPos = m_Scene->GetWorldPosition(rec.ID);
+                    Mat4 rotMat = Mat4::RotateY(ToRadians(rec.Transform.Rotation.y)) *
+                                  Mat4::RotateX(ToRadians(rec.Transform.Rotation.x)) *
+                                  Mat4::RotateZ(ToRadians(rec.Transform.Rotation.z));
+                    Mat4 model = Mat4::Translation(wPos) * rotMat * Mat4::Scale(rec.Decal.Size);
+                    Mat4 invModel = model.Inverse();
+
+                    Vec3 localAxis = rec.Decal.ProjectForward ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
+                    Vec3 worldAxis = rotMat.TransformPoint(localAxis).Normalized();
+
+                    glUniformMatrix4fv(m_LocDecalModel, 1, GL_FALSE, model.Data());
+                    glUniformMatrix4fv(m_LocDecalInvModel, 1, GL_FALSE, invModel.Data());
+                    glUniform3f(m_LocDecalColor, rec.Decal.Color.x, rec.Decal.Color.y, rec.Decal.Color.z);
+                    glUniform1f(m_LocDecalOpacity, rec.Decal.Opacity);
+                    glUniform1f(m_LocDecalEmissive, rec.Decal.Emissive);
+                    glUniform1i(m_LocDecalProjectForward, rec.Decal.ProjectForward ? 1 : 0);
+                    if (m_LocDecalAxis >= 0) glUniform3f(m_LocDecalAxis, worldAxis.x, worldAxis.y, worldAxis.z);
+                    if (m_LocDecalAngleFade >= 0) glUniform1f(m_LocDecalAngleFade, rec.Decal.AngleFade);
+
+                    glBindVertexArray(m_CubeVAO);
+                    glDrawArrays(GL_TRIANGLES, 0, 36);
+                }
+
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glActiveTexture(GL_TEXTURE0);
+                glCullFace(GL_BACK);
+                if (!prevCull) glDisable(GL_CULL_FACE);
+                glEnable(GL_DEPTH_TEST);
+                glDepthMask(GL_TRUE);
+                glDisable(GL_BLEND);
+
+                GLenum mrtBufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+                glDrawBuffers(2, mrtBufs);
+            }
+        }
+
+        // -------------------------------------------------------------------------
+        // Physical Refractive Water & Flooded Street Surface (Snapshot Color+Depth -> Zero Feedback Loop + SSR!)
+        // -------------------------------------------------------------------------
+        if (m_Water && m_Water->IsEnabled() && (!sceneHasTerrain || m_AllowTerrainWater)) {
+            unsigned int safeDepthTex = 0;
+            unsigned int safeColorTex = 0;
+            if (m_PostProcessing) {
+                m_PostProcessing->SnapshotSceneColorAndDepth();
+                safeDepthTex = m_PostProcessing->GetSceneDepthCopyTexture();
+                safeColorTex = m_PostProcessing->GetSceneColorCopyTexture();
+            }
+            Mat4 invVP = (eyeProj * eyeView).Inverse();
+            m_Water->SetAtmosphereAndDepth(m_AtmosphericFogDensity, m_FogHeightFalloff, m_FogBaseHeight,
+                                           m_FogCustomTint, m_UseCustomFogTint, safeDepthTex, invVP,
+                                           activeHDRIGL, activeHDRIIntensity, activeHDRIRotation,
+                                           safeColorTex, hasProbes ? m_LightProbeTex3D : 0,
+                                           probeVol.GetBoundsMin(), probeVol.GetBoundsMax());
             m_Water->Render(camera, eyeView, eyeProj, lightSpaceMatrixMid, m_ShadowMapMid, lightDir, lightColor, ambientColor);
+        }
+
+        // ---------------------------------------------------------------------
+        // 3D Gaussian Splatting / HELA NEXUS Render Pass (Depth-Tested Splats)
+        // ---------------------------------------------------------------------
+        if (m_Scene && splatEntityCount > 0) {
+            for (size_t i = 0; i < splatEntityCount; ++i) {
+                EntityRecord& rec = *const_cast<EntityRecord*>(splatList[i]);
+                const Mat4 worldTransform = m_Scene->GetWorldTransform(rec.ID);
+                const std::string& splatPath = rec.GaussianSplat.SplatPath;
+
+                if (m_UseNexusBackend && m_NexusRasterizer) {
+                    auto nexusModel = GetOrLoadNexusModel(splatPath);
+                    if (nexusModel && !nexusModel->IsEmpty()) {
+                        m_NexusRasterizer->SetSpatialHierarchy(GetNexusSpatialHierarchy(splatPath));
+                        if (rec.GaussianSplat.GenerateFloorCollider && !rec.GaussianSplat.PhysicsInitialized) {
+                            std::error_code ec;
+                            bool hasHcol = !splatPath.empty() && splatPath != "demo" &&
+                                           std::filesystem::exists(splatPath + ".hcol", ec);
+                            if (!hasHcol) {
+                                syncFloorColliderFromBounds(rec.ID, nexusModel->Bounds.Min, nexusModel->Bounds.Max,
+                                                            nexusModel->FloorHeight, worldTransform, rec.GaussianSplat.FloorHeightOffset);
+                            }
+                            rec.GaussianSplat.PhysicsInitialized = true;
+                        }
+                        NEXUS::RasterizerCamera rCam;
+                        rCam.ViewMatrix = eyeView;
+                        rCam.ProjMatrix = eyeProj;
+                        rCam.CameraPos = eyeCamPos;
+                        rCam.ViewportWidth = eyeW;
+                        rCam.ViewportHeight = eyeH;
+                        rCam.NearPlane = 0.1f;
+                        rCam.SplatScale = rec.GaussianSplat.SplatScale;
+                        rCam.AlphaCutoff = rec.GaussianSplat.AlphaCutoff;
+                        rCam.EnableBoundingCrop = rec.GaussianSplat.EnableBoundingCrop;
+                        rCam.CropCenter = rec.GaussianSplat.CropCenter;
+                        rCam.CropHalfExtents = rec.GaussianSplat.CropHalfExtents;
+                        rCam.MaxLocalSplatScale = rec.GaussianSplat.MaxLocalSplatScale;
+                        rCam.MinFloaterOpacity = rec.GaussianSplat.MinFloaterOpacity;
+                        m_NexusRasterizer->UpdateAndSort(*nexusModel, worldTransform, rCam);
+                        m_NexusRasterizer->Render(rCam);
+                    }
+                } else if (m_GaussianSplatSystem) {
+                    auto splatModel = m_GaussianSplatSystem->GetOrLoadModel(splatPath);
+                    if (splatModel && !splatModel->Gaussians.empty()) {
+                        if (rec.GaussianSplat.GenerateFloorCollider && !rec.GaussianSplat.PhysicsInitialized) {
+                            std::error_code ec;
+                            bool hasHcol = !splatPath.empty() && splatPath != "demo" &&
+                                           std::filesystem::exists(splatPath + ".hcol", ec);
+                            if (!hasHcol) {
+                                m_GaussianSplatSystem->SyncPhysicsFloor(m_PhysicsEngine.get(), rec.ID, splatModel,
+                                                                        worldTransform, rec.GaussianSplat.FloorHeightOffset);
+                            }
+                            rec.GaussianSplat.PhysicsInitialized = true;
+                        }
+                        m_GaussianSplatSystem->UpdateAndSort(splatModel, worldTransform, eyeView, eyeProj,
+                                                             eyeW, eyeH, rec.GaussianSplat.SplatScale, rec.GaussianSplat.AlphaCutoff);
+                        m_GaussianSplatSystem->Render(eyeW, eyeH);
+                    }
+                }
+            }
+        }
+
+        // 2F-2. HELA 2D PBR Micro-Surfels (.hsurf)
+        if (m_Scene && m_SurfelSystem) {
+            for (const auto& rec : m_Scene->GetEntities()) {
+                if (!rec.Tag.Active || !rec.HasSurfelModel || !rec.SurfelModel.Enabled) continue;
+                const Mat4 worldTransform = m_Scene->GetWorldTransform(rec.ID);
+                const std::string& sPath = rec.SurfelModel.SurfelPath;
+                auto surfelModel = m_SurfelSystem->GetOrLoadModel(sPath);
+                if (surfelModel && !surfelModel->IsEmpty()) {
+                    if (rec.SurfelModel.GenerateCollider && !rec.SurfelModel.PhysicsInitialized && m_PhysicsEngine) {
+                        m_SurfelSystem->SyncPhysicsCollider(m_PhysicsEngine.get(), rec.ID, surfelModel,
+                                                            worldTransform, rec.SurfelModel.FloorHeightOffset);
+                        if (auto* mutRec = m_Scene->FindRecord(rec.ID)) {
+                            mutRec->SurfelModel.PhysicsInitialized = true;
+                        }
+                    }
+                    m_SurfelSystem->UpdateInstances(surfelModel, worldTransform, eyeView, eyeProj,
+                                                    rec.SurfelModel.SurfelScale, rec.SurfelModel.RadiusMultiplier);
+                    m_SurfelSystem->Render(eyeW, eyeH, eyeView, eyeProj, eyeCamPos, sunDir, lightColor);
+                }
+            }
         }
 
         if (m_ParticleSystem) {
@@ -2776,6 +4751,21 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
             m_SpellSystem->Render(camera, eyeView, eyeProj);
         }
 
+        // Dedicated AAA No-Clip First-Person Viewmodel Overlay Pass:
+        // Renders handheld weapons & tactical flashlight in compressed near depth range [0.0, 0.08]
+        // with tight zNear=0.015 so weapons NEVER clip through corridor walls or blast doors while
+        // still receiving full PBR lighting, dynamic muzzle flash, reflections & post-processing!
+        if (m_Scene && !camera.IsThirdPerson() && !camera.IsCutsceneCameraActive() && !m_RenderingCameraPreview) {
+            glUseProgram(m_ShaderProgram);
+            const float vmAspect = (eyeH > 0) ? (static_cast<float>(eyeW) / static_cast<float>(eyeH)) : 1.777f;
+            const Mat4 vmProj = Mat4::Perspective(ToRadians(56.0f), vmAspect, 0.015f, 8.0f);
+            glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, vmProj.Data());
+            glDepthRange(0.0, 0.08);
+            RenderSceneGeometry(m_ShaderProgram, false, nullptr, true);
+            glDepthRange(0.0, 1.0);
+            glUniformMatrix4fv(m_LocProjection, 1, GL_FALSE, eyeProj.Data());
+        }
+
         // Render Virtual Hands & Laser Pointers in VR
         if (m_VRSystem && m_VRSystem->IsVREnabled()) {
             m_VRSystem->RenderVRControllers(eyeView, eyeProj);
@@ -2784,8 +4774,57 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
 
     Mat4 view = camera.GetViewMatrix();
     float aspect = (renderH > 0) ? (static_cast<float>(renderW) / static_cast<float>(renderH)) : 1.777f;
-    Mat4 projection = Mat4::Perspective(ToRadians(camera.GetRenderFovDeg()), aspect, 0.1f, 150.0f);
+    Mat4 projection = Mat4::Perspective(ToRadians(camera.GetRenderFovDeg()), aspect, 0.1f, 350.0f);
     Vec3 camPos = camera.GetPosition();
+
+    // Live Picture-in-Picture (PiP) Camera Actor Offscreen Render Pass (OpenGL)
+    if (m_PreviewCameraEntityID != 0 && m_PilotedCameraEntityID == 0 && m_Scene && !m_Scene->IsPlaying()) {
+        EntityRecord* prevCam = m_Scene->FindRecord(m_PreviewCameraEntityID);
+        if (prevCam && prevCam->Tag.Active) {
+            if (m_CameraPreviewFBO == 0) {
+                glGenFramebuffers(1, &m_CameraPreviewFBO);
+                glGenTextures(1, &m_CameraPreviewColorTex);
+                glBindTexture(GL_TEXTURE_2D, m_CameraPreviewColorTex);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, CAM_PREVIEW_WIDTH, CAM_PREVIEW_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+                glGenRenderbuffers(1, &m_CameraPreviewDepthRBO);
+                glBindRenderbuffer(GL_RENDERBUFFER, m_CameraPreviewDepthRBO);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, CAM_PREVIEW_WIDTH, CAM_PREVIEW_HEIGHT);
+
+                glBindFramebuffer(GL_FRAMEBUFFER, m_CameraPreviewFBO);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_CameraPreviewColorTex, 0);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_CameraPreviewDepthRBO);
+                GLenum drawBufs[1] = { GL_COLOR_ATTACHMENT0 };
+                glDrawBuffers(1, drawBufs);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            }
+            if (m_CameraPreviewFBO != 0) {
+                const Vec3 cPos = m_Scene->GetWorldPosition(prevCam->ID);
+                const float pitchR = ToRadians(prevCam->Transform.Rotation.x);
+                const float yawR   = ToRadians(prevCam->Transform.Rotation.y);
+                const Vec3 cFwd = Vec3(-std::sin(yawR) * std::cos(pitchR),
+                                        std::sin(pitchR),
+                                       -std::cos(yawR) * std::cos(pitchR)).Normalized();
+                const float fovDeg = prevCam->HasCamera ? std::clamp(prevCam->Camera.FOV, 15.0f, 140.0f) : 60.0f;
+                const Mat4 cView = Mat4::LookAt(cPos, cPos + cFwd, {0.0f, 1.0f, 0.0f});
+                const Mat4 cProj = Mat4::Perspective(ToRadians(fovDeg),
+                                                     static_cast<float>(CAM_PREVIEW_WIDTH) / static_cast<float>(CAM_PREVIEW_HEIGHT),
+                                                     0.12f, 260.0f);
+                glBindFramebuffer(GL_FRAMEBUFFER, m_CameraPreviewFBO);
+                glViewport(0, 0, CAM_PREVIEW_WIDTH, CAM_PREVIEW_HEIGHT);
+                glClearColor(0.08f, 0.12f, 0.18f, 1.0f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                m_RenderingCameraPreview = true;
+                renderSceneEye(cView, cProj, cPos, CAM_PREVIEW_WIDTH, CAM_PREVIEW_HEIGHT);
+                m_RenderingCameraPreview = false;
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            }
+        }
+    }
 
     if (vrActive) {
         m_VRSystem->Resize(renderW, renderH);
@@ -2798,26 +4837,27 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
         m_VRSystem->CalculateEyeCameras(camera, vrAspect, leftEye, rightEye);
 
         if (m_VRSystem->GetConfig().Mode == VRMode::SideBySide) {
+            const int halfW = std::max(renderW / 2, 1);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glEnable(GL_SCISSOR_TEST);
 
             m_VRSystem->SetupEyeViewport(0, renderW, renderH);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            renderSceneEye(leftEye.ViewMatrix, leftEye.ProjectionMatrix, leftEye.Position);
+            renderSceneEye(leftEye.ViewMatrix, leftEye.ProjectionMatrix, leftEye.Position, halfW, renderH);
 
             m_VRSystem->SetupEyeViewport(1, renderW, renderH);
             glClear(GL_DEPTH_BUFFER_BIT);
-            renderSceneEye(rightEye.ViewMatrix, rightEye.ProjectionMatrix, rightEye.Position);
+            renderSceneEye(rightEye.ViewMatrix, rightEye.ProjectionMatrix, rightEye.Position, halfW, renderH);
 
             glDisable(GL_SCISSOR_TEST);
             glViewport(0, 0, renderW, renderH);
         } else {
             // Anaglyph Red-Cyan or Lens Distortion Compositing
             m_VRSystem->BindEyeFBO(0);
-            renderSceneEye(leftEye.ViewMatrix, leftEye.ProjectionMatrix, leftEye.Position);
+            renderSceneEye(leftEye.ViewMatrix, leftEye.ProjectionMatrix, leftEye.Position, renderW, renderH);
 
             m_VRSystem->BindEyeFBO(1);
-            renderSceneEye(rightEye.ViewMatrix, rightEye.ProjectionMatrix, rightEye.Position);
+            renderSceneEye(rightEye.ViewMatrix, rightEye.ProjectionMatrix, rightEye.Position, renderW, renderH);
 
             m_VRSystem->UnbindEyeFBO();
             m_VRSystem->CompositeStereo(renderW, renderH);
@@ -2845,14 +4885,14 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         }
 
-        renderSceneEye(view, projection, camPos);
+        renderSceneEye(view, projection, camPos, internalRenderW, internalRenderH);
 
         // Post-Processing Composite (SSAO, Dual-Filter Bloom, ACES Tonemapping, Vignette & Chromatic Aberration)
         if (m_PostProcessing) {
             if (useFSR) {
                 m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view,
                                                        windowWidth, windowHeight, vpX, vpY, vpW, vpH,
-                                                       sunDir, lightColor, true);
+                                                       lightDir, lightColor, true);
 
                 m_FSRSystem->Resize(displayW, displayH, internalRenderW, internalRenderH);
                 Mat4 currViewProj = projection * view;
@@ -2865,7 +4905,7 @@ void Renderer3D::DrawScene(Camera3D& camera, float deltaTime, int windowWidth, i
             } else {
                 m_PostProcessing->EndSceneAndComposite(camera.GetTrauma(), projection, view,
                                                        windowWidth, windowHeight, vpX, vpY, vpW, vpH,
-                                                       sunDir, lightColor, false);
+                                                       lightDir, lightColor, false);
             }
         }
     }
@@ -2924,6 +4964,7 @@ InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const 
             if (!scriptInteract && !compInteract) continue;
 
             Vec3 toEnt = ent.Transform.Position - playerPos;
+            if (std::abs(toEnt.y) > 2.35f) continue; // Multi-floor isolation: never interact through ceilings/floors!
             float dist = std::sqrt(toEnt.x * toEnt.x + toEnt.z * toEnt.z);
             if (dist < bestEntityDist) {
                 Vec3 dirXZ = Vec3(toEnt.x, 0.0f, toEnt.z);
@@ -2947,6 +4988,12 @@ InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const 
                 info.ActionPrompt = bestEnt->Interactive.PromptText;
             } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::Door) {
                 info.ActionPrompt = bestEnt->Interactive.IsOpen ? "CLOSE DOOR" : "OPEN DOOR";
+            } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::Ladder) {
+                info.ActionPrompt = !bestEnt->Interactive.PromptText.empty() ? bestEnt->Interactive.PromptText : "CLIMB LADDER";
+            } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::StoryNote) {
+                info.ActionPrompt = !bestEnt->Interactive.NoteTitle.empty()
+                    ? ("READ: " + bestEnt->Interactive.NoteTitle)
+                    : "READ NOTE";
             } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::Chest) {
                 info.ActionPrompt = bestEnt->Interactive.IsOpen ? "CHEST (SEARCHED)" : "SEARCH TREASURE CHEST";
             } else if (bestEnt->HasInteractive && bestEnt->Interactive.Type == InteractiveType::PickupItem) {
@@ -3055,7 +5102,7 @@ InteractionInfo Renderer3D::CheckPlayerInteraction(const Vec3& playerPos, const 
     return info;
 }
 
-void Renderer3D::TriggerPlayerInteraction(const InteractionInfo& info) {
+void Renderer3D::TriggerPlayerInteraction(const InteractionInfo& info, Camera3D* camera) {
     if (!info.CanInteract) return;
 
     if (m_Scene && info.EntityID != 0) {
@@ -3063,6 +5110,30 @@ void Renderer3D::TriggerPlayerInteraction(const InteractionInfo& info) {
             if (rec->HasInteractive) {
                 if (rec->Interactive.Type == InteractiveType::Door) {
                     rec->Interactive.IsOpen = !rec->Interactive.IsOpen;
+                    m_Scene->SetFlag("DoorOpened_" + rec->Tag.Tag, rec->Interactive.IsOpen);
+                    m_Scene->SetNotification(rec->Interactive.IsOpen ? "Door Opened" : "Door Closed", 2.0f);
+                } else if (rec->Interactive.Type == InteractiveType::Ladder) {
+                    if (camera) {
+                        Vec3 basePos = m_Scene->GetWorldPosition(rec->ID);
+                        Vec3 playerPos = camera->GetPlayerPosition();
+                        Vec3 topPos = basePos + rec->Interactive.TargetOffset;
+                        float distToTop = (playerPos - topPos).Length();
+                        float distToBase = (playerPos - basePos).Length();
+                        Vec3 dest = (distToTop < distToBase) ? (basePos + Vec3{0.0f, 0.05f, 1.2f}) : (topPos + Vec3{0.0f, 0.05f, -0.8f});
+                        camera->SetPlayerFeetPosition(dest);
+                        m_Scene->SetNotification("Climbed Ladder", 2.2f);
+                    }
+                } else if (rec->Interactive.Type == InteractiveType::StoryNote) {
+                    const std::string title = !rec->Interactive.NoteTitle.empty() ? rec->Interactive.NoteTitle : rec->Tag.Tag;
+                    const std::string body = !rec->Interactive.NoteBody.empty()
+                        ? rec->Interactive.NoteBody
+                        : "FEDRA Patrol Log: Quarantined sector compromised. Move north to the highway overpass.";
+                    if (m_SurvivalSystem && m_SurvivalSystem->IsEnabled()) {
+                        m_SurvivalSystem->OpenStoryNote(title, body);
+                    } else {
+                        m_Scene->SetNotification(title + " // " + body, 6.0f);
+                    }
+                    m_Scene->SetFlag("NoteRead_" + rec->Tag.Tag, true);
                 } else if (rec->Interactive.Type == InteractiveType::Chest) {
                     if (!rec->Interactive.IsOpen) {
                         rec->Interactive.IsOpen = true;
@@ -3113,7 +5184,125 @@ void Renderer3D::SetEquippedWeapon(int index) noexcept {
     }
 }
 
+std::shared_ptr<NEXUS::GaussianModel> Renderer3D::GetOrLoadNexusModel(const std::string& path) {
+    const std::string key = path.empty() ? "demo" : path;
+    if (auto it = m_NexusModelCache.find(key); it != m_NexusModelCache.end()) {
+        return it->second;
+    }
+
+    auto model = std::make_shared<NEXUS::GaussianModel>();
+    bool loadedPLY = false;
+    if (key != "demo") {
+        NEXUS::PLYImportOptions importOpts;
+        importOpts.Coordinates = NEXUS::CoordinateConvention::ColmapOpenCV;
+        importOpts.SceneScale = 1.0f;
+        importOpts.LoadHigherOrderSH = true;
+        if (NEXUS::PLYImporter::ImportFromFile(key, *model, importOpts) == NEXUS::NexusResult::Success && !model->IsEmpty()) {
+            loadedPLY = true;
+        }
+    }
+
+    if (!loadedPLY) {
+        GaussianSplatModel demo;
+        demo.GenerateProceduralDemoScene(4000);
+        model->SourcePath = key;
+        model->Coordinates = NEXUS::CoordinateConvention::Identity;
+        model->Points.reserve(demo.Gaussians.size());
+        model->Covariances.reserve(demo.Gaussians.size());
+        for (size_t i = 0; i < demo.Gaussians.size(); ++i) {
+            const RawGaussian& rg = demo.Gaussians[i];
+            NEXUS::GaussianPoint pt;
+            pt.Position = rg.Position;
+            pt.Scale = rg.Scale;
+            pt.Rotation = rg.Rotation;
+            pt.Color = rg.Color;
+            pt.Opacity = rg.Opacity;
+            pt.SHDegree = 0;
+            pt.SHOffset = 0;
+            model->Points.push_back(pt);
+
+            NEXUS::Covariance3D cov;
+            if (i < demo.Covariances.size()) {
+                cov.c00 = demo.Covariances[i].c00;
+                cov.c01 = demo.Covariances[i].c01;
+                cov.c02 = demo.Covariances[i].c02;
+                cov.c11 = demo.Covariances[i].c11;
+                cov.c12 = demo.Covariances[i].c12;
+                cov.c22 = demo.Covariances[i].c22;
+            }
+            model->Covariances.push_back(cov);
+        }
+        model->RecalculateBounds();
+    }
+
+    auto hierarchy = std::make_shared<NEXUS::NexusSpatialHierarchy>();
+    hierarchy->Build(*model, 128);
+
+    m_NexusModelCache[key] = model;
+    m_NexusHierarchyCache[key] = hierarchy;
+    return model;
+}
+
+const NEXUS::NexusSpatialHierarchy* Renderer3D::GetNexusSpatialHierarchy(const std::string& path) const {
+    const std::string key = path.empty() ? "demo" : path;
+    if (auto it = m_NexusHierarchyCache.find(key); it != m_NexusHierarchyCache.end()) {
+        return it->second.get();
+    }
+    return nullptr;
+}
+
+void Renderer3D::SyncNexusFloorCollider(uint32_t entityID, const Vec3& minB, const Vec3& maxB,
+                                        float groundHeight, const Mat4& worldTransform, float heightOffset) {
+    if (!m_PhysicsEngine) return;
+    if (m_PhysicsEngine->GetBodyByEntityID(entityID)) return;
+    RigidBody* rb = m_PhysicsEngine->CreateBody(entityID, BodyType::Static, ColliderShape::Box, 0.0f);
+    if (!rb) return;
+    const Vec3 size = maxB - minB;
+    const float extentX = std::max(size.x * 0.5f, 5.0f);
+    const float extentZ = std::max(size.z * 0.5f, 5.0f);
+    const float extentY = 0.5f;
+    rb->BoxHalfExtents = { extentX, extentY, extentZ };
+    const Vec3 localFloor = {
+        (minB.x + maxB.x) * 0.5f,
+        groundHeight - extentY + heightOffset,
+        (minB.z + maxB.z) * 0.5f
+    };
+    rb->Position = worldTransform.TransformPoint(localFloor);
+    rb->Restitution = 0.1f;
+    rb->Friction = 0.8f;
+}
+
+void Renderer3D::InvalidateGaussianModelCache(const std::string& path) {
+    if (path.empty()) {
+        m_NexusModelCache.clear();
+        m_NexusHierarchyCache.clear();
+    } else {
+        m_NexusModelCache.erase(path);
+        m_NexusHierarchyCache.erase(path);
+    }
+    if (m_GaussianSplatSystem) {
+        m_GaussianSplatSystem->InvalidateCache(path);
+    }
+}
+
+Renderer3D::Renderer3D()
+    : m_NexusRasterizer(std::make_unique<NEXUS::GLGaussianRasterizer>())
+    , m_FSRSystem(std::make_unique<FSRSystem>()) {}
+
 Renderer3D::~Renderer3D() {
+    if (m_GaussianSplatSystem) {
+        m_GaussianSplatSystem->Shutdown();
+    }
+    if (m_SurfelSystem) {
+        m_SurfelSystem->Shutdown();
+    }
+    if (m_NexusRasterizer) {
+        m_NexusRasterizer->Shutdown();
+    }
+    m_NexusModelCache.clear();
+    m_NexusHierarchyCache.clear();
+    m_FrameArena = nullptr;
+
     if (m_CubeVAO) glDeleteVertexArrays(1, &m_CubeVAO);
     if (m_CubeVBO) glDeleteBuffers(1, &m_CubeVBO);
     if (m_CylinderVAO) glDeleteVertexArrays(1, &m_CylinderVAO);
@@ -3127,6 +5316,18 @@ Renderer3D::~Renderer3D() {
     if (m_ShadowMapMid)  glDeleteTextures(1, &m_ShadowMapMid);
     if (m_ShadowFBOFar)  glDeleteFramebuffers(1, &m_ShadowFBOFar);
     if (m_ShadowMapFar)  glDeleteTextures(1, &m_ShadowMapFar);
+    if (m_SpotShadowFBO) glDeleteFramebuffers(1, &m_SpotShadowFBO);
+    if (m_SpotShadowMap) glDeleteTextures(1, &m_SpotShadowMap);
+    if (m_PointShadowShader) glDeleteProgram(m_PointShadowShader);
+    for (uint32_t i = 0; i < MAX_SHADOWED_POINT_LIGHTS; ++i) {
+        if (m_PointShadowFBO[i]) glDeleteFramebuffers(1, &m_PointShadowFBO[i]);
+        if (m_PointShadowCubeMap[i]) glDeleteTextures(1, &m_PointShadowCubeMap[i]);
+    }
+    if (m_DecalShader && glDeleteProgram) glDeleteProgram(m_DecalShader);
+    if (m_LightProbeTex3D && glfwGetCurrentContext() != nullptr && glDeleteTextures) {
+        glDeleteTextures(1, &m_LightProbeTex3D);
+        m_LightProbeTex3D = 0;
+    }
 }
 
 } // namespace Hela

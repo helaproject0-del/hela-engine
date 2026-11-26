@@ -22,6 +22,9 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
         file << "  PARENT_ID " << entity.ParentID << "\n";
     }
     file << "  TAG " << (entity.Tag.Tag.empty() ? "Empty Actor" : entity.Tag.Tag) << "\n";
+    for (const auto& t : entity.Tag.Tags) {
+        if (!t.empty()) file << "  GAMEPLAY_TAG " << t << "\n";
+    }
     file << "  ACTIVE " << (entity.Tag.Active ? 1 : 0) << "\n";
     file << "  IS_PLAYER " << (entity.IsPlayer ? 1 : 0) << "\n";
     
@@ -69,6 +72,10 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
         file << "  MESH_AO " << entity.Mesh.AO << "\n";
         file << "  MESH_BASE_COLOR " << entity.Mesh.BaseColor.x << " " << entity.Mesh.BaseColor.y << " " << entity.Mesh.BaseColor.z << "\n";
         file << "  MESH_UV_SCALE " << entity.Mesh.UVScale.x << " " << entity.Mesh.UVScale.y << "\n";
+        file << "  MESH_CLEAR_COAT " << entity.Mesh.ClearCoat << "\n";
+        file << "  MESH_CLEAR_COAT_ROUGHNESS " << entity.Mesh.ClearCoatRoughness << "\n";
+        file << "  MESH_ANISOTROPY " << entity.Mesh.Anisotropy << "\n";
+        file << "  MESH_SSS_STRENGTH " << entity.Mesh.SSSStrength << "\n";
     }
 
     // Skeletal Mesh Component
@@ -88,11 +95,21 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
         if (!entity.SkeletalMesh.AlbedoTexturePath.empty()) {
             file << "  SKEL_ALBEDO_TEX " << entity.SkeletalMesh.AlbedoTexturePath << "\n";
         }
+        file << "  SKEL_PBR " << entity.SkeletalMesh.Metallic << " " << entity.SkeletalMesh.Roughness << "\n";
         if (!entity.SkeletalMesh.SocketBoneName.empty()) {
             file << "  SKEL_SOCKET_BONE " << entity.SkeletalMesh.SocketBoneName << "\n";
             file << "  SKEL_SOCKET_CHILD " << entity.SkeletalMesh.AttachedChildID << "\n";
             file << "  SKEL_SOCKET_POS " << entity.SkeletalMesh.SocketOffsetPos.x << " " << entity.SkeletalMesh.SocketOffsetPos.y << " " << entity.SkeletalMesh.SocketOffsetPos.z << "\n";
             file << "  SKEL_SOCKET_ROT " << entity.SkeletalMesh.SocketOffsetRot.x << " " << entity.SkeletalMesh.SocketOffsetRot.y << " " << entity.SkeletalMesh.SocketOffsetRot.z << "\n";
+            file << "  SKEL_SOCKET_SCALE " << entity.SkeletalMesh.SocketOffsetScale.x << " " << entity.SkeletalMesh.SocketOffsetScale.y << " " << entity.SkeletalMesh.SocketOffsetScale.z << "\n";
+        }
+        for (const auto& ex : entity.SkeletalMesh.ExtraSockets) {
+            if (!ex.BoneName.empty() && ex.ChildID != 0) {
+                file << "  SKEL_EXTRA_SOCKET " << ex.BoneName << " " << ex.ChildID << " "
+                     << ex.OffsetPos.x << " " << ex.OffsetPos.y << " " << ex.OffsetPos.z << " "
+                     << ex.OffsetRot.x << " " << ex.OffsetRot.y << " " << ex.OffsetRot.z << " "
+                     << ex.OffsetScale.x << " " << ex.OffsetScale.y << " " << ex.OffsetScale.z << "\n";
+            }
         }
     }
 
@@ -103,6 +120,10 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
         file << "  LIGHT_INTENSITY " << entity.PointLight.Intensity << "\n";
         file << "  LIGHT_RADIUS " << entity.PointLight.Radius << "\n";
         file << "  LIGHT_FLICKERS " << (entity.PointLight.Flickers ? 1 : 0) << "\n";
+        file << "  LIGHT_SPOT " << (entity.PointLight.IsSpotLight ? 1 : 0) << "\n";
+        file << "  LIGHT_INNER_CONE " << entity.PointLight.InnerConeAngle << "\n";
+        file << "  LIGHT_OUTER_CONE " << entity.PointLight.OuterConeAngle << "\n";
+        file << "  LIGHT_CAST_SHADOWS " << (entity.PointLight.CastShadows ? 1 : 0) << "\n";
     }
 
     // Interactive Component
@@ -117,6 +138,15 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
         }
         if (!entity.Interactive.CustomTag.empty()) {
             file << "  INTERACTIVE_CUSTOM_TAG " << entity.Interactive.CustomTag << "\n";
+        }
+        if (entity.Interactive.Type == InteractiveType::Ladder) {
+            file << "  INTERACTIVE_TARGET_OFFSET " << entity.Interactive.TargetOffset.x << " " << entity.Interactive.TargetOffset.y << " " << entity.Interactive.TargetOffset.z << "\n";
+        }
+        if (!entity.Interactive.NoteTitle.empty()) {
+            file << "  INTERACTIVE_NOTE_TITLE " << entity.Interactive.NoteTitle << "\n";
+        }
+        if (!entity.Interactive.NoteBody.empty()) {
+            file << "  INTERACTIVE_NOTE_BODY " << entity.Interactive.NoteBody << "\n";
         }
     }
 
@@ -141,8 +171,30 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
         file << "  RB_MASS " << rb.Mass << "\n";
         file << "  RB_RESTITUTION " << rb.Restitution << "\n";
         file << "  RB_FRICTION " << rb.Friction << "\n";
+        file << "  RB_GRAVITY_SCALE " << rb.GravityScale << "\n";
         file << "  RB_BOX_EXTENTS " << rb.BoxExtents.x << " " << rb.BoxExtents.y << " " << rb.BoxExtents.z << "\n";
         file << "  RB_SPHERE_RADIUS " << rb.SphereRadius << "\n";
+        if (rb.BuoyancyEnabled) {
+            file << "  RB_BUOYANCY " << rb.Buoyancy << " " << rb.LinearDragInWater << " " << rb.AngularDragInWater << "\n";
+        }
+    }
+
+    // Vehicle Component (Phase 4 Jolt Vehicle / Motorcycle)
+    if (entity.HasVehicle) {
+        const auto& v = entity.Vehicle;
+        file << "  HAS_VEHICLE 1\n";
+        file << "  VEH_MOTO " << (v.IsMotorcycle ? 1 : 0) << "\n";
+        file << "  VEH_MASS " << v.Mass << "\n";
+        file << "  VEH_TORQUE " << v.MaxEngineTorque << "\n";
+        file << "  VEH_CHASSIS " << v.ChassisHalfExtents.x << " " << v.ChassisHalfExtents.y << " " << v.ChassisHalfExtents.z << "\n";
+    }
+
+    // SoftBody Cloth Component (Phase 4 Jolt XPBD Cloth)
+    if (entity.HasSoftBody) {
+        const auto& sb = entity.SoftBody;
+        file << "  HAS_SOFTBODY 1\n";
+        file << "  SB_GRID " << sb.GridWidth << " " << sb.GridHeight << " " << sb.Size.x << " " << sb.Size.y << " " << (sb.PinTopEdge ? 1 : 0) << "\n";
+        file << "  SB_WIND " << sb.WindVelocity.x << " " << sb.WindVelocity.y << " " << sb.WindVelocity.z << "\n";
     }
 
     // Trigger Volume Component
@@ -268,6 +320,105 @@ static void SerializeEntityRecord(std::ostream& file, const EntityRecord& entity
         file << "  AI_BT_NAME " << (ai.BehaviorTreeName.empty() ? "none" : ai.BehaviorTreeName) << "\n";
     }
 
+    // Post Process Volume Component
+    file << "  HAS_POST_PROCESS_VOLUME " << (entity.HasPostProcessVolume ? 1 : 0) << "\n";
+    if (entity.HasPostProcessVolume) {
+        const auto& pp = entity.PostProcessVolume;
+        file << "  PP_ENABLED " << (pp.Enabled ? 1 : 0) << "\n";
+        file << "  PP_UNBOUND " << (pp.IsUnbound ? 1 : 0) << "\n";
+        file << "  PP_EXTENTS " << pp.Extents.x << " " << pp.Extents.y << " " << pp.Extents.z << "\n";
+        file << "  PP_PRIORITY " << pp.Priority << "\n";
+        file << "  PP_EXPOSURE " << pp.Exposure << "\n";
+        file << "  PP_CONTRAST " << pp.Contrast << "\n";
+        file << "  PP_SATURATION " << pp.Saturation << "\n";
+        file << "  PP_BLOOM " << (pp.EnableBloom ? 1 : 0) << " " << pp.BloomIntensity << " " << pp.BloomThreshold << "\n";
+        file << "  PP_VIGNETTE " << (pp.EnableVignette ? 1 : 0) << " " << pp.Vignette << "\n";
+        file << "  PP_CHROM_AB " << (pp.EnableChromaticAberration ? 1 : 0) << " " << pp.ChromaticAberration << "\n";
+        file << "  PP_GRAIN " << (pp.EnableFilmGrain ? 1 : 0) << " " << pp.FilmGrainIntensity << "\n";
+    }
+
+    // Particle Emitter Component
+    file << "  HAS_PARTICLE_EMITTER " << (entity.HasParticleEmitter ? 1 : 0) << "\n";
+    if (entity.HasParticleEmitter) {
+        const auto& pe = entity.ParticleEmitter;
+        file << "  PE_ENABLED " << (pe.Enabled ? 1 : 0) << "\n";
+        file << "  PE_TYPE " << static_cast<int>(pe.Type) << "\n";
+        file << "  PE_RATE " << pe.SpawnRate << "\n";
+        file << "  PE_TINT " << pe.TintColor.x << " " << pe.TintColor.y << " " << pe.TintColor.z << "\n";
+        file << "  PE_SIZE " << pe.ParticleSize << "\n";
+        file << "  PE_LIFETIME " << pe.Lifetime << "\n";
+        file << "  PE_SPEED " << pe.Speed << "\n";
+        file << "  PE_RADIUS " << pe.SpawnRadius << "\n";
+    }
+
+    // Gaussian Splat Component
+    file << "  HAS_GAUSSIAN_SPLAT " << (entity.HasGaussianSplat ? 1 : 0) << "\n";
+    if (entity.HasGaussianSplat) {
+        const auto& gs = entity.GaussianSplat;
+        file << "  GS_ENABLED " << (gs.Enabled ? 1 : 0) << "\n";
+        file << "  GS_PATH " << (gs.SplatPath.empty() ? "demo" : gs.SplatPath) << "\n";
+        file << "  GS_SCALE " << gs.SplatScale << "\n";
+        file << "  GS_ALPHA_CUTOFF " << gs.AlphaCutoff << "\n";
+        file << "  GS_FLOOR_COLLIDER " << (gs.GenerateFloorCollider ? 1 : 0) << "\n";
+        file << "  GS_FLOOR_OFFSET " << gs.FloorHeightOffset << "\n";
+        file << "  GS_CROP_ENABLED " << (gs.EnableBoundingCrop ? 1 : 0) << "\n";
+        file << "  GS_CROP_CENTER " << gs.CropCenter.x << " " << gs.CropCenter.y << " " << gs.CropCenter.z << "\n";
+        file << "  GS_CROP_EXTENTS " << gs.CropHalfExtents.x << " " << gs.CropHalfExtents.y << " " << gs.CropHalfExtents.z << "\n";
+        file << "  GS_FLOATER_MAX_SCALE " << gs.MaxLocalSplatScale << "\n";
+        file << "  GS_FLOATER_MIN_OPACITY " << gs.MinFloaterOpacity << "\n";
+    }
+
+    // HELA 2D PBR Surfel Model Component (.hsurf)
+    file << "  HAS_SURFEL_MODEL " << (entity.HasSurfelModel ? 1 : 0) << "\n";
+    if (entity.HasSurfelModel) {
+        const auto& sm = entity.SurfelModel;
+        file << "  SURFEL_ENABLED " << (sm.Enabled ? 1 : 0) << "\n";
+        file << "  SURFEL_PATH " << (sm.SurfelPath.empty() ? "demo" : sm.SurfelPath) << "\n";
+        file << "  SURFEL_SCALE " << sm.SurfelScale << "\n";
+        file << "  SURFEL_RADIUS_MUL " << sm.RadiusMultiplier << "\n";
+        file << "  SURFEL_COLLIDER " << (sm.GenerateCollider ? 1 : 0) << "\n";
+        file << "  SURFEL_FLOOR_OFFSET " << sm.FloorHeightOffset << "\n";
+    }
+
+    // Decal Component (3D Projected Decal Actor)
+    file << "  HAS_DECAL " << (entity.HasDecal ? 1 : 0) << "\n";
+    if (entity.HasDecal) {
+        const auto& d = entity.Decal;
+        file << "  DEC_TEXTURE " << (d.TexturePath.empty() ? "assets/textures/rune_circle.png" : d.TexturePath) << "\n";
+        file << "  DEC_COLOR " << d.Color.x << " " << d.Color.y << " " << d.Color.z << "\n";
+        file << "  DEC_OPACITY " << d.Opacity << "\n";
+        file << "  DEC_EMISSIVE " << d.Emissive << "\n";
+        file << "  DEC_SIZE " << d.Size.x << " " << d.Size.y << " " << d.Size.z << "\n";
+        file << "  DEC_PROJECT_FORWARD " << (d.ProjectForward ? 1 : 0) << "\n";
+        file << "  DEC_ANGLE_FADE " << d.AngleFade << "\n";
+    }
+
+    // Destructible Component
+    file << "  HAS_DESTRUCTIBLE " << (entity.HasDestructible ? 1 : 0) << "\n";
+    if (entity.HasDestructible) {
+        const auto& d = entity.Destructible;
+        file << "  DESTRUCT_HEALTH " << d.Health << " " << d.MaxHealth << "\n";
+        file << "  DESTRUCT_PIECES " << d.FracturePieces << "\n";
+        file << "  DESTRUCT_IMPULSE " << d.ExplosionImpulse << "\n";
+        file << "  DESTRUCT_LIFETIME " << d.DebrisLifetime << "\n";
+    }
+
+    // LipSync Component
+    file << "  HAS_LIP_SYNC " << (entity.HasLipSync ? 1 : 0) << "\n";
+    if (entity.HasLipSync) {
+        file << "  LIP_SYNC_INTENSITY " << entity.LipSync.MasterIntensity << "\n";
+        file << "  LIP_SYNC_BLINK " << entity.LipSync.BlinkDuration << "\n";
+    }
+
+    // RibbonTrail Component
+    file << "  HAS_RIBBON_TRAIL " << (entity.HasRibbonTrail ? 1 : 0) << "\n";
+    if (entity.HasRibbonTrail) {
+        const auto& r = entity.RibbonTrail;
+        file << "  RIBBON_LIFETIME " << r.Lifetime << "\n";
+        file << "  RIBBON_WIDTH " << r.StartWidth << " " << r.EndWidth << "\n";
+        file << "  RIBBON_BONE " << (r.AttachBoneName.empty() ? "Weapon_R" : r.AttachBoneName) << "\n";
+    }
+
     file << "ENTITY_END\n\n";
 }
 
@@ -294,6 +445,9 @@ static void ParseEntityField(const std::string& token,
         if (auto* r = rec(); r && (r->Tag.Tag == "ThirdPersonPlayer" || r->Tag.Tag == "Player Character")) {
             r->IsPlayer = true; // legacy scene files without an IS_PLAYER line
         }
+    } else if (token == "GAMEPLAY_TAG") {
+        std::string gTag = RestOfLine(ss);
+        if (!gTag.empty()) currentEntity.GetTag().Tags.push_back(gTag);
     } else if (token == "IS_PLAYER") {
         int isPlayer = 0;
         ss >> isPlayer;
@@ -377,6 +531,16 @@ static void ParseEntityField(const std::string& token,
         std::string texPath = RestOfLine(ss);
         if (currentEntity.HasMesh()) {
             currentEntity.GetMesh().AlbedoTexturePath = (texPath == "none" ? "" : texPath);
+            if (!currentEntity.GetMesh().AlbedoTexturePath.empty()) {
+                // Explicit scene albedo texture overrides auto-populated default material presets
+                const auto& matPath = currentEntity.GetMesh().MaterialAssetPath;
+                if (matPath == "assets/materials/cobblestone.hela_mat" ||
+                    matPath == "assets/materials/marble.hela_mat" ||
+                    matPath == "assets/materials/teak_wood.hela_mat" ||
+                    matPath == "assets/materials/cyber_gold.hela_mat") {
+                    currentEntity.GetMesh().MaterialAssetPath = "";
+                }
+            }
         }
     } else if (token == "MESH_NORMAL_TEX") {
         std::string texPath = RestOfLine(ss);
@@ -420,6 +584,14 @@ static void ParseEntityField(const std::string& token,
         float r = 1, g = 1, b = 1; ss >> r >> g >> b; if (currentEntity.HasMesh()) currentEntity.GetMesh().BaseColor = {r, g, b};
     } else if (token == "MESH_UV_SCALE") {
         float u = 1, v = 1; ss >> u >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().UVScale = {u, v};
+    } else if (token == "MESH_CLEAR_COAT") {
+        float v = 0.0f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().ClearCoat = v;
+    } else if (token == "MESH_CLEAR_COAT_ROUGHNESS") {
+        float v = 0.1f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().ClearCoatRoughness = v;
+    } else if (token == "MESH_ANISOTROPY") {
+        float v = 0.0f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().Anisotropy = v;
+    } else if (token == "MESH_SSS_STRENGTH") {
+        float v = 0.0f; ss >> v; if (currentEntity.HasMesh()) currentEntity.GetMesh().SSSStrength = v;
     } else if (token == "HAS_SKELETAL_MESH") {
         int hasSkel = 0;
         ss >> hasSkel;
@@ -459,6 +631,22 @@ static void ParseEntityField(const std::string& token,
     } else if (token == "SKEL_ALBEDO_TEX") {
         std::string tex = RestOfLine(ss);
         if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().AlbedoTexturePath = (tex == "none" ? "" : tex);
+    } else if (token == "SKEL_PBR") {
+        float met = 0.15f, rgh = 0.50f;
+        ss >> met >> rgh;
+        if (currentEntity.HasSkeletalMesh()) {
+            currentEntity.GetSkeletalMesh().Metallic = met;
+            currentEntity.GetSkeletalMesh().Roughness = rgh;
+        }
+    } else if (token == "SKEL_EXTRA_SOCKET") {
+        BoneSocketAttachment ex;
+        ss >> ex.BoneName >> ex.ChildID
+           >> ex.OffsetPos.x >> ex.OffsetPos.y >> ex.OffsetPos.z
+           >> ex.OffsetRot.x >> ex.OffsetRot.y >> ex.OffsetRot.z
+           >> ex.OffsetScale.x >> ex.OffsetScale.y >> ex.OffsetScale.z;
+        if (currentEntity.HasSkeletalMesh() && !ex.BoneName.empty() && ex.ChildID != 0) {
+            currentEntity.GetSkeletalMesh().ExtraSockets.push_back(std::move(ex));
+        }
     } else if (token == "SKEL_SOCKET_BONE") {
         std::string bname = RestOfLine(ss);
         if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketBoneName = bname;
@@ -474,6 +662,10 @@ static void ParseEntityField(const std::string& token,
         float x = 0.0f, y = 0.0f, z = 0.0f;
         ss >> x >> y >> z;
         if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketOffsetRot = {x, y, z};
+    } else if (token == "SKEL_SOCKET_SCALE") {
+        float x = 1.0f, y = 1.0f, z = 1.0f;
+        ss >> x >> y >> z;
+        if (currentEntity.HasSkeletalMesh()) currentEntity.GetSkeletalMesh().SocketOffsetScale = {x, y, z};
     } else if (token == "HAS_LIGHT") {
         int hasLight = 0;
         ss >> hasLight;
@@ -496,6 +688,22 @@ static void ParseEntityField(const std::string& token,
         int flickers = 0;
         ss >> flickers;
         if (currentEntity.HasPointLight()) currentEntity.GetPointLight().Flickers = (flickers != 0);
+    } else if (token == "LIGHT_SPOT") {
+        int isSpot = 0;
+        ss >> isSpot;
+        if (currentEntity.HasPointLight()) currentEntity.GetPointLight().IsSpotLight = (isSpot != 0);
+    } else if (token == "LIGHT_INNER_CONE") {
+        float innerDeg = 22.0f;
+        ss >> innerDeg;
+        if (currentEntity.HasPointLight()) currentEntity.GetPointLight().InnerConeAngle = innerDeg;
+    } else if (token == "LIGHT_OUTER_CONE") {
+        float outerDeg = 38.0f;
+        ss >> outerDeg;
+        if (currentEntity.HasPointLight()) currentEntity.GetPointLight().OuterConeAngle = outerDeg;
+    } else if (token == "LIGHT_CAST_SHADOWS") {
+        int cast = 0;
+        ss >> cast;
+        if (currentEntity.HasPointLight()) currentEntity.GetPointLight().CastShadows = (cast != 0);
     } else if (token == "HAS_INTERACTIVE") {
         int hasInter = 0;
         ss >> hasInter;
@@ -528,6 +736,16 @@ static void ParseEntityField(const std::string& token,
     } else if (token == "INTERACTIVE_CUSTOM_TAG") {
         std::string ctag = RestOfLine(ss);
         if (currentEntity.HasInteractive()) currentEntity.GetInteractive().CustomTag = ctag;
+    } else if (token == "INTERACTIVE_TARGET_OFFSET") {
+        float ox = 0.0f, oy = 4.0f, oz = 0.0f;
+        ss >> ox >> oy >> oz;
+        if (currentEntity.HasInteractive()) currentEntity.GetInteractive().TargetOffset = {ox, oy, oz};
+    } else if (token == "INTERACTIVE_NOTE_TITLE") {
+        std::string nt = RestOfLine(ss);
+        if (currentEntity.HasInteractive()) currentEntity.GetInteractive().NoteTitle = nt;
+    } else if (token == "INTERACTIVE_NOTE_BODY") {
+        std::string nb = RestOfLine(ss);
+        if (currentEntity.HasInteractive()) currentEntity.GetInteractive().NoteBody = nb;
     } else if (token == "HAS_COLLIDER") {
         int hasCol = 0;
         ss >> hasCol;
@@ -575,10 +793,44 @@ static void ParseEntityField(const std::string& token,
         float v = 0.35f; ss >> v; if (auto* r = rec()) r->RigidBody.Restitution = v;
     } else if (token == "RB_FRICTION") {
         float v = 0.55f; ss >> v; if (auto* r = rec()) r->RigidBody.Friction = v;
+    } else if (token == "RB_GRAVITY_SCALE") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->RigidBody.GravityScale = v;
     } else if (token == "RB_BOX_EXTENTS") {
         float x = 0.5f, y = 0.5f, z = 0.5f; ss >> x >> y >> z; if (auto* r = rec()) r->RigidBody.BoxExtents = {x, y, z};
     } else if (token == "RB_SPHERE_RADIUS") {
         float v = 0.5f; ss >> v; if (auto* r = rec()) r->RigidBody.SphereRadius = v;
+    } else if (token == "RB_BUOYANCY") {
+        float buo = 1.45f, ld = 1.25f, ad = 1.0f; ss >> buo >> ld >> ad;
+        if (auto* r = rec()) {
+            r->RigidBody.BuoyancyEnabled = true;
+            r->RigidBody.Buoyancy = buo;
+            r->RigidBody.LinearDragInWater = ld;
+            r->RigidBody.AngularDragInWater = ad;
+        }
+    } else if (token == "HAS_VEHICLE") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasVehicle = true; r->Vehicle = VehicleComponent(); }
+    } else if (token == "VEH_MOTO") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->Vehicle.IsMotorcycle = (v != 0);
+    } else if (token == "VEH_MASS") {
+        float v = 1400.0f; ss >> v; if (auto* r = rec()) r->Vehicle.Mass = v;
+    } else if (token == "VEH_TORQUE") {
+        float v = 650.0f; ss >> v; if (auto* r = rec()) r->Vehicle.MaxEngineTorque = v;
+    } else if (token == "VEH_CHASSIS") {
+        float x = 0.95f, y = 0.38f, z = 2.05f; ss >> x >> y >> z;
+        if (auto* r = rec()) r->Vehicle.ChassisHalfExtents = {x, y, z};
+    } else if (token == "HAS_SOFTBODY") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasSoftBody = true; r->SoftBody = SoftBodyComponent(); }
+    } else if (token == "SB_GRID") {
+        int gw = 8, gh = 8, pin = 1; float sx = 2.0f, sy = 1.5f; ss >> gw >> gh >> sx >> sy >> pin;
+        if (auto* r = rec()) {
+            r->SoftBody.GridWidth = gw; r->SoftBody.GridHeight = gh;
+            r->SoftBody.Size = {sx, sy}; r->SoftBody.PinTopEdge = (pin != 0);
+        }
+    } else if (token == "SB_WIND") {
+        float x = 0.0f, y = 0.0f, z = 0.0f; ss >> x >> y >> z;
+        if (auto* r = rec()) r->SoftBody.WindVelocity = {x, y, z};
     } else if (token == "HAS_SCRIPT") {
         int v = 0; ss >> v;
         if (v != 0) if (auto* r = rec()) { r->HasScript = true; r->Script = ScriptComponent(); }
@@ -749,7 +1001,144 @@ static void ParseEntityField(const std::string& token,
     } else if (token == "AI_ATTACK_COOLDOWN") {
         float v = 1.2f; ss >> v; if (auto* r = rec()) r->AIController.AttackCooldown = v;
     } else if (token == "AI_BT_NAME") {
-        std::string name; ss >> name; if (auto* r = rec()) r->AIController.BehaviorTreeName = (name == "none" ? "" : name);
+        std::string name; ss >> name;
+        if (auto* r = rec()) {
+            r->AIController.BehaviorTreeName = (name == "none" ? "" : name);
+            if (name.find("Ally") != std::string::npos || name.find("Friendly") != std::string::npos) {
+                r->AIController.SquadTeam = 0;
+            }
+        }
+    } else if (token == "HAS_POST_PROCESS_VOLUME") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasPostProcessVolume = true; r->PostProcessVolume = PostProcessVolumeComponent(); }
+    } else if (token == "PP_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->PostProcessVolume.Enabled = (v != 0);
+    } else if (token == "PP_UNBOUND") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->PostProcessVolume.IsUnbound = (v != 0);
+    } else if (token == "PP_EXTENTS") {
+        float x = 6, y = 4, z = 6; ss >> x >> y >> z; if (auto* r = rec()) r->PostProcessVolume.Extents = {x, y, z};
+    } else if (token == "PP_PRIORITY") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->PostProcessVolume.Priority = v;
+    } else if (token == "PP_EXPOSURE") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->PostProcessVolume.Exposure = v;
+    } else if (token == "PP_CONTRAST") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->PostProcessVolume.Contrast = v;
+    } else if (token == "PP_SATURATION") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->PostProcessVolume.Saturation = v;
+    } else if (token == "PP_BLOOM") {
+        int en = 1; float inten = 0.85f, thresh = 1.10f; ss >> en >> inten >> thresh;
+        if (auto* r = rec()) { r->PostProcessVolume.EnableBloom = (en != 0); r->PostProcessVolume.BloomIntensity = inten; r->PostProcessVolume.BloomThreshold = thresh; }
+    } else if (token == "PP_VIGNETTE") {
+        int en = 1; float vig = 0.35f; ss >> en >> vig;
+        if (auto* r = rec()) { r->PostProcessVolume.EnableVignette = (en != 0); r->PostProcessVolume.Vignette = vig; }
+    } else if (token == "PP_CHROM_AB") {
+        int en = 0; float ca = 0.005f; ss >> en >> ca;
+        if (auto* r = rec()) { r->PostProcessVolume.EnableChromaticAberration = (en != 0); r->PostProcessVolume.ChromaticAberration = ca; }
+    } else if (token == "PP_GRAIN") {
+        int en = 0; float grain = 0.04f; ss >> en >> grain;
+        if (auto* r = rec()) { r->PostProcessVolume.EnableFilmGrain = (en != 0); r->PostProcessVolume.FilmGrainIntensity = grain; }
+    } else if (token == "HAS_PARTICLE_EMITTER") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasParticleEmitter = true; r->ParticleEmitter = ParticleEmitterComponent(); }
+    } else if (token == "PE_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->ParticleEmitter.Enabled = (v != 0);
+    } else if (token == "PE_TYPE") {
+        int t = 0; ss >> t; if (auto* r = rec()) r->ParticleEmitter.Type = static_cast<EmitterEffectType>(t);
+    } else if (token == "PE_RATE") {
+        float v = 35.0f; ss >> v; if (auto* r = rec()) r->ParticleEmitter.SpawnRate = v;
+    } else if (token == "PE_TINT") {
+        float rCol = 1, gCol = 1, bCol = 1; ss >> rCol >> gCol >> bCol; if (auto* r = rec()) r->ParticleEmitter.TintColor = {rCol, gCol, bCol};
+    } else if (token == "PE_SIZE") {
+        float v = 0.20f; ss >> v; if (auto* r = rec()) r->ParticleEmitter.ParticleSize = v;
+    } else if (token == "PE_LIFETIME") {
+        float v = 1.2f; ss >> v; if (auto* r = rec()) r->ParticleEmitter.Lifetime = v;
+    } else if (token == "PE_SPEED") {
+        float v = 1.4f; ss >> v; if (auto* r = rec()) r->ParticleEmitter.Speed = v;
+    } else if (token == "PE_RADIUS") {
+        float v = 0.40f; ss >> v; if (auto* r = rec()) r->ParticleEmitter.SpawnRadius = v;
+    } else if (token == "HAS_GAUSSIAN_SPLAT") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasGaussianSplat = true; r->GaussianSplat = GaussianSplatComponent(); }
+    } else if (token == "GS_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->GaussianSplat.Enabled = (v != 0);
+    } else if (token == "GS_PATH") {
+        std::string path = RestOfLine(ss); if (auto* r = rec()) r->GaussianSplat.SplatPath = path;
+    } else if (token == "GS_SCALE") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->GaussianSplat.SplatScale = v;
+    } else if (token == "GS_ALPHA_CUTOFF") {
+        float v = 0.005f; ss >> v; if (auto* r = rec()) r->GaussianSplat.AlphaCutoff = v;
+    } else if (token == "GS_FLOOR_COLLIDER") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->GaussianSplat.GenerateFloorCollider = (v != 0);
+    } else if (token == "GS_FLOOR_OFFSET") {
+        float v = 0.0f; ss >> v; if (auto* r = rec()) r->GaussianSplat.FloorHeightOffset = v;
+    } else if (token == "GS_CROP_ENABLED") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->GaussianSplat.EnableBoundingCrop = (v != 0);
+    } else if (token == "GS_CROP_CENTER") {
+        float x = 0, y = 0, z = 0; ss >> x >> y >> z; if (auto* r = rec()) r->GaussianSplat.CropCenter = {x, y, z};
+    } else if (token == "GS_CROP_EXTENTS") {
+        float x = 10, y = 10, z = 10; ss >> x >> y >> z; if (auto* r = rec()) r->GaussianSplat.CropHalfExtents = {x, y, z};
+    } else if (token == "GS_FLOATER_MAX_SCALE") {
+        float v = 0.0f; ss >> v; if (auto* r = rec()) r->GaussianSplat.MaxLocalSplatScale = v;
+    } else if (token == "GS_FLOATER_MIN_OPACITY") {
+        float v = 0.0f; ss >> v; if (auto* r = rec()) r->GaussianSplat.MinFloaterOpacity = v;
+    } else if (token == "HAS_SURFEL_MODEL") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasSurfelModel = true; r->SurfelModel = SurfelComponent(); }
+    } else if (token == "SURFEL_ENABLED") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->SurfelModel.Enabled = (v != 0);
+    } else if (token == "SURFEL_PATH") {
+        std::string path = RestOfLine(ss); if (auto* r = rec()) r->SurfelModel.SurfelPath = path;
+    } else if (token == "SURFEL_SCALE") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->SurfelModel.SurfelScale = v;
+    } else if (token == "SURFEL_RADIUS_MUL") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->SurfelModel.RadiusMultiplier = v;
+    } else if (token == "SURFEL_COLLIDER") {
+        int v = 1; ss >> v; if (auto* r = rec()) r->SurfelModel.GenerateCollider = (v != 0);
+    } else if (token == "SURFEL_FLOOR_OFFSET") {
+        float v = 0.0f; ss >> v; if (auto* r = rec()) r->SurfelModel.FloorHeightOffset = v;
+    } else if (token == "HAS_DECAL") {
+        int v = 0; ss >> v;
+        if (v != 0) if (auto* r = rec()) { r->HasDecal = true; r->Decal = DecalComponent(); }
+    } else if (token == "DEC_TEXTURE") {
+        std::string path; ss >> path; if (auto* r = rec()) r->Decal.TexturePath = path;
+    } else if (token == "DEC_COLOR") {
+        float rCol = 1, gCol = 1, bCol = 1; ss >> rCol >> gCol >> bCol; if (auto* r = rec()) r->Decal.Color = {rCol, gCol, bCol};
+    } else if (token == "DEC_OPACITY") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->Decal.Opacity = v;
+    } else if (token == "DEC_EMISSIVE") {
+        float v = 0.0f; ss >> v; if (auto* r = rec()) r->Decal.Emissive = v;
+    } else if (token == "DEC_SIZE") {
+        float sx = 2.5f, sy = 2.0f, sz = 2.5f; ss >> sx >> sy >> sz; if (auto* r = rec()) r->Decal.Size = {sx, sy, sz};
+    } else if (token == "DEC_PROJECT_FORWARD") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->Decal.ProjectForward = (v != 0);
+    } else if (token == "DEC_ANGLE_FADE") {
+        float v = 0.2f; ss >> v; if (auto* r = rec()) r->Decal.AngleFade = v;
+    } else if (token == "HAS_DESTRUCTIBLE") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->HasDestructible = (v != 0);
+    } else if (token == "DESTRUCT_HEALTH") {
+        float hp = 50.0f, maxHp = 50.0f; ss >> hp >> maxHp;
+        if (auto* r = rec()) { r->Destructible.Health = hp; r->Destructible.MaxHealth = maxHp; }
+    } else if (token == "DESTRUCT_PIECES") {
+        int v = 10; ss >> v; if (auto* r = rec()) r->Destructible.FracturePieces = v;
+    } else if (token == "DESTRUCT_IMPULSE") {
+        float v = 8.0f; ss >> v; if (auto* r = rec()) r->Destructible.ExplosionImpulse = v;
+    } else if (token == "DESTRUCT_LIFETIME") {
+        float v = 6.0f; ss >> v; if (auto* r = rec()) r->Destructible.DebrisLifetime = v;
+    } else if (token == "HAS_LIP_SYNC") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->HasLipSync = (v != 0);
+    } else if (token == "LIP_SYNC_INTENSITY") {
+        float v = 1.0f; ss >> v; if (auto* r = rec()) r->LipSync.MasterIntensity = v;
+    } else if (token == "LIP_SYNC_BLINK") {
+        float v = 0.16f; ss >> v; if (auto* r = rec()) r->LipSync.BlinkDuration = v;
+    } else if (token == "HAS_RIBBON_TRAIL") {
+        int v = 0; ss >> v; if (auto* r = rec()) r->HasRibbonTrail = (v != 0);
+    } else if (token == "RIBBON_LIFETIME") {
+        float v = 0.35f; ss >> v; if (auto* r = rec()) r->RibbonTrail.Lifetime = v;
+    } else if (token == "RIBBON_WIDTH") {
+        float sw = 1.0f, ew = 0.0f; ss >> sw >> ew;
+        if (auto* r = rec()) { r->RibbonTrail.StartWidth = sw; r->RibbonTrail.EndWidth = ew; }
+    } else if (token == "RIBBON_BONE") {
+        std::string bone; ss >> bone; if (auto* r = rec()) r->RibbonTrail.AttachBoneName = bone;
     }
 }
 
@@ -777,11 +1166,18 @@ bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
     file << "CHARACTER_PROFILE " << scene.GetSettings().CharacterProfilePath << "\n";
     file << "WEAPONS_ENABLED " << (scene.AreWeaponsEnabled() ? 1 : 0) << "\n";
     file << "FIRST_PERSON " << (scene.IsFirstPerson() ? 1 : 0) << "\n";
+    file << "DEFAULT_SHOWCASE_CONTROLS " << (scene.UseDefaultShowcaseControls() ? 1 : 0) << "\n";
     file << "GAMEPLAY_MODE " << static_cast<int>(scene.GetGameplayMode()) << "\n";
     file << std::fixed << std::setprecision(4);
     file << "TIME_OF_DAY " << scene.GetTimeOfDay() << "\n";
     file << "FOG_DENSITY " << scene.GetFogDensity() << "\n";
     file << "SUN_INTENSITY " << scene.GetSunIntensity() << "\n";
+    if (std::fabs(scene.GetSunAzimuth()) > 0.001f) {
+        file << "SUN_AZIMUTH " << scene.GetSunAzimuth() << "\n";
+    }
+    file << "HDRI_PATH " << (scene.GetHDRIPath().empty() ? "NONE" : scene.GetHDRIPath()) << "\n";
+    file << "HDRI_INTENSITY " << scene.GetHDRIIntensity() << "\n";
+    file << "HDRI_ROTATION " << scene.GetHDRIRotation() << "\n";
     // Heightmap terrain data (owned by the renderer, snapshotted per level)
     TerrainSnapshot terrainSnap = scene.GetTerrainSnapshot();
     const Terrain* terrain = scene.GetTerrain();
@@ -817,6 +1213,12 @@ bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
                  << terrainSnap.LayerTint[l].y << " "
                  << terrainSnap.LayerTint[l].z << "\n";
         }
+        file << std::setprecision(4)
+             << "TERRAIN_WATER " << (terrainSnap.WaterEnabled ? 1 : 0) << " "
+             << terrainSnap.WaterCenter.x << " " << terrainSnap.WaterCenter.y << " " << terrainSnap.WaterCenter.z << " "
+             << terrainSnap.WaterSize.x << " " << terrainSnap.WaterSize.y << " "
+             << terrainSnap.WaterShallowColor.x << " " << terrainSnap.WaterShallowColor.y << " " << terrainSnap.WaterShallowColor.z << " "
+             << terrainSnap.WaterDeepColor.x << " " << terrainSnap.WaterDeepColor.y << " " << terrainSnap.WaterDeepColor.z << "\n";
         file << std::setprecision(2);
         file << "TERRAIN_HEIGHTS " << terrainSnap.Heights.size();
         for (float h : terrainSnap.Heights) file << ' ' << h;
@@ -857,13 +1259,26 @@ bool SceneSerializer::Save(const std::string& filepath, const Scene& scene) {
     if (const FoliageSystem* fol = scene.GetFoliage()) {
         fol->SaveFoliage(filepath + ".foliage");
     }
+    // Save sidecar Viewport UI Canvas (.ui) when widgets are authored on the Scene Canvas
+    {
+        const std::string uiSidecar = filepath + ".ui";
+        if (!scene.GetHUDCanvas().GetElements().empty() || !scene.IsHUDCanvasEnabled()) {
+            UICanvas copyCanvas = scene.GetHUDCanvas();
+            copyCanvas.Enabled = scene.IsHUDCanvasEnabled();
+            copyCanvas.Save(uiSidecar);
+        } else if (std::filesystem::exists(uiSidecar)) {
+            std::error_code rmUiEc;
+            std::filesystem::remove(uiSidecar, rmUiEc);
+        }
+    }
 
     std::cout << "[HELA SCENE] Successfully saved scene with " << scene.GetEntities().size()
               << " actors to: " << filepath << std::endl;
     return true;
 }
 
-bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
+bool SceneSerializer::Load(const std::string& filepath, Scene& scene,
+                           std::function<void(size_t current, size_t total, const std::string& entityName)> onEntity) {
     std::ifstream file(filepath);
     if (!file.is_open()) {
         std::cerr << "[HELA ERROR] Failed to open scene file for loading: " << filepath << std::endl;
@@ -921,6 +1336,10 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
             int fp = 0;
             ss >> fp;
             scene.SetFirstPerson(fp != 0);
+        } else if (token == "DEFAULT_SHOWCASE_CONTROLS") {
+            int sc = 1;
+            ss >> sc;
+            scene.SetUseDefaultShowcaseControls(sc != 0);
         } else if (token == "GAMEPLAY_MODE") {
             int gm = 0;
             ss >> gm;
@@ -937,6 +1356,22 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
             float sun = 1.0f;
             ss >> sun;
             scene.SetSunIntensity(sun);
+        } else if (token == "SUN_AZIMUTH") {
+            float sunAz = 0.0f;
+            if (ss >> sunAz) scene.SetSunAzimuth(sunAz);
+        } else if (token == "HDRI_PATH") {
+            std::string hdri = RestOfLine(ss);
+            if (hdri.size() >= 2 && hdri.front() == '"' && hdri.back() == '"') {
+                hdri = hdri.substr(1, hdri.size() - 2);
+            }
+            if (hdri == "NONE" || hdri == "none") hdri.clear();
+            scene.SetHDRIPath(hdri);
+        } else if (token == "HDRI_INTENSITY") {
+            float hdriInten = 1.0f;
+            if (ss >> hdriInten) scene.SetHDRIIntensity(hdriInten);
+        } else if (token == "HDRI_ROTATION") {
+            float hdriRot = 0.0f;
+            if (ss >> hdriRot) scene.SetHDRIRotation(hdriRot);
         } else if (token == "NUM_ENTITIES") {
             ss >> declaredEntities;
             declaredCount = !ss.fail();
@@ -964,6 +1399,14 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
             terrainSnap.LayerTiling[l] = til;
             terrainSnap.LayerRoughness[l] = rough;
             terrainSnap.LayerTint[l] = Vec3(tr, tg, tb);
+        } else if (token == "TERRAIN_WATER") {
+            int we = 0;
+            ss >> we
+               >> terrainSnap.WaterCenter.x >> terrainSnap.WaterCenter.y >> terrainSnap.WaterCenter.z
+               >> terrainSnap.WaterSize.x >> terrainSnap.WaterSize.y
+               >> terrainSnap.WaterShallowColor.x >> terrainSnap.WaterShallowColor.y >> terrainSnap.WaterShallowColor.z
+               >> terrainSnap.WaterDeepColor.x >> terrainSnap.WaterDeepColor.y >> terrainSnap.WaterDeepColor.z;
+            terrainSnap.WaterEnabled = (we != 0);
         } else if (token == "TERRAIN_HEIGHTS") {
             size_t sampleCount = 0;
             ss >> sampleCount;
@@ -983,6 +1426,9 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
             inEntity = true;
             currentEntity = scene.CreateEntity("New Entity");
         } else if (token == "ENTITY_END") {
+            if (inEntity && onEntity) {
+                onEntity(parsedEntities, declaredCount ? declaredEntities : parsedEntities, currentEntity.GetTag().Tag);
+            }
             inEntity = false;
         } else if (inEntity && currentEntity.IsValid()) {
             ParseEntityField(token, ss, currentEntity, scene, &fileIdToRuntimeId, &pendingParents);
@@ -1013,6 +1459,24 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
         if (resolvedParent != childRuntimeId && scene.FindRecord(resolvedParent) != nullptr) {
             if (EntityRecord* childRec = scene.FindRecord(childRuntimeId)) {
                 childRec->ParentID = resolvedParent;
+            }
+        }
+    }
+    // Remap SkeletalMesh bone socket AttachedChildID + ExtraSockets through fileIdToRuntimeId
+    for (auto& rec : scene.GetEntities()) {
+        if (!rec.HasSkeletalMesh) continue;
+        if (rec.SkeletalMesh.AttachedChildID != 0) {
+            auto it = fileIdToRuntimeId.find(rec.SkeletalMesh.AttachedChildID);
+            if (it != fileIdToRuntimeId.end()) {
+                rec.SkeletalMesh.AttachedChildID = it->second;
+            }
+        }
+        for (auto& ex : rec.SkeletalMesh.ExtraSockets) {
+            if (ex.ChildID != 0) {
+                auto it = fileIdToRuntimeId.find(ex.ChildID);
+                if (it != fileIdToRuntimeId.end()) {
+                    ex.ChildID = it->second;
+                }
             }
         }
     }
@@ -1065,6 +1529,16 @@ bool SceneSerializer::Load(const std::string& filepath, Scene& scene) {
             scene.SetGameplayMode(GameplayMode::Survival);
         } else if (scene.IsFirstPerson() || filepath.find("first_person") != std::string::npos || filepath.find("dungeon_horror") != std::string::npos) {
             scene.SetGameplayMode(GameplayMode::FirstPerson);
+        }
+    }
+
+    // Load optional sidecar Viewport UI Canvas (.ui)
+    {
+        const std::string uiSidecar = filepath + ".ui";
+        if (std::filesystem::exists(uiSidecar)) {
+            if (scene.GetHUDCanvas().Load(uiSidecar)) {
+                scene.SetHUDCanvasEnabled(scene.GetHUDCanvas().Enabled);
+            }
         }
     }
 

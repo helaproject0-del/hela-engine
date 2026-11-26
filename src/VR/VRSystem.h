@@ -61,8 +61,11 @@ struct VRConfig {
 
 struct OpenXRRuntimeInfo {
     bool Available = false;
+    bool SupportsVulkanXR = false;
+    bool LoaderProbed = false;
     std::string RuntimeName = "None";
     std::string SystemName = "None";
+    std::vector<std::string> VulkanExtensions;
     uint32_t TargetWidthPerEye = 1832;
     uint32_t TargetHeightPerEye = 1920;
     float TargetRefreshRate = 90.0f;

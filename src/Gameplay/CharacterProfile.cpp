@@ -88,23 +88,26 @@ bool CharacterProfile::LoadFromFile(const std::string& filepath) {
             else if (key == "ModelPath") ModelPath = val;
             else if (key == "AnimationSourceFBX") AnimationSourceFBX = val;
             else if (key == "MotoricaModelPath") MotoricaModelPath = val;
-            else if (key == "Scale") ModelScale = std::stof(val);
+            else if (key == "AlbedoTexturePath") AlbedoTexturePath = val;
+            else if (key == "NormalTexturePath") NormalTexturePath = val;
+            else if (key == "RoughnessTexturePath") RoughnessTexturePath = val;
+            else if (key == "Scale") { try { ModelScale = std::stof(val); } catch (...) {} }
             else if (key == "ShowCape") ShowCape = ParseBool(val);
             else if (key == "HighPolyParts") HighPolyPartsEnabled = ParseBool(val);
         } else if (currentSection == "Locomotion") {
-            if (key == "WalkSpeed") WalkSpeed = std::stof(val);
-            else if (key == "SprintSpeed") SprintSpeed = std::stof(val);
-            else if (key == "CrouchSpeed") CrouchSpeed = std::stof(val);
-            else if (key == "JumpForce") JumpForce = std::stof(val);
-            else if (key == "CapsuleRadius") CapsuleRadius = std::stof(val);
-            else if (key == "CapsuleHeight") CapsuleHeight = std::stof(val);
-            else if (key == "EyeHeight") EyeHeight = std::stof(val);
-            else if (key == "TurnSmoothRate") TurnSmoothRate = std::stof(val);
+            if (key == "WalkSpeed") { try { WalkSpeed = std::stof(val); } catch (...) {} }
+            else if (key == "SprintSpeed") { try { SprintSpeed = std::stof(val); } catch (...) {} }
+            else if (key == "CrouchSpeed") { try { CrouchSpeed = std::stof(val); } catch (...) {} }
+            else if (key == "JumpForce") { try { JumpForce = std::stof(val); } catch (...) {} }
+            else if (key == "CapsuleRadius") { try { CapsuleRadius = std::stof(val); } catch (...) {} }
+            else if (key == "CapsuleHeight") { try { CapsuleHeight = std::stof(val); } catch (...) {} }
+            else if (key == "EyeHeight") { try { EyeHeight = std::stof(val); } catch (...) {} }
+            else if (key == "TurnSmoothRate") { try { TurnSmoothRate = std::stof(val); } catch (...) {} }
             else if (key == "EnableFootIK") EnableFootIK = ParseBool(val);
             else if (key == "UseMotionMatching") UseMotionMatching = ParseBool(val);
         } else if (currentSection == "Weapons") {
             if (key == "Enabled") WeaponsEnabled = ParseBool(val);
-            else if (key == "DefaultEquippedIndex") DefaultEquippedIndex = std::stoi(val);
+            else if (key == "DefaultEquippedIndex") { try { DefaultEquippedIndex = std::stoi(val); } catch (...) {} }
         } else if (inWeaponSection) {
             if (key == "Name") currentWeapon.Name = val;
             else if (key == "ModelPath") currentWeapon.ModelPath = val;
@@ -113,9 +116,9 @@ bool CharacterProfile::LoadFromFile(const std::string& filepath) {
             else if (key == "Rotation") currentWeapon.RotationDeg = ParseVec3(val);
             else if (key == "Scale") currentWeapon.Scale = ParseVec3(val);
             else if (key == "Muzzle") currentWeapon.LocalMuzzle = ParseVec3(val);
-            else if (key == "Damage") currentWeapon.Damage = std::stof(val);
-            else if (key == "FireRate") currentWeapon.FireRate = std::stof(val);
-            else if (key == "Recoil") currentWeapon.RecoilForce = std::stof(val);
+            else if (key == "Damage") { try { currentWeapon.Damage = std::stof(val); } catch (...) {} }
+            else if (key == "FireRate") { try { currentWeapon.FireRate = std::stof(val); } catch (...) {} }
+            else if (key == "Recoil") { try { currentWeapon.RecoilForce = std::stof(val); } catch (...) {} }
         }
     }
 
@@ -145,6 +148,9 @@ bool CharacterProfile::SaveToFile(const std::string& filepath) const {
     out << "ModelPath = " << ModelPath << "\n";
     out << "AnimationSourceFBX = " << AnimationSourceFBX << "\n";
     out << "MotoricaModelPath = " << MotoricaModelPath << "\n";
+    if (!AlbedoTexturePath.empty()) out << "AlbedoTexturePath = " << AlbedoTexturePath << "\n";
+    if (!NormalTexturePath.empty()) out << "NormalTexturePath = " << NormalTexturePath << "\n";
+    if (!RoughnessTexturePath.empty()) out << "RoughnessTexturePath = " << RoughnessTexturePath << "\n";
     out << "Scale = " << ModelScale << "\n";
     out << "ShowCape = " << (ShowCape ? "true" : "false") << "\n";
     out << "HighPolyParts = " << (HighPolyPartsEnabled ? "true" : "false") << "\n\n";
@@ -186,18 +192,18 @@ bool CharacterProfile::SaveToFile(const std::string& filepath) const {
 CharacterProfile CharacterProfile::CreateDefaultMannequin() {
     CharacterProfile p;
     p.Name = "Default Mannequin";
-    p.Description = "Authentic High-Poly Sci-Fi Soldier with Full Weapon Arsenal";
+    p.Description = "HELA Manny with Real Motorica Motion Matching & Full Weapon Arsenal";
     p.MeshMode = "CustomPlayerModel";
-    p.ModelPath = "assets/models/player/scifi_soldier/sci-fi-soldier-rigged.fbx";
+    p.ModelPath = "assets/models/player/ue5_manny/manny.emm";
     p.AnimationSourceFBX = "assets/animations/quaternius/UAL1_Standard.fbx";
-    p.MotoricaModelPath = "";
+    p.MotoricaModelPath = "assets/models/player/ue5_manny/manny.emm";
     p.ModelScale = 1.0f;
     p.ShowCape = false;
     p.HighPolyPartsEnabled = true;
 
     p.WalkSpeed = 3.2f;
     p.SprintSpeed = 6.8f;
-    p.JumpForce = 8.6f;
+    p.JumpForce = 6.95f;
     p.CapsuleRadius = 0.35f;
     p.CapsuleHeight = 1.80f;
     p.TurnSmoothRate = 12.0f;

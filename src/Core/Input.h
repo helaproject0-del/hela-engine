@@ -65,9 +65,14 @@ enum class MouseCode : int {
     Left = 0,
     Right = 1,
     Middle = 2,
-    Button4 = 3,
-    Button5 = 4
+    Button4 = 3,  // Side Button 1 (Back / XButton1)
+    Button5 = 4,  // Side Button 2 (Forward / XButton2)
+    Button6 = 5,
+    Button7 = 6,
+    Button8 = 7
 };
+
+constexpr int INPUT_MOUSE_CODE_OFFSET = 1000;
 
 struct AxisBinding {
     KeyCode PositiveKey = KeyCode::Unknown;
@@ -99,11 +104,24 @@ public:
     static float GetMouseScroll();
 
     // Action Mapping (e.g. "Jump", "Fire", "Interact")
+    static void ClearAction(const std::string& actionName);
     static void BindAction(const std::string& actionName, KeyCode key);
     static void BindAction(const std::string& actionName, MouseCode button);
+    static bool BindActionByName(const std::string& actionName, const std::string& inputName, bool replaceExisting = false);
     static bool IsActionPressed(const std::string& actionName);
     static bool IsActionJustPressed(const std::string& actionName);
     static bool IsActionJustReleased(const std::string& actionName);
+
+    // Unified Keyboard + Mouse (including Side Buttons Mouse4..Mouse8) Binding Utilities
+    static int CodeFromName(const std::string& name);
+    static std::string NameFromCode(int code);
+    static std::string DisplayNameFromCode(int code);
+    static bool IsBindingPressed(int code);
+    static bool IsBindingJustPressed(int code);
+    static bool PollAnyJustPressed(std::string& outCodeName, std::string& outDisplayName);
+    static void InjectMouseButtonStateForTest(MouseCode button, bool pressed);
+    static void InjectKeyStateForTest(KeyCode key, bool pressed);
+    static void AdvanceFrameForTest();
 
     // Axis Mapping (e.g. "MoveForward" -> W (+1), S (-1))
     static void BindAxis(const std::string& axisName, KeyCode posKey, KeyCode negKey, float scale = 1.0f);

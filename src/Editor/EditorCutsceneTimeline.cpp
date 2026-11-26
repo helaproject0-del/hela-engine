@@ -305,6 +305,8 @@ void EditorLayer::DrawCutsceneTimelineEditor(Camera3D& camera, Renderer3D& rende
 
     // Right Column: Keyframe Property Inspector
     ImGui::BeginChild("##ShotInspectorPanel", ImVec2(0, 0), true);
+    if (ImGui::BeginTabBar("##SequencerInspectorTabs")) {
+        if (ImGui::BeginTabItem("Camera Shot")) {
     {
         if (m_SelectedShotIndex >= 0 && m_SelectedShotIndex < static_cast<int>(shots.size())) {
             CinematicShot& shot = shots[m_SelectedShotIndex];
@@ -375,7 +377,26 @@ void EditorLayer::DrawCutsceneTimelineEditor(Camera3D& camera, Renderer3D& rende
             ImGui::TextDisabled("ATMOSPHERE & LIGHTING TRANSITION:");
             ImGui::SliderFloat("Start TimeOfDay", &shot.StartTimeOfDay, 0.0f, 24.0f, "%.1f h");
             ImGui::SliderFloat("End TimeOfDay", &shot.EndTimeOfDay, 0.0f, 24.0f, "%.1f h");
-            ImGui::SliderFloat("Fog Density", &shot.FogDensity, 0.0f, 0.1f, "%.4f");
+            ImGui::SliderFloat("Fog Density", &shot.FogDensity, 0.0f, 2.0f, "%.3f");
+
+            ImGui::Separator();
+            ImGui::TextDisabled("CAMERA LENS, TRACKING & FADES (v2):");
+            ImGui::SliderFloat("Start FOV", &shot.StartFov, 20.0f, 100.0f, "%.1f deg");
+            ImGui::SliderFloat("End FOV", &shot.EndFov, 20.0f, 100.0f, "%.1f deg");
+            ImGui::SliderFloat("Handheld Shake", &shot.CameraShake, 0.0f, 2.0f, "%.2f");
+            ImGui::SliderFloat("Fade In (s)", &shot.FadeInDuration, 0.0f, 5.0f, "%.2f s");
+            ImGui::SliderFloat("Fade Out (s)", &shot.FadeOutDuration, 0.0f, 5.0f, "%.2f s");
+            ImGui::SliderFloat("Letterbox Ratio", &shot.LetterboxRatio, 0.0f, 0.25f, "%.3f");
+            const char* easingNames[] = { "Linear", "SmoothStep", "EaseInOutCubic", "Instant Cut" };
+            int easeIdx = static_cast<int>(shot.Easing);
+            if (ImGui::Combo("Easing Curve", &easeIdx, easingNames, IM_ARRAYSIZE(easingNames))) {
+                shot.Easing = static_cast<CutsceneEasing>(easeIdx);
+            }
+            char lookBuf[128] = "";
+            snprintf(lookBuf, sizeof(lookBuf), "%s", shot.LookAtTarget.c_str());
+            if (ImGui::InputText("LookAt Entity Tag", lookBuf, sizeof(lookBuf))) {
+                shot.LookAtTarget = lookBuf;
+            }
 
             ImGui::Separator();
             // Preview & Shot Management Actions
@@ -422,6 +443,112 @@ void EditorLayer::DrawCutsceneTimelineEditor(Camera3D& camera, Renderer3D& rende
         } else {
             ImGui::TextDisabled("No shot selected. Choose a shot on the left or add a new shot.");
         }
+    }
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Actor Tracks")) {
+            auto& tracks = seq->GetActorTracksMutable();
+            if (ImGui::Button("+ Add Actor Track")) {
+                CutsceneActorTrack tr;
+                tr.EntityName = "Player";
+                tr.AnimClip = "walk";
+                tr.StartTime = 0.0f;
+                tr.EndTime = 5.0f;
+                tracks.push_back(tr);
+            }
+            ImGui::Separator();
+            for (size_t i = 0; i < tracks.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                auto& tr = tracks[i];
+                if (ImGui::TreeNode("##ActorTrack", "Track %d: %s (%.1fs - %.1fs)",
+                                    static_cast<int>(i + 1), tr.EntityName.c_str(), tr.StartTime, tr.EndTime)) {
+                    char entBuf[128] = "";
+                    snprintf(entBuf, sizeof(entBuf), "%s", tr.EntityName.c_str());
+                    if (ImGui::InputText("Entity Tag", entBuf, sizeof(entBuf))) tr.EntityName = entBuf;
+                    char animBuf[64] = "";
+                    snprintf(animBuf, sizeof(animBuf), "%s", tr.AnimClip.c_str());
+                    if (ImGui::InputText("Anim Clip (idle/walk/run/crouch)", animBuf, sizeof(animBuf))) tr.AnimClip = animBuf;
+                    ImGui::DragFloat("Start Time", &tr.StartTime, 0.1f, 0.0f, 300.0f);
+                    ImGui::DragFloat("End Time", &tr.EndTime, 0.1f, 0.1f, 300.0f);
+                    ImGui::Checkbox("Animate Pos", &tr.AnimatePosition); ImGui::SameLine();
+                    ImGui::Checkbox("Animate Rot", &tr.AnimateRotation);
+                    ImGui::DragFloat3("Start Pos", &tr.StartPos.x, 0.1f);
+                    ImGui::DragFloat3("End Pos", &tr.EndPos.x, 0.1f);
+                    ImGui::DragFloat("Start Yaw", &tr.StartYaw, 1.0f, -360.0f, 360.0f);
+                    ImGui::DragFloat("End Yaw", &tr.EndYaw, 1.0f, -360.0f, 360.0f);
+                    if (ImGui::Button("Delete Track")) {
+                        seq->RemoveActorTrack(i);
+                        ImGui::TreePop();
+                        ImGui::PopID();
+                        break;
+                    }
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Audio & Event Cues")) {
+            auto& cues = seq->GetCuesMutable();
+            if (ImGui::Button("+ Add Cue at Playhead")) {
+                CutsceneCue c;
+                c.Time = seq->GetSequenceTime();
+                c.Type = CutsceneCueType::Subtitle;
+                c.Key = "Narrator";
+                c.Text = "Stay quiet. Stay in cover.";
+                c.Param = 3.5f;
+                cues.push_back(c);
+            }
+            ImGui::Separator();
+            const char* cueTypes[] = { "Notification", "Audio SFX", "Music Track", "Dialogue (.hela_dlg)", "Objective Update", "Lua Event", "Subtitle", "Camera Flash" };
+            for (size_t i = 0; i < cues.size(); ++i) {
+                ImGui::PushID(static_cast<int>(1000 + i));
+                auto& c = cues[i];
+                const char* cName = cueTypes[std::clamp(static_cast<int>(c.Type), 0, 7)];
+                if (ImGui::TreeNode("##Cue", "Cue @ %.2fs [%s]", c.Time, cName)) {
+                    ImGui::DragFloat("Time (s)", &c.Time, 0.05f, 0.0f, 300.0f);
+                    int tIdx = static_cast<int>(c.Type);
+                    if (ImGui::Combo("Cue Type", &tIdx, cueTypes, IM_ARRAYSIZE(cueTypes))) {
+                        c.Type = static_cast<CutsceneCueType>(tIdx);
+                    }
+                    char keyBuf[256] = "";
+                    snprintf(keyBuf, sizeof(keyBuf), "%s", c.Key.c_str());
+                    if (ImGui::InputText("Path / Speaker / Event Key", keyBuf, sizeof(keyBuf))) c.Key = keyBuf;
+                    char txtBuf[256] = "";
+                    snprintf(txtBuf, sizeof(txtBuf), "%s", c.Text.c_str());
+                    if (ImGui::InputText("Text / Node ID", txtBuf, sizeof(txtBuf))) c.Text = txtBuf;
+                    ImGui::DragFloat("Param (Vol / Duration)", &c.Param, 0.05f, 0.0f, 30.0f);
+                    if (ImGui::Button("Delete Cue")) {
+                        seq->RemoveCue(i);
+                        ImGui::TreePop();
+                        ImGui::PopID();
+                        break;
+                    }
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Sequence Settings")) {
+            char titleBuf[128] = "";
+            snprintf(titleBuf, sizeof(titleBuf), "%s", seq->GetSequenceTitle().c_str());
+            if (ImGui::InputText("Title", titleBuf, sizeof(titleBuf))) seq->SetSequenceTitle(titleBuf);
+            bool skip = seq->IsSkippable();
+            if (ImGui::Checkbox("Skippable (Space / ESC)", &skip)) seq->SetSkippable(skip);
+            bool hideP = seq->GetHidePlayerDuringCutscene();
+            if (ImGui::Checkbox("Hide Player During Cutscene", &hideP)) seq->SetHidePlayerDuringCutscene(hideP);
+            bool showDebug = seq->GetShowDebugOverlay();
+            if (ImGui::Checkbox("Show Shot/Timecode Debug Overlay", &showDebug)) seq->SetShowDebugOverlay(showDebug);
+            char evtBuf[128] = "";
+            snprintf(evtBuf, sizeof(evtBuf), "%s", seq->GetOnCompleteEvent().c_str());
+            if (ImGui::InputText("OnComplete Lua Event", evtBuf, sizeof(evtBuf))) seq->SetOnCompleteEvent(evtBuf);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
     }
     ImGui::EndChild();
 

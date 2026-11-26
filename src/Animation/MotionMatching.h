@@ -8,6 +8,8 @@
 #include "../Math/HelaMath.h"
 #include "AnimationSystem.h"
 #include "MotoricaSystem.h"
+#include "TraversalController.h"
+#include "PoseWarping.h"
 
 namespace Hela {
 
@@ -40,31 +42,16 @@ inline TrajectoryPrediction PredictTrajectory(const Vec3& currentVel, float curr
                                              const std::vector<float>& times,
                                              float velResponse = 5.5f, float turnResponse = 6.5f) {
     TrajectoryPrediction out;
-    Vec3 p = {0.0f, 0.0f, 0.0f};
-    Vec3 v = currentVel;
-    float y = currentYaw;
-    float t = 0.0f;
-    const float dt = 1.0f / 60.0f;
-    size_t k = 0;
-    float maxT = times.empty() ? 0.0f : times.back();
-
-    while (k < times.size() && t <= maxT + dt) {
-        if (t + dt * 0.5f >= times[k]) {
-            out.LocalPos.push_back(RotateY(p, -currentYaw));
-            out.LocalDir.push_back(YawForward(WrapAngle(y - currentYaw)));
-            k++;
-            continue;
-        }
-        float av = 1.0f - std::exp(-velResponse * dt);
-        float ay = 1.0f - std::exp(-turnResponse * dt);
-        v += (desiredVel - v) * av;
-        p += v * dt;
-        y += WrapAngle(desiredYaw - y) * ay;
-        t += dt;
-    }
-    while (out.LocalPos.size() < times.size()) {
+    out.LocalPos.reserve(times.size());
+    out.LocalDir.reserve(times.size());
+    const float response = std::max(velResponse, 1e-5f);
+    const float yawDelta = WrapAngle(desiredYaw - currentYaw);
+    for (float t : times) {
+        float integral = -std::expm1(-response * t) / response;
+        Vec3 p = desiredVel * t + (currentVel - desiredVel) * integral;
+        float turn = yawDelta * -std::expm1(-turnResponse * t);
         out.LocalPos.push_back(RotateY(p, -currentYaw));
-        out.LocalDir.push_back(YawForward(WrapAngle(y - currentYaw)));
+        out.LocalDir.push_back(YawForward(turn));
     }
     return out;
 }
@@ -227,11 +214,14 @@ struct MMConfig {
     float WeightTrajPos = 2.50f;
     float WeightTrajDir = 1.50f;
     float WeightContinuityPenalty = 0.35f;
+    float WeightContactMismatch = 1.25f;
+    float WeightSpeedMismatch = 0.40f;
+    float WeightTurnMismatch = 0.30f;
 
     // Search & Blending parameters
-    float SearchInterval = 0.10f;   // 100ms
+    float SearchInterval = 0.05f;   // 50ms: responsive directional changes without frame-by-frame thrashing
     float TransitionMargin = 0.10f; // New match must beat current continuation cost by this much
-    float IgnoreRangeSec = 0.25f;   // Don't jump to frames this close in the same clip
+    float IgnoreRangeSec = 0.20f;   // Don't jump to frames this close in the same clip
     float InertHalflife = 0.12f;    // Blend halflife (s)
     int BlockSize = 16;             // Frames per bounding-box block for AABB early-out pruning
 };
@@ -292,6 +282,9 @@ public:
     float& GetWeightFootPos() noexcept { return m_Config.WeightFootPos; }
     float& GetWeightFootVel() noexcept { return m_Config.WeightFootVel; }
     float& GetWeightContinuity() noexcept { return m_Config.WeightContinuityPenalty; }
+    float& GetWeightContactMismatch() noexcept { return m_Config.WeightContactMismatch; }
+    float& GetWeightSpeedMismatch() noexcept { return m_Config.WeightSpeedMismatch; }
+    float& GetWeightTurnMismatch() noexcept { return m_Config.WeightTurnMismatch; }
 };
 
 // =============================================================================
@@ -355,7 +348,7 @@ private:
     int m_CurrentClipIndex = 0;
     std::string m_CurrentClipName = "Hero_Idle";
     float m_CurrentClipTime = 0.0f;
-    float m_SearchInterval = 0.10f; // Search every 100ms
+    float m_SearchInterval = 0.05f; // Search every 50ms for responsive locomotion
     float m_SearchTimer = 0.0f;
     float m_LastMatchCost = 0.0f;
     float m_LastTrajCost = 0.0f;
@@ -368,8 +361,10 @@ private:
     bool m_IsEnabled = true;
     bool m_DebugDrawTrajectory = false; // release default; flip in editor/debug session only
 
-    // Ember Engine + Motorica MM Dataset v1 + UE5 Manny Retargeter
+    // Ember Engine + Motorica MM Dataset v1 + Curated LAFAN1 Tactical/Parkour EMP Packs + UE5 Manny Retargeter
     Motorica::MotionPack m_MotoricaPack;
+    Motorica::MotionPack m_ParkourPack;
+    bool m_HasParkourPack = false;
     Motorica::MMConfig m_MotoricaCfg;
     Motorica::MotionDatabase m_MotoricaDB;
     Motorica::MotionMatcher m_MotoricaMatcher;
@@ -385,6 +380,8 @@ private:
     bool m_ActionLoop = false;
     bool m_ActionIsUpperBody = false;
     bool m_ActionFadingOut = false;
+    bool m_ActionIsManual = false;
+    float m_ActionMinLockSec = 0.0f;
     float m_ActionFadeOutRate = 5.0f;
     float m_ActionCrossfadeTimer = 0.0f;
     float m_ActionCrossfadeDuration = 0.18f;
@@ -395,6 +392,7 @@ private:
     Motorica::Pose m_MotoricaRenderPose;
     std::vector<Mat4> m_MannySkinPalette;
     std::unordered_map<std::string, Mat4> m_MannyBoneGlobals;
+    std::unordered_map<std::string, Mat4> m_MannyTPoseGlobals;
     bool m_HasMotorica = false;
     bool m_MotoricaSteppedThisFrame = false;
     float m_MotoricaWalkSpeed = 1.5f;
@@ -404,11 +402,38 @@ private:
     float m_SmoothedVisualYaw = 0.0f;
     Vec3 m_SmoothedDesiredVel = {0.0f, 0.0f, 0.0f};
     Vec3 m_SmoothedRootVel = {0.0f, 0.0f, 0.0f};
+    float m_MotoricaStrideScale = 1.0f;
+    float m_MotoricaLegLength   = 0.86f;
     float m_AirBlend = 0.0f;
     float m_LandTimer = 0.0f;
+    float m_LandDuration = 0.28f;
     float m_VerticalVel = 0.0f;
+    float m_PrevVerticalVel = 0.0f;
+    float m_JumpLeadSign = 1.0f;
+    float m_AirTime = 0.0f;
+    float m_GroundClearance = 0.0f;
+    float m_LandImpactStrength = 1.0f;
+    float m_PrevMatcherYaw = 0.0f;
+    float m_SmoothedYawRate = 0.0f;
+    float m_LookTargetYaw = 0.0f;
+    float m_SmoothedLookYawDelta = 0.0f;
+    float m_SmoothedOrientWarpRad = 0.0f;
+    float m_BreathPhase = 0.0f;
+    float m_ExertionLevel = 0.0f;
+    Vec3  m_PrevHorizVel = {0.0f, 0.0f, 0.0f};
+    Motorica::Vec3 m_SmoothedLocalAccel = {0.0f, 0.0f, 0.0f};
+    bool m_HasExplicitLookYaw = false;
     bool m_IsGrounded = true;
     bool m_WasGrounded = true;
+    bool m_LandedHandoffDone = true;
+
+    TraversalController m_Traversal;
+    TraversalConfig m_TraversalCfg;
+    SteeringResult m_ActiveSteering;
+    TraversalRenderState m_ActiveTraversalState;
+    float m_ModelScale = 1.0f;
+
+    bool PlayMannyActionInternal(const std::string& actionName, bool loop, bool isManual, float minLockSec = 0.0f);
 
 public:
     MotionMatchingController();
@@ -422,7 +447,27 @@ public:
     Vec3 StepMotoricaGrounded(float deltaTime, const Vec3& desiredVel, float desiredYaw);
     void SteerMotoricaAirborne(float deltaTime, float desiredYaw, bool hasSteering) noexcept;
     void FinalizeMotoricaStep(float deltaTime, const Vec3& newFeetPos, bool isGrounded, float velY,
-                              const Vec3& inputDir, float targetSpeed, PhysicsEngine* physics = nullptr);
+                              const Vec3& inputDir, float targetSpeed, PhysicsEngine* physics = nullptr,
+                              float modelScale = 1.0f);
+
+    void SetTraversalConfig(const TraversalConfig& cfg) noexcept { m_TraversalCfg = cfg; }
+    [[nodiscard]] const TraversalConfig& GetTraversalConfig() const noexcept { return m_TraversalCfg; }
+    void ResetTraversal() noexcept {
+        m_Traversal.Reset();
+        m_ActiveSteering = {};
+        m_ActiveTraversalState = {};
+    }
+    [[nodiscard]] bool IsTraversing() const noexcept { return m_Traversal.IsTraversing(); }
+    [[nodiscard]] const TraversalController& GetTraversalController() const noexcept { return m_Traversal; }
+    [[nodiscard]] const SteeringResult& GetLastSteering() const noexcept { return m_ActiveSteering; }
+    [[nodiscard]] const TraversalRenderState& GetLastTraversalState() const noexcept { return m_ActiveTraversalState; }
+    SteeringResult EvaluateObstacleAvoidanceAndBrace(float deltaTime, const Vec3& inputDirXZ,
+                                                     float desiredSpeed, float desiredYawRad,
+                                                     PhysicsEngine* physics);
+    bool TryStartOrStepTraversal(float deltaTime, const Vec3& inputDirXZ, float desiredSpeed,
+                                 bool jumpPressed, PhysicsEngine* physics,
+                                 Vec3& outFeetPos, Vec3& outApproxVel,
+                                 TraversalRenderState& outState);
 
     void SetVerticalState(bool isGrounded, float velY) noexcept {
         m_IsGrounded = isGrounded;
@@ -431,11 +476,19 @@ public:
     [[nodiscard]] bool HasMotorica() const noexcept { return m_HasMotorica; }
     [[nodiscard]] float GetMotoricaWalkSpeed() const noexcept { return m_MotoricaWalkSpeed; }
     [[nodiscard]] float GetMotoricaRunSpeed() const noexcept { return m_MotoricaRunSpeed; }
+    // Skeleton leg length ratio relative to Motorica raw skeleton; scales root travel 1:1 to leg stride.
+    void SetMotoricaStrideScale(float s) noexcept { m_MotoricaStrideScale = std::clamp(s, 0.35f, 3.0f); }
+    [[nodiscard]] float GetMotoricaStrideScale() const noexcept { return m_MotoricaStrideScale; }
+    [[nodiscard]] float GetMotoricaLegLength() const noexcept { return m_MotoricaLegLength; }
     [[nodiscard]] float GetMotoricaSprintSpeed() const noexcept { return m_MotoricaSprintSpeed; }
     [[nodiscard]] float GetMotoricaDesiredYaw() const noexcept { return m_MotoricaDesiredYaw; }
     void SetMotoricaDesiredYaw(float yaw) noexcept { m_MotoricaDesiredYaw = yaw; }
+    void SetMotoricaLookYaw(float yaw) noexcept { m_LookTargetYaw = yaw; m_HasExplicitLookYaw = true; }
+    [[nodiscard]] float GetMotoricaSmoothedYawRate() const noexcept { return m_SmoothedYawRate; }
+    [[nodiscard]] float GetMotoricaExertion() const noexcept { return m_ExertionLevel; }
     [[nodiscard]] const std::vector<Mat4>& GetMannySkinPalette() const noexcept { return m_MannySkinPalette; }
     [[nodiscard]] const std::unordered_map<std::string, Mat4>& GetMannyBoneGlobals() const noexcept { return m_MannyBoneGlobals; }
+    [[nodiscard]] const std::unordered_map<std::string, Mat4>& GetMannyTPoseGlobals() const noexcept { return m_MannyTPoseGlobals; }
     [[nodiscard]] float GetMotoricaCharacterYawRad() const noexcept { return m_SmoothedVisualYaw; }
     [[nodiscard]] float GetMotoricaCharacterYawDeg() const noexcept { return ToDegrees(m_SmoothedVisualYaw) + 180.0f; }
     [[nodiscard]] size_t GetMotoricaClipCount() const noexcept { return m_MotoricaPack.owned.size(); }
@@ -452,6 +505,7 @@ public:
     [[nodiscard]] size_t GetMotoricaFrameCount() const noexcept { return m_MotoricaDB.frames.size(); }
     [[nodiscard]] int GetMotoricaCurrentClip() const noexcept { return m_MotoricaMatcher.currentClip; }
     [[nodiscard]] int GetTransitionsDone() const noexcept { return m_MotoricaMatcher.transitionsDone; }
+    [[nodiscard]] float GetMotoricaWarpRate() const noexcept { return m_MotoricaMatcher.lastWarpRate; }
     [[nodiscard]] float GetMotoricaClipDuration() const noexcept {
         if (m_MotoricaMatcher.currentClip >= 0 && m_MotoricaMatcher.currentClip < static_cast<int>(m_MotoricaPack.owned.size())) {
             return m_MotoricaPack.owned[m_MotoricaMatcher.currentClip]->duration;
@@ -462,7 +516,7 @@ public:
     // Direct Mocap Action Animation API
     bool PlayMannyAction(const std::string& actionName, bool loop = false);
     void StopMannyAction(float fadeOutTime = 0.2f);
-    [[nodiscard]] bool IsPlayingMannyAction() const noexcept { return m_ActionWeight > 0.001f; }
+    [[nodiscard]] bool IsPlayingMannyAction() const noexcept { return m_ActionIsManual && m_ActionWeight > 0.001f; }
     [[nodiscard]] const std::string& GetActiveMannyAction() const noexcept { return m_ActiveActionName; }
     [[nodiscard]] float GetMannyActionTime() const noexcept { return m_ActionTimer; }
     [[nodiscard]] float GetMannyActionDuration() const noexcept { return m_ActionDuration; }

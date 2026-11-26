@@ -17,7 +17,8 @@ class Terrain;
 enum class SceneState {
     Edit,
     Play,
-    Pause
+    Pause,
+    Simulate
 };
 
 enum class GameplayMode : uint8_t {
@@ -34,10 +35,15 @@ struct SceneSettings {
     GameplayMode Mode = GameplayMode::Standard;
     bool WeaponsEnabled = false;
     bool FirstPerson = false;
+    bool UseDefaultShowcaseControls = true;
     float TimeOfDay = 17.2f;
     float FogDensity = 0.85f;
     float SunIntensity = 1.0f;
+    float SunAzimuth = 0.0f;
     std::string CharacterProfilePath = "assets/characters/default_mannequin.hela_char";
+    std::string HDRIPath = "";
+    float HDRIIntensity = 1.0f;
+    float HDRIRotation = 0.0f;
 };
 
 enum class GameUICommandType : uint8_t {
@@ -45,7 +51,16 @@ enum class GameUICommandType : uint8_t {
     Bar = 1,
     Panel = 2,
     Banner = 3,
-    Button = 4
+    Button = 4,
+    Image = 5,
+    Rect = 6,
+    Vignette = 7,
+    Line = 8,
+    Circle = 9,
+    Arc = 10,
+    GradientRect = 11,
+    Slider = 12,
+    ButtonEx = 13
 };
 
 struct GameUICommand {
@@ -54,10 +69,16 @@ struct GameUICommand {
     float Y = 0.0f;
     float W = 0.0f;
     float H = 0.0f;
-    float Value = 1.0f; // Bar fraction [0..1]
+    float Value = 1.0f; // Bar fraction [0..1] or Vignette intensity [0..1]
     Vec4 Color = {1.0f, 1.0f, 1.0f, 1.0f};
+    Vec4 BorderColor = {0.0f, 0.0f, 0.0f, 0.0f};
+    float Rounding = 0.0f;
+    float Scale = 1.0f;
+    float Thickness = 1.0f;
+    bool Centered = false;
     std::string Text;
     std::string SubText;
+    std::string TexturePath;
 };
 
 struct EntityRecord {
@@ -101,6 +122,31 @@ struct EntityRecord {
     InventoryComponent Inventory;
     bool HasAIController = false;
     AIControllerComponent AIController;
+    bool HasPostProcessVolume = false;
+    PostProcessVolumeComponent PostProcessVolume;
+    bool HasParticleEmitter = false;
+    ParticleEmitterComponent ParticleEmitter;
+    bool HasGaussianSplat = false;
+    GaussianSplatComponent GaussianSplat;
+    bool HasSurfelModel = false;
+    SurfelComponent SurfelModel;
+    bool HasDecal = false;
+    DecalComponent Decal;
+    bool HasVehicle = false;
+    VehicleComponent Vehicle;
+    bool HasSoftBody = false;
+    SoftBodyComponent SoftBody;
+    bool HasDestructible = false;
+    DestructibleComponent Destructible;
+    bool HasDebris = false;
+    DebrisComponent Debris;
+    bool HasLipSync = false;
+    LipSyncComponent LipSync;
+    bool HasRibbonTrail = false;
+    RibbonTrailComponent RibbonTrail;
+    bool HasMoveTarget = false;
+    Vec3 MoveTarget = {0.0f, 0.0f, 0.0f};
+    float MoveSpeed = 3.5f;
 };
 
 // Heightmap terrain is owned by the renderer, but the data has to travel with the
@@ -119,6 +165,12 @@ struct TerrainSnapshot {
     float LayerTiling[4] = {12.0f, 14.0f, 10.0f, 16.0f};
     float LayerRoughness[4] = {0.85f, 0.85f, 0.90f, 0.75f};
     Vec3 LayerTint[4] = {{1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+    bool WaterEnabled = false;
+    Vec3 WaterCenter = {0.0f, -0.35f, 0.0f};
+    Vec2 WaterSize = {6.4f, 4.4f};
+    Vec3 WaterShallowColor = {0.18f, 0.68f, 0.74f};
+    Vec3 WaterDeepColor = {0.03f, 0.16f, 0.36f};
+    std::vector<FoliageInstance> InitialFoliage;
 };
 
 // Single source of truth for "is this the player actor". Legacy scenes that only
@@ -126,6 +178,10 @@ struct TerrainSnapshot {
 [[nodiscard]] inline bool IsPlayerEntity(const EntityRecord& rec) noexcept {
     return rec.IsPlayer || rec.Tag.Tag == "ThirdPersonPlayer" || rec.Tag.Tag == "Player Character";
 }
+
+// Single source of truth for whether a static custom 3D model entity should be backed
+// by an exact triangle-mesh Jolt MeshShape collider (rather than a coarse AABB box).
+[[nodiscard]] bool ShouldUseExactMeshCollider(const EntityRecord& rec);
 
 class Scene {
 private:
@@ -141,6 +197,7 @@ private:
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
     std::unordered_map<std::string, bool> m_CustomFlags;
+    std::unordered_map<std::string, float> m_GlobalVariables;
     Vec3 m_RelicOrbitPos = {0.0f, 1.4f, 0.0f};
     float m_RelicOrbitAngle = 0.0f;
     std::string m_CurrentScenePath = "assets/scenes/third_person_starter.hela";
@@ -162,15 +219,31 @@ private:
     bool m_CursorVisibleRequest = false;
     bool m_AtmosphereDirty = false;
     bool m_PhysicsDriven = false;
+    std::string m_HUDTheme = "";
+    bool m_ShowCrosshair = false;
+    bool m_ShowInteractPrompt = true;
+    bool m_CaptureTabInPlay = false;
+    bool m_CaptureEscInPlay = false;
+    bool m_StopPlayRequested = false;
     std::vector<GameUICommand> m_UICommands;
     std::vector<std::string> m_ClickedUIButtons;
-    UICanvas m_HUDCanvas = UICanvas::CreateStandardActionRPGHUD();
+    std::unordered_map<std::string, float> m_UISliderValues;
+    std::unordered_map<std::string, bool> m_UISliderChanged;
+    std::unordered_map<std::string, bool> m_UIHoveredIDs;
+    std::string m_ActiveSliderDragID;
+    Vec2 m_ViewportMouseNorm = {0.5f, 0.5f};
+    UICanvas m_HUDCanvas = UICanvas("ViewportCanvas");
     bool m_HUDCanvasEnabled = true;
 
     // Play-In-Editor state snapshot & pending level transition
     std::vector<EntityRecord> m_PlaySnapshotEntities;
     uint32_t m_PlaySnapshotNextID = 1;
     SceneSettings m_PlaySnapshotSettings;
+    std::unordered_map<std::string, bool> m_PlaySnapshotCustomFlags;
+    std::unordered_map<std::string, float> m_PlaySnapshotGlobalVariables;
+    std::string m_PlaySnapshotObjective;
+    UICanvas m_PlaySnapshotHUDCanvas = UICanvas("ViewportCanvas");
+    bool m_PlaySnapshotHUDEnabled = true;
     bool m_HasPlaySnapshot = false;
     std::string m_PendingSceneLoadPath;
 
@@ -182,6 +255,8 @@ private:
         TerrainSnapshot TerrainSnap;
         bool HasFoliage = false;
         std::vector<FoliageInstance> FoliageInstances;
+        UICanvas HUDCanvas = UICanvas("ViewportCanvas");
+        bool HUDCanvasEnabled = true;
     };
     std::vector<UndoSnapshot> m_UndoStack;
     std::vector<UndoSnapshot> m_RedoStack;
@@ -222,6 +297,7 @@ public:
     [[nodiscard]] SceneState GetState() const noexcept { return m_State; }
     void SetState(SceneState state) noexcept { m_State = state; }
     [[nodiscard]] bool IsPlaying() const noexcept { return m_State == SceneState::Play; }
+    [[nodiscard]] bool IsSimulating() const noexcept { return m_State == SceneState::Simulate; }
     [[nodiscard]] bool IsEditing() const noexcept { return m_State == SceneState::Edit; }
     void SetPhysicsDriven(bool driven) noexcept { m_PhysicsDriven = driven; }
     [[nodiscard]] bool IsPhysicsDriven() const noexcept { return m_PhysicsDriven; }
@@ -229,7 +305,8 @@ public:
     void OnUpdate(float deltaTime, const Camera3D& camera);
     void UpdateAnimations(float deltaTime);
     void RenderScene(Renderer3D& renderer, unsigned int shaderProgram, bool isShadowPass);
-    [[nodiscard]] std::vector<AABB> GetActiveColliders() const;
+    [[nodiscard]] std::vector<AABB> GetActiveColliders(bool includeRotatedBoxes = true, bool excludeExactMeshColliders = false) const;
+    static void InvalidateSplatColliderCache(const std::string& splatPath = "");
     [[nodiscard]] bool GetGroundMaterialAt(float x, float feetY, float z, PBRMaterialType& outMat) const noexcept;
     [[nodiscard]] Mat4 GetWorldTransform(uint32_t entityID) const noexcept;
     [[nodiscard]] Vec3 GetWorldPosition(uint32_t entityID) const noexcept;
@@ -245,9 +322,47 @@ public:
     void SetWeaponsEnabled(bool enabled) noexcept { m_Settings.WeaponsEnabled = enabled; }
     [[nodiscard]] bool IsFirstPerson() const noexcept { return m_Settings.FirstPerson || m_Settings.Mode == GameplayMode::FirstPerson; }
     void SetFirstPerson(bool fp) noexcept { m_Settings.FirstPerson = fp; }
+    [[nodiscard]] bool UseDefaultShowcaseControls() const noexcept { return m_Settings.UseDefaultShowcaseControls; }
+    void SetUseDefaultShowcaseControls(bool enabled) noexcept { m_Settings.UseDefaultShowcaseControls = enabled; }
 
     [[nodiscard]] bool IsCursorVisible() const noexcept { return m_CursorVisibleRequest; }
     void SetCursorVisible(bool visible) noexcept { m_CursorVisibleRequest = visible; }
+
+    void SetHUDTheme(const std::string& theme) { m_HUDTheme = theme; }
+    [[nodiscard]] const std::string& GetHUDTheme() const noexcept { return m_HUDTheme; }
+    [[nodiscard]] std::string GetEffectiveHUDTheme() const {
+        if (!m_HUDTheme.empty()) return m_HUDTheme;
+        auto containsCI = [](const std::string& haystack, const char* needle) -> bool {
+            std::string h = haystack;
+            for (char& c : h) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return h.find(needle) != std::string::npos;
+        };
+        if (containsCI(m_Settings.Title, "blackwood") || containsCI(m_Settings.Title, "horror") ||
+            containsCI(m_Settings.Title, "acheron") || containsCI(m_Settings.Title, "xenolab") ||
+            containsCI(m_Settings.Title, "alien") ||
+            containsCI(m_CurrentScenePath, "blackwood") || containsCI(m_CurrentScenePath, "horror") ||
+            containsCI(m_CurrentScenePath, "xenolab") || containsCI(m_CurrentScenePath, "alien")) {
+            return "horror";
+        }
+        // Default: clean Unreal-style Canvas mode (zero hardcoded engine HUD; only UICanvas & Lua UI render)
+        return "canvas";
+    }
+    void SetHUDVisibility(bool showCrosshair, bool showInteract) noexcept {
+        m_ShowCrosshair = showCrosshair;
+        m_ShowInteractPrompt = showInteract;
+    }
+    [[nodiscard]] bool ShowCrosshair() const noexcept { return m_ShowCrosshair; }
+    [[nodiscard]] bool ShowInteractPrompt() const noexcept { return m_ShowInteractPrompt; }
+    void SetCaptureTabInPlay(bool capture) noexcept { m_CaptureTabInPlay = capture; }
+    [[nodiscard]] bool ShouldCaptureTabInPlay() const noexcept { return m_CaptureTabInPlay; }
+    void SetCaptureEscInPlay(bool capture) noexcept { m_CaptureEscInPlay = capture; }
+    [[nodiscard]] bool ShouldCaptureEscInPlay() const noexcept { return m_CaptureEscInPlay; }
+    void RequestStopPlay() noexcept { m_StopPlayRequested = true; }
+    [[nodiscard]] bool ConsumeStopPlayRequested() noexcept {
+        bool r = m_StopPlayRequested;
+        m_StopPlayRequested = false;
+        return r;
+    }
 
     [[nodiscard]] float GetTimeOfDay() const noexcept { return m_Settings.TimeOfDay; }
     void SetTimeOfDay(float hours) noexcept { m_Settings.TimeOfDay = hours; m_AtmosphereDirty = true; }
@@ -255,6 +370,14 @@ public:
     void SetFogDensity(float density) noexcept { m_Settings.FogDensity = density; m_AtmosphereDirty = true; }
     [[nodiscard]] float GetSunIntensity() const noexcept { return m_Settings.SunIntensity; }
     void SetSunIntensity(float intensity) noexcept { m_Settings.SunIntensity = intensity; m_AtmosphereDirty = true; }
+    [[nodiscard]] float GetSunAzimuth() const noexcept { return m_Settings.SunAzimuth; }
+    void SetSunAzimuth(float degrees) noexcept { m_Settings.SunAzimuth = degrees; m_AtmosphereDirty = true; }
+    [[nodiscard]] const std::string& GetHDRIPath() const noexcept { return m_Settings.HDRIPath; }
+    void SetHDRIPath(const std::string& path) { m_Settings.HDRIPath = path; m_AtmosphereDirty = true; }
+    [[nodiscard]] float GetHDRIIntensity() const noexcept { return m_Settings.HDRIIntensity; }
+    void SetHDRIIntensity(float intensity) noexcept { m_Settings.HDRIIntensity = intensity; m_AtmosphereDirty = true; }
+    [[nodiscard]] float GetHDRIRotation() const noexcept { return m_Settings.HDRIRotation; }
+    void SetHDRIRotation(float degrees) noexcept { m_Settings.HDRIRotation = degrees; m_AtmosphereDirty = true; }
     [[nodiscard]] bool ConsumeAtmosphereDirty() noexcept { bool d = m_AtmosphereDirty; m_AtmosphereDirty = false; return d; }
 
     // Play-In-Editor snapshot & level switching
@@ -266,6 +389,7 @@ public:
     void PushUndoState();
     bool Undo();
     bool Redo();
+    [[nodiscard]] size_t GetUndoCount() const noexcept { return m_UndoStack.size(); }
     [[nodiscard]] bool CanUndo() const noexcept { return !m_UndoStack.empty(); }
     [[nodiscard]] bool CanRedo() const noexcept { return !m_RedoStack.empty(); }
     void ClearUndoHistory() noexcept { m_UndoStack.clear(); m_RedoStack.clear(); }
@@ -290,13 +414,17 @@ public:
     void CreateFirstPersonDungeonTemplate();
     void CreateFirstPersonStarterTemplate();
     void CreateThirdPersonStarterTemplate();
+    void CreateTacticalShooterSandboxScene();
     void CreatePolyHavenTechDemoScene();
     void CreateVerdantRuinsMocapScene();
     void CreateEmeraldFjordSanctuaryScene();
+    void CreateSerendibSanctuaryScene();
     void CreateAetherfallCitadelScene();
     void CreateAlpineValleyTemplate();
     void CreateBattleRoyaleIslandTemplate();
     void CreateTheLastOfUsQZTemplate();
+    void CreateForgottenHighlandsScene();
+    void CreateHybridPhotorealismScene();
 
     // Enemy Management
     void RemoveBossEnemy();
@@ -313,6 +441,33 @@ public:
     }
     void SetFlag(const std::string& key, bool val) {
         m_CustomFlags[key] = val;
+    }
+    [[nodiscard]] const std::unordered_map<std::string, bool>& GetCustomFlags() const noexcept { return m_CustomFlags; }
+    void SetCustomFlags(const std::unordered_map<std::string, bool>& flags) { m_CustomFlags = flags; }
+    void ClearCustomFlags() { m_CustomFlags.clear(); }
+
+    // Numeric Blackboard Variables (used by VisualFlow v2 conditions/actions & gameplay presets)
+    [[nodiscard]] float GetGlobalVar(const std::string& key, float defaultVal = 0.0f) const {
+        auto it = m_GlobalVariables.find(key);
+        return it != m_GlobalVariables.end() ? it->second : defaultVal;
+    }
+    void SetGlobalVar(const std::string& key, float val) {
+        m_GlobalVariables[key] = val;
+    }
+    [[nodiscard]] const std::unordered_map<std::string, float>& GetGlobalVars() const noexcept { return m_GlobalVariables; }
+    void ClearGlobalVars() { m_GlobalVariables.clear(); }
+
+    void QueueTriggerEvent(TriggerAction action, const std::string& message = "",
+                           const std::string& targetLevel = "", const std::string& scriptEvent = "",
+                           uint32_t entityID = 0, const Vec3& position = {0.0f, 0.0f, 0.0f}) {
+        TriggerEvent evt;
+        evt.Action = action;
+        evt.Message = message;
+        evt.TargetLevel = targetLevel;
+        evt.ScriptEvent = scriptEvent;
+        evt.EntityID = entityID;
+        evt.Position = position;
+        m_PendingEvents.push_back(std::move(evt));
     }
 
     // Interaction Queries & Legacy Triggers
@@ -350,6 +505,29 @@ public:
     [[nodiscard]] const std::vector<GameUICommand>& GetUICommands() const noexcept { return m_UICommands; }
     void TriggerUIButtonClick(const std::string& label) { m_ClickedUIButtons.push_back(label); }
     bool ConsumeUIButtonClicked(const std::string& label);
+
+    void ClearUIHoverState() noexcept { m_UIHoveredIDs.clear(); }
+    void MarkUIHovered(const std::string& id) { m_UIHoveredIDs[id] = true; }
+    [[nodiscard]] bool IsUIHovered(const std::string& id) const {
+        auto it = m_UIHoveredIDs.find(id);
+        return it != m_UIHoveredIDs.end() && it->second;
+    }
+    void SetUISliderResult(const std::string& id, float normVal) {
+        m_UISliderValues[id] = normVal;
+        m_UISliderChanged[id] = true;
+    }
+    bool ConsumeUISliderChanged(const std::string& id, float& outNormVal) {
+        auto itC = m_UISliderChanged.find(id);
+        if (itC == m_UISliderChanged.end() || !itC->second) return false;
+        itC->second = false;
+        auto itV = m_UISliderValues.find(id);
+        outNormVal = (itV != m_UISliderValues.end()) ? itV->second : 0.0f;
+        return true;
+    }
+    void SetActiveSliderDragID(const std::string& id) { m_ActiveSliderDragID = id; }
+    [[nodiscard]] const std::string& GetActiveSliderDragID() const noexcept { return m_ActiveSliderDragID; }
+    void SetViewportMouseNorm(const Vec2& p) noexcept { m_ViewportMouseNorm = p; }
+    [[nodiscard]] Vec2 GetViewportMouseNorm() const noexcept { return m_ViewportMouseNorm; }
 
     friend class Entity;
 };

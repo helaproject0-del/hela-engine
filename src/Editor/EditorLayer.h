@@ -12,11 +12,15 @@
 #include "Gizmo.h"
 #include "../Asset/PolyHavenBridge.h"
 #include "../Asset/SketchfabBridge.h"
+#include "../Asset/FabBridge.h"
+#include "../Asset/ObjaverseBridge.h"
+#include "../Asset/SplatsBridge.h"
 #include "../Asset/MaterialAsset.h"
 #include "../Asset/AssetHub.h"
 #include "../UI/Canvas.h"
 #include "../AI/GeminiBlueprintSystem.h"
 #include "../Renderer/CinematicSequencer.h"
+#include "../RealityForge/RealityForge.h"
 #include "IconsFontAwesome5.h"
 
 struct GLFWwindow;
@@ -28,6 +32,8 @@ class Camera3D;
 class AudioEngine;
 class Scene;
 class ScriptEngine;
+class GeminiAgentSession;
+class LiveMcpHttpServer;
 
 enum class SelectedActorType {
     None,
@@ -56,7 +62,7 @@ private:
     float m_MusicVolumeSetting = 0.70f;
     float m_MouseSensitivitySetting = 0.12f;
     bool m_InvertYSetting = false;
-    int m_GraphicsQualityIndex = 2;     // 0: Low, 1: Medium, 2: High
+    int m_GraphicsQualityIndex = 3;     // 0: Low, 1: Medium, 2: High, 3: Ultra (UE5 Cinematic)
     bool m_VSyncSetting = true;
     int m_TargetFPS = 60;               // 0: Unlimited, 30, 60, 120, 144, 240
     bool m_MuteInEditor = true;         // Silence gameplay loops (wind, fire, relic) in Edit mode
@@ -70,10 +76,28 @@ private:
     bool m_FSRFrameGenSetting = false;
     bool m_FSRSettingsLoaded = false;
     Renderer3D* m_ActiveRenderer = nullptr;
+    Scene* m_ActiveScene = nullptr;
 
     uint32_t m_SelectedEntityID = 4; // Defaults to Cyber Relic
+    std::vector<uint32_t> m_MultiSelectedIDs;
+    uint32_t m_PilotedCameraEntityID = 0; // Active Camera Actor being piloted in Viewport
     char m_EntitySearchFilter[64] = "";
     Gizmo m_Gizmo;
+
+    // Unreal Engine 5 Viewport Bookmarks (Ctrl+1..9 Save, 1..9 Jump), Right-Click Context Menu & 3D Spline Generator
+    struct CameraBookmark {
+        bool Valid = false;
+        Vec3 Position{0.0f, 2.2f, 5.5f};
+        float Yaw = -90.0f;
+        float Pitch = -10.0f;
+    };
+    CameraBookmark m_CameraBookmarks[10];
+    Vec2 m_ViewportRmbDownPos{0.0f, 0.0f};
+    Vec3 m_ViewportContextWorldPos{0.0f, 0.0f, 0.0f};
+    bool m_ShowSplineGeneratorWindow = false;
+    std::vector<Vec3> m_SplinePoints;
+    int m_SplinePresetType = 0; // 0: Cobblestone Road, 1: Stone Wall / Fence, 2: Torch Line, 3: Marble Colonnade
+    float m_SplineSpacing = 2.2f;
 
     // Editable Environment Properties
     float m_CustomTimeOfDay = 17.5f;
@@ -160,9 +184,12 @@ private:
     std::vector<LogMessage> m_LogMessages;
     bool m_LogAutoScroll = true;
 
-    // Poly Haven & Sketchfab Asset Hubs & Gemini AI Blueprint System
+    // Asset Hubs (Poly Haven, Sketchfab, Fab, Objaverse, 3DGS Reality Hub)
     std::unique_ptr<PolyHavenBridge> m_PolyHaven;
     std::unique_ptr<SketchfabBridge> m_Sketchfab;
+    std::unique_ptr<FabBridge> m_Fab;
+    std::unique_ptr<ObjaverseBridge> m_Objaverse;
+    std::unique_ptr<SplatsBridge> m_Splats;
     std::unique_ptr<AssetHub> m_AssetHub;
     bool m_ShowAssetHubWindow = false;
     std::unique_ptr<GeminiBlueprintSystem> m_GeminiAI;
@@ -182,6 +209,18 @@ private:
     std::vector<GeminiChatMessage> m_GeminiChatHistory;
     char m_GeminiChatInput[512] = "";
     bool m_GeminiChatScrollToBottom = true;
+
+    // Live AI Co-Director (Multi-turn Gemini Function Calling + Local LLM) & Embedded MCP Server
+    GeminiAgentSession* m_GeminiAgent = nullptr;
+    LiveMcpHttpServer* m_McpServer = nullptr;
+    bool m_ShowAICoDirectorWindow = false;
+    bool m_ShowMcpSetupPopup = false;
+    bool m_CoDirectorAutoScroll = true;
+    int m_CoDirectorSeenMsgs = 0;
+    char m_CoDirectorInput[2048] = "";
+    char m_LocalUrlBuffer[256] = "http://127.0.0.1:11434/v1/chat/completions";
+    char m_LocalModelBuffer[128] = "qwen2.5-coder:7b";
+    char m_LocalKeyBuffer[256] = "";
 
     // Universal 3D Model Importer (.obj, .gltf, .glb)
     bool m_ShowImportModelModal = false;
@@ -209,6 +248,11 @@ private:
     float m_SplashProgressOverride = -1.0f;
     std::string m_SplashStatusOverride;
     std::string m_SplashProjectTitle;
+    std::string m_SplashProjectPath;
+    std::shared_ptr<Texture2D> m_SplashCoverTexture;
+    float m_SplashSmoothProgress = 0.0f;
+    float m_SplashFadeAlpha = 0.0f;
+    float m_SplashElapsedTime = 0.0f;
     bool m_StartupSplashToProjectManager = false;
 
     // Deferred project launch state (eliminates ImGui re-entrancy crashes)
@@ -234,6 +278,26 @@ private:
     bool m_ShowMotionMatchingStudio = false;
     bool m_ShowVRStudio = false;
     bool m_ShowCutsceneTimelineEditor = false;
+    bool m_ShowRealityForgeWindow = false;
+    bool m_ShowAI3DGeneratorWindow = false;
+    bool m_ShowHumanStudioWindow = false;
+    bool m_ShowWorldGeneratorWindow = false;
+    std::unique_ptr<RealityForge::RealityForgePipeline> m_RealityPipeline;
+    RealityForge::RealityCaptureConfig m_RealityConfig;
+    RealityForge::DepthBackendStatus m_RealityBackendStatus;
+    bool m_RealityBackendChecked = false;
+    bool m_RealityAutoSpawnOnComplete = true;
+    char m_RealityInputBuf[512] = "";
+    char m_RealityOutputBuf[512] = "assets/models/gaussian/reality_scan.ply";
+    unsigned int m_RealityPreviewRGBTex = 0;
+    unsigned int m_RealityPreviewDepthTex = 0;
+    int m_RealityPreviewW = 0;
+    int m_RealityPreviewH = 0;
+    uint64_t m_RealityPreviewRevision = 0;
+    std::string m_RealityLastError;
+    RealityForge::RealityReconstructionResult m_RealityLastResult;
+    bool m_RealityHasFinishedResult = false;
+    bool m_RealityWasBusy = false;
     int m_SelectedShotIndex = 0;
     char m_CutsceneFilePathBuf[256] = "assets/sequences/aetherfall_citadel.hela_seq";
     std::shared_ptr<MaterialAsset> m_ActiveEditingMaterial = nullptr;
@@ -244,6 +308,10 @@ private:
     char m_PackageAndroidAppId[128] = "com.hela.game";
     bool m_PackagePlayIntro = true;
     bool m_PackageFullscreen = true;
+    bool m_PackageAsPak = false;
+    bool m_PackageLeanExport = true;
+    bool m_PackageShowMainMenu = true;
+    int m_PackageGraphicsBackend = 0; // 0 = Vulkan 1.3 (Auto-Fallback OpenGL), 1 = OpenGL 3.3
     bool m_PackageGenerateInstaller = true;
     std::string m_PackageBuildStatus = "";
     bool m_PackageBuildSuccess = false;
@@ -355,10 +423,21 @@ private:
     bool SaveGameScripts(const Scene* scene) const;
     void DrawLeftSidebar(Scene* scene, Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
     void DrawLeftSidebarContent(Scene* scene, Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
+    void DrawInspectorDetailsTab(Scene* scene, Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
+    void DrawInspectorWorldSettingsTab(Scene* scene, Renderer3D& renderer, Camera3D& camera);
+    void DrawInspectorAudioTab(AudioEngine* audio);
+    void DrawInspectorVFXTab(Renderer3D& renderer, Camera3D& camera, AudioEngine* audio);
+    void DrawInspectorHeroTab(Scene* scene, Renderer3D& renderer, Camera3D& camera);
+    void DrawInspectorPhysicsTab(Scene* scene, Renderer3D& renderer, Camera3D& camera);
+    void DrawInspectorLandscapeTab(Scene* scene, Renderer3D& renderer, Camera3D& camera);
+    void DrawInspectorFoliageTab(Scene* scene, Renderer3D& renderer);
+    void DrawInspectorAnimationTab(Renderer3D& renderer);
     void DrawRightSidebar(Scene* scene, Camera3D& camera, float deltaTime, Renderer3D* renderer = nullptr);
     void DrawOutlinerContent(Scene* scene, Camera3D& camera, float deltaTime, Renderer3D* renderer = nullptr);
     void DrawLayoutSplitters(float windowW, float windowH);
     void DrawGeminiSideChat(Scene* scene, Camera3D& camera);
+    void DrawAICoDirectorWindow(Scene* scene, Camera3D& camera);
+    void DrawMcpQuickBanner(Scene* scene);
     void DrawPolyHavenSideHub(Scene* scene, Camera3D& camera);
     void DrawBottomStatusBar(Scene* scene, float deltaTime);
     void DrawContentDrawer(Scene* scene, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
@@ -378,6 +457,7 @@ private:
     void DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawVRStudio(Renderer3D& renderer, Camera3D& camera);
     void DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine* audio = nullptr, float deltaTime = 0.016f);
+    void DrawWorldGeneratorWindow(Scene* scene, Camera3D& camera, Renderer3D* renderer);
     void DrawQuickAddMenu(Scene* scene, const Camera3D& camera);
     void DrawHUD(Renderer3D& renderer, Camera3D& camera, Scene* scene = nullptr);
     void DrawSceneDialog(Scene* scene);
@@ -398,8 +478,9 @@ public:
 
     bool Initialize(GLFWwindow* window);
     void BeginFrame();
-    void RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr, Scene* scene = nullptr);
+    void RenderUI(Renderer3D& renderer, Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr, Scene* scene = nullptr, float wallDeltaTime = -1.0f);
     void EndFrame();
+    void ReplayLastFrameUI();
     void Shutdown();
 
     void AddLog(const std::string& level, const std::string& text, const ImVec4& color = ImVec4(0.9f, 0.95f, 1.0f, 1.0f));
@@ -432,7 +513,8 @@ public:
         float actualRightW = (m_ShowRightSidebar && !m_OutlinerFloating) ? m_RightDockWidth : 0.0f;
 
         // Ensure docks don't crush the viewport on lower resolutions (keep minimum 200px or 30% width)
-        float maxAvailableForDocks = std::max(windowWidth - 200.0f, 100.0f);
+        const float uiScale = std::clamp(ImGui::GetIO().FontGlobalScale, 0.50f, 1.25f);
+        float maxAvailableForDocks = std::max(windowWidth - 200.0f * uiScale, 100.0f);
         if (actualLeftW + actualRightW > maxAvailableForDocks) {
             float scale = maxAvailableForDocks / (actualLeftW + actualRightW);
             actualLeftW *= scale;
@@ -441,7 +523,7 @@ public:
 
         const float workspaceHeight = std::max(windowHeight - topBarH - botBarH, 100.0f);
         const float drawerMax = workspaceHeight * 0.75f;
-        const float drawerMin = 90.0f;
+        const float drawerMin = 90.0f * uiScale;
         m_ContentDrawerHeight = std::clamp(m_ContentDrawerHeight, drawerMin, drawerMax);
         const float actualDrawerH = (m_ShowContentDrawer && !m_ContentBrowserFloating) ? m_ContentDrawerHeight : 0.0f;
         const float viewportHeight = std::max(workspaceHeight - actualDrawerH, 60.0f);
@@ -453,10 +535,17 @@ public:
     }
 
     [[nodiscard]] float GetViewportX() const noexcept { return m_Visible ? m_ViewportX : 0.0f; }
+
+    // Standalone Game Packaging & Creator Workflows (Phase 2 Zero-Friction UX)
+    static Entity SpawnSmartPrefab(Scene& scene, const std::string& prefabId, const Vec3& spawnPos);
+    static void ApplyAtmosphereMood(Renderer3D& renderer, Scene* scene, const std::string& moodName);
+    static std::vector<std::string> TraceLeanSceneAssets(const Scene& scene, const std::string& scenePath);
     [[nodiscard]] float GetViewportY() const noexcept { return m_Visible ? m_ViewportY : 0.0f; }
     [[nodiscard]] float GetViewportWidth(float defaultW) const noexcept { return m_Visible ? m_ViewportW : defaultW; }
     [[nodiscard]] float GetViewportHeight(float defaultH) const noexcept { return m_Visible ? m_ViewportH : defaultH; }
-    [[nodiscard]] bool IsViewportHovered() const noexcept { return m_ViewportHovered; }
+    [[nodiscard]] bool IsViewportHovered() const noexcept {
+        return m_ViewportHovered && !m_ShowProjectManager && !m_ShowSplashScreen && !ImGui::GetIO().WantCaptureMouse;
+    }
     [[nodiscard]] bool IsGizmoInteracting() const noexcept { return m_Gizmo.IsInteracting(); }
 
     void SetVisible(bool vis) noexcept { m_Visible = vis; }
@@ -465,6 +554,10 @@ public:
     void SetPauseMenu(bool pause) noexcept { m_ShowInGamePauseMenu = pause; }
     [[nodiscard]] bool IsPauseMenuOpen() const noexcept { return m_ShowInGamePauseMenu; }
     void TogglePauseMenu() noexcept { m_ShowInGamePauseMenu = !m_ShowInGamePauseMenu; }
+
+    void SetOptionsMenu(bool show) noexcept { m_ShowOptionsMenu = show; }
+    [[nodiscard]] bool IsOptionsMenuOpen() const noexcept { return m_ShowOptionsMenu; }
+    void ToggleOptionsMenu() noexcept { m_ShowOptionsMenu = !m_ShowOptionsMenu; }
 
     void SetMainMenu(bool show) noexcept { m_ShowMainMenu = show; }
     [[nodiscard]] bool IsMainMenuOpen() const noexcept { return m_ShowMainMenu; }
@@ -495,6 +588,7 @@ public:
         m_RuntimeLoading = loading;
         m_RuntimeLoadingLabel = label;
     }
+    void SetBorderlessSplash(bool active) noexcept;
     void OpenSplashScreen(const std::string& projectTitle = "", float duration = 2.5f) noexcept {
         m_ShowSplashScreen = true;
         m_SplashScreenTotalTime = duration > 0.0f ? duration : 2.5f;
@@ -503,6 +597,11 @@ public:
         m_SplashProgressOverride = -1.0f;
         m_SplashStatusOverride.clear();
         m_SplashProjectTitle = projectTitle;
+        m_SplashProjectPath.clear();
+        m_SplashSmoothProgress = 0.0f;
+        m_SplashFadeAlpha = 1.0f;
+        m_SplashElapsedTime = 0.0f;
+        SetBorderlessSplash(true);
     }
     void SetSplashProgress(float progress, const std::string& status = "") noexcept {
         m_ShowSplashScreen = true;
@@ -512,13 +611,25 @@ public:
     void SetSplashProjectTitle(const std::string& title) {
         m_SplashProjectTitle = title;
     }
+    void SetSplashProjectPath(const std::string& path) {
+        m_SplashProjectPath = path;
+    }
+    [[nodiscard]] const std::string& GetSplashProjectPath() const noexcept {
+        return m_SplashProjectPath;
+    }
     void CloseSplashScreen() noexcept {
         m_ShowSplashScreen = false;
         m_SplashProgressOverride = -1.0f;
         m_SplashStatusOverride.clear();
         m_SplashProjectTitle.clear();
+        m_SplashProjectPath.clear();
+        m_SplashSmoothProgress = 0.0f;
+        m_SplashFadeAlpha = 1.0f;
+        m_SplashElapsedTime = 0.0f;
+        SetBorderlessSplash(false);
     }
     [[nodiscard]] bool IsSplashScreenActive() const noexcept { return m_ShowSplashScreen; }
+    [[nodiscard]] float GetSplashElapsedTime() const noexcept { return m_SplashElapsedTime; }
     void SetStartupSplashToProjectManager(bool enable) noexcept { m_StartupSplashToProjectManager = enable; }
     [[nodiscard]] bool HasPendingProjectLaunch() const noexcept { return m_PendingProjectLaunch; }
 
@@ -605,20 +716,83 @@ public:
     [[nodiscard]] uint32_t GetSelectedEntityID() const noexcept { return m_SelectedEntityID; }
     [[nodiscard]] PolyHavenBridge* GetPolyHaven() noexcept { return m_PolyHaven.get(); }
     [[nodiscard]] SketchfabBridge* GetSketchfab() noexcept { return m_Sketchfab.get(); }
+    [[nodiscard]] FabBridge* GetFab() noexcept { return m_Fab.get(); }
+    [[nodiscard]] ObjaverseBridge* GetObjaverse() noexcept { return m_Objaverse.get(); }
+    [[nodiscard]] SplatsBridge* GetSplats() noexcept { return m_Splats.get(); }
     [[nodiscard]] AssetHub* GetAssetHub() noexcept { return m_AssetHub.get(); }
     [[nodiscard]] GeminiBlueprintSystem* GetGeminiAI() noexcept { return m_GeminiAI.get(); }
+    void SetLiveAIBackends(GeminiAgentSession* agent, LiveMcpHttpServer* mcpServer) noexcept {
+        m_GeminiAgent = agent;
+        m_McpServer = mcpServer;
+    }
+    void SetAICoDirectorOpen(bool open) noexcept { m_ShowAICoDirectorWindow = open; }
+    [[nodiscard]] bool IsAICoDirectorOpen() const noexcept { return m_ShowAICoDirectorWindow; }
     [[nodiscard]] CinematicSequencer* GetCinematicSequencer() noexcept { return m_CinematicSequencer.get(); }
     [[nodiscard]] ScriptEngine* GetScriptEngine() noexcept { return m_ScriptEngine; }
     void SetScriptEngine(ScriptEngine* scriptEngine) noexcept { m_ScriptEngine = scriptEngine; }
-    void SetSelectedEntityID(uint32_t id) noexcept { m_SelectedEntityID = id; }
+    void SetSelectedEntityID(uint32_t id) noexcept {
+        m_SelectedEntityID = id;
+        m_MultiSelectedIDs.clear();
+        if (id != 0) m_MultiSelectedIDs.push_back(id);
+    }
+
+    [[nodiscard]] const std::vector<uint32_t>& GetMultiSelectedIDs() const noexcept { return m_MultiSelectedIDs; }
+    [[nodiscard]] bool IsEntitySelected(uint32_t id) const noexcept {
+        if (m_SelectedEntityID == id && id != 0) return true;
+        for (uint32_t sId : m_MultiSelectedIDs) if (sId == id) return true;
+        return false;
+    }
+    void SelectEntity(uint32_t id, bool multiSelect = false) {
+        if (!multiSelect) {
+            m_MultiSelectedIDs.clear();
+            m_SelectedEntityID = id;
+            if (id != 0) m_MultiSelectedIDs.push_back(id);
+        } else {
+            if (id == 0) return;
+            auto it = std::find(m_MultiSelectedIDs.begin(), m_MultiSelectedIDs.end(), id);
+            if (it != m_MultiSelectedIDs.end()) {
+                m_MultiSelectedIDs.erase(it);
+                if (m_SelectedEntityID == id) {
+                    m_SelectedEntityID = m_MultiSelectedIDs.empty() ? 0 : m_MultiSelectedIDs.back();
+                }
+            } else {
+                m_MultiSelectedIDs.push_back(id);
+                m_SelectedEntityID = id;
+            }
+        }
+    }
+    void GroupSelectedActors(Scene* scene);
 
     void DuplicateEntity(Scene* scene);
     void FocusOnEntity(Scene* scene, Camera3D& camera);
+    void SnapSelectedToFloor(Scene* scene, Renderer3D* renderer = nullptr);
+    void DrawSplineGeneratorWindow(Scene* scene, Camera3D& camera, Renderer3D* renderer = nullptr);
+    void DrawRealityForgeWindow(Scene* scene, Camera3D& camera, Renderer3D* renderer = nullptr);
+    void DrawAI3DGeneratorWindow(Scene* scene, Camera3D& camera, Renderer3D* renderer = nullptr);
+    void DrawHumanStudioWindow(Scene* scene, Camera3D& camera, Renderer3D* renderer = nullptr);
+    void ReleaseRealityPreviewTextures();
 
+private:
+    bool m_UsingDX12ImGuiBackend = false;
+    std::string m_PreferredGraphicsAPI = "OpenGL";
+
+public:
+    void SetPreferredGraphicsAPI(const std::string& api) { m_PreferredGraphicsAPI = api; }
+    [[nodiscard]] const std::string& GetPreferredGraphicsAPI() const noexcept { return m_PreferredGraphicsAPI; }
+    [[nodiscard]] bool IsUsingDX12ImGuiBackend() const noexcept { return m_UsingDX12ImGuiBackend; }
+    bool SwitchImGuiRendererBackend(bool toDX12, bool alreadyShutdownDX12 = false);
     void SaveEngineSettings(const std::string& path = "hela_settings.ini");
     void LoadEngineSettings(const std::string& path = "hela_settings.ini", Renderer3D* renderer = nullptr, AudioEngine* audio = nullptr, Camera3D* camera = nullptr);
 
     void ShowStatusMessage(const std::string& msg) { m_StatusMessage = msg; m_StatusMessageTimer = 3.5f; }
 };
+
+// Renders a 256x256 UE5-style 3D studio turntable preview PNG for a .glb/.gltf/.obj mesh
+// or .ply 3D Gaussian Splat model (software PBR/splat rasterizer, works headless & cross-API).
+bool GenerateAI3DStudioPreviewPNG(const std::string& assetPath,
+                                  const std::string& outPngPath,
+                                  float yawDeg = 32.0f,
+                                  uint32_t* outElementCount = nullptr,
+                                  uint32_t* outVertexCount = nullptr);
 
 } // namespace Hela

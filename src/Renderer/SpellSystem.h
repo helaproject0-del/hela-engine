@@ -94,6 +94,9 @@ public:
     // Dynamic Lights Query (Populates PointLights 5..7 for real-time scene illumination)
     void GetActiveDynamicLights(Vec3 outPositions[3], Vec3 outColors[3], float outIntensities[3], float outRadii[3], int& count) const;
 
+    [[nodiscard]] const std::array<SpellProjectile, MAX_PROJECTILES>& GetProjectiles() const noexcept { return m_Projectiles; }
+    [[nodiscard]] const std::array<ImpactFlash, MAX_FLASHES>& GetFlashes() const noexcept { return m_Flashes; }
+
     // Configuration & Inspector Accessors
     void SetElement(SpellElement element) noexcept { m_CurrentElement = element; }
     [[nodiscard]] SpellElement GetElement() const noexcept { return m_CurrentElement; }

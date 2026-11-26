@@ -1,0 +1,1339 @@
+{
+  "hdris": {
+    "kloofendal_28d_misty_puresky": "assets/textures/hdri/kloofendal_28d_misty_puresky_2k.hdr",
+    "belfast_sunset_puresky": "assets/textures/hdri/belfast_sunset_puresky_2k.hdr",
+    "industrial_sunset_02_puresky": "assets/textures/hdri/industrial_sunset_02_puresky_2k.hdr"
+  },
+  "models": {
+    "bark_debris_01": {
+      "path": "assets/models/tlou_showcase/bark_debris_01/bark_debris_01_1k.gltf",
+      "min": [
+        -0.6072,
+        -0.0576,
+        -0.3824
+      ],
+      "max": [
+        0.6028,
+        0.0546,
+        0.2921
+      ],
+      "size": [
+        1.21,
+        0.1122,
+        0.6745
+      ],
+      "meshes": 4
+    },
+    "barrel_stove": {
+      "path": "assets/models/tlou_showcase/barrel_stove/barrel_stove_1k.gltf",
+      "min": [
+        -0.2963,
+        0.0,
+        -0.2963
+      ],
+      "max": [
+        0.2963,
+        0.8556,
+        0.2963
+      ],
+      "size": [
+        0.5926,
+        0.8556,
+        0.5926
+      ],
+      "meshes": 1
+    },
+    "cardboard_box_01": {
+      "path": "assets/models/tlou_showcase/cardboard_box_01/cardboard_box_01_1k.gltf",
+      "min": [
+        -0.1925,
+        -0.0068,
+        -0.2251
+      ],
+      "max": [
+        0.1945,
+        0.335,
+        0.2908
+      ],
+      "size": [
+        0.387,
+        0.3418,
+        0.5159
+      ],
+      "meshes": 1
+    },
+    "covered_car": {
+      "path": "assets/models/tlou_showcase/covered_car/covered_car_1k.gltf",
+      "min": [
+        -0.8467,
+        0.0,
+        -2.1663
+      ],
+      "max": [
+        0.9423,
+        1.4111,
+        2.2139
+      ],
+      "size": [
+        1.789,
+        1.4111,
+        4.3803
+      ],
+      "meshes": 5
+    },
+    "crowbar_01": {
+      "path": "assets/models/tlou_showcase/crowbar_01/crowbar_01_1k.gltf",
+      "min": [
+        -0.0155,
+        -0.2959,
+        -0.0329
+      ],
+      "max": [
+        0.0249,
+        0.2595,
+        0.0947
+      ],
+      "size": [
+        0.0404,
+        0.5554,
+        0.1276
+      ],
+      "meshes": 1
+    },
+    "dead_tree_trunk": {
+      "path": "assets/models/tlou_showcase/dead_tree_trunk/dead_tree_trunk_1k.gltf",
+      "min": [
+        -1.5391,
+        -0.0277,
+        -0.1708
+      ],
+      "max": [
+        1.5119,
+        0.2627,
+        0.1067
+      ],
+      "size": [
+        3.051,
+        0.2904,
+        0.2775
+      ],
+      "meshes": 1
+    },
+    "dead_tree_trunk_02": {
+      "path": "assets/models/tlou_showcase/dead_tree_trunk_02/dead_tree_trunk_02_1k.gltf",
+      "min": [
+        -1.9244,
+        -0.3284,
+        -0.5008
+      ],
+      "max": [
+        2.1269,
+        0.7267,
+        0.5553
+      ],
+      "size": [
+        4.0514,
+        1.0551,
+        1.0561
+      ],
+      "meshes": 1
+    },
+    "dry_branches_medium_01": {
+      "path": "assets/models/tlou_showcase/dry_branches_medium_01/dry_branches_medium_01_1k.gltf",
+      "min": [
+        -0.5474,
+        -0.0165,
+        -0.6898
+      ],
+      "max": [
+        0.512,
+        0.3245,
+        0.6093
+      ],
+      "size": [
+        1.0595,
+        0.341,
+        1.2992
+      ],
+      "meshes": 3
+    },
+    "fir_sapling": {
+      "path": "assets/models/tlou_showcase/fir_sapling/fir_sapling_1k.gltf",
+      "min": [
+        -0.437,
+        -0.0079,
+        -0.4304
+      ],
+      "max": [
+        2.3058,
+        1.2928,
+        0.396
+      ],
+      "size": [
+        2.7427,
+        1.3007,
+        0.8264
+      ],
+      "meshes": 3
+    },
+    "fire_hydrant": {
+      "path": "assets/models/tlou_showcase/fire_hydrant/fire_hydrant_1k.gltf",
+      "min": [
+        -0.4418,
+        -0.0001,
+        -0.1265
+      ],
+      "max": [
+        0.4329,
+        0.7994,
+        0.1912
+      ],
+      "size": [
+        0.8746,
+        0.7995,
+        0.3177
+      ],
+      "meshes": 10
+    },
+    "grass_medium_01": {
+      "path": "assets/models/tlou_showcase/grass_medium_01/grass_medium_01_1k.gltf",
+      "min": [
+        -2.5528,
+        -0.0256,
+        -0.1577
+      ],
+      "max": [
+        3.0522,
+        0.317,
+        0.1689
+      ],
+      "size": [
+        5.605,
+        0.3426,
+        0.3266
+      ],
+      "meshes": 17
+    },
+    "modular_electricity_poles": {
+      "path": "assets/models/tlou_showcase/modular_electricity_poles/modular_electricity_poles_1k.gltf",
+      "min": [
+        -7.35,
+        -0.0,
+        -1.5311
+      ],
+      "max": [
+        5.7691,
+        7.0,
+        0.4261
+      ],
+      "size": [
+        13.1191,
+        7.0,
+        1.9573
+      ],
+      "meshes": 103
+    },
+    "modular_factory_facade": {
+      "path": "assets/models/tlou_showcase/modular_factory_facade/modular_factory_facade_1k.gltf",
+      "min": [
+        -30.33,
+        -2.0,
+        -5.1462
+      ],
+      "max": [
+        23.0,
+        27.0,
+        0.21
+      ],
+      "size": [
+        53.33,
+        29.0,
+        5.3562
+      ],
+      "meshes": 192
+    },
+    "modular_street_seating": {
+      "path": "assets/models/tlou_showcase/modular_street_seating/modular_street_seating_1k.gltf",
+      "min": [
+        -2.36,
+        -0.0,
+        -0.3704
+      ],
+      "max": [
+        1.98,
+        0.95,
+        0.4
+      ],
+      "size": [
+        4.34,
+        0.95,
+        0.7704
+      ],
+      "meshes": 16
+    },
+    "modular_urban_apartments_facade": {
+      "path": "assets/models/tlou_showcase/modular_urban_apartments_facade/modular_urban_apartments_facade_1k.gltf",
+      "min": [
+        -24.53,
+        -2.0,
+        -6.24
+      ],
+      "max": [
+        27.0,
+        15.0,
+        0.425
+      ],
+      "size": [
+        51.53,
+        17.0,
+        6.665
+      ],
+      "meshes": 147
+    },
+    "moss_01": {
+      "path": "assets/models/tlou_showcase/moss_01/moss_01_1k.gltf",
+      "min": [
+        -0.0089,
+        -0.0035,
+        -0.0101
+      ],
+      "max": [
+        0.2064,
+        0.0368,
+        0.0193
+      ],
+      "size": [
+        0.2153,
+        0.0404,
+        0.0294
+      ],
+      "meshes": 12
+    },
+    "nettle_plant": {
+      "path": "assets/models/tlou_showcase/nettle_plant/nettle_plant_1k.gltf",
+      "min": [
+        -0.0526,
+        -0.0056,
+        -0.0486
+      ],
+      "max": [
+        1.0302,
+        0.2128,
+        0.0461
+      ],
+      "size": [
+        1.0828,
+        0.2184,
+        0.0947
+      ],
+      "meshes": 6
+    },
+    "old_tyre": {
+      "path": "assets/models/tlou_showcase/old_tyre/old_tyre_1k.gltf",
+      "min": [
+        -0.3,
+        -0.3,
+        -0.0828
+      ],
+      "max": [
+        0.3,
+        0.3,
+        0.0822
+      ],
+      "size": [
+        0.6,
+        0.6,
+        0.165
+      ],
+      "meshes": 1
+    },
+    "pine_sapling_small": {
+      "path": "assets/models/tlou_showcase/pine_sapling_small/pine_sapling_small_1k.gltf",
+      "min": [
+        -0.3603,
+        -0.0155,
+        -0.3714
+      ],
+      "max": [
+        2.2818,
+        1.2835,
+        0.399
+      ],
+      "size": [
+        2.6421,
+        1.299,
+        0.7703
+      ],
+      "meshes": 3
+    },
+    "propane_tank": {
+      "path": "assets/models/tlou_showcase/propane_tank/propane_tank_1k.gltf",
+      "min": [
+        -0.1687,
+        0.0,
+        -0.1687
+      ],
+      "max": [
+        0.1687,
+        0.5538,
+        0.1687
+      ],
+      "size": [
+        0.3374,
+        0.5538,
+        0.3374
+      ],
+      "meshes": 1
+    },
+    "rock_moss_set_02": {
+      "path": "assets/models/tlou_showcase/rock_moss_set_02/rock_moss_set_02_1k.gltf",
+      "min": [
+        -3.8086,
+        -0.3152,
+        -1.9145
+      ],
+      "max": [
+        4.4695,
+        1.0532,
+        1.4959
+      ],
+      "size": [
+        8.2782,
+        1.3684,
+        3.4104
+      ],
+      "meshes": 7
+    },
+    "root_cluster_01": {
+      "path": "assets/models/tlou_showcase/root_cluster_01/root_cluster_01_1k.gltf",
+      "min": [
+        -2.0644,
+        -0.0454,
+        -0.9938
+      ],
+      "max": [
+        2.0583,
+        1.4639,
+        1.689
+      ],
+      "size": [
+        4.1227,
+        1.5093,
+        2.6828
+      ],
+      "meshes": 1
+    },
+    "shrub_03": {
+      "path": "assets/models/tlou_showcase/shrub_03/shrub_03_1k.gltf",
+      "min": [
+        -0.0735,
+        -0.0018,
+        -0.0727
+      ],
+      "max": [
+        1.2934,
+        0.401,
+        0.0785
+      ],
+      "size": [
+        1.3669,
+        0.4028,
+        0.1512
+      ],
+      "meshes": 4
+    },
+    "trashbag": {
+      "path": "assets/models/tlou_showcase/trashbag/trashbag_1k.gltf",
+      "min": [
+        -0.2605,
+        -0.0015,
+        -0.2398
+      ],
+      "max": [
+        0.2676,
+        0.5735,
+        0.2231
+      ],
+      "size": [
+        0.5281,
+        0.575,
+        0.4629
+      ],
+      "meshes": 1
+    },
+    "tree_stump_01": {
+      "path": "assets/models/tlou_showcase/tree_stump_01/tree_stump_01_1k.gltf",
+      "min": [
+        -0.7844,
+        -0.193,
+        -0.7604
+      ],
+      "max": [
+        0.6411,
+        0.3797,
+        0.8299
+      ],
+      "size": [
+        1.4256,
+        0.5727,
+        1.5903
+      ],
+      "meshes": 1
+    },
+    "water_manhole_cover": {
+      "path": "assets/models/tlou_showcase/water_manhole_cover/water_manhole_cover_1k.gltf",
+      "min": [
+        -0.3454,
+        -0.0288,
+        -0.3454
+      ],
+      "max": [
+        0.3454,
+        0.0389,
+        0.3454
+      ],
+      "size": [
+        0.6908,
+        0.0676,
+        0.6908
+      ],
+      "meshes": 2
+    },
+    "weed_plant_02": {
+      "path": "assets/models/tlou_showcase/weed_plant_02/weed_plant_02_1k.gltf",
+      "min": [
+        -0.0856,
+        -0.0086,
+        -0.1111
+      ],
+      "max": [
+        2.0396,
+        0.0665,
+        0.1798
+      ],
+      "size": [
+        2.1253,
+        0.0751,
+        0.2909
+      ],
+      "meshes": 5
+    },
+    "WetFloorSign_01": {
+      "path": "assets/models/tlou_showcase/WetFloorSign_01/WetFloorSign_01_1k.gltf",
+      "min": [
+        -0.15,
+        0.0022,
+        -0.1933
+      ],
+      "max": [
+        0.15,
+        0.6317,
+        0.1653
+      ],
+      "size": [
+        0.3001,
+        0.6295,
+        0.3585
+      ],
+      "meshes": 1
+    },
+    "ammo_box": {
+      "path": "assets/models/polyhaven/ammo_box/ammo_box_1k.gltf",
+      "min": [
+        -0.0433,
+        0.0,
+        -0.1288
+      ],
+      "max": [
+        0.0433,
+        0.1775,
+        0.1291
+      ],
+      "size": [
+        0.0866,
+        0.1775,
+        0.2579
+      ],
+      "meshes": 5
+    },
+    "Barrel_01": {
+      "path": "assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf",
+      "min": [
+        -0.2815,
+        -0.0066,
+        -0.2815
+      ],
+      "max": [
+        0.2815,
+        0.8734,
+        0.2815
+      ],
+      "size": [
+        0.563,
+        0.88,
+        0.563
+      ],
+      "meshes": 1
+    },
+    "binder_notebook": {
+      "path": "assets/models/polyhaven/binder_notebook/binder_notebook_1k.gltf",
+      "min": [
+        -0.1568,
+        -0.0021,
+        -0.0996
+      ],
+      "max": [
+        0.4272,
+        0.0232,
+        0.1003
+      ],
+      "size": [
+        0.584,
+        0.0253,
+        0.2
+      ],
+      "meshes": 2
+    },
+    "bolt_action_rifle_7_62": {
+      "path": "assets/models/polyhaven/bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf",
+      "min": [
+        -0.6351,
+        -0.1088,
+        -0.0264
+      ],
+      "max": [
+        0.5959,
+        0.0957,
+        0.0402
+      ],
+      "size": [
+        1.231,
+        0.2045,
+        0.0666
+      ],
+      "meshes": 7
+    },
+    "boulder_01": {
+      "path": "assets/models/polyhaven/boulder_01/boulder_01_1k.gltf",
+      "min": [
+        -0.7482,
+        -0.0736,
+        -0.9484
+      ],
+      "max": [
+        0.524,
+        0.9302,
+        0.8819
+      ],
+      "size": [
+        1.2721,
+        1.0038,
+        1.8303
+      ],
+      "meshes": 1
+    },
+    "caged_hanging_light": {
+      "path": "assets/models/polyhaven/caged_hanging_light/caged_hanging_light_1k.gltf",
+      "min": [
+        -0.5803,
+        -0.7501,
+        -0.1575
+      ],
+      "max": [
+        0.5815,
+        0.0,
+        0.1574
+      ],
+      "size": [
+        1.1618,
+        0.7501,
+        0.3149
+      ],
+      "meshes": 1
+    },
+    "concrete_road_barrier": {
+      "path": "assets/models/polyhaven/concrete_road_barrier/concrete_road_barrier_1k.gltf",
+      "min": [
+        -0.7746,
+        -0.0084,
+        -0.2947
+      ],
+      "max": [
+        0.7707,
+        0.8226,
+        0.344
+      ],
+      "size": [
+        1.5454,
+        0.831,
+        0.6387
+      ],
+      "meshes": 1
+    },
+    "concrete_road_barrier_02": {
+      "path": "assets/models/polyhaven/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf",
+      "min": [
+        -0.7762,
+        -0.0028,
+        -0.254
+      ],
+      "max": [
+        0.7892,
+        1.1092,
+        0.1881
+      ],
+      "size": [
+        1.5654,
+        1.112,
+        0.4421
+      ],
+      "meshes": 1
+    },
+    "desk_lamp_arm_01": {
+      "path": "assets/models/polyhaven/desk_lamp_arm_01/desk_lamp_arm_01_1k.gltf",
+      "min": [
+        -0.1185,
+        -0.088,
+        -0.2966
+      ],
+      "max": [
+        0.0833,
+        0.8046,
+        0.3172
+      ],
+      "size": [
+        0.2017,
+        0.8926,
+        0.6139
+      ],
+      "meshes": 1
+    },
+    "fern_02": {
+      "path": "assets/models/polyhaven/fern_02/fern_02_1k.gltf",
+      "min": [
+        -0.5281,
+        -0.0305,
+        -0.4219
+      ],
+      "max": [
+        1.4444,
+        0.3972,
+        1.3022
+      ],
+      "size": [
+        1.9725,
+        0.4277,
+        1.724
+      ],
+      "meshes": 4
+    },
+    "flood_lights": {
+      "path": "assets/models/polyhaven/flood_lights/flood_lights.gltf",
+      "min": [
+        -2.4437,
+        -0.0212,
+        -0.875
+      ],
+      "max": [
+        2.1635,
+        1.7898,
+        1.2377
+      ],
+      "size": [
+        4.6072,
+        1.811,
+        2.1127
+      ],
+      "meshes": 60
+    },
+    "hanging_industrial_lamp": {
+      "path": "assets/models/polyhaven/hanging_industrial_lamp/hanging_industrial_lamp_1k.gltf",
+      "min": [
+        -0.2748,
+        -1.34,
+        -0.2748
+      ],
+      "max": [
+        0.2748,
+        0.0153,
+        0.2748
+      ],
+      "size": [
+        0.5496,
+        1.3554,
+        0.5496
+      ],
+      "meshes": 1
+    },
+    "industrial_storage_cart": {
+      "path": "assets/models/polyhaven/industrial_storage_cart/industrial_storage_cart_1k.gltf",
+      "min": [
+        -0.8017,
+        0.0023,
+        -0.5514
+      ],
+      "max": [
+        0.8017,
+        1.3797,
+        0.5514
+      ],
+      "size": [
+        1.6033,
+        1.3774,
+        1.1027
+      ],
+      "meshes": 1
+    },
+    "korean_fire_extinguisher_01": {
+      "path": "assets/models/polyhaven/korean_fire_extinguisher_01/korean_fire_extinguisher_01_1k.gltf",
+      "min": [
+        -0.14,
+        -0.0,
+        -0.1232
+      ],
+      "max": [
+        0.14,
+        0.6593,
+        0.2442
+      ],
+      "size": [
+        0.28,
+        0.6593,
+        0.3674
+      ],
+      "meshes": 1
+    },
+    "large_iron_gate": {
+      "path": "assets/models/polyhaven/large_iron_gate/large_iron_gate_1k.gltf",
+      "min": [
+        -1.475,
+        -0.0079,
+        -0.0358
+      ],
+      "max": [
+        1.475,
+        2.9208,
+        0.0615
+      ],
+      "size": [
+        2.9501,
+        2.9287,
+        0.0973
+      ],
+      "meshes": 4
+    },
+    "medical_box": {
+      "path": "assets/models/polyhaven/medical_box/medical_box_1k.gltf",
+      "min": [
+        -0.2627,
+        0.0,
+        -0.1723
+      ],
+      "max": [
+        0.2627,
+        0.0975,
+        0.1779
+      ],
+      "size": [
+        0.5255,
+        0.0975,
+        0.3502
+      ],
+      "meshes": 5
+    },
+    "metal_jerrycan_green": {
+      "path": "assets/models/polyhaven/metal_jerrycan_green/metal_jerrycan_green_1k.gltf",
+      "min": [
+        -0.2016,
+        0.0,
+        -0.0854
+      ],
+      "max": [
+        0.1724,
+        0.5009,
+        0.0854
+      ],
+      "size": [
+        0.3739,
+        0.5009,
+        0.1709
+      ],
+      "meshes": 5
+    },
+    "metal_trash_can": {
+      "path": "assets/models/polyhaven/metal_trash_can/metal_trash_can_1k.gltf",
+      "min": [
+        -1.0198,
+        0.0001,
+        -0.2781
+      ],
+      "max": [
+        0.8271,
+        0.9062,
+        0.2781
+      ],
+      "size": [
+        1.8469,
+        0.9062,
+        0.5563
+      ],
+      "meshes": 8
+    },
+    "modular_chainlink_fence": {
+      "path": "assets/models/polyhaven/modular_chainlink_fence/modular_chainlink_fence_1k.gltf",
+      "min": [
+        -6.04,
+        0.0,
+        -2.075
+      ],
+      "max": [
+        2.075,
+        2.5229,
+        0.0742
+      ],
+      "size": [
+        8.115,
+        2.5229,
+        2.1492
+      ],
+      "meshes": 20
+    },
+    "modular_electric_cables": {
+      "path": "assets/models/polyhaven/modular_electric_cables/modular_electric_cables_1k.gltf",
+      "min": [
+        -0.7286,
+        -0.0,
+        -0.1073
+      ],
+      "max": [
+        1.348,
+        0.7573,
+        0.1073
+      ],
+      "size": [
+        2.0766,
+        0.7573,
+        0.2145
+      ],
+      "meshes": 49
+    },
+    "old_military_crate": {
+      "path": "assets/models/polyhaven/old_military_crate/old_military_crate_1k.gltf",
+      "min": [
+        -0.913,
+        -0.0,
+        -0.6705
+      ],
+      "max": [
+        0.9023,
+        0.3009,
+        0.3086
+      ],
+      "size": [
+        1.8154,
+        0.3009,
+        0.9791
+      ],
+      "meshes": 10
+    },
+    "painted_wooden_bench": {
+      "path": "assets/models/polyhaven/painted_wooden_bench/painted_wooden_bench_1k.gltf",
+      "min": [
+        -0.5761,
+        -0.0005,
+        -0.2537
+      ],
+      "max": [
+        0.5889,
+        0.8888,
+        0.2428
+      ],
+      "size": [
+        1.1649,
+        0.8893,
+        0.4965
+      ],
+      "meshes": 1
+    },
+    "painted_wooden_chair_01": {
+      "path": "assets/models/polyhaven/painted_wooden_chair_01/painted_wooden_chair_01_1k.gltf",
+      "min": [
+        -0.2174,
+        -0.0007,
+        -0.3006
+      ],
+      "max": [
+        0.2144,
+        0.9557,
+        0.2392
+      ],
+      "size": [
+        0.4318,
+        0.9565,
+        0.5398
+      ],
+      "meshes": 1
+    },
+    "painted_wooden_table": {
+      "path": "assets/models/polyhaven/painted_wooden_table/painted_wooden_table_1k.gltf",
+      "min": [
+        -1.2033,
+        -0.0005,
+        -0.5712
+      ],
+      "max": [
+        1.2023,
+        0.9581,
+        0.5658
+      ],
+      "size": [
+        2.4056,
+        0.9586,
+        1.137
+      ],
+      "meshes": 1
+    },
+    "portable_generator": {
+      "path": "assets/models/polyhaven/portable_generator/portable_generator_1k.gltf",
+      "min": [
+        -0.4145,
+        0.0001,
+        -0.282
+      ],
+      "max": [
+        0.4038,
+        0.577,
+        0.282
+      ],
+      "size": [
+        0.8183,
+        0.5769,
+        0.564
+      ],
+      "meshes": 4
+    },
+    "portable_searchlight": {
+      "path": "assets/models/polyhaven/portable_searchlight/portable_searchlight_1k.gltf",
+      "min": [
+        -0.0826,
+        -0.0826,
+        -0.1274
+      ],
+      "max": [
+        0.0826,
+        0.1027,
+        0.126
+      ],
+      "size": [
+        0.1653,
+        0.1853,
+        0.2534
+      ],
+      "meshes": 1
+    },
+    "rock_face_01": {
+      "path": "assets/models/polyhaven/rock_face_01/rock_face_01_1k.gltf",
+      "min": [
+        -2.1336,
+        -0.0344,
+        -3.466
+      ],
+      "max": [
+        2.8199,
+        3.5297,
+        0.3613
+      ],
+      "size": [
+        4.9535,
+        3.564,
+        3.8273
+      ],
+      "meshes": 1
+    },
+    "rock_moss_set_01": {
+      "path": "assets/models/polyhaven/rock_moss_set_01/rock_moss_set_01_1k.gltf",
+      "min": [
+        -3.914,
+        -0.661,
+        -3.8238
+      ],
+      "max": [
+        4.0906,
+        1.1073,
+        3.1249
+      ],
+      "size": [
+        8.0046,
+        1.7683,
+        6.9488
+      ],
+      "meshes": 6
+    },
+    "security_camera_01": {
+      "path": "assets/models/polyhaven/security_camera_01/security_camera_01_1k.gltf",
+      "min": [
+        -0.0847,
+        -0.0248,
+        -0.3035
+      ],
+      "max": [
+        0.0848,
+        0.2612,
+        0.2502
+      ],
+      "size": [
+        0.1696,
+        0.286,
+        0.5537
+      ],
+      "meshes": 1
+    },
+    "service_pistol": {
+      "path": "assets/models/polyhaven/service_pistol/service_pistol_1k.gltf",
+      "min": [
+        -0.1278,
+        -0.0521,
+        -0.0161
+      ],
+      "max": [
+        0.1738,
+        0.2285,
+        0.0157
+      ],
+      "size": [
+        0.3016,
+        0.2807,
+        0.0318
+      ],
+      "meshes": 11
+    },
+    "shrub_02": {
+      "path": "assets/models/polyhaven/shrub_02/shrub_02_1k.gltf",
+      "min": [
+        -2.3085,
+        -0.6064,
+        -1.1912
+      ],
+      "max": [
+        4.2642,
+        1.9417,
+        1.3448
+      ],
+      "size": [
+        6.5727,
+        2.5481,
+        2.536
+      ],
+      "meshes": 4
+    },
+    "signal_flashlight": {
+      "path": "assets/models/polyhaven/signal_flashlight/signal_flashlight_1k.gltf",
+      "min": [
+        -0.035,
+        0.0,
+        -0.0222
+      ],
+      "max": [
+        0.036,
+        0.1499,
+        0.0223
+      ],
+      "size": [
+        0.071,
+        0.1499,
+        0.0445
+      ],
+      "meshes": 6
+    },
+    "steel_frame_shelves_01": {
+      "path": "assets/models/polyhaven/steel_frame_shelves_01/steel_frame_shelves_01_1k.gltf",
+      "min": [
+        -5.4869,
+        -0.0107,
+        -2.5106
+      ],
+      "max": [
+        5.4873,
+        21.3943,
+        2.5106
+      ],
+      "size": [
+        10.9741,
+        21.405,
+        5.0212
+      ],
+      "meshes": 1
+    },
+    "street_lamp_01": {
+      "path": "assets/models/polyhaven/street_lamp_01/street_lamp_01_1k.gltf",
+      "min": [
+        -0.3522,
+        0.0,
+        -0.1932
+      ],
+      "max": [
+        0.3522,
+        3.8706,
+        0.1932
+      ],
+      "size": [
+        0.7043,
+        3.8706,
+        0.3865
+      ],
+      "meshes": 1
+    },
+    "vintage_cabinet_01": {
+      "path": "assets/models/polyhaven/vintage_cabinet_01/vintage_cabinet_01_1k.gltf",
+      "min": [
+        -1.0109,
+        -0.0006,
+        -0.2778
+      ],
+      "max": [
+        1.0109,
+        2.2345,
+        0.392
+      ],
+      "size": [
+        2.0218,
+        2.2351,
+        0.6698
+      ],
+      "meshes": 8
+    },
+    "vintage_flashlight": {
+      "path": "assets/models/polyhaven/vintage_flashlight/vintage_flashlight_1k.gltf",
+      "min": [
+        -0.0479,
+        -0.0,
+        -0.1527
+      ],
+      "max": [
+        0.0479,
+        0.1443,
+        0.1527
+      ],
+      "size": [
+        0.0959,
+        0.1443,
+        0.3055
+      ],
+      "meshes": 1
+    },
+    "vintage_oil_lamp": {
+      "path": "assets/models/polyhaven/vintage_oil_lamp/vintage_oil_lamp_1k.gltf",
+      "min": [
+        -0.11,
+        -0.0,
+        -0.11
+      ],
+      "max": [
+        0.11,
+        0.8016,
+        0.11
+      ],
+      "size": [
+        0.22,
+        0.8016,
+        0.22
+      ],
+      "meshes": 3
+    },
+    "vintage_radio_transceiver": {
+      "path": "assets/models/polyhaven/vintage_radio_transceiver/vintage_radio_transceiver_1k.gltf",
+      "min": [
+        -0.3571,
+        -0.0015,
+        -0.1382
+      ],
+      "max": [
+        0.261,
+        0.4329,
+        0.2797
+      ],
+      "size": [
+        0.6182,
+        0.4344,
+        0.4179
+      ],
+      "meshes": 14
+    },
+    "vintage_suitcase": {
+      "path": "assets/models/polyhaven/vintage_suitcase/vintage_suitcase_1k.gltf",
+      "min": [
+        -0.8034,
+        -0.0001,
+        -0.1288
+      ],
+      "max": [
+        0.8048,
+        0.5678,
+        0.1104
+      ],
+      "size": [
+        1.6082,
+        0.5679,
+        0.2392
+      ],
+      "meshes": 8
+    },
+    "vintage_telephone_wall_clock": {
+      "path": "assets/models/polyhaven/vintage_telephone_wall_clock/vintage_telephone_wall_clock_1k.gltf",
+      "min": [
+        -0.176,
+        -0.0736,
+        -0.0
+      ],
+      "max": [
+        0.1668,
+        0.4277,
+        0.1926
+      ],
+      "size": [
+        0.3428,
+        0.5012,
+        0.1926
+      ],
+      "meshes": 1
+    },
+    "wooden_crate_01": {
+      "path": "assets/models/polyhaven/wooden_crate_01/wooden_crate_01_1k.gltf",
+      "min": [
+        -0.4126,
+        -0.0079,
+        -0.1961
+      ],
+      "max": [
+        0.4126,
+        0.3417,
+        0.2128
+      ],
+      "size": [
+        0.8253,
+        0.3496,
+        0.409
+      ],
+      "meshes": 3
+    },
+    "wooden_military_crate": {
+      "path": "assets/models/polyhaven/wooden_military_crate/wooden_military_crate_1k.gltf",
+      "min": [
+        -0.621,
+        0.0,
+        -0.2599
+      ],
+      "max": [
+        0.621,
+        0.4648,
+        0.2599
+      ],
+      "size": [
+        1.2421,
+        0.4648,
+        0.5198
+      ],
+      "meshes": 3
+    }
+  }
+}

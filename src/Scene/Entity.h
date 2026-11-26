@@ -120,6 +120,60 @@ public:
     const AIControllerComponent& GetAIController() const;
     void AddAIController(const AIControllerComponent& ai = AIControllerComponent());
     void RemoveAIController();
+
+    bool HasPostProcessVolume() const;
+    PostProcessVolumeComponent& GetPostProcessVolume();
+    const PostProcessVolumeComponent& GetPostProcessVolume() const;
+    void AddPostProcessVolume(const PostProcessVolumeComponent& pp = PostProcessVolumeComponent());
+    void RemovePostProcessVolume();
+
+    bool HasParticleEmitter() const;
+    ParticleEmitterComponent& GetParticleEmitter();
+    const ParticleEmitterComponent& GetParticleEmitter() const;
+    void AddParticleEmitter(const ParticleEmitterComponent& pe = ParticleEmitterComponent());
+    void RemoveParticleEmitter();
+
+    bool HasGaussianSplat() const;
+    GaussianSplatComponent& GetGaussianSplat();
+    const GaussianSplatComponent& GetGaussianSplat() const;
+    void AddGaussianSplat(const GaussianSplatComponent& splat = GaussianSplatComponent());
+    void RemoveGaussianSplat();
+
+    bool HasSurfelModel() const;
+    SurfelComponent& GetSurfelModel();
+    const SurfelComponent& GetSurfelModel() const;
+    void AddSurfelModel(const SurfelComponent& comp = SurfelComponent());
+    void RemoveSurfelModel();
+
+    bool HasDecal() const;
+    DecalComponent& GetDecal();
+    const DecalComponent& GetDecal() const;
+    void AddDecal(const DecalComponent& decal = DecalComponent());
+    void RemoveDecal();
+
+    bool HasDestructible() const;
+    DestructibleComponent& GetDestructible();
+    const DestructibleComponent& GetDestructible() const;
+    void AddDestructible(const DestructibleComponent& comp = DestructibleComponent());
+    void RemoveDestructible();
+
+    bool HasDebris() const;
+    DebrisComponent& GetDebris();
+    const DebrisComponent& GetDebris() const;
+    void AddDebris(const DebrisComponent& comp = DebrisComponent());
+    void RemoveDebris();
+
+    bool HasLipSync() const;
+    LipSyncComponent& GetLipSync();
+    const LipSyncComponent& GetLipSync() const;
+    void AddLipSync(const LipSyncComponent& comp = LipSyncComponent());
+    void RemoveLipSync();
+
+    bool HasRibbonTrail() const;
+    RibbonTrailComponent& GetRibbonTrail();
+    const RibbonTrailComponent& GetRibbonTrail() const;
+    void AddRibbonTrail(const RibbonTrailComponent& comp = RibbonTrailComponent());
+    void RemoveRibbonTrail();
 };
 
 } // namespace Hela

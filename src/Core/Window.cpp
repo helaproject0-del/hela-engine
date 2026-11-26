@@ -16,18 +16,23 @@
 #include "Renderer/Renderer.h"
 #include "Renderer/Character.h"
 #include "Renderer/ParticleSystem.h"
+#include "Animation/TraversalController.h"
 #include "Audio/AudioEngine.h"
 #include "Scene/Scene.h"
 #include "Editor/EditorLayer.h"
 #include "Scripting/ScriptEngine.h"
 #include "Scripting/VisualFlow.h"
 #include "RHI/RHIManager.h"
+#include "RHI/RenderDocCapture.h"
 #include "Combat/CombatSystem.h"
 #include "Combat/RogueGuardian.h"
 #include "Combat/BattleRoyaleSystem.h"
+#include "Combat/SurvivalSystem.h"
+#include "Renderer/CinematicSequencer.h"
 #include "Vendor/stb_image.h"
 
 #include <iostream>
+#include <fstream>
 #include <mutex>
 #include <algorithm>
 #include <cmath>
@@ -68,7 +73,9 @@ namespace Hela {
 
         // 1. Play Mode (Cursor Captured): Standard First/Third-person mouse look
         if (s_CursorCaptured) {
-            s_ActiveCamera->ProcessMouseMovement(xoffset, yoffset);
+            if (!s_ActiveCamera->IsInputFrozen() && !s_ActiveCamera->IsCutsceneCameraActive()) {
+                s_ActiveCamera->ProcessMouseMovement(xoffset, yoffset);
+            }
             return;
         }
 
@@ -200,6 +207,9 @@ namespace Hela {
             return false;
         }
 
+        // Keep the window large enough for the editor layout to stay readable.
+        glfwSetWindowSizeLimits(m_Window, 960, 560, GLFW_DONT_CARE, GLFW_DONT_CARE);
+
         if (startMaximized) {
             glfwMaximizeWindow(m_Window);
         } else {
@@ -235,28 +245,58 @@ namespace Hela {
         }
 
         HWND hwnd = glfwGetWin32Window(m_Window);
-        bool d3d12Success = false;
-        bool forceDX12 = false;
-        if (const char* forceDx12Env = std::getenv("HELA_FORCE_DX12")) {
-            forceDX12 = (std::string(forceDx12Env) == "1" || std::string(forceDx12Env) == "true" ||
-                         std::string(forceDx12Env) == "TRUE" || std::string(forceDx12Env) == "yes");
-        }
-        if (forceDX12 && hwnd) {
-            d3d12Success = Hela::RHI::RHIManager::Get().Initialize(Hela::RHI::GraphicsAPI::DirectX12, hwnd, m_Width, m_Height);
-        }
-        if (d3d12Success && Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
-            const auto& rhiCaps = Hela::RHI::RHIManager::Get().GetCaps();
-            Logger::Log(LogLevel::Success, "RHI Pipeline Active: Next-Gen Native Microsoft DirectX 12 (D3D12 Feature Level 12_1 / 11_0)");
-            Logger::Log(LogLevel::Success, std::string("GPU: ") + rhiCaps.DeviceName + " | DirectX 12 (" + std::to_string(rhiCaps.DedicatedVideoMemory / (1024 * 1024)) + " MB VRAM)");
-            Logger::Log(LogLevel::Success, "DirectX 12 High-Fidelity Photorealistic Pipeline initialized successfully!");
+        std::string preferredAPI = "Vulkan";
+        if (const char* forceApiEnv = std::getenv("HELA_FORCE_API")) {
+            preferredAPI = forceApiEnv;
+        } else if (const char* forceDx12Env = std::getenv("HELA_FORCE_DX12")) {
+            std::string val(forceDx12Env);
+            if (val == "1" || val == "true" || val == "TRUE" || val == "yes") {
+                preferredAPI = "DirectX12";
+            } else if (val == "0" || val == "false" || val == "FALSE" || val == "no") {
+                preferredAPI = "OpenGL";
+            }
         } else {
+            std::ifstream settingsIn("hela_settings.ini");
+            std::string line;
+            while (std::getline(settingsIn, line)) {
+                if (line.rfind("GraphicsAPI=", 0) == 0) {
+                    std::string apiStr = line.substr(12);
+                    while (!apiStr.empty() && (apiStr.back() == '\r' || apiStr.back() == ' ' || apiStr.back() == '\n')) apiStr.pop_back();
+                    if (apiStr == "Vulkan" || apiStr == "DirectX12" || apiStr == "OpenGL") {
+                        preferredAPI = apiStr;
+                    }
+                    break;
+                }
+            }
+        }
+
+        bool rhiInitSuccess = false;
+        if (hwnd && preferredAPI == "Vulkan") {
+            rhiInitSuccess = Hela::RHI::RHIManager::Get().Initialize(Hela::RHI::GraphicsAPI::Vulkan, hwnd, m_Width, m_Height);
+            if (rhiInitSuccess && Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::Vulkan) {
+                const auto& rhiCaps = Hela::RHI::RHIManager::Get().GetCaps();
+                Logger::Log(LogLevel::Success, "RHI Pipeline Active: Next-Gen Vulkan 1.3 (The Forge Volk)");
+                Logger::Log(LogLevel::Success, std::string("GPU: ") + rhiCaps.DeviceName + " | Vulkan 1.3 (" + std::to_string(rhiCaps.DedicatedVideoMemory / (1024 * 1024)) + " MB VRAM)");
+                Logger::Log(LogLevel::Success, "Vulkan 1.3 High-Performance Photorealistic Pipeline initialized successfully!");
+            }
+        } else if (hwnd && preferredAPI == "DirectX12") {
+            rhiInitSuccess = Hela::RHI::RHIManager::Get().Initialize(Hela::RHI::GraphicsAPI::DirectX12, hwnd, m_Width, m_Height);
+            if (rhiInitSuccess && Hela::RHI::RHIManager::Get().GetActiveAPI() == Hela::RHI::GraphicsAPI::DirectX12) {
+                const auto& rhiCaps = Hela::RHI::RHIManager::Get().GetCaps();
+                Logger::Log(LogLevel::Success, "RHI Pipeline Active: Next-Gen Native Microsoft DirectX 12 (D3D12 Feature Level 12_1 / 11_0)");
+                Logger::Log(LogLevel::Success, std::string("GPU: ") + rhiCaps.DeviceName + " | DirectX 12 (" + std::to_string(rhiCaps.DedicatedVideoMemory / (1024 * 1024)) + " MB VRAM)");
+                Logger::Log(LogLevel::Success, "DirectX 12 High-Fidelity Photorealistic Pipeline initialized successfully!");
+            }
+        }
+
+        if (Hela::RHI::RHIManager::Get().GetActiveAPI() != Hela::RHI::GraphicsAPI::Vulkan &&
+            Hela::RHI::RHIManager::Get().GetActiveAPI() != Hela::RHI::GraphicsAPI::DirectX12) {
             Hela::RHI::RHIManager::Get().Initialize(Hela::RHI::GraphicsAPI::OpenGL, nullptr, m_Width, m_Height);
             const char* glRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
             const char* glVersion  = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-            Logger::Log(LogLevel::Success, std::string("RHI Pipeline Active: High-Fidelity Photorealistic PBR (OpenGL ")
-                                                 + (glVersion ? glVersion : "Core Profile") + ")");
-            Logger::Log(LogLevel::Success, std::string("GPU: ") + (glRenderer ? glRenderer : "Unknown") + " | OpenGL " + (glVersion ? glVersion : "?"));
-            Logger::Log(LogLevel::Success, "OpenGL High-Fidelity Photorealistic Pipeline initialized successfully!");
+            Logger::Log(LogLevel::Info, std::string("OpenGL Context: Requested 3.3 Core Profile | Runtime: ") + (glVersion ? glVersion : "Unknown"));
+            Logger::Log(LogLevel::Success, std::string("GPU: ") + (glRenderer ? glRenderer : "Unknown") + " | Driver: " + (glVersion ? glVersion : "?"));
+            Logger::Log(LogLevel::Success, "OpenGL 3.3 Photorealistic Pipeline active.");
         }
 
         glfwSetFramebufferSizeCallback(m_Window, [](GLFWwindow*, int width, int height) {
@@ -295,6 +335,10 @@ namespace Hela {
         }
     }
 
+    void* Window::GetWin32Handle() const noexcept {
+        return m_Window ? static_cast<void*>(glfwGetWin32Window(m_Window)) : nullptr;
+    }
+
     void Window::SetTitle(const std::string& title) {
         m_Title = title;
         if (m_Window) {
@@ -323,6 +367,31 @@ namespace Hela {
                 const GLFWvidmode* mode = glfwGetVideoMode(mon);
                 if (mode) glfwSetWindowMonitor(m_Window, mon, 0, 0, mode->width, mode->height, mode->refreshRate);
             }
+        }
+    }
+
+    void Window::SetBorderlessSplashMode(bool active, int width, int height) {
+        if (!m_Window) return;
+        GLFWmonitor* mon = glfwGetPrimaryMonitor();
+        int workX = 0, workY = 0, workW = 1920, workH = 1080;
+        if (mon) {
+            glfwGetMonitorWorkarea(mon, &workX, &workY, &workW, &workH);
+        }
+        if (active) {
+            glfwRestoreWindow(m_Window);
+            glfwSetWindowAttrib(m_Window, GLFW_DECORATED, GLFW_FALSE);
+            glfwSetWindowAttrib(m_Window, GLFW_RESIZABLE, GLFW_FALSE);
+            glfwSetWindowAttrib(m_Window, GLFW_FLOATING, GLFW_TRUE);
+            int posX = (workW > width) ? (workX + (workW - width) / 2) : workX;
+            int posY = (workH > height) ? (workY + (workH - height) / 2) : workY;
+            glfwSetWindowSize(m_Window, width, height);
+            glfwSetWindowPos(m_Window, posX, posY);
+        } else {
+            glfwSetWindowAttrib(m_Window, GLFW_FLOATING, GLFW_FALSE);
+            glfwSetWindowAttrib(m_Window, GLFW_DECORATED, GLFW_TRUE);
+            glfwSetWindowAttrib(m_Window, GLFW_RESIZABLE, GLFW_TRUE);
+            glfwSetWindowSizeLimits(m_Window, 960, 560, GLFW_DONT_CARE, GLFW_DONT_CARE);
+            glfwMaximizeWindow(m_Window);
         }
     }
 
@@ -355,52 +424,76 @@ namespace Hela {
             return;
         }
 
-        if (glfwGetKey(window, GLFW_KEY_1) == GLFW_PRESS) {
-            if (!s_Key1Pressed && s_ActiveWeapon != 0) {
-                s_ActiveWeapon = 0;
-                if (renderer) renderer->SetEquippedWeapon(0);
-                if (audio) audio->PlayWeaponSwitch();
-            }
-            s_Key1Pressed = true;
-        } else { s_Key1Pressed = false; }
+        SurvivalSystem* survival = (renderer && renderer->GetSurvivalSystem() && renderer->GetSurvivalSystem()->IsEnabled())
+            ? renderer->GetSurvivalSystem() : nullptr;
+        const bool backpackOpen = (survival && survival->IsBackpackOpen());
 
-        if (glfwGetKey(window, GLFW_KEY_2) == GLFW_PRESS) {
-            if (!s_Key2Pressed && s_ActiveWeapon != 1) {
-                s_ActiveWeapon = 1;
-                if (renderer) renderer->SetEquippedWeapon(1);
-                if (audio) audio->PlayWeaponSwitch();
-            }
-            s_Key2Pressed = true;
-        } else { s_Key2Pressed = false; }
+        if (!backpackOpen) {
+            if (glfwGetKey(window, GLFW_KEY_1) == GLFW_PRESS) {
+                if (!s_Key1Pressed && s_ActiveWeapon != 0) {
+                    s_ActiveWeapon = 0;
+                    if (renderer) renderer->SetEquippedWeapon(0);
+                    if (audio) audio->PlayWeaponSwitch();
+                }
+                s_Key1Pressed = true;
+            } else { s_Key1Pressed = false; }
 
-        if (glfwGetKey(window, GLFW_KEY_3) == GLFW_PRESS) {
-            if (!s_Key3Pressed && s_ActiveWeapon != 2) {
-                s_ActiveWeapon = 2;
-                if (renderer) renderer->SetEquippedWeapon(2);
-                if (audio) audio->PlayWeaponSwitch();
-            }
-            s_Key3Pressed = true;
-        } else { s_Key3Pressed = false; }
+            if (glfwGetKey(window, GLFW_KEY_2) == GLFW_PRESS) {
+                if (!s_Key2Pressed && s_ActiveWeapon != 1) {
+                    s_ActiveWeapon = 1;
+                    if (renderer) renderer->SetEquippedWeapon(1);
+                    if (audio) audio->PlayWeaponSwitch();
+                }
+                s_Key2Pressed = true;
+            } else { s_Key2Pressed = false; }
 
-        if (glfwGetKey(window, GLFW_KEY_4) == GLFW_PRESS) {
-            if (!s_Key4Pressed && s_ActiveWeapon != 3) {
-                s_ActiveWeapon = 3;
-                if (renderer) renderer->SetEquippedWeapon(3);
-                if (audio) audio->PlayWeaponSwitch();
-            }
-            s_Key4Pressed = true;
-        } else { s_Key4Pressed = false; }
+            if (glfwGetKey(window, GLFW_KEY_3) == GLFW_PRESS) {
+                if (!s_Key3Pressed && s_ActiveWeapon != 2) {
+                    s_ActiveWeapon = 2;
+                    if (renderer) renderer->SetEquippedWeapon(2);
+                    if (audio) audio->PlayWeaponSwitch();
+                }
+                s_Key3Pressed = true;
+            } else { s_Key3Pressed = false; }
 
-        bool qKey = (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS);
+            if (glfwGetKey(window, GLFW_KEY_4) == GLFW_PRESS) {
+                if (!s_Key4Pressed && s_ActiveWeapon != 3) {
+                    s_ActiveWeapon = 3;
+                    if (renderer) renderer->SetEquippedWeapon(3);
+                    if (audio) audio->PlayWeaponSwitch();
+                }
+                s_Key4Pressed = true;
+            } else { s_Key4Pressed = false; }
+        }
+
+        // In Survival mode Q toggles hard cover rather than firing weapon
+        bool qKey = (!survival && glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS);
 
         bool wantsToFire = false;
         if (s_ActiveWeapon == 0) {
-            wantsToFire = (lmb || qKey);
+            wantsToFire = !backpackOpen && (lmb || qKey);
         } else {
-            wantsToFire = (lmb || qKey) && !attackMouseWasPressed;
+            wantsToFire = !backpackOpen && (lmb || qKey) && !attackMouseWasPressed;
         }
 
         if (wantsToFire && s_WeaponFireCooldown <= 0.0f) {
+            bool hasSurvivalAmmo = true;
+            if (survival) {
+                auto& inv = survival->GetInventoryMutable();
+                int* ammoPtr = &inv.RevolverAmmo;
+                if (s_ActiveWeapon == 1) ammoPtr = &inv.ShotgunAmmo;
+                else if (s_ActiveWeapon == 3) ammoPtr = &inv.HuntingRifleAmmo;
+                if (*ammoPtr <= 0) {
+                    hasSurvivalAmmo = false;
+                    s_WeaponFireCooldown = 0.25f;
+                    if (audio) audio->PlayDryFire();
+                } else {
+                    (*ammoPtr)--;
+                }
+            }
+            if (!hasSurvivalAmmo) {
+                attackMouseWasPressed = true;
+            } else {
             attackMouseWasPressed = true;
 
             float fireInterval = 0.095f;
@@ -449,6 +542,7 @@ namespace Hela {
 
             if (renderer && renderer->GetCharacter()) {
                 renderer->GetCharacter()->TriggerAttack();
+                renderer->GetCharacter()->TriggerGunFire(0.42f);
             }
 
             if (audio) {
@@ -485,10 +579,14 @@ namespace Hela {
                     for (auto& entity : scene->GetEntities()) {
                         if (!entity.Tag.Active) continue;
 
-                        if (entity.HasMesh && entity.HasCollider) {
+                        if ((entity.HasMesh || entity.HasSkeletalMesh) && entity.HasCollider) {
                             Vec3 entPos = scene->GetWorldPosition(entity.ID);
                             Vec3 minBound = entPos - entity.Transform.Scale * 0.5f;
                             Vec3 maxBound = entPos + entity.Transform.Scale * 0.5f;
+                            if (entity.HasSkeletalMesh) {
+                                minBound = {entPos.x - 0.45f, entPos.y, entPos.z - 0.45f};
+                                maxBound = {entPos.x + 0.45f, entPos.y + 1.88f, entPos.z + 0.45f};
+                            }
 
                             float tMin = 0.0f;
                             float tMax = closestDist;
@@ -517,7 +615,17 @@ namespace Hela {
                                 hitSomething = true;
                                 hitEntityOrBoss = true;
 
-                                if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::TargetDummy) {
+                                if (entity.HasSkeletalMesh && entity.HasAIController) {
+                                    bool isHeadshot = (hitPoint.y - entPos.y) > 1.45f;
+                                    float finalDmg = baseDamage * (isHeadshot ? 2.2f : 1.0f);
+                                    entity.Health = std::max(0.0f, entity.Health - finalDmg);
+                                    entity.AIController.HitFlinchTimer = 0.35f;
+                                    if (combat) {
+                                        combat->SpawnDamageNumber(hitPoint, static_cast<int>(finalDmg), isHeadshot,
+                                                                  isHeadshot ? SpellElement::SolarGold : SpellElement::CyberArcane);
+                                    }
+                                    if (audio) audio->PlayDummyHit(hitPoint, isHeadshot);
+                                } else if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::TargetDummy) {
                                     if (combat) combat->OnEntityHit(entity, hitPoint, -rayDir, rayDir, SpellElement::CyberArcane, renderer ? renderer->GetParticleSystem() : nullptr, audio, &camera);
                                     if (audio) audio->PlayDummyHit(hitPoint, true);
                                 } else if (entity.HasInteractive && entity.Interactive.Type == InteractiveType::DestructibleUrn) {
@@ -532,6 +640,14 @@ namespace Hela {
 
                 if (renderer && renderer->GetBattleRoyale() && renderer->GetBattleRoyale()->IsEnabled()) {
                     if (renderer->GetBattleRoyale()->CheckBulletHit(rayOrigin, rayDir, closestDist, baseDamage, s_ActiveWeapon, hitPoint, hitNormal, combat, renderer->GetParticleSystem(), audio, &camera)) {
+                        closestDist = (hitPoint - rayOrigin).Length();
+                        hitSomething = true;
+                        hitEntityOrBoss = true;
+                    }
+                }
+
+                if (!hitEntityOrBoss && survival) {
+                    if (survival->CheckBulletHit(rayOrigin, rayDir, closestDist, baseDamage, s_ActiveWeapon, hitPoint, hitNormal, combat, renderer->GetParticleSystem(), audio, &camera)) {
                         closestDist = (hitPoint - rayOrigin).Length();
                         hitSomething = true;
                         hitEntityOrBoss = true;
@@ -583,6 +699,7 @@ namespace Hela {
                     }
                 }
             }
+            }
         } else if (!lmb && !qKey) {
             attackMouseWasPressed = false;
         }
@@ -595,6 +712,18 @@ namespace Hela {
         if (!m_Window || !m_ActiveCamera) return;
         Camera3D& camera = *m_ActiveCamera;
 
+        // While the Project Browser or Splash Screen is active, let ImGui own 100% of mouse and keyboard input
+        if (editor && (editor->IsProjectManagerOpen() || editor->IsSplashScreenActive())) {
+            if (s_RightMouseDown) {
+                s_RightMouseDown = false;
+                glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+            }
+            if (s_CursorCaptured) {
+                SetCursorCaptured(false);
+            }
+            return;
+        }
+
         static bool s_TpConfigLoaded = false;
         if (!s_TpConfigLoaded) {
             camera.LoadConfig();
@@ -602,20 +731,40 @@ namespace Hela {
         }
         camera.PollConfigReload(deltaTime);
 
+        const bool isStandalone = (editor && editor->IsStandaloneMode());
+        const bool scriptOwnsEsc = (scene && scene->IsPlaying() && scene->ShouldCaptureEscInPlay());
         static bool escKeyWasPressed = false;
-        if (glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
+        if (!scriptOwnsEsc && glfwGetKey(m_Window, GLFW_KEY_ESCAPE) == GLFW_PRESS) {
             if (!escKeyWasPressed) {
-                const bool playing = scene && scene->IsPlaying();
+                if (renderer && renderer->GetSurvivalSystem() && renderer->GetSurvivalSystem()->IsStoryNoteOpen()) {
+                    renderer->GetSurvivalSystem()->CloseStoryNote();
+                    escKeyWasPressed = true;
+                } else {
+                const bool playing = scene && (scene->IsPlaying() || scene->GetState() == SceneState::Pause);
                 if (editor && editor->IsMainMenuOpen()) {
                     // Standalone Main Menu is active, do nothing on ESC
-                } else if (editor && playing) {
-                    editor->TogglePauseMenu();
-                    if (editor->IsPauseMenuOpen()) {
-                        SetCursorCaptured(false);
-                    } else {
-                        SetCursorCaptured(true);
+                } else if (!isStandalone && playing && scene) {
+                    scene->SetState(SceneState::Edit);
+                    scene->RestorePlaySnapshot();
+                    camera.SetFlyMode(true);
+                    camera.SetThirdPerson(false);
+                    SetCursorCaptured(false);
+                    if (editor) {
+                        editor->SetPauseMenu(false);
+                        editor->SetVisible(true);
+                        editor->SetEditorMode(0); // Selection Mode
+                        editor->ShowStatusMessage("Stopped Play -> Selection Mode (ESC)");
+                        editor->AddLog("INFO", "Exited Play Mode to Selection Mode (ESC)", ImVec4(0.35f, 0.85f, 1.0f, 1.0f));
                     }
-                } else if (editor && !editor->IsVisible()) {
+                } else if (!isStandalone && editor && !editor->IsVisible()) {
+                    editor->SetPauseMenu(false);
+                    editor->SetVisible(true);
+                    editor->SetEditorMode(0); // Selection Mode
+                    SetCursorCaptured(false);
+                    camera.SetFlyMode(true);
+                    camera.SetThirdPerson(false);
+                    editor->ShowStatusMessage("Returned to Selection Mode (ESC)");
+                } else if (editor && (playing || !editor->IsVisible())) {
                     editor->TogglePauseMenu();
                     if (editor->IsPauseMenuOpen()) {
                         SetCursorCaptured(false);
@@ -632,13 +781,12 @@ namespace Hela {
                         editor->ShowStatusMessage("Deselected Actor (ESC)");
                     }
                 }
+                }
                 escKeyWasPressed = true;
             }
         } else {
             escKeyWasPressed = false;
         }
-
-        const bool isStandalone = (editor && editor->IsStandaloneMode());
         static bool f10WasPressed = false;
         if (!isStandalone && glfwGetKey(m_Window, GLFW_KEY_F10) == GLFW_PRESS) {
             if (!f10WasPressed && editor) {
@@ -657,7 +805,9 @@ namespace Hela {
         }
 
         static bool f8WasPressed = false;
-        if (glfwGetKey(m_Window, GLFW_KEY_F8) == GLFW_PRESS) {
+        const bool shiftHeldForF8 = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                                     glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+        if (glfwGetKey(m_Window, GLFW_KEY_F8) == GLFW_PRESS && shiftHeldForF8) {
             if (!f8WasPressed && editor) {
                 editor->ToggleProjectPreferences();
                 if (editor->IsProjectPreferencesOpen()) {
@@ -680,9 +830,11 @@ namespace Hela {
                     camera.SetThirdPerson(false);
                     SetCursorCaptured(false);
                     if (editor) {
+                        editor->SetPauseMenu(false);
                         editor->SetVisible(true);
-                        editor->ShowStatusMessage("Stopped Gameplay (Returned to Edit Mode)");
-                        editor->AddLog("INFO", "Stopped Gameplay Test (Scene Restored to Edit Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                        editor->SetEditorMode(0);
+                        editor->ShowStatusMessage("Stopped Gameplay -> Selection Mode");
+                        editor->AddLog("INFO", "Stopped Gameplay Test (Scene Restored to Selection Mode)", ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
                     }
                 } else {
                     if (!scene->HasPlaySnapshot()) scene->SavePlaySnapshot();
@@ -691,17 +843,7 @@ namespace Hela {
                     camera.SetFlyMode(false);
                     const bool isFP = scene && (scene->IsFirstPerson() || scene->GetGameplayMode() == GameplayMode::FirstPerson);
                     camera.SetThirdPerson(!isFP);
-                    Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
-                    for (const auto& ent : scene->GetEntities()) {
-                        if (IsPlayerEntity(ent)) {
-                            spawnFeet = ent.Transform.Position;
-                            break;
-                        }
-                    }
-                    if (renderer && renderer->GetTerrain() && (scene->HasAnyTerrain() || scene->GetTerrainSnapshot().HasData)) {
-                        float terrainH = renderer->GetTerrain()->GetHeightAt(spawnFeet.x, spawnFeet.z);
-                        if (spawnFeet.y < terrainH + 0.05f) spawnFeet.y = terrainH + 0.05f;
-                    }
+                    const Vec3 spawnFeet = renderer ? renderer->PreparePlayPhysicsAndSpawn(scene) : Vec3{0.0f, 0.0f, 0.0f};
                     camera.SetPlayerFeetPosition(spawnFeet);
                     SetCursorCaptured(true);
                     if (editor) {
@@ -729,6 +871,23 @@ namespace Hela {
             f11WasPressed = false;
         }
 
+        static bool f12WasPressed = false;
+        if (glfwGetKey(m_Window, GLFW_KEY_F12) == GLFW_PRESS) {
+            if (!f12WasPressed) {
+                if (Hela::RHI::RenderDocCapture::Get().TriggerCapture()) {
+                    if (editor) {
+                        editor->ShowStatusMessage("RenderDoc GPU Frame Capture Queued (F12)");
+                        editor->AddLog("OK", "Triggered RenderDoc GPU Frame Capture (F12)", ImVec4(0.35f, 0.95f, 0.55f, 1.0f));
+                    }
+                } else if (editor) {
+                    editor->ShowStatusMessage("RenderDoc not attached (launch under RenderDoc to capture GPU frames)");
+                }
+                f12WasPressed = true;
+            }
+        } else {
+            f12WasPressed = false;
+        }
+
         static bool shiftF1WasPressed = false;
         bool shiftHeld = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
         if (!isStandalone && scene && scene->IsPlaying() && shiftHeld && glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS) {
@@ -742,8 +901,9 @@ namespace Hela {
         }
 
         static bool toggleEditorWasPressed = false;
+        const bool tabCapturedByGame = (scene && scene->IsPlaying() && scene->ShouldCaptureTabInPlay());
         if (!isStandalone && !shiftHeld &&
-            (glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS ||
+            ((!tabCapturedByGame && glfwGetKey(m_Window, GLFW_KEY_TAB) == GLFW_PRESS) ||
              glfwGetKey(m_Window, GLFW_KEY_F1) == GLFW_PRESS)) {
             if (!toggleEditorWasPressed) {
                 if (editor && scene) {
@@ -753,8 +913,10 @@ namespace Hela {
                         camera.SetFlyMode(true);
                         camera.SetThirdPerson(false);
                         SetCursorCaptured(false);
+                        editor->SetPauseMenu(false);
                         editor->SetVisible(true);
-                        editor->ShowStatusMessage("Switched to Edit Mode (Tab or F5 to Play, Hold RMB+WASD or Arrows to Fly)");
+                        editor->SetEditorMode(0);
+                        editor->ShowStatusMessage("Switched to Selection Mode (Tab or F5 to Play, Hold RMB+WASD or Arrows to Fly)");
                     } else {
                         if (!scene->HasPlaySnapshot()) scene->SavePlaySnapshot();
                         scene->SetState(SceneState::Play);
@@ -762,17 +924,7 @@ namespace Hela {
                         camera.SetFlyMode(false);
                         const bool isFP = scene && (scene->IsFirstPerson() || scene->GetGameplayMode() == GameplayMode::FirstPerson);
                         camera.SetThirdPerson(!isFP);
-                        Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
-                        for (const auto& ent : scene->GetEntities()) {
-                            if (IsPlayerEntity(ent)) {
-                                spawnFeet = ent.Transform.Position;
-                                break;
-                            }
-                        }
-                        if (renderer && renderer->GetTerrain() && (scene->HasAnyTerrain() || scene->GetTerrainSnapshot().HasData)) {
-                            float terrainH = renderer->GetTerrain()->GetHeightAt(spawnFeet.x, spawnFeet.z);
-                            if (spawnFeet.y < terrainH + 0.05f) spawnFeet.y = terrainH + 0.05f;
-                        }
+                        const Vec3 spawnFeet = renderer ? renderer->PreparePlayPhysicsAndSpawn(scene) : Vec3{0.0f, 0.0f, 0.0f};
                         camera.SetPlayerFeetPosition(spawnFeet);
                         SetCursorCaptured(true);
                         editor->SetVisible(true);
@@ -791,14 +943,16 @@ namespace Hela {
             bool lmbPressed = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
             bool mmbPressed = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS);
 
-            bool inViewport = editor ? editor->IsViewportHovered() : true;
+            // Never intercept clicks or clear ImGui focus if the user is interacting with an ImGui window or widget
+            bool isOverImGui = io.WantCaptureMouse || ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemHovered() || ImGui::IsAnyItemActive();
+            bool inViewport = (editor ? editor->IsViewportHovered() : true) && !isOverImGui;
 
-            if (rmbPressed || (inViewport && (lmbPressed || mmbPressed))) {
+            if (!isOverImGui && (rmbPressed || (inViewport && (lmbPressed || mmbPressed)))) {
                 ImGui::ClearActiveID();
                 ImGui::SetWindowFocus(nullptr);
             }
 
-            if (rmbPressed) {
+            if (rmbPressed && !isOverImGui) {
                 if (!s_RightMouseDown) {
                     s_RightMouseDown = true;
                     glfwSetInputMode(m_Window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -864,19 +1018,7 @@ namespace Hela {
                 const bool isFP = scene && (scene->IsFirstPerson() || scene->GetGameplayMode() == GameplayMode::FirstPerson);
                 camera.SetThirdPerson(!isFP);
 
-                Vec3 spawnFeet = {0.0f, 0.0f, 0.0f};
-                if (scene) {
-                    for (const auto& ent : scene->GetEntities()) {
-                        if (IsPlayerEntity(ent)) {
-                            spawnFeet = ent.Transform.Position;
-                            break;
-                        }
-                    }
-                    if (renderer && renderer->GetTerrain() && (scene->HasAnyTerrain() || scene->GetTerrainSnapshot().HasData)) {
-                        float terrainH = renderer->GetTerrain()->GetHeightAt(spawnFeet.x, spawnFeet.z);
-                        if (spawnFeet.y < terrainH + 0.05f) spawnFeet.y = terrainH + 0.05f;
-                    }
-                }
+                const Vec3 spawnFeet = renderer ? renderer->PreparePlayPhysicsAndSpawn(scene) : Vec3{0.0f, 0.0f, 0.0f};
                 camera.SetPlayerFeetPosition(spawnFeet);
 
                 if (renderer && renderer->GetPhysicsEngine()) {
@@ -908,20 +1050,30 @@ namespace Hela {
             SetCursorCaptured(false);
         }
 
-        if (scene && scene->IsPlaying() && scene->IsCursorVisible() && s_CursorCaptured) {
+        static bool s_PrevScriptCursorVis = false;
+        const bool curScriptCursorVis = (scene && scene->IsPlaying() && scene->IsCursorVisible());
+        if (curScriptCursorVis && s_CursorCaptured) {
             SetCursorCaptured(false);
+        } else if (s_PrevScriptCursorVis && !curScriptCursorVis && scene && scene->IsPlaying() &&
+                   (!editor || (!editor->IsPauseMenuOpen() && !editor->IsMainMenuOpen() && !editor->IsOptionsMenuOpen() && !editor->IsProjectPreferencesOpen()))) {
+            SetCursorCaptured(true);
+            ResetFirstMouse();
+            ImGui::ClearActiveID();
+            ImGui::SetWindowFocus(nullptr);
         }
+        s_PrevScriptCursorVis = curScriptCursorVis;
 
-        if (editor && (editor->IsPauseMenuOpen() || editor->IsMainMenuOpen())) {
+        if (editor && (editor->IsPauseMenuOpen() || editor->IsMainMenuOpen() || editor->IsOptionsMenuOpen() || editor->IsProjectPreferencesOpen())) {
             return;
         }
 
-        bool inViewport = editor ? editor->IsViewportHovered() : true;
+        bool isOverAnyUi = io.WantCaptureMouse || ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemHovered() || ImGui::IsAnyItemActive();
+        bool inViewport = (editor ? editor->IsViewportHovered() : true) && !isOverAnyUi;
         bool isTypingInField = (!scene || !scene->IsPlaying()) && !s_RightMouseDown && !s_CursorCaptured &&
                                !inViewport && (editor && editor->IsVisible() && io.WantTextInput);
 
-        if (scene && scene->IsPlaying() && (!editor || (!editor->IsPauseMenuOpen() && !editor->IsMainMenuOpen())) && !s_CursorCaptured) {
-            bool overViewport = editor ? editor->IsViewportHovered() : true;
+        if (scene && scene->IsPlaying() && !scene->IsCursorVisible() && (!editor || (!editor->IsPauseMenuOpen() && !editor->IsMainMenuOpen() && !editor->IsOptionsMenuOpen() && !editor->IsProjectPreferencesOpen())) && !s_CursorCaptured) {
+            bool overViewport = (editor ? editor->IsViewportHovered() : true) && !isOverAnyUi;
             bool lmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
             bool rmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
             bool mmb = (glfwGetMouseButton(m_Window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS);
@@ -933,18 +1085,26 @@ namespace Hela {
                                    glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS ||
                                    glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS ||
                                    glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS);
-            if (overViewport && (lmb || rmb || mmb || moveKeyPressed)) {
+            if (!isOverAnyUi && overViewport && (lmb || rmb || mmb || moveKeyPressed)) {
                 SetCursorCaptured(true);
                 ImGui::ClearActiveID();
                 ImGui::SetWindowFocus(nullptr);
             }
         }
 
-        if (s_CursorCaptured && scene && scene->IsPlaying()) {
+        const bool showcaseControls = (!scene || scene->UseDefaultShowcaseControls());
+
+        const bool cutsceneActive = (editor && editor->GetCinematicSequencer() && editor->GetCinematicSequencer()->IsActive());
+        SurvivalSystem* activeSurvival = (renderer && renderer->GetSurvivalSystem() && renderer->GetSurvivalSystem()->IsEnabled())
+            ? renderer->GetSurvivalSystem() : nullptr;
+
+        if (s_CursorCaptured && scene && scene->IsPlaying() && showcaseControls && !cutsceneActive) {
             ProcessGameplayCombatInput(m_Window, deltaTime, renderer, audio, scene, camera);
+        } else if (cutsceneActive) {
+            camera.SetAiming(false);
         }
 
-        if (scene && scene->IsPlaying()) {
+        if (scene && scene->IsPlaying() && showcaseControls && !cutsceneActive) {
             static bool f3KeyWasPressed = false;
             if (glfwGetKey(m_Window, GLFW_KEY_F3) == GLFW_PRESS) {
                 if (!f3KeyWasPressed) {
@@ -956,18 +1116,94 @@ namespace Hela {
             }
         }
 
-        if (scene && scene->IsPlaying() && !camera.IsFlyMode()) {
+        const bool inputFrozen = camera.IsInputFrozen() || camera.IsCutsceneCameraActive();
+        if (scene && scene->IsPlaying() && !cutsceneActive && !camera.IsFlyMode() && !inputFrozen) {
+            // Survival Mode (TLOU) dedicated tactical stealth, crafting, throwables & takedowns
+            if (activeSurvival) {
+                CombatSystem* combatSys = renderer ? renderer->GetCombatSystem() : nullptr;
+                ParticleSystem* particles = renderer ? renderer->GetParticleSystem() : nullptr;
+                static bool survR = false;
+                if (combatSys && combatSys->IsPlayerDead()) {
+                    bool rNow = (glfwGetKey(m_Window, GLFW_KEY_R) == GLFW_PRESS);
+                    if (rNow && !survR) {
+                        ScriptEngine::LoadCheckpoint(scene, nullptr, nullptr, activeSurvival);
+                        combatSys->HealPlayer(100.0f);
+                    }
+                    survR = rNow;
+                } else {
+                    survR = false;
+                }
+
+                static bool survC = false, survQ = false, survL = false, survX = false, survB = false;
+                static bool survH = false, survV = false, survF = false, survG = false, survAlt = false;
+                static bool survCraft1 = false, survCraft2 = false, survCraft3 = false, survCraft4 = false, survCraft5 = false;
+
+                auto edgePress = [&](int key, bool& prev) {
+                    bool cur = (glfwGetKey(m_Window, key) == GLFW_PRESS);
+                    bool trig = cur && !prev;
+                    prev = cur;
+                    return trig;
+                };
+
+                if (edgePress(GLFW_KEY_C, survC)) activeSurvival->ToggleCrouch(camera);
+                if (edgePress(GLFW_KEY_Q, survQ)) activeSurvival->ToggleCover(camera);
+                if (edgePress(GLFW_KEY_L, survL)) activeSurvival->ToggleFlashlight();
+                if (edgePress(GLFW_KEY_X, survX)) activeSurvival->ToggleListenMode(!activeSurvival->IsListenModeActive());
+                if (edgePress(GLFW_KEY_B, survB)) activeSurvival->ToggleBackpack();
+                if (edgePress(GLFW_KEY_H, survH)) activeSurvival->UseHealthKit(combatSys, audio);
+                if (edgePress(GLFW_KEY_V, survV)) activeSurvival->TriggerMeleeAttack(camera, combatSys, particles, audio);
+                if (edgePress(GLFW_KEY_F, survF)) {
+                    if (activeSurvival->IsGrappledByStalker()) activeSurvival->TriggerCounterShiv(combatSys, particles, audio);
+                }
+                if (edgePress(GLFW_KEY_LEFT_ALT, survAlt)) activeSurvival->TriggerDodge(camera);
+
+                if (edgePress(GLFW_KEY_G, survG)) {
+                    bool shiftDown = (glfwGetKey(m_Window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                                      glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+                    if ((shiftDown || activeSurvival->GetInventory().Molotovs == 0) && activeSurvival->GetInventory().NailBombs > 0) {
+                        activeSurvival->ThrowNailBomb(camera.GetPlayerPosition(), camera.GetFront(), audio);
+                    } else {
+                        activeSurvival->StartAimingThrow();
+                        activeSurvival->ReleaseThrow(camera, audio);
+                    }
+                }
+
+                if (activeSurvival->IsBackpackOpen()) {
+                    if (edgePress(GLFW_KEY_1, survCraft1)) activeSurvival->Craft(CraftableItem::HealthKit, audio);
+                    if (edgePress(GLFW_KEY_2, survCraft2)) activeSurvival->Craft(CraftableItem::Shiv, audio);
+                    if (edgePress(GLFW_KEY_3, survCraft3)) activeSurvival->Craft(CraftableItem::Molotov, audio);
+                    if (edgePress(GLFW_KEY_4, survCraft4)) activeSurvival->Craft(CraftableItem::NailBomb, audio);
+                    if (edgePress(GLFW_KEY_5, survCraft5)) activeSurvival->Craft(CraftableItem::UpgradedMelee, audio);
+                } else {
+                    survCraft1 = survCraft2 = survCraft3 = survCraft4 = survCraft5 = false;
+                }
+            }
+
             static bool interactKeyWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.Interact) == GLFW_PRESS) {
+            if (PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.Interact)) {
                 if (!interactKeyWasPressed) {
                     interactKeyWasPressed = true;
-                    if (renderer) {
-                        auto info = renderer->CheckPlayerInteraction(camera.GetPlayerPosition(), camera.GetFront());
-                        if (info.CanInteract) {
-                            renderer->TriggerPlayerInteraction(info);
-                            if (info.EntityID != 0) {
-                                if (scripts) scripts->InvokeInteract(info.EntityID, &camera);
-                                VisualFlowSystem::OnInteract(*scene, info.EntityID, camera, audio, renderer ? renderer->GetParticleSystem() : nullptr);
+                    if (activeSurvival && activeSurvival->IsStoryNoteOpen()) {
+                        activeSurvival->CloseStoryNote();
+                    } else if (activeSurvival && activeSurvival->IsGrappledByStalker()) {
+                        activeSurvival->TriggerCounterShiv(renderer ? renderer->GetCombatSystem() : nullptr,
+                                                           renderer ? renderer->GetParticleSystem() : nullptr, audio);
+                    } else {
+                        bool handledTakedown = false;
+                        if (activeSurvival) {
+                            int beforeAlive = activeSurvival->GetAliveInfectedCount();
+                            activeSurvival->TriggerStealthTakedown(camera, renderer ? renderer->GetCombatSystem() : nullptr,
+                                                                   renderer ? renderer->GetParticleSystem() : nullptr, audio);
+                            handledTakedown = (activeSurvival->GetAliveInfectedCount() < beforeAlive);
+                        }
+                        if (!handledTakedown && renderer) {
+                            auto info = renderer->CheckPlayerInteraction(camera.GetPlayerPosition(), camera.GetFront());
+                            if (info.CanInteract) {
+                                renderer->TriggerPlayerInteraction(info, &camera);
+                                if (info.EntityID != 0) {
+                                    if (scripts) scripts->InvokeInteract(info.EntityID, &camera);
+                                    VisualFlowSystem::OnInteract(*scene, info.EntityID, camera, audio, renderer ? renderer->GetParticleSystem() : nullptr);
+                                }
                             }
                         }
                     }
@@ -979,8 +1215,8 @@ namespace Hela {
 
         float forwardInput = 0.0f;
         float rightInput = 0.0f;
-        bool isSprinting = (glfwGetKey(m_Window, g_PlayerKeys.Sprint) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
-        bool isSlowDown = (glfwGetKey(m_Window, g_PlayerKeys.Crouch) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS);
+        bool isSprinting = (PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.Sprint) || glfwGetKey(m_Window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+        bool isSlowDown = (PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.Crouch) || glfwGetKey(m_Window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS);
         bool flyUp = false;
         bool flyDown = false;
 
@@ -1014,18 +1250,72 @@ namespace Hela {
             }
         }
 
-        if (scene && scene->IsPlaying()) {
-            if (glfwGetKey(m_Window, g_PlayerKeys.MoveForward) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
-            if (glfwGetKey(m_Window, g_PlayerKeys.MoveBackward) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_S) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
-            if (glfwGetKey(m_Window, g_PlayerKeys.MoveRight) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_D) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;
-            if (glfwGetKey(m_Window, g_PlayerKeys.MoveLeft) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) rightInput -= 1.0f;
+        if (scene && scene->IsPlaying() && !cutsceneActive) {
+            if (!inputFrozen) {
+                if (PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.MoveForward) || glfwGetKey(m_Window, GLFW_KEY_UP) == GLFW_PRESS) forwardInput += 1.0f;
+                if (PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.MoveBackward) || glfwGetKey(m_Window, GLFW_KEY_DOWN) == GLFW_PRESS) forwardInput -= 1.0f;
+                if (PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.MoveRight) || glfwGetKey(m_Window, GLFW_KEY_RIGHT) == GLFW_PRESS) rightInput += 1.0f;
+                if (PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.MoveLeft) || glfwGetKey(m_Window, GLFW_KEY_LEFT) == GLFW_PRESS) rightInput -= 1.0f;
+
+                // Stealth Crouch: supports custom Crouch keybind (including mouse side buttons!) + [C] toggle / [Ctrl] hold
+                if (!activeSurvival && !camera.IsFlyMode()) {
+                    static bool fpToggleWasPressed = false;
+                    static bool fpCtrlWasHeld = false;
+                    const bool customIsCtrl = (g_PlayerKeys.Crouch == GLFW_KEY_LEFT_CONTROL || g_PlayerKeys.Crouch == GLFW_KEY_RIGHT_CONTROL);
+                    bool toggleNow = customIsCtrl
+                        ? (glfwGetKey(m_Window, GLFW_KEY_C) == GLFW_PRESS)
+                        : PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.Crouch);
+                    bool ctrlHold = customIsCtrl
+                        ? (glfwGetKey(m_Window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS)
+                        : false;
+                    if (toggleNow && !fpToggleWasPressed) {
+                        camera.SetCrouching(!camera.IsCrouching());
+                    }
+                    fpToggleWasPressed = toggleNow;
+                    if (ctrlHold) {
+                        camera.SetCrouching(true);
+                    } else if (fpCtrlWasHeld) {
+                        camera.SetCrouching(false);
+                    }
+                    fpCtrlWasHeld = ctrlHold;
+                    if (isSprinting && camera.IsCrouching()) {
+                        camera.SetCrouching(false);
+                    }
+                    if (camera.IsCrouching()) {
+                        isSlowDown = true;
+                        isSprinting = false;
+                    }
+                }
+            } else {
+                forwardInput = 0.0f;
+                rightInput = 0.0f;
+                isSprinting = false;
+                isSlowDown = false;
+            }
+
+            if (activeSurvival) {
+                if (activeSurvival->IsCrouching() || activeSurvival->IsInCover()) {
+                    isSlowDown = true;
+                    isSprinting = false;
+                }
+                if (std::abs(forwardInput) > 0.05f || std::abs(rightInput) > 0.05f) {
+                    activeSurvival->RegisterPlayerMovementNoise(camera.GetPlayerPosition(), isSprinting ? 1.45f : (isSlowDown ? 0.25f : 0.75f));
+                }
+            }
 
             bool jumpTriggered = false;
+            bool jumpHeld = false;
             static bool spaceWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.Jump) == GLFW_PRESS || glfwGetKey(m_Window, GLFW_KEY_KP_0) == GLFW_PRESS ||
-                (hasGamepad && gamepad.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS)) {
+            static float s_JumpBufferTimer = 0.0f;
+            const bool rawJumpDown = !inputFrozen && (
+                PlayerKeyBindings::IsCodePressed(m_Window, g_PlayerKeys.Jump) ||
+                glfwGetKey(m_Window, GLFW_KEY_KP_0) == GLFW_PRESS ||
+                (hasGamepad && gamepad.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS));
+            jumpHeld = rawJumpDown && !camera.IsFlyMode();
+            if (rawJumpDown) {
                 if (!spaceWasPressed && !camera.IsFlyMode()) {
                     jumpTriggered = true;
+                    s_JumpBufferTimer = std::max(0.02f, camera.GetConfig().JumpBufferTime);
                     camera.Jump();
                     if (renderer && renderer->GetCharacter()) {
                         renderer->GetCharacter()->TriggerJump();
@@ -1035,166 +1325,46 @@ namespace Hela {
             } else {
                 spaceWasPressed = false;
             }
+            if (camera.IsFlyMode()) {
+                s_JumpBufferTimer = 0.0f;
+            } else if (!jumpTriggered && s_JumpBufferTimer > 0.0f) {
+                s_JumpBufferTimer = std::max(0.0f, s_JumpBufferTimer - deltaTime);
+            }
 
             // Combat roll and melee attack actions removed per locomotion-only configuration (Walk, Run, Jump only)
 
-            static bool rKeyWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.Reload) == GLFW_PRESS) {
-                if (!rKeyWasPressed) {
-                    if (renderer && renderer->GetMotionMatching()) {
-                        if (!renderer->GetMotionMatching()->PlayMannyAction("Pistol_Reload")) {
-                            renderer->GetMotionMatching()->PlayMannyAction("Reloading");
+            if (showcaseControls) {
+                static bool vKeyWasPressed = false;
+                if (glfwGetKey(m_Window, GLFW_KEY_V) == GLFW_PRESS) {
+                    if (!vKeyWasPressed) {
+                        camera.ToggleViewMode();
+                        if (editor) {
+                            editor->ShowStatusMessage(camera.IsThirdPerson() ? "Switched to Third-Person Spring-Arm View (Manny Model)" : "Switched to First-Person Immersive View (Manny Arms/Shadows)");
                         }
+                        vKeyWasPressed = true;
                     }
-                    rKeyWasPressed = true;
+                } else {
+                    vKeyWasPressed = false;
                 }
-            } else {
-                rKeyWasPressed = false;
-            }
 
-            static bool tKeyWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.Throw) == GLFW_PRESS) {
-                if (!tKeyWasPressed) {
-                    if (renderer && renderer->GetMotionMatching()) {
-                        if (!renderer->GetMotionMatching()->PlayMannyAction("OverhandThrow")) {
-                            renderer->GetMotionMatching()->PlayMannyAction("Throw");
+                if (renderer && renderer->GetMotionMatching()) {
+                    auto* mmCtrl = renderer->GetMotionMatching();
+                    if (isSlowDown) {
+                        if (forwardInput != 0.0f || rightInput != 0.0f) {
+                            if (rightInput < -0.1f && forwardInput == 0.0f) mmCtrl->PlayMannyAction("crouched sneaking left", true);
+                            else if (rightInput > 0.1f && forwardInput == 0.0f) mmCtrl->PlayMannyAction("crouched sneaking right", true);
+                            else mmCtrl->PlayMannyAction("Crouch_Fwd_Loop", true);
+                        } else {
+                            mmCtrl->PlayMannyAction("Crouch_Idle_Loop", true);
                         }
-                    }
-                    tKeyWasPressed = true;
-                }
-            } else {
-                tKeyWasPressed = false;
-            }
-
-            static bool vKeyWasPressed = false;
-            if (glfwGetKey(m_Window, GLFW_KEY_V) == GLFW_PRESS) {
-                if (!vKeyWasPressed) {
-                    camera.ToggleViewMode();
-                    if (editor) {
-                        editor->ShowStatusMessage(camera.IsThirdPerson() ? "Switched to Third-Person Spring-Arm View (Manny Model)" : "Switched to First-Person Immersive View (Manny Arms/Shadows)");
-                    }
-                    vKeyWasPressed = true;
-                }
-            } else {
-                vKeyWasPressed = false;
-            }
-
-            static bool qKeyWasPressed = false;
-            static bool s_InCoverMode = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.Cover) == GLFW_PRESS) {
-                if (!qKeyWasPressed) {
-                    s_InCoverMode = !s_InCoverMode;
-                    if (renderer && renderer->GetMotionMatching()) {
-                        renderer->GetMotionMatching()->PlayMannyAction(s_InCoverMode ? "stand to cover" : "cover to stand");
-                    }
-                    qKeyWasPressed = true;
-                }
-            } else {
-                qKeyWasPressed = false;
-            }
-
-            static bool eKeyActionWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.Interact) == GLFW_PRESS) {
-                if (!eKeyActionWasPressed) {
-                    if (renderer && renderer->GetMotionMatching()) {
-                        if (!renderer->GetMotionMatching()->PlayMannyAction("Interact")) {
-                            renderer->GetMotionMatching()->PlayMannyAction("Grabbing Ammo");
-                        }
-                    }
-                    eKeyActionWasPressed = true;
-                }
-            } else {
-                eKeyActionWasPressed = false;
-            }
-
-            static bool fKeyWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.OpenDoor) == GLFW_PRESS) {
-                if (!fKeyWasPressed) {
-                    if (renderer && renderer->GetMotionMatching()) {
-                        if (!renderer->GetMotionMatching()->PlayMannyAction("PickUp_Table")) {
-                            renderer->GetMotionMatching()->PlayMannyAction("Opening Door Inwards");
-                        }
-                    }
-                    fKeyWasPressed = true;
-                }
-            } else {
-                fKeyWasPressed = false;
-            }
-
-            static bool jKeyWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.HighLeap) == GLFW_PRESS) {
-                if (!jKeyWasPressed) {
-                    if (renderer && renderer->GetMotionMatching()) {
-                        renderer->GetMotionMatching()->PlayMannyAction("jumping up");
-                        camera.Jump();
-                    }
-                    jKeyWasPressed = true;
-                }
-            } else {
-                jKeyWasPressed = false;
-            }
-
-            static bool zKeyWasPressed = false;
-            static bool s_StrafeMode = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.StrafeMode) == GLFW_PRESS) {
-                if (!zKeyWasPressed) {
-                    s_StrafeMode = !s_StrafeMode;
-                    zKeyWasPressed = true;
-                }
-            } else {
-                zKeyWasPressed = false;
-            }
-
-            if (renderer && renderer->GetMotionMatching()) {
-                auto* mmCtrl = renderer->GetMotionMatching();
-                if (s_InCoverMode) {
-                    if (rightInput < -0.1f) mmCtrl->PlayMannyAction("left cover sneak", true);
-                    else if (rightInput > 0.1f) mmCtrl->PlayMannyAction("right cover sneak", true);
-                    else if (mmCtrl->IsPlayingMannyAction()) {
+                    } else if (mmCtrl->IsPlayingMannyAction()) {
                         const std::string& a = mmCtrl->GetActiveMannyAction();
-                        if (a == "left cover sneak" || a == "right cover sneak") mmCtrl->StopMannyAction(0.15f);
-                    }
-                } else if (isSlowDown) {
-                    if (forwardInput != 0.0f || rightInput != 0.0f) {
-                        if (rightInput < -0.1f && forwardInput == 0.0f) mmCtrl->PlayMannyAction("crouched sneaking left", true);
-                        else if (rightInput > 0.1f && forwardInput == 0.0f) mmCtrl->PlayMannyAction("crouched sneaking right", true);
-                        else mmCtrl->PlayMannyAction("Crouch_Fwd_Loop", true);
-                    } else {
-                        mmCtrl->PlayMannyAction("Crouch_Idle_Loop", true);
-                    }
-                } else if (s_StrafeMode && (rightInput != 0.0f)) {
-                    if (rightInput < -0.1f) mmCtrl->PlayMannyAction(isSprinting ? "left strafe" : "left strafe walking", true);
-                    else if (rightInput > 0.1f) mmCtrl->PlayMannyAction(isSprinting ? "right strafe" : "right strafe walking", true);
-                } else if (mmCtrl->IsPlayingMannyAction()) {
-                    const std::string& a = mmCtrl->GetActiveMannyAction();
-                    if (a == "crouched sneaking left" || a == "crouched sneaking right" ||
-                        a == "Crouch_Fwd_Loop" || a == "Crouch_Idle_Loop" ||
-                        a == "left strafe" || a == "right strafe" ||
-                        a == "left strafe walking" || a == "right strafe walking") {
-                        mmCtrl->StopMannyAction(0.18f);
-                    }
-                }
-            }
-
-            static bool danceWasPressed = false;
-            if (glfwGetKey(m_Window, g_PlayerKeys.EmoteDance) == GLFW_PRESS) {
-                if (!danceWasPressed) {
-                    if (renderer && renderer->GetCharacter()) {
-                        renderer->GetCharacter()->ToggleDance();
-                        if (renderer->GetMotionMatching()) {
-                            if (renderer->GetCharacter()->GetCurrentState() == HeroAnimState::Dance ||
-                                !renderer->GetMotionMatching()->IsPlayingMannyAction() ||
-                                renderer->GetMotionMatching()->GetActiveMannyAction() != "Dance_Loop") {
-                                renderer->GetMotionMatching()->PlayMannyAction("Dance_Loop", true);
-                            } else {
-                                renderer->GetMotionMatching()->StopMannyAction(0.20f);
-                            }
+                        if (a == "crouched sneaking left" || a == "crouched sneaking right" ||
+                            a == "Crouch_Fwd_Loop" || a == "Crouch_Idle_Loop") {
+                            mmCtrl->StopMannyAction(0.18f);
                         }
                     }
-                    danceWasPressed = true;
                 }
-            } else {
-                danceWasPressed = false;
             }
 
             if (const char* autoEnv = std::getenv("HELA_AUTOPLAY")) {
@@ -1247,10 +1417,20 @@ namespace Hela {
             }
 
             if (scene) {
-                camera.SetSceneColliders(scene->GetActiveColliders());
+                camera.SetSceneColliders(scene->GetActiveColliders(true, true));
             }
 
             auto* physics = renderer ? renderer->GetPhysicsEngine() : nullptr;
+            camera.SetSpringArmSweepCallback(
+                physics ? +[](const Vec3& origin, const Vec3& dir, float maxDist, void* ud) -> float {
+                    auto* phys = static_cast<PhysicsEngine*>(ud);
+                    PhysicsRaycastHit hit;
+                    if (phys && phys->SphereCastSolid(origin, dir, 0.14f, maxDist, hit, true)) {
+                        return std::clamp(hit.Distance, 0.0f, maxDist);
+                    }
+                    return maxDist;
+                } : nullptr,
+                physics);
             auto* mm = renderer ? renderer->GetMotionMatching() : nullptr;
             const bool useMotorica = (mm && mm->IsEnabled() && mm->HasMotorica());
             if (physics && !camera.IsFlyMode()) {
@@ -1276,160 +1456,258 @@ namespace Hela {
                 if (moveDir.LengthSquared() > 0.001f) moveDir = moveDir.Normalized();
                 const bool hasMoveInput = (forwardInput != 0.0f || rightInput != 0.0f) && moveDir.LengthSquared() > 0.001f;
 
+                const ThirdPersonConfig& tpCfg = camera.GetConfig();
+                PhysicsEngine::CharacterJumpSettings jumpCfg;
+                jumpCfg.JumpVelocity        = tpCfg.JumpForce;
+                jumpCfg.BaseGravityY        = tpCfg.Gravity;
+                jumpCfg.FallingGravityScale = tpCfg.FallingGravityScale;
+                jumpCfg.JumpCutGravityScale = tpCfg.JumpCutGravityScale;
+                jumpCfg.ApexGravityScale    = tpCfg.ApexGravityScale;
+                jumpCfg.CoyoteTime          = tpCfg.CoyoteTime;
+                jumpCfg.JumpHeld            = jumpHeld;
+                physics->SetCharacterJumpSettings(jumpCfg);
+
+                const bool wantJumpOrBuffered = jumpTriggered || (s_JumpBufferTimer > 0.0f);
+
+                TraversalConfig travCfg;
+                travCfg.AutoAvoidObstacles = tpCfg.AutoAvoidObstacles;
+                travCfg.AutoClimbLedges    = tpCfg.AutoClimbLedges;
+                travCfg.EnableWallBrace    = tpCfg.EnableWallBrace;
+                travCfg.AvoidanceLookAhead = tpCfg.AvoidanceLookAhead;
+                travCfg.MaxClimbHeight     = tpCfg.MaxClimbHeight;
+                travCfg.MaxVaultDepth      = tpCfg.MaxVaultDepth;
+
+                // UE5 UCharacterMovementComponent Ballistic Air Control helper
+                auto computeBallisticAirVel = [&](const Vec3& curPhysVel, float maxGaitSpeed) -> Vec3 {
+                    Vec3 curHoriz{curPhysVel.x, 0.0f, curPhysVel.z};
+                    // Gentle aerodynamic drag preserves Newtonian launch arc (no mid-air jelly braking!)
+                    curHoriz = curHoriz * std::exp(-0.32f * deltaTime);
+                    if (hasMoveInput && tpCfg.AirControl > 0.001f) {
+                        const float curSpd = curHoriz.Length();
+                        const float maxAirSpd = std::max(curSpd, maxGaitSpeed);
+                        const float align = (curSpd > 0.10f) ? (Vec3::Dot(curHoriz, moveDir) / curSpd) : 1.0f;
+                        const float baseAccel = (align < -0.10f) ? 18.5f : 12.5f;
+                        const float airAccel = baseAccel * std::clamp(tpCfg.AirControl / 0.36f, 0.0f, 2.5f);
+                        curHoriz = curHoriz + moveDir * (airAccel * deltaTime);
+                        const float newSpd = curHoriz.Length();
+                        if (newSpd > maxAirSpd && newSpd > 1e-4f) {
+                            curHoriz = curHoriz * (maxAirSpd / newSpd);
+                        }
+                    }
+                    return curHoriz;
+                };
+
                 if (useMotorica) {
-                    const bool isFastSprint = (isSprinting && (glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS ||
-                                                               glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS)) && !isSlowDown;
-                    const bool isRun = isSprinting && !isSlowDown;
-                    const float speed = isSlowDown
-                        ? (mm->GetMotoricaWalkSpeed() * 0.7f)
-                        : (isFastSprint ? mm->GetMotoricaSprintSpeed()
-                                        : (isRun ? mm->GetMotoricaRunSpeed() : mm->GetMotoricaWalkSpeed()));
-                    Vec3 desiredVel = hasMoveInput ? (moveDir * speed) : Vec3(0.0f, 0.0f, 0.0f);
+                    mm->SetTraversalConfig(travCfg);
+
+                    const float modelScale = (renderer && renderer->GetCharacter())
+                        ? renderer->GetCharacter()->GetPlayerStrideScale(mm->GetMotoricaLegLength())
+                        : 1.0f;
+                    mm->SetMotoricaStrideScale(modelScale);
+
+                    // UE5 GASP Standard Gait Controls:
+                    // - Default WASD: Athletic Run / Jog (4.0 m/s)
+                    // - Left Shift + WASD: Full Sprint (6.0 m/s)
+                    // - Ctrl / C (isSlowDown), Alt, or RMB Aim: Composed Tactical Walk (1.3 m/s)
+                    const bool isAltWalk = (glfwGetKey(m_Window, GLFW_KEY_LEFT_ALT) == GLFW_PRESS ||
+                                            glfwGetKey(m_Window, GLFW_KEY_RIGHT_ALT) == GLFW_PRESS);
+                    const bool wantsTacticalWalk = isSlowDown || isAltWalk || (camera.IsAiming() && !isSprinting);
+                    const bool isFastSprint = isSprinting && !isSlowDown && !isAltWalk;
+                    const float speed = wantsTacticalWalk
+                        ? mm->GetMotoricaWalkSpeed()
+                        : (isFastSprint ? mm->GetMotoricaSprintSpeed() : mm->GetMotoricaRunSpeed());
 
                     float desiredYaw = mm->GetMotoricaDesiredYaw();
+                    const float camYaw = (flatFront.LengthSquared() > 0.001f)
+                        ? std::atan2(-flatFront.x, -flatFront.z)
+                        : desiredYaw;
                     if (camera.IsAiming() && flatFront.LengthSquared() > 0.001f) {
-                        desiredYaw = std::atan2(-flatFront.x, -flatFront.z);
+                        desiredYaw = camYaw;
                     } else if (hasMoveInput) {
                         desiredYaw = std::atan2(-moveDir.x, -moveDir.z);
                     }
 
-                    const bool wasGrounded = physics->IsCharacterVirtualOnGround();
-                    Vec3 capsuleHorizVel;
-                    if (wasGrounded) {
-                        capsuleHorizVel = mm->StepMotoricaGrounded(deltaTime, desiredVel, desiredYaw);
-                        if (hasMoveInput && capsuleHorizVel.Length() < speed * 0.35f) {
-                            capsuleHorizVel = moveDir * (speed * 0.85f);
+                    Vec3 travFeet = physics->GetCharacterVirtualFeetPosition();
+                    Vec3 travVel  = {0.0f, 0.0f, 0.0f};
+                    TraversalRenderState travState;
+                    if (mm->TryStartOrStepTraversal(deltaTime, hasMoveInput ? moveDir : Vec3{0.0f, 0.0f, 0.0f},
+                                                    hasMoveInput ? speed : 0.0f, wantJumpOrBuffered, physics,
+                                                    travFeet, travVel, travState)) {
+                        s_JumpBufferTimer = 0.0f;
+                        if (audio) {
+                            if (travState.TriggerHandPlantSFX) {
+                                SurfaceMaterial matL = camera.GetSurfaceMaterial(travState.LeftHandWorld.x, travState.LeftHandWorld.z, travState.LeftHandWorld.y);
+                                SurfaceMaterial matR = camera.GetSurfaceMaterial(travState.RightHandWorld.x, travState.RightHandWorld.z, travState.RightHandWorld.y);
+                                audio->PlayFootstep(travState.LeftHandWorld, matL, false, true);
+                                audio->PlayFootstep(travState.RightHandWorld, matR, false, false);
+                            }
+                            if (travState.TriggerStepOutSFX) {
+                                SurfaceMaterial matTop = camera.GetSurfaceMaterial(travFeet.x, travFeet.z, travFeet.y);
+                                audio->PlayLanding(travFeet, matTop, 0.55f);
+                            }
                         }
-                        if (jumpTriggered && hasMoveInput && capsuleHorizVel.Length() < speed * 0.85f) {
-                            capsuleHorizVel = moveDir * (speed * 0.85f);
-                        }
+                        mm->SetMotoricaLookYaw(mm->GetMotoricaMatcher().yaw);
+                        mm->FinalizeMotoricaStep(deltaTime, travFeet, true, travVel.y,
+                                                 hasMoveInput ? moveDir : Vec3{0.0f, 0.0f, 0.0f},
+                                                 0.0f, physics, modelScale);
+                        camera.UpdateThirdPersonFromPhysics(travFeet, travVel, true, isSprinting || isFastSprint, deltaTime);
                     } else {
-                        Vec3 curPhysVel = physics->GetCharacterVirtualLinearVelocity();
-                        static float s_JumpArcLockTimer = 0.0f;
-                        static Vec3  s_JumpArcDir = {};
-                        if (jumpTriggered) {
-                            s_JumpArcLockTimer = 0.28f;
-                            s_JumpArcDir = hasMoveInput ? moveDir : Vec3(0.0f, 0.0f, 0.0f);
-                        }
-                        Vec3 airTarget;
-                        if (s_JumpArcLockTimer > 0.0f) {
-                            s_JumpArcLockTimer -= deltaTime;
-                            float arcSpeed = std::min(Vec3(curPhysVel.x, 0.0f, curPhysVel.z).Length(),
-                                                     speed * 1.1f);
-                            if (s_JumpArcDir.LengthSquared() > 0.001f)
-                                airTarget = s_JumpArcDir * arcSpeed;
-                            else
-                                airTarget = Vec3(curPhysVel.x, 0.0f, curPhysVel.z);
+                        static float s_LandStrideCompressTimer = 0.0f;
+                        static float s_LandStrideImpact01 = 0.0f;
+                        const bool wasGrounded = physics->IsCharacterVirtualOnGround();
+                        Vec3 capsuleHorizVel;
+                        Vec3 effectiveInputDir = hasMoveInput ? moveDir : Vec3{0.0f, 0.0f, 0.0f};
+                        float effectiveSpeed = hasMoveInput ? speed : 0.0f;
+
+                        if (wasGrounded) {
+                            const SteeringResult steer = mm->EvaluateObstacleAvoidanceAndBrace(
+                                deltaTime, effectiveInputDir, effectiveSpeed, desiredYaw, physics);
+                            if (steer.AvoidActive || steer.WallBraceActive) {
+                                effectiveInputDir = steer.SteeredDir;
+                                effectiveSpeed    = steer.SteeredSpeed;
+                                if (!camera.IsAiming() || flatFront.LengthSquared() <= 0.001f) {
+                                    desiredYaw = steer.SteeredYawRad;
+                                }
+                            }
+                            mm->SetMotoricaLookYaw(hasMoveInput ? steer.LookYawRad : camYaw);
+
+                            const Vec3 desiredVel = effectiveInputDir * effectiveSpeed;
+                            capsuleHorizVel = mm->StepMotoricaGrounded(deltaTime, desiredVel, desiredYaw);
+
+                            // Subtle UE5 GASP landing shock-absorption dip on moving landings (never halts stride)
+                            if (s_LandStrideCompressTimer > 0.0f) {
+                                s_LandStrideCompressTimer = std::max(0.0f, s_LandStrideCompressTimer - deltaTime);
+                                if (hasMoveInput) {
+                                    const float u = 1.0f - (s_LandStrideCompressTimer / 0.14f);
+                                    const float dip = 1.0f - 0.14f * std::sin(u * PI) * s_LandStrideImpact01;
+                                    capsuleHorizVel = capsuleHorizVel * dip;
+                                }
+                            }
+
+                            // Crisp athletic horizontal launch: blend root travel with intended movement velocity
+                            // so running/sprinting jumps carry full forward momentum without foot-slide.
+                            if (wantJumpOrBuffered && hasMoveInput && effectiveSpeed > 0.35f) {
+                                const float rootSpeed = capsuleHorizVel.Length();
+                                const float targetLaunchSpd = std::max(rootSpeed, effectiveSpeed * 0.86f);
+                                Vec3 launchDir = (rootSpeed > 0.25f)
+                                    ? (capsuleHorizVel * (0.65f / rootSpeed) + effectiveInputDir * 0.35f)
+                                    : effectiveInputDir;
+                                if (launchDir.LengthSquared() > 1e-4f) launchDir = launchDir.Normalized();
+                                capsuleHorizVel = launchDir * targetLaunchSpd;
+                            }
                         } else {
-                            airTarget = hasMoveInput ? desiredVel
-                                : Vec3(curPhysVel.x * 0.6f, 0.0f, curPhysVel.z * 0.6f);
+                            // TLOU2 / UE5 Anticipatory Look-At continues tracking gaze mid-air
+                            mm->SetMotoricaLookYaw(hasMoveInput ? desiredYaw : camYaw);
+                            capsuleHorizVel = computeBallisticAirVel(physics->GetCharacterVirtualLinearVelocity(), speed);
+                            mm->SteerMotoricaAirborne(deltaTime, desiredYaw, hasMoveInput || camera.IsAiming());
                         }
-                        float airLerp = std::clamp(deltaTime * 4.0f, 0.0f, 1.0f);
-                        capsuleHorizVel = {
-                            std::lerp(curPhysVel.x, airTarget.x, airLerp),
-                            0.0f,
-                            std::lerp(curPhysVel.z, airTarget.z, airLerp)
-                        };
-                        mm->SteerMotoricaAirborne(deltaTime, desiredYaw, hasMoveInput || camera.IsAiming());
+
+                        physics->UpdateCharacterVirtual(capsuleHorizVel, wantJumpOrBuffered, deltaTime);
+                        Vec3 newFeet = physics->GetCharacterVirtualFeetPosition();
+                        Vec3 physVel = physics->GetCharacterVirtualLinearVelocity();
+                        bool onGround = physics->IsCharacterVirtualOnGround();
+
+                        if (physics->DidCharacterJustJump()) {
+                            s_JumpBufferTimer = 0.0f;
+                            s_LandStrideCompressTimer = 0.0f;
+                            if (renderer && renderer->GetCharacter()) {
+                                renderer->GetCharacter()->TriggerJump();
+                            }
+                            if (audio) {
+                                SurfaceMaterial matTakeoff = camera.GetSurfaceMaterial(newFeet.x, newFeet.z, newFeet.y);
+                                audio->PlayFootstep(newFeet, matTakeoff, isFastSprint || hasMoveInput, true);
+                            }
+                        }
+
+                        float motoricaVelY = physVel.y;
+                        if (!wasGrounded && onGround) {
+                            const float impactSpeed = std::max(physics->GetLastLandingImpactSpeed(), std::abs(camera.GetVelocityY()));
+                            motoricaVelY = -impactSpeed;
+                            camera.TriggerLandingDip(impactSpeed);
+                            s_LandStrideCompressTimer = 0.14f;
+                            s_LandStrideImpact01 = std::clamp((impactSpeed - 3.0f) / 8.5f, 0.15f, 1.0f);
+                            if (!hasMoveInput) {
+                                physics->StopCharacterVirtualHorizontalVelocity();
+                                physVel = physics->GetCharacterVirtualLinearVelocity();
+                            }
+                        }
+
+                        mm->FinalizeMotoricaStep(deltaTime, newFeet, onGround, motoricaVelY,
+                                                 effectiveInputDir, effectiveSpeed, physics, modelScale);
+
+                        camera.UpdateThirdPersonFromPhysics(newFeet, physVel, onGround, isSprinting || isFastSprint, deltaTime);
                     }
+                } else {
+                    static TraversalController s_FallbackTraversal;
+                    s_FallbackTraversal.UpdateCooldown(deltaTime);
+                    if (wantJumpOrBuffered) s_FallbackTraversal.NotifyJumpPressed();
 
-                    physics->UpdateCharacterVirtual(capsuleHorizVel, jumpTriggered, deltaTime);
-                    Vec3 newFeet = physics->GetCharacterVirtualFeetPosition();
-                    Vec3 physVel = physics->GetCharacterVirtualLinearVelocity();
-                    bool onGround = physics->IsCharacterVirtualOnGround();
+                    float speed = isSprinting ? tpCfg.SprintSpeed : (isSlowDown ? (tpCfg.WalkSpeed * tpCfg.CrouchFactor) : tpCfg.WalkSpeed);
+                    Vec3 feetNow = physics->GetCharacterVirtualFeetPosition();
+                    const bool wasGrounded = physics->IsCharacterVirtualOnGround();
+                    const float curYawRad = (hasMoveInput)
+                        ? std::atan2(-moveDir.x, -moveDir.z)
+                        : std::atan2(-flatFront.x, -flatFront.z);
 
-                    if (!wasGrounded && onGround && !hasMoveInput) {
-                        physics->StopCharacterVirtualHorizontalVelocity();
-                        physVel = physics->GetCharacterVirtualLinearVelocity();
-                        std::cout << "[HELA INPUT] Landed - horizontal momentum cleared" << std::endl;
-                    }
-
-                    mm->FinalizeMotoricaStep(deltaTime, newFeet, onGround, physVel.y,
-                                             hasMoveInput ? moveDir : Vec3(0.0f, 0.0f, 0.0f),
-                                             hasMoveInput ? speed : 0.0f, physics);
-
-                    static float s_InAirTimer = 0.0f;
-                    static float s_IdleFidgetTimer = 0.0f;
-                    static int s_IdleFidgetIndex = 0;
-                    static bool s_PrevGrounded = true;
-                    static float s_PrevSpeed = 0.0f;
-
-                    auto stopAirAction = [&](float fade) {
-                        if (!mm->IsPlayingMannyAction()) return;
-                        const std::string& a = mm->GetActiveMannyAction();
-                        if (a == "falling idle" || a == "jumping up" ||
-                            a == "hard landing" || a == "falling to roll") {
-                            mm->StopMannyAction(fade);
-                        }
-                    };
-
-                    if (!onGround) {
-                        s_InAirTimer += deltaTime;
-                        s_IdleFidgetTimer = 0.0f;
-                        if (jumpTriggered) {
-                            mm->PlayMannyAction("jumping up");
-                        }
-                        if (s_InAirTimer > 0.55f && !mm->IsPlayingMannyAction()) {
-                            mm->PlayMannyAction("falling idle", true);
+                    bool handledTraversal = false;
+                    if (!s_FallbackTraversal.IsTraversing()) {
+                        const bool triggerAllowed = wantJumpOrBuffered || travCfg.AutoClimbLedges;
+                        if (triggerAllowed) {
+                            handledTraversal = s_FallbackTraversal.TryStartTraversal(
+                                feetNow, curYawRad, hasMoveInput ? moveDir : Vec3{0.0f, 0.0f, 0.0f},
+                                hasMoveInput ? speed : 0.0f, wasGrounded, wantJumpOrBuffered, travCfg, physics);
+                            if (handledTraversal) s_JumpBufferTimer = 0.0f;
                         }
                     } else {
-                        if (!s_PrevGrounded) {
-                            if (hasMoveInput) {
-                                stopAirAction(0.10f);
-                            } else {
-                                float horizSpeed = Vec3(physVel.x, 0.0f, physVel.z).Length();
-                                if (s_InAirTimer > 0.9f) {
-                                    mm->PlayMannyAction("hard landing");
-                                } else if (horizSpeed > 3.5f && s_InAirTimer > 0.35f) {
-                                    mm->PlayMannyAction("falling to roll");
-                                } else {
-                                    stopAirAction(0.12f);
-                                }
-                            }
-                            s_InAirTimer = 0.0f;
-                        }
-
-                        if (s_PrevSpeed > 4.5f && !hasMoveInput && !isSprinting) {
-                            if (!mm->IsPlayingMannyAction()) {
-                                mm->PlayMannyAction("run to stop");
-                            }
-                        }
-
-                        if (!hasMoveInput && !mm->IsPlayingMannyAction()) {
-                            s_IdleFidgetTimer += deltaTime;
-                            if (s_IdleFidgetTimer > 4.5f) {
-                                static const char* kIdleFidgets[] = { "idle (2)", "idle (3)", "idle (4)", "idle (5)" };
-                                mm->PlayMannyAction(kIdleFidgets[s_IdleFidgetIndex % 4]);
-                                s_IdleFidgetIndex++;
-                                s_IdleFidgetTimer = 0.0f;
-                            }
-                        } else if (hasMoveInput) {
-                            s_IdleFidgetTimer = 0.0f;
-                            stopAirAction(0.12f);
-                            if (mm->IsPlayingMannyAction()) {
-                                const std::string& act = mm->GetActiveMannyAction();
-                                if ((act.find("idle") != std::string::npos && act != "falling idle") ||
-                                    act == "Dance_Loop") {
-                                    mm->StopMannyAction(0.12f);
-                                }
-                            }
-                        }
+                        handledTraversal = true;
                     }
-                    s_PrevGrounded = onGround;
-                    s_PrevSpeed = Vec3(physVel.x, 0.0f, physVel.z).Length();
 
-                    camera.UpdateThirdPersonFromPhysics(newFeet, physVel, onGround, isSprinting || isFastSprint, deltaTime);
-                } else {
-                    const ThirdPersonConfig& tpCfg = camera.GetConfig();
-                    float speed = isSprinting ? tpCfg.SprintSpeed : (isSlowDown ? (tpCfg.WalkSpeed * tpCfg.CrouchFactor) : tpCfg.WalkSpeed);
-                    Vec3 desiredVel = moveDir * (speed * (hasMoveInput ? 1.0f : 0.0f));
+                    if (handledTraversal) {
+                        Vec3 travFeet = feetNow, travVel = {0.0f, 0.0f, 0.0f};
+                        float travYaw = curYawRad;
+                        TraversalRenderState travState;
+                        s_FallbackTraversal.StepActiveTraversal(deltaTime, physics, travFeet, travVel, travYaw, travState);
+                        camera.UpdateThirdPersonFromPhysics(travFeet, travVel, true, isSprinting, deltaTime);
+                    } else {
+                        Vec3 desiredVel;
+                        if (wasGrounded) {
+                            desiredVel = moveDir * (speed * (hasMoveInput ? 1.0f : 0.0f));
+                            if (hasMoveInput) {
+                                const SteeringResult steer = s_FallbackTraversal.EvaluateAvoidanceAndBrace(
+                                    deltaTime, feetNow, curYawRad, moveDir, speed, curYawRad, travCfg, physics);
+                                if (steer.AvoidActive || steer.WallBraceActive) {
+                                    desiredVel = steer.SteeredDir * steer.SteeredSpeed;
+                                }
+                            }
+                        } else {
+                            desiredVel = computeBallisticAirVel(physics->GetCharacterVirtualLinearVelocity(), speed);
+                        }
+                        physics->UpdateCharacterVirtual(desiredVel, wantJumpOrBuffered, deltaTime);
+                        Vec3 newFeet = physics->GetCharacterVirtualFeetPosition();
+                        Vec3 physVel = physics->GetCharacterVirtualLinearVelocity();
+                        bool onGround = physics->IsCharacterVirtualOnGround();
 
-                    physics->UpdateCharacterVirtual(desiredVel, jumpTriggered, deltaTime);
-                    Vec3 newFeet = physics->GetCharacterVirtualFeetPosition();
-                    Vec3 physVel = physics->GetCharacterVirtualLinearVelocity();
-                    bool onGround = physics->IsCharacterVirtualOnGround();
+                        if (physics->DidCharacterJustJump()) {
+                            s_JumpBufferTimer = 0.0f;
+                            if (renderer && renderer->GetCharacter()) {
+                                renderer->GetCharacter()->TriggerJump();
+                            }
+                            if (audio) {
+                                SurfaceMaterial matTakeoff = camera.GetSurfaceMaterial(newFeet.x, newFeet.z, newFeet.y);
+                                audio->PlayFootstep(newFeet, matTakeoff, isSprinting || hasMoveInput, true);
+                            }
+                        }
+                        if (!wasGrounded && onGround) {
+                            const float impactSpeed = std::max(physics->GetLastLandingImpactSpeed(), std::abs(camera.GetVelocityY()));
+                            camera.TriggerLandingDip(impactSpeed);
+                            if (!hasMoveInput) {
+                                physics->StopCharacterVirtualHorizontalVelocity();
+                                physVel = physics->GetCharacterVirtualLinearVelocity();
+                            }
+                        }
 
-                    camera.UpdateThirdPersonFromPhysics(newFeet, physVel, onGround, isSprinting, deltaTime);
+                        camera.UpdateThirdPersonFromPhysics(newFeet, physVel, onGround, isSprinting, deltaTime);
+                    }
                 }
             } else {
                 camera.Update(forwardInput, rightInput, isSprinting, false, false, deltaTime, isSlowDown);

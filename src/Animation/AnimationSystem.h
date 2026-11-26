@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <memory>
 #include <functional>
+#include <limits>
 #include "../Math/HelaMath.h"
 
 namespace Hela {
@@ -44,6 +45,62 @@ public:
     void ComputeTransforms();
     [[nodiscard]] std::vector<Mat4> GetSkinningMatrices() const;
     [[nodiscard]] size_t GetBoneCount() const noexcept { return Bones.size(); }
+
+    // O3DE EMotion FX Bone Hierarchy & Masking Utilities
+    void GetDescendantBones(int boneIndex, std::vector<int>& outDescendants) const;
+    void BuildBoneMask(const std::string& rootBoneName, std::vector<float>& outWeights) const;
+};
+
+// =============================================================================
+// O3DE EMotion FX Inertializer (Critically Damped Spring Decay for Skeletons)
+// =============================================================================
+struct BoneInertialOffset {
+    Vec3 PosOffset = {0.0f, 0.0f, 0.0f};
+    Vec3 PosVel = {0.0f, 0.0f, 0.0f};
+    Vec3 RotAxis = {0.0f, 1.0f, 0.0f};
+    float RotAngle = 0.0f;
+    float RotAngVel = 0.0f;
+    Vec3 ScaleOffset = {0.0f, 0.0f, 0.0f};
+    Vec3 ScaleVel = {0.0f, 0.0f, 0.0f};
+};
+
+class SkeletonInertializer {
+private:
+    std::vector<BoneInertialOffset> m_States;
+    float m_Omega = 18.0f; // natural frequency (rad/s), ~0.12s halflife
+    bool m_Active = false;
+
+public:
+    void Reset() noexcept;
+    void TriggerTransition(const Skeleton& fromPose, const Skeleton& toPose, float halfLifeSeconds = 0.14f);
+    void Apply(Skeleton& targetSkeleton, float deltaTime);
+    [[nodiscard]] bool IsActive() const noexcept { return m_Active; }
+    [[nodiscard]] float GetOmega() const noexcept { return m_Omega; }
+    void SetOmega(float omega) noexcept { m_Omega = std::max(omega, 1.0f); }
+};
+
+// =============================================================================
+// O3DE EMotion FX Layered Montage & Active Ragdoll Blending States
+// =============================================================================
+struct LayeredMontageState {
+    int ClipIndex = -1;
+    std::string ClipName;
+    std::string RootBoneName = "Spine";
+    float CurrentTime = 0.0f;
+    float BlendIn = 0.1f;
+    float BlendOut = 0.15f;
+    float Weight = 0.0f;
+    float PlayRate = 1.0f;
+    bool IsPlaying = false;
+    std::vector<float> BoneMask; // 1.0 for masked bones, 0.0 otherwise
+};
+
+struct ActiveRagdollState {
+    float GlobalWeight = 0.0f;            // 0 = full animation, 1 = full physics
+    std::vector<float> PerBoneWeights;    // per-bone physics weight
+    std::vector<float> RecoveryTimers;    // recovery timer in seconds
+    std::vector<float> RecoveryDurations; // total recovery duration
+    bool IsActive = false;
 };
 
 // =============================================================================
@@ -119,6 +176,48 @@ public:
     [[nodiscard]] size_t GetSampleCount() const noexcept { return Samples.size(); }
 };
 
+struct BlendSpace2DSample {
+    float Speed = 0.0f;           // m/s (0 = Idle, ~1.8 = Walk, ~3.8 = Jog, ~6.0 = Sprint)
+    float AngleDeg = 0.0f;        // degrees in [-180, 180] (0=Fwd, +90=Right, -90=Left, +-180=Bwd)
+    std::shared_ptr<AnimationClip> Clip;
+    size_t ClipIndex = std::numeric_limits<size_t>::max();
+    float NominalSpeed = 0.0f;    // intrinsic locomotion speed of clip (defaults to Speed)
+    float PlayRate = 1.0f;
+};
+
+struct BlendSpace2DWeight {
+    size_t SampleIndex = 0;
+    float Weight = 0.0f;
+};
+
+// Polar 2D locomotion blend space (Speed x AngleDeg) with seamless +-180 wrap and cadence warping.
+class BlendSpace2D {
+public:
+    std::string Name = "Locomotion_BS2D";
+    float MaxSpeed = 6.5f;
+    std::vector<BlendSpace2DSample> Samples;
+
+    BlendSpace2D() = default;
+    explicit BlendSpace2D(const std::string& name, float maxSpeed = 6.5f)
+        : Name(name), MaxSpeed(maxSpeed) {}
+
+    void Clear() noexcept { Samples.clear(); }
+    void AddSample(float speed, float angleDeg, std::shared_ptr<AnimationClip> clip,
+                   float nominalSpeed = -1.0f, float playRate = 1.0f);
+    void AddIndexedSample(float speed, float angleDeg, size_t clipIndex,
+                          float nominalSpeed = -1.0f, float playRate = 1.0f);
+
+    void ComputeWeights(float speed, float angleDeg,
+                        std::vector<BlendSpace2DWeight>& outWeights,
+                        float& outCadencePlayRate) const;
+
+    // Evaluates synchronized Skeleton pose across active samples with cadence-warped phase step.
+    void Evaluate(float speed, float angleDeg, float& ioNormalizedPhase,
+                  float deltaTime, Skeleton& skeleton) const;
+
+    [[nodiscard]] size_t GetSampleCount() const noexcept { return Samples.size(); }
+};
+
 // =============================================================================
 // Animation Controller & Cross-Fading State Machine
 // =============================================================================
@@ -152,6 +251,12 @@ private:
     std::function<void(const std::string&, const std::string&)> m_NotifyCallback;
     std::function<void(const std::string&)> m_MontageCompleteCallback;
 
+    // O3DE EMotion FX Architecture Integration
+    bool m_UseInertialBlending = true;
+    SkeletonInertializer m_Inertializer;
+    LayeredMontageState m_LayeredMontage;
+    ActiveRagdollState m_ActiveRagdoll;
+
 public:
     using NotifyCallback = std::function<void(const std::string& clipName, const std::string& notifyName)>;
     using MontageCallback = std::function<void(const std::string& montageName)>;
@@ -170,6 +275,28 @@ public:
     void StopMontage(float blendOut = 0.15f);
     [[nodiscard]] bool IsPlayingMontage() const noexcept { return m_IsPlayingMontage; }
     [[nodiscard]] const std::string& GetActiveMontageName() const noexcept { return m_ActiveMontageClip; }
+
+    // O3DE EMotion FX Inertialization
+    void SetUseInertialBlending(bool enable) noexcept { m_UseInertialBlending = enable; }
+    [[nodiscard]] bool GetUseInertialBlending() const noexcept { return m_UseInertialBlending; }
+    SkeletonInertializer& GetInertializer() noexcept { return m_Inertializer; }
+    [[nodiscard]] const SkeletonInertializer& GetInertializer() const noexcept { return m_Inertializer; }
+
+    // O3DE EMotion FX Layered Skeletal Blending (Per-Bone Masked Montages)
+    void PlayLayeredMontage(const std::string& name, const std::string& rootBoneName = "Spine", float blendIn = 0.1f, float blendOut = 0.15f, float playRate = 1.0f);
+    void StopLayeredMontage(float blendOut = 0.15f);
+    [[nodiscard]] bool IsPlayingLayeredMontage() const noexcept { return m_LayeredMontage.IsPlaying; }
+    [[nodiscard]] const std::string& GetActiveLayeredMontageName() const noexcept { return m_LayeredMontage.ClipName; }
+    [[nodiscard]] float GetLayeredMontageWeight() const noexcept { return m_LayeredMontage.Weight; }
+
+    // O3DE EMotion FX Active Ragdoll Blending & Physical Hit Reactions
+    void ApplyActiveRagdoll(const std::vector<Mat4>& ragdollWorldMatrices, const Mat4& modelToWorld, float globalWeight = 1.0f);
+    void TriggerLimbHitReaction(int boneIndex, float hitWeight = 1.0f, float recoveryDuration = 0.4f);
+    void TriggerLimbHitReaction(const std::string& boneName, float hitWeight = 1.0f, float recoveryDuration = 0.4f);
+    void SetRagdollWeight(float weight) noexcept;
+    [[nodiscard]] float GetRagdollWeight() const noexcept { return m_ActiveRagdoll.GlobalWeight; }
+    [[nodiscard]] bool IsRagdollActive() const noexcept { return m_ActiveRagdoll.IsActive; }
+    void UpdateRagdollBlending(float deltaTime);
 
     void SetNotifyCallback(NotifyCallback cb) { m_NotifyCallback = std::move(cb); }
     void SetMontageCompleteCallback(MontageCallback cb) { m_MontageCompleteCallback = std::move(cb); }

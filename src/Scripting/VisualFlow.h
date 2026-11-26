@@ -70,7 +70,18 @@ enum class FlowActionType {
     // Scene & Variables
     LoadScene,               // Load target level (.hela)
     SetGlobalVariable,       // Set global blackboard variable
-    CameraShake              // Screen shake effect
+    CameraShake,             // Screen shake effect
+
+    // VisualFlow v2 Full-Game No-Code Actions
+    PlayCutscene,            // Play a .hela_seq cutscene sequence
+    StartDialogue,           // Start a .hela_dlg branching dialogue (StringParam=path, SubStringParam=startNode)
+    StartQuest,              // Start a quest (StringParam=questId or .hela_quest path, SubStringParam=questId)
+    AdvanceQuest,            // Advance quest objective progress (StringParam=questId, SubStringParam=objectiveId, FloatParam=amount)
+    LoadHUDCanvas,           // Load a .hela_ui custom HUD screen into Scene HUDCanvas
+    SetHUDText,              // Update a HUD Text widget (StringParam=widgetName, SubStringParam=text)
+    SetHUDProgress,          // Update a HUD ProgressBar widget (StringParam=widgetName, FloatParam=0..1)
+    SaveCheckpoint,          // Auto-save checkpoint state (StringParam=banner/notification message)
+    ShowStoryNote            // Display readable story note/letter modal (StringParam=title, SubStringParam=body)
 };
 
 // Action parameters and execution state
@@ -132,6 +143,19 @@ struct VisualFlowComponent {
     void SetupLevelPortal(const std::string& nextScene = "assets/scenes/level2.hela", const std::string& portalName = "Mystic Portal");
     void SetupSpinner(float yawSpeed = 60.0f);
     void SetupHorrorLight(float minIntensity = 0.2f, float maxIntensity = 2.5f);
+
+    // VisualFlow v2 1-Click Full-Game Blueprint Wizards
+    void SetupLockedDoor(const std::string& keyVar = "has_key", float openHeight = 3.2f, float duration = 1.1f,
+                         const std::string& sound = "assets/audio/door_open.wav");
+    void SetupKeyPickup(const std::string& keyVar = "has_key", const std::string& keyLabel = "Master Key",
+                        const std::string& sound = "assets/audio/coin.wav");
+    void SetupStoryNote(const std::string& title = "Weathered Note",
+                        const std::string& body = "The gate key was left near the watchtower.");
+    void SetupCutsceneTrigger(const std::string& seqPath = "assets/sequences/aetherfall_citadel.hela_seq",
+                              float triggerDistance = 3.5f);
+    void SetupDialogueNPC(const std::string& dlgPath = "assets/dialogues/npc_intro.hela_dlg",
+                          const std::string& startNode = "start");
+    void SetupCheckpointBeacon(const std::string& message = "CHECKPOINT SAVED", float triggerDistance = 2.8f);
 
     // Code Generator: export visual logic to clean, readable Lua script
     [[nodiscard]] std::string GenerateLuaScript() const;

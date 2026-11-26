@@ -4,6 +4,8 @@
 #include <vector>
 #include <memory>
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include "../Math/HelaMath.h"
 
 namespace Hela {
@@ -50,6 +52,16 @@ public:
                            float vpX, float vpY, float vpW, float vpH,
                            float deltaTime);
 
+    // Present a specific FSR output texture (e.g. interpolated or real frame) to the viewport on FBO 0
+    void PresentTextureToViewport(unsigned int texture,
+                                  int targetWindowWidth, int targetWindowHeight,
+                                  float vpX, float vpY, float vpW, float vpH);
+
+    // Record a real buffer swap to compute honest measured EffectiveFPS
+    void RecordPresentedFrame();
+    void RecordPresentedFrameAt(double wallTimeSeconds) noexcept;
+    void RecordExternalFrameMetrics(int displayW, int displayH, int renderW, int renderH, float deltaTime) noexcept;
+
     // Configuration
     void SetEnabled(bool enabled) noexcept;
     [[nodiscard]] bool IsEnabled() const noexcept { return m_Enabled; }
@@ -63,8 +75,22 @@ public:
     void SetSharpness(float sharpness) noexcept { m_Sharpness = std::clamp(sharpness, 0.0f, 1.0f); }
     [[nodiscard]] float GetSharpness() const noexcept { return m_Sharpness; }
 
-    void SetEnableFrameGeneration(bool enabled) noexcept { m_EnableFrameGeneration = enabled; }
+    void SetEnableFrameGeneration(bool enabled) noexcept {
+        m_EnableFrameGeneration = enabled;
+        if (!enabled) {
+            m_HasInterpolatedFrame = false;
+            m_Stats.FrameGenActive = false;
+        }
+    }
     [[nodiscard]] bool IsFrameGenerationEnabled() const noexcept { return m_EnableFrameGeneration; }
+
+    void SetDualFramePresentation(bool enabled) noexcept { m_DualFramePresentation = enabled; }
+    [[nodiscard]] bool IsDualFramePresentation() const noexcept { return m_DualFramePresentation; }
+    [[nodiscard]] bool HasInterpolatedFrame() const noexcept {
+        return m_HasInterpolatedFrame && m_Stats.FrameGenActive && m_InterpolatedTexture != 0;
+    }
+    [[nodiscard]] unsigned int GetRCASTexture() const noexcept { return m_RCASTexture; }
+    [[nodiscard]] unsigned int GetInterpolatedTexture() const noexcept { return m_InterpolatedTexture; }
 
     [[nodiscard]] const FSR3Stats& GetStats() const noexcept { return m_Stats; }
 
@@ -105,6 +131,13 @@ private:
 
     Mat4 m_PrevViewProj = Mat4::Identity();
     bool m_HasPrevFrame = false;
+    bool m_HasInterpolatedFrame = false;
+    bool m_DualFramePresentation = false;
+
+    double m_PresentWindowStartSec = -1.0;
+    uint32_t m_PresentedFramesInWindow = 0;
+    float m_MeasuredPresentedFPS = 0.0f;
+    bool m_HasRecordedPresentation = false;
 
     // Shaders
     unsigned int m_EASUShader = 0;

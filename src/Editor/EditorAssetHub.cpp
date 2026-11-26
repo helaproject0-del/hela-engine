@@ -55,14 +55,17 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
         ImGui::SameLine();
     };
 
-    providerBtn(0, " " ICON_FA_STORE " Poly Haven (3D Models) ", ImVec4(0.15f, 0.50f, 0.85f, 1.0f));
-    providerBtn(1, " " ICON_FA_PALETTE " AmbientCG (2K PBR Materials) ", ImVec4(0.85f, 0.45f, 0.15f, 1.0f));
-    providerBtn(2, " " ICON_FA_CUBES " Sketchfab (Free 3D Models) ", ImVec4(0.10f, 0.65f, 0.85f, 1.0f));
-    providerBtn(3, " " ICON_FA_MUSIC " Freesound (Game Audio SFX) ", ImVec4(0.60f, 0.25f, 0.75f, 1.0f));
+    providerBtn(0, " " ICON_FA_STORE " Poly Haven ", ImVec4(0.15f, 0.50f, 0.85f, 1.0f));
+    providerBtn(1, " " ICON_FA_PALETTE " AmbientCG ", ImVec4(0.85f, 0.45f, 0.15f, 1.0f));
+    providerBtn(2, " " ICON_FA_CUBES " Sketchfab ", ImVec4(0.10f, 0.65f, 0.85f, 1.0f));
+    providerBtn(5, " " ICON_FA_CUBE " Epic Fab ", ImVec4(0.85f, 0.25f, 0.85f, 1.0f));
+    providerBtn(6, " " ICON_FA_BOX " Objaverse 3D ", ImVec4(0.20f, 0.75f, 0.90f, 1.0f));
+    providerBtn(7, " " ICON_FA_MAGIC " 3DGS Reality Hub ", ImVec4(0.95f, 0.80f, 0.20f, 1.0f));
+    providerBtn(3, " " ICON_FA_MUSIC " Freesound ", ImVec4(0.60f, 0.25f, 0.75f, 1.0f));
 
     // Right side: Active Actor Pill
-    float rightW = 260.0f;
-    ImGui::SameLine(ImGui::GetWindowWidth() - rightW - 16.0f);
+    float rightW = 260.0f * ImGui::GetIO().FontGlobalScale;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetWindowWidth() - rightW - 16.0f));
     if (hasSelected) {
         ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.55f, 1.0f), "Actor: %s (#%u)", selectedEnt.GetTag().Tag.c_str(), selectedEnt.GetID());
     } else {
@@ -189,7 +192,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                         ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
                         ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-                        if (asset->ThumbnailTexture && asset->ThumbnailTexture->GetRendererID() != 0) {
+                        if (asset->ThumbnailTexture && asset->ThumbnailTexture->GetOrCreateImGuiTextureHandle() != 0) {
                             int tw = asset->ThumbnailTexture->GetWidth();
                             int th = asset->ThumbnailTexture->GetHeight();
                             if (tw <= 0) tw = 1;
@@ -201,7 +204,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                             float padY = (boxH - dH) * 0.5f;
 
                             drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
-                            drawList->AddImage((ImTextureID)asset->ThumbnailTexture->GetImGuiTextureHandle(),
+                            drawList->AddImage((ImTextureID)asset->ThumbnailTexture->GetOrCreateImGuiTextureHandle(),
                                                ImVec2(p0.x + padX, p0.y + padY),
                                                ImVec2(p0.x + padX + dW, p0.y + padY + dH));
                         } else {
@@ -209,7 +212,30 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                             const char* msg = asset->IsThumbnailLoading ? "  Loading..." : "  Preview";
                             drawList->AddText(ImVec2(p0.x + boxW * 0.28f, p0.y + boxH * 0.42f), IM_COL32(140, 155, 180, 200), msg);
                         }
-                        ImGui::Dummy(ImVec2(boxW, boxH));
+                        ImGui::InvisibleButton(("##ph_hub_card_" + asset->ID).c_str(), ImVec2(boxW, boxH));
+                        if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+                            ImGui::SetDragDropPayload("POLYHAVEN_ASSET_ID", asset->ID.c_str(), asset->ID.size() + 1);
+                            ImGui::Text("Spawn in Viewport: %s", asset->Name.c_str());
+                            ImGui::EndDragDropSource();
+                        }
+                        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && scene && !asset->IsDownloading) {
+                            if (asset->IsDownloaded) {
+                                Entity spawned = m_PolyHaven->InstantiateInScene(*asset, *scene, spawnPos);
+                                if (spawned.IsValid()) {
+                                    SetSelectedEntityID(spawned.GetID());
+                                    AddLog("OK", "Spawned Poly Haven PBR model: " + asset->Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                    ShowStatusMessage("Added from Poly Haven: " + asset->Name);
+                                }
+                            } else {
+                                std::string assetName = asset->Name;
+                                m_PolyHaven->DownloadAndInstantiateAsset(*asset, *scene, spawnPos, [this, assetName](bool success, Entity spawned) {
+                                    if (spawned.IsValid()) SetSelectedEntityID(spawned.GetID());
+                                    AddLog(success ? "OK" : "INFO", (success ? "Downloaded & Added Poly Haven PBR model: " : "Spawned Poly Haven Actor: ") + assetName,
+                                           success ? ImVec4(0.3f, 0.95f, 0.4f, 1.0f) : ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                                    ShowStatusMessage("Added from Poly Haven: " + assetName);
+                                });
+                            }
+                        }
 
                         ImGui::Spacing();
                         std::string shortName = asset->Name;
@@ -227,15 +253,26 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                             ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
                             if (ImGui::Button(asset->IsDownloaded ? "Spawn in Scene" : "Download & Add", ImVec2(-1, 24.0f))) {
                                 if (scene) {
-                                    m_PolyHaven->DownloadAndInstantiateAsset(*asset, *scene, spawnPos, [this, asset](bool success, Entity) {
-                                        if (success) {
-                                            AddLog("OK", "Downloaded & Added Poly Haven PBR model: " + asset->Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
-                                            ShowStatusMessage("Added from Poly Haven: " + asset->Name);
-                                        } else {
-                                            AddLog("INFO", "Spawned Poly Haven Actor: " + asset->Name, ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                                    if (asset->IsDownloaded) {
+                                        Entity spawned = m_PolyHaven->InstantiateInScene(*asset, *scene, spawnPos);
+                                        if (spawned.IsValid()) {
+                                            SetSelectedEntityID(spawned.GetID());
+                                            AddLog("OK", "Spawned Poly Haven PBR model: " + asset->Name, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
                                             ShowStatusMessage("Added from Poly Haven: " + asset->Name);
                                         }
-                                    });
+                                    } else {
+                                        std::string assetName = asset->Name;
+                                        m_PolyHaven->DownloadAndInstantiateAsset(*asset, *scene, spawnPos, [this, assetName](bool success, Entity spawned) {
+                                            if (spawned.IsValid()) SetSelectedEntityID(spawned.GetID());
+                                            if (success) {
+                                                AddLog("OK", "Downloaded & Added Poly Haven PBR model: " + assetName, ImVec4(0.3f, 0.95f, 0.4f, 1.0f));
+                                                ShowStatusMessage("Added from Poly Haven: " + assetName);
+                                            } else {
+                                                AddLog("INFO", "Spawned Poly Haven Actor: " + assetName, ImVec4(0.95f, 0.85f, 0.35f, 1.0f));
+                                                ShowStatusMessage("Added from Poly Haven: " + assetName);
+                                            }
+                                        });
+                                    }
                                 }
                             }
                             ImGui::PopStyleVar();
@@ -347,7 +384,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
 
                     drawList->AddRectFilled(p0, p1, IM_COL32(16, 18, 23, 255), 6.0f);
 
-                    if (mat->ThumbnailTexture && mat->ThumbnailTexture->GetRendererID() != 0) {
+                    if (mat->ThumbnailTexture && mat->ThumbnailTexture->GetOrCreateImGuiTextureHandle() != 0) {
                         int tw = mat->ThumbnailTexture->GetWidth();
                         int th = mat->ThumbnailTexture->GetHeight();
                         if (tw <= 0) tw = 1;
@@ -369,7 +406,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
 
                         drawList->PushClipRect(p0, p1, true);
                         drawList->AddImage(
-                            (ImTextureID)mat->ThumbnailTexture->GetImGuiTextureHandle(),
+                            (ImTextureID)mat->ThumbnailTexture->GetOrCreateImGuiTextureHandle(),
                             p0, p1, uv0, uv1
                         );
 
@@ -470,7 +507,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
             }
 
             // Live Search Button & API Status
-            ImGui::SameLine(ImGui::GetWindowWidth() - 320.0f);
+            ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetWindowWidth() - 320.0f * ImGui::GetIO().FontGlobalScale));
             if (ImGui::SmallButton(" Search Live Sketchfab ")) {
                 m_Sketchfab->SearchLiveApi(filterLower);
             }
@@ -580,7 +617,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                         ImVec2 p1 = ImVec2(p0.x + boxW, p0.y + boxH);
                         ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-                        if (model->ThumbnailTexture && model->ThumbnailTexture->GetRendererID() != 0) {
+                        if (model->ThumbnailTexture && model->ThumbnailTexture->GetOrCreateImGuiTextureHandle() != 0) {
                             int tw = model->ThumbnailTexture->GetWidth();
                             int th = model->ThumbnailTexture->GetHeight();
                             if (tw <= 0) tw = 1;
@@ -592,7 +629,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
                             float padY = (boxH - drawH) * 0.5f;
 
                             drawList->AddRectFilled(p0, p1, IM_COL32(18, 20, 25, 255), 4.0f);
-                            drawList->AddImage((ImTextureID)model->ThumbnailTexture->GetImGuiTextureHandle(),
+                            drawList->AddImage((ImTextureID)model->ThumbnailTexture->GetOrCreateImGuiTextureHandle(),
                                                ImVec2(p0.x + padX, p0.y + padY),
                                                ImVec2(p0.x + padX + drawW, p0.y + padY + drawH));
                         } else {
@@ -729,7 +766,7 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
             ImGui::TextDisabled("%.2fs | Vol: %.0f%% %s", sfx->DurationSec, sfx->DefaultVolume * 100.0f, isPlayingThis ? "â–¶ PLAYING" : "");
             ImGui::EndGroup();
 
-            ImGui::SameLine(ImGui::GetWindowWidth() - 360.0f);
+            ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetWindowWidth() - 360.0f * ImGui::GetIO().FontGlobalScale));
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.50f, 0.75f, 1.0f));
             if (ImGui::SmallButton(" â–¶ Audition ")) {
                 m_AssetHub->AuditionAudio(*sfx, audio);
@@ -773,6 +810,396 @@ void EditorLayer::DrawAssetHubWindow(Scene* scene, Camera3D& camera, AudioEngine
             ImGui::PopID();
         }
         ImGui::EndChild();
+    }
+    // =========================================================================
+    // PROVIDER 5: EPIC GAMES FAB (Megascans & Unreal Marketplace)
+    // =========================================================================
+    else if (activeProvider == 5) {
+        if (m_Fab) {
+            const char* fabCats[] = { "All", "Megascans Rocks", "Megascans Ruins", "Megascans Nature", "Characters", "Vehicles", "Weapons", "Props" };
+            int& cat = m_Fab->GetSelectedCategory();
+            for (int i = 0; i < 8; ++i) {
+                bool active = (cat == i);
+                if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.25f, 0.85f, 1.0f));
+                else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                if (ImGui::SmallButton(fabCats[i])) {
+                    cat = i;
+                }
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+            }
+
+            ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetWindowWidth() - 320.0f * ImGui::GetIO().FontGlobalScale));
+            if (ImGui::SmallButton(" Search Live Fab ")) {
+                m_Fab->SearchLiveApi(filterLower);
+            }
+            ImGui::SameLine();
+            if (m_Fab->IsSearching()) {
+                ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.25f, 1.0f), "Searching Fab API...");
+            } else {
+                ImGui::TextColored(ImVec4(0.85f, 0.45f, 0.95f, 1.0f), "Fab & Megascans Active");
+            }
+
+            ImGui::NewLine();
+            ImGui::Separator();
+
+            ImGui::Spacing();
+            if (m_Fab->HasApiToken()) {
+                ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.50f, 1.0f), " " ICON_FA_LOCK " Epic Games Fab Token Active (Personal Library Connected)");
+                ImGui::SameLine();
+                if (ImGui::SmallButton(" Clear Token##Fab ")) {
+                    m_Fab->SetApiToken("");
+                }
+            } else {
+                static char fabTokenBuf[128] = "";
+                ImGui::TextColored(ImVec4(0.85f, 0.70f, 0.95f, 1.0f), " " ICON_FA_LOCK " Fab / Epic Token: ");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(260.0f);
+                ImGui::InputTextWithHint("##FabHubToken", "Paste Fab personal token here...", fabTokenBuf, 128, ImGuiInputTextFlags_Password);
+                ImGui::SameLine();
+                if (ImGui::SmallButton(" Save Token##Fab ")) {
+                    if (strlen(fabTokenBuf) > 0) {
+                        m_Fab->SetApiToken(fabTokenBuf);
+                        fabTokenBuf[0] = '\0';
+                    }
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("| fab.com/settings/api");
+            }
+
+            ImGui::Separator();
+
+            std::vector<FabAsset*> visibleFab;
+            for (auto& asset : m_Fab->GetCatalog()) {
+                if (cat != 0 && static_cast<int>(asset.Category) != cat) continue;
+                if (!filterLower.empty()) {
+                    std::string nameLower = asset.Name;
+                    std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+                    std::string pubLower = asset.Publisher;
+                    std::transform(pubLower.begin(), pubLower.end(), pubLower.begin(), ::tolower);
+                    if (nameLower.find(filterLower) == std::string::npos && pubLower.find(filterLower) == std::string::npos) {
+                        continue;
+                    }
+                }
+                visibleFab.push_back(&asset);
+            }
+
+            ImGui::TextColored(ImVec4(0.85f, 0.75f, 0.95f, 1.0f), "Available Fab & Megascans Assets: %d", static_cast<int>(visibleFab.size()));
+            ImGui::SameLine();
+            ImGui::TextDisabled("| License: Fab Standard / CC0 (Quixel Megascans 2K/4K)");
+
+            ImGui::BeginChild("FabCardsScroll", ImVec2(0, 0), false);
+            float cardWidth = 195.0f;
+            float cardHeight = 252.0f;
+            float windowWidth = ImGui::GetContentRegionAvail().x;
+            int columns = std::max(1, static_cast<int>(windowWidth / (cardWidth + 12.0f)));
+
+            ImGuiListClipper clipper;
+            int totalCards = static_cast<int>(visibleFab.size());
+            int totalRows = (totalCards + columns - 1) / columns;
+            clipper.Begin(totalRows, cardHeight + 12.0f);
+
+            while (clipper.Step()) {
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                    for (int col = 0; col < columns; ++col) {
+                        int idx = row * columns + col;
+                        if (idx >= totalCards) break;
+                        if (col > 0) ImGui::SameLine();
+
+                        FabAsset* asset = visibleFab[idx];
+                        ImGui::PushID(asset->UID.c_str());
+
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.125f, 0.114f, 0.149f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, asset->IsDownloaded ? ImVec4(0.85f, 0.35f, 0.85f, 0.8f) : ImVec4(0.23f, 0.19f, 0.25f, 0.85f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+
+                        ImGui::BeginChild("FabCard", ImVec2(cardWidth, cardHeight), true, ImGuiWindowFlags_NoScrollbar);
+
+                        if (!asset->ThumbnailTexture) {
+                            if (!asset->LocalThumbChecked) {
+                                m_Fab->LoadThumbnailAsync(*asset);
+                            }
+                        }
+
+                        if (asset->ThumbnailTexture) {
+                            ImGui::Image((ImTextureID)(intptr_t)asset->ThumbnailTexture->GetRendererID(), ImVec2(cardWidth - 16.0f, 110.0f));
+                        } else {
+                            ImGui::BeginChild("ThumbPlaceholder", ImVec2(cardWidth - 16.0f, 110.0f), true);
+                            ImGui::SetCursorPos(ImVec2(cardWidth * 0.35f, 40.0f));
+                            ImGui::Text("%s", asset->Icon.c_str());
+                            ImGui::EndChild();
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", asset->Name.c_str());
+                        ImGui::TextDisabled("%s | %dK Tris", asset->Publisher.c_str(), asset->TriangleCount / 1000);
+
+                        ImGui::Spacing();
+                        std::string assetName = asset->Name;
+                        if (asset->IsDownloaded) {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.75f, 1.0f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.30f, 0.90f, 1.0f));
+                            if (ImGui::Button((std::string(ICON_FA_PLUS " Spawn Into Scene##") + asset->UID).c_str(), ImVec2(-1, 24.0f))) {
+                                if (scene) {
+                                    Entity spawned = m_Fab->InstantiateInScene(*asset, *scene, spawnPos);
+                                    m_SelectedEntityID = spawned.GetID();
+                                    m_AssetHub->SetStatus("Spawned Fab: " + assetName);
+                                    ShowStatusMessage("Spawned Fab asset: " + assetName);
+                                    AddLog("OK", "Spawned Fab asset '" + assetName + "' in world.", ImVec4(0.85f, 0.35f, 0.85f, 1.0f));
+                                }
+                            }
+                            ImGui::PopStyleColor(2);
+                        } else {
+                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.35f, 0.20f, 0.45f, 1.0f));
+                            if (ImGui::Button((std::string(ICON_FA_DOWNLOAD " Download & Spawn##") + asset->UID).c_str(), ImVec2(-1, 24.0f))) {
+                                if (scene) {
+                                    m_Fab->DownloadAndInstantiateAsset(*asset, *scene, spawnPos, [this, assetName](bool success, Entity spawned) {
+                                        if (success && spawned.IsValid()) {
+                                            m_SelectedEntityID = spawned.GetID();
+                                            m_AssetHub->SetStatus("Downloaded & Spawned Fab: " + assetName);
+                                            ShowStatusMessage("Spawned Fab asset: " + assetName);
+                                            AddLog("OK", "Spawned Fab asset '" + assetName + "' in world.", ImVec4(0.85f, 0.35f, 0.85f, 1.0f));
+                                        }
+                                    });
+                                }
+                            }
+                            ImGui::PopStyleColor();
+                        }
+
+                        ImGui::EndChild();
+                        ImGui::PopStyleVar();
+                        ImGui::PopStyleColor(2);
+                        ImGui::PopID();
+                    }
+                }
+            }
+            ImGui::EndChild();
+        }
+    }
+    // =========================================================================
+    // PROVIDER 6: OBJAVERSE (800K+ Open 3D Dataset)
+    // =========================================================================
+    else if (activeProvider == 6) {
+        if (m_Objaverse) {
+            const char* objCats[] = { "All", "Vehicles", "Architecture", "Weapons", "Characters", "Props", "Creatures" };
+            int& cat = m_Objaverse->GetSelectedCategory();
+            for (int i = 0; i < 7; ++i) {
+                bool active = (cat == i);
+                if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.75f, 0.90f, 1.0f));
+                else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                if (ImGui::SmallButton(objCats[i])) {
+                    cat = i;
+                }
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+            }
+
+            ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetWindowWidth() - 320.0f * ImGui::GetIO().FontGlobalScale));
+            if (ImGui::SmallButton(" Search Objaverse 800K ")) {
+                m_Objaverse->SearchLiveApi(filterLower);
+            }
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "800,000+ Open 3D Models");
+
+            ImGui::NewLine();
+            ImGui::Separator();
+
+            std::vector<ObjaverseAsset*> visibleObj;
+            for (auto& asset : m_Objaverse->GetCatalog()) {
+                if (cat != 0 && static_cast<int>(asset.Category) != cat) continue;
+                if (!filterLower.empty()) {
+                    std::string nameLower = asset.Name;
+                    std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+                    if (nameLower.find(filterLower) == std::string::npos) continue;
+                }
+                visibleObj.push_back(&asset);
+            }
+
+            ImGui::TextColored(ImVec4(0.70f, 0.85f, 1.0f, 1.0f), "Available Objaverse Assets: %d", static_cast<int>(visibleObj.size()));
+            ImGui::SameLine();
+            ImGui::TextDisabled("| License: CC-BY 4.0 / CC0 Open Dataset (Allen Institute for AI)");
+
+            ImGui::BeginChild("ObjaverseCardsScroll", ImVec2(0, 0), false);
+            float cardWidth = 195.0f;
+            float cardHeight = 252.0f;
+            float windowWidth = ImGui::GetContentRegionAvail().x;
+            int columns = std::max(1, static_cast<int>(windowWidth / (cardWidth + 12.0f)));
+
+            ImGuiListClipper clipper;
+            int totalCards = static_cast<int>(visibleObj.size());
+            int totalRows = (totalCards + columns - 1) / columns;
+            clipper.Begin(totalRows, cardHeight + 12.0f);
+
+            while (clipper.Step()) {
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                    for (int col = 0; col < columns; ++col) {
+                        int idx = row * columns + col;
+                        if (idx >= totalCards) break;
+                        if (col > 0) ImGui::SameLine();
+
+                        ObjaverseAsset* asset = visibleObj[idx];
+                        ImGui::PushID(asset->UID.c_str());
+
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.114f, 0.135f, 0.155f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, asset->IsDownloaded ? ImVec4(0.20f, 0.75f, 0.90f, 0.8f) : ImVec4(0.18f, 0.22f, 0.26f, 0.85f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+
+                        ImGui::BeginChild("ObjCard", ImVec2(cardWidth, cardHeight), true, ImGuiWindowFlags_NoScrollbar);
+
+                        if (!asset->ThumbnailTexture) {
+                            if (!asset->LocalThumbChecked) {
+                                m_Objaverse->LoadThumbnailAsync(*asset);
+                            }
+                        }
+
+                        if (asset->ThumbnailTexture) {
+                            ImGui::Image((ImTextureID)(intptr_t)asset->ThumbnailTexture->GetRendererID(), ImVec2(cardWidth - 16.0f, 110.0f));
+                        } else {
+                            ImGui::BeginChild("ThumbPlaceholderObj", ImVec2(cardWidth - 16.0f, 110.0f), true);
+                            ImGui::SetCursorPos(ImVec2(cardWidth * 0.35f, 40.0f));
+                            ImGui::Text("%s", asset->Icon.c_str());
+                            ImGui::EndChild();
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", asset->Name.c_str());
+                        ImGui::TextDisabled("%s | %dK Tris", asset->License.c_str(), asset->FaceCount / 1000);
+
+                        ImGui::Spacing();
+                        std::string assetName = asset->Name;
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.75f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.70f, 0.90f, 1.0f));
+                        if (ImGui::Button((std::string(ICON_FA_PLUS " Spawn Into Scene##") + asset->UID).c_str(), ImVec2(-1, 24.0f))) {
+                            if (scene) {
+                                Entity spawned = m_Objaverse->InstantiateInScene(*asset, *scene, spawnPos);
+                                m_SelectedEntityID = spawned.GetID();
+                                m_AssetHub->SetStatus("Spawned Objaverse: " + assetName);
+                                ShowStatusMessage("Spawned Objaverse asset: " + assetName);
+                                AddLog("OK", "Spawned Objaverse asset '" + assetName + "' in world.", ImVec4(0.20f, 0.75f, 0.90f, 1.0f));
+                            }
+                        }
+                        ImGui::PopStyleColor(2);
+
+                        ImGui::EndChild();
+                        ImGui::PopStyleVar();
+                        ImGui::PopStyleColor(2);
+                        ImGui::PopID();
+                    }
+                }
+            }
+            ImGui::EndChild();
+        }
+    }
+    // =========================================================================
+    // PROVIDER 7: 3DGS REALITY HUB (Photoreal Scanned Environments)
+    // =========================================================================
+    else if (activeProvider == 7) {
+        if (m_Splats) {
+            const char* splatCats[] = { "All", "Outdoor Environments", "Indoor Scans", "Monuments & Props", "Sci-Fi & Cyberpunk" };
+            int& cat = m_Splats->GetSelectedCategory();
+            for (int i = 0; i < 5; ++i) {
+                bool active = (cat == i);
+                if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.95f, 0.80f, 0.20f, 1.0f));
+                else ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.16f, 0.19f, 0.85f));
+                if (ImGui::SmallButton(splatCats[i])) {
+                    cat = i;
+                }
+                ImGui::PopStyleColor();
+                ImGui::SameLine();
+            }
+
+            ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetWindowWidth() - 320.0f * ImGui::GetIO().FontGlobalScale));
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "✨ Razor-Sharp Floater Cleaner Active");
+
+            ImGui::NewLine();
+            ImGui::Separator();
+
+            std::vector<SplatSceneAsset*> visibleSplats;
+            for (auto& asset : m_Splats->GetCatalog()) {
+                if (cat != 0 && static_cast<int>(asset.Category) != cat) continue;
+                if (!filterLower.empty()) {
+                    std::string nameLower = asset.Name;
+                    std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), ::tolower);
+                    if (nameLower.find(filterLower) == std::string::npos) continue;
+                }
+                visibleSplats.push_back(&asset);
+            }
+
+            ImGui::TextColored(ImVec4(1.0f, 0.90f, 0.40f, 1.0f), "Available 3DGS Radiance Fields: %d", static_cast<int>(visibleSplats.size()));
+            ImGui::SameLine();
+            ImGui::TextDisabled("| Auto HCOL Collision Sidecar Support Included");
+
+            ImGui::BeginChild("SplatsCardsScroll", ImVec2(0, 0), false);
+            float cardWidth = 220.0f;
+            float cardHeight = 265.0f;
+            float windowWidth = ImGui::GetContentRegionAvail().x;
+            int columns = std::max(1, static_cast<int>(windowWidth / (cardWidth + 12.0f)));
+
+            ImGuiListClipper clipper;
+            int totalCards = static_cast<int>(visibleSplats.size());
+            int totalRows = (totalCards + columns - 1) / columns;
+            clipper.Begin(totalRows, cardHeight + 12.0f);
+
+            while (clipper.Step()) {
+                for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                    for (int col = 0; col < columns; ++col) {
+                        int idx = row * columns + col;
+                        if (idx >= totalCards) break;
+                        if (col > 0) ImGui::SameLine();
+
+                        SplatSceneAsset* asset = visibleSplats[idx];
+                        ImGui::PushID(asset->ID.c_str());
+
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.145f, 0.135f, 0.110f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, asset->IsDownloaded ? ImVec4(1.0f, 0.85f, 0.25f, 0.85f) : ImVec4(0.26f, 0.24f, 0.18f, 0.85f));
+                        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+
+                        ImGui::BeginChild("SplatCard", ImVec2(cardWidth, cardHeight), true, ImGuiWindowFlags_NoScrollbar);
+
+                        if (!asset->ThumbnailTexture) {
+                            if (!asset->LocalThumbChecked) {
+                                m_Splats->LoadThumbnailAsync(*asset);
+                            }
+                        }
+
+                        if (asset->ThumbnailTexture) {
+                            ImGui::Image((ImTextureID)(intptr_t)asset->ThumbnailTexture->GetRendererID(), ImVec2(cardWidth - 16.0f, 110.0f));
+                        } else {
+                            ImGui::BeginChild("ThumbPlaceholderSplat", ImVec2(cardWidth - 16.0f, 110.0f), true);
+                            ImGui::SetCursorPos(ImVec2(cardWidth * 0.35f, 40.0f));
+                            ImGui::Text("%s", asset->Icon.c_str());
+                            ImGui::EndChild();
+                        }
+
+                        ImGui::Spacing();
+                        ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", asset->Name.c_str());
+                        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%zu Gaussians | %.1f MB", asset->GaussianCount, asset->FileSizeBytesMB);
+                        ImGui::TextDisabled(asset->HasTightCollision ? "Collision: Tight HCOL Active" : "Collision: None");
+
+                        ImGui::Spacing();
+                        std::string assetName = asset->Name;
+                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.65f, 0.15f, 1.0f));
+                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 0.75f, 0.20f, 1.0f));
+                        if (ImGui::Button((std::string(ICON_FA_MAGIC " Spawn 3DGS Scene##") + asset->ID).c_str(), ImVec2(-1, 24.0f))) {
+                            if (scene) {
+                                Entity spawned = m_Splats->InstantiateInScene(*asset, *scene, true);
+                                m_SelectedEntityID = spawned.GetID();
+                                m_AssetHub->SetStatus("Spawned 3DGS: " + assetName);
+                                ShowStatusMessage("Spawned 3DGS Scene: " + assetName);
+                                AddLog("OK", "Spawned 3DGS environment '" + assetName + "' in world.", ImVec4(1.0f, 0.85f, 0.25f, 1.0f));
+                            }
+                        }
+                        ImGui::PopStyleColor(2);
+
+                        ImGui::EndChild();
+                        ImGui::PopStyleVar();
+                        ImGui::PopStyleColor(2);
+                        ImGui::PopID();
+                    }
+                }
+            }
+            ImGui::EndChild();
+        }
     }
 
     ImGui::End();

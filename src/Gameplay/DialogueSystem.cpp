@@ -329,23 +329,26 @@ void DialogueManager::RenderHUD(int screenWidth, int screenHeight, QuestManager*
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                              ImGuiWindowFlags_NoSavedSettings;
 
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.09f, 0.12f, 0.92f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.25f, 0.65f, 0.95f, 0.65f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.06f, 0.13f, 0.94f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.98f, 0.72f, 0.84f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.12f, 0.26f, 0.90f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.86f, 0.42f, 0.62f, 0.92f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.96f, 0.54f, 0.72f, 1.00f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.6f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f, 16.0f));
 
     if (ImGui::Begin("##HelaDialogueHUD", nullptr, flags)) {
         // Speaker Header
         if (!node->Speaker.empty()) {
-            ImGui::TextColored(ImVec4(0.98f, 0.78f, 0.25f, 1.0f), "◆ %s", node->Speaker.c_str());
+            ImGui::TextColored(ImVec4(1.00f, 0.84f, 0.52f, 1.0f), "✿ %s", node->Speaker.c_str());
             ImGui::Separator();
             ImGui::Spacing();
         }
 
         // Subtitle Text
-        ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + boxW - 36.0f);
-        ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.97f, 1.0f), "%s", node->Text.c_str());
+        ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + boxW - 44.0f);
+        ImGui::TextColored(ImVec4(0.99f, 0.96f, 0.97f, 1.0f), "%s", node->Text.c_str());
         ImGui::PopTextWrapPos();
 
         ImGui::Spacing();
@@ -381,7 +384,7 @@ void DialogueManager::RenderHUD(int screenWidth, int screenHeight, QuestManager*
     }
     ImGui::End();
     ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(2);
+    ImGui::PopStyleColor(5);
 }
 
 } // namespace Hela

@@ -550,6 +550,30 @@ int MotionDatabase::SearchBestMatch(const MotionTrajectory& desiredTrajectory, c
         qRaw.push_back(desiredTrajectory.Future[h].Direction.y);
     }
 
+    // Preserve planted-foot continuity during matching. The pose vector already
+    // carries foot positions/velocities, but an explicit contact penalty prevents
+    // a numerically close frame from switching support legs and causing foot pops.
+    auto footContactPenalty = [&](const MotionSample& sample) {
+        float penalty = 0.0f;
+        if (sample.Pose.LeftFootPlanted != currentPose.LeftFootPlanted) penalty += m_Config.WeightContactMismatch;
+        if (sample.Pose.RightFootPlanted != currentPose.RightFootPlanted) penalty += m_Config.WeightContactMismatch;
+        return penalty;
+    };
+
+    // Keep the selected frame in the same locomotion regime as the query. A
+    // pose can be geometrically close while still being the wrong speed or turn
+    // direction, which is a common source of braking pops and foot skating.
+    auto locomotionConsistencyPenalty = [&](const MotionSample& sample) {
+        const float desiredSpeed = desiredTrajectory.Future[0].Speed;
+        const float speedError = std::abs(std::abs(sample.RootLinearSpeed) - desiredSpeed);
+        const float desiredTurn = desiredTrajectory.Future[2].Direction.x;
+        const float sampleTurn = std::sin(sample.RootAngularSpeed *
+                                          (m_Config.TrajTimes.empty() ? 1.0f : m_Config.TrajTimes.back()));
+        const float turnError = std::abs(sampleTurn - desiredTurn);
+        return m_Config.WeightSpeedMismatch * speedError * speedError +
+               m_Config.WeightTurnMismatch * turnError * turnError;
+    };
+
     // Normalize query vector
     std::vector<float> q(m_FeatureDim);
     for (int d = 0; d < m_FeatureDim; ++d) {
@@ -577,6 +601,8 @@ int MotionDatabase::SearchBestMatch(const MotionTrajectory& desiredTrajectory, c
             float diff = q[d] - f[d];
             continuationCost += m_Weights[d] * diff * diff;
         }
+        continuationCost += footContactPenalty(m_Samples[curFrame]);
+        continuationCost += locomotionConsistencyPenalty(m_Samples[curFrame]);
     }
 
     // AABB Block-Pruned Search
@@ -614,6 +640,8 @@ int MotionDatabase::SearchBestMatch(const MotionTrajectory& desiredTrajectory, c
                 float diff = q[d] - f[d];
                 c += m_Weights[d] * diff * diff;
             }
+            c += footContactPenalty(s);
+            c += locomotionConsistencyPenalty(s);
 
             if (c < bestCost) {
                 bestCost = c;
@@ -704,20 +732,23 @@ void MotionMatchingController::Initialize() {
 
     if (std::filesystem::exists(empPath) && std::filesystem::exists(emmPath)) {
         if (m_MotoricaPack.load(empPath.c_str()) && m_MannySkinnedModel.load(emmPath.c_str())) {
+            // Keep Motion Matching strictly single-performer continuous (motorica.emp, 252 clips)
+            // so locomotion strides never cut awkwardly across unrelated mocap actors.
+            m_HasParkourPack = false;
             m_MotoricaCfg.rootJoint = 0;
             m_MotoricaCfg.hipJoint = std::max(0, m_MotoricaPack.joint("Hips"));
             m_MotoricaCfg.leftFoot = std::max(0, m_MotoricaPack.joint("LeftFoot"));
             m_MotoricaCfg.rightFoot = std::max(0, m_MotoricaPack.joint("RightFoot"));
             m_MotoricaCfg.sampleRate = 30.0f;
-            m_MotoricaCfg.wFootPos = 0.75f;
-            m_MotoricaCfg.wFootVel = 0.50f;
-            m_MotoricaCfg.wHipVel  = 0.50f;
-            m_MotoricaCfg.wTrajPos = 1.50f;
-            m_MotoricaCfg.wTrajDir = 1.00f;
-            m_MotoricaCfg.searchInterval = 0.10f;
+            m_MotoricaCfg.wFootPos = 0.85f;
+            m_MotoricaCfg.wFootVel = 0.65f;
+            m_MotoricaCfg.wHipVel  = 0.60f;
+            m_MotoricaCfg.wTrajPos = 1.65f;
+            m_MotoricaCfg.wTrajDir = 1.15f;
+            m_MotoricaCfg.searchInterval = 0.05f;
             m_MotoricaCfg.transitionMargin = 0.18f;
-            m_MotoricaCfg.ignoreRangeSec = 0.30f;
-            m_MotoricaCfg.inertHalflife = 0.18f;
+            m_MotoricaCfg.ignoreRangeSec = 0.25f;
+            m_MotoricaCfg.inertHalflife = 0.14f;
             m_MotoricaDB.build(m_MotoricaPack.skeleton, m_MotoricaPack.ptrs, m_MotoricaCfg);
             int idleClip = m_MotoricaPack.clip("idle/idle_loop/Idle_Loop");
             if (idleClip < 0) idleClip = std::max(0, m_MotoricaPack.clip("idle/idle1"));
@@ -725,6 +756,10 @@ void MotionMatchingController::Initialize() {
             m_SmoothedVisualYaw = m_MotoricaMatcher.yaw;
             m_MotoricaFootIK.init(m_MotoricaPack.skeleton);
             m_MannyRetarget.init(m_MannySkinnedModel, m_MotoricaPack.skeleton);
+            {
+                std::vector<Mat4> tposePalette;
+                m_MannyRetarget.evaluate(Motorica::bindPose(m_MotoricaPack.skeleton), tposePalette, &m_MannyTPoseGlobals);
+            }
             auto rootSpeed = [&](const char* name, float fallback) {
                 int c = m_MotoricaPack.clip(name);
                 if (c < 0) return fallback;
@@ -738,6 +773,42 @@ void MotionMatchingController::Initialize() {
             m_MotoricaWalkSpeed   = 1.30f;
             m_MotoricaRunSpeed    = 4.00f;
             m_MotoricaSprintSpeed = 6.00f;
+
+            // Measure exact Motorica raw skeleton leg length (UpLeg -> Leg -> Foot) for 1:1 stride-ratio matching
+            {
+                const Motorica::Pose bp = Motorica::bindPose(m_MotoricaPack.skeleton);
+                std::vector<Motorica::Mat4> bg;
+                Motorica::computeSkinMatrices(m_MotoricaPack.skeleton, bp, &bg);
+                auto findJ = [&](const char* a, const char* b) {
+                    int idx = m_MotoricaPack.joint(a);
+                    return (idx >= 0) ? idx : m_MotoricaPack.joint(b);
+                };
+                const int iUL = findJ("LeftUpLeg", "left_upleg");
+                const int iLL = findJ("LeftLeg", "left_leg");
+                const int iFL = findJ("LeftFoot", "left_foot");
+                const int iUR = findJ("RightUpLeg", "right_upleg");
+                const int iLR = findJ("RightLeg", "right_leg");
+                const int iFR = findJ("RightFoot", "right_foot");
+                float sumL = 0.0f;
+                int cntL = 0;
+                if (iUL >= 0 && iLL >= 0 && iFL >= 0) {
+                    const Motorica::Vec3 pU = Motorica::jointPos(bg[iUL]);
+                    const Motorica::Vec3 pK = Motorica::jointPos(bg[iLL]);
+                    const Motorica::Vec3 pF = Motorica::jointPos(bg[iFL]);
+                    sumL += (pK - pU).length() + (pF - pK).length();
+                    ++cntL;
+                }
+                if (iUR >= 0 && iLR >= 0 && iFR >= 0) {
+                    const Motorica::Vec3 pU = Motorica::jointPos(bg[iUR]);
+                    const Motorica::Vec3 pK = Motorica::jointPos(bg[iLR]);
+                    const Motorica::Vec3 pF = Motorica::jointPos(bg[iFR]);
+                    sumL += (pK - pU).length() + (pF - pK).length();
+                    ++cntL;
+                }
+                if (cntL > 0 && (sumL / static_cast<float>(cntL)) > 0.25f) {
+                    m_MotoricaLegLength = sumL / static_cast<float>(cntL);
+                }
+            }
 
             m_MotoricaRenderPose = m_MotoricaMatcher.pose;
             m_MannyRetarget.evaluate(m_MotoricaRenderPose, m_MannySkinPalette, &m_MannyBoneGlobals);
@@ -887,14 +958,15 @@ void MotionMatchingController::Initialize() {
             }
 
             std::cout << "[HELA MOCAP] Indexed " << m_MannyActionFiles.size()
-                      << " AAA action animations for UE5 Manny (" << ualClipCount
+                      << " AAA action animations for HELA Manny (" << ualClipCount
                       << " from Universal Animation Library [Standard])!" << std::endl;
+            Motorica::MannyActionAnimation::clearSceneCache();
 
             std::cout << "[HELA MOTORICA] Loaded Motorica MM Dataset v1 ("
                       << m_MotoricaPack.owned.size() << " clips, "
                       << m_MotoricaDB.frames.size() << " frames, speeds walk="
                       << m_MotoricaWalkSpeed << " run=" << m_MotoricaRunSpeed
-                      << " sprint=" << m_MotoricaSprintSpeed << " m/s) + UE5 Manny Retargeter ("
+                      << " sprint=" << m_MotoricaSprintSpeed << " m/s) + HELA Manny Retargeter ("
                       << m_MannySkinnedModel.bones.size() << " bones)!" << std::endl;
         }
     }
@@ -929,7 +1001,10 @@ bool MotionMatchingController::PlayMannyAction(const std::string& actionName, bo
             return false;
         }
     }
+    return PlayMannyActionInternal(actionName, loop, true, 0.0f);
+}
 
+bool MotionMatchingController::PlayMannyActionInternal(const std::string& actionName, bool loop, bool isManual, float minLockSec) {
     if (!m_HasMotorica || m_MannyActionFiles.empty()) return false;
 
     std::string key = actionName;
@@ -997,10 +1072,14 @@ bool MotionMatchingController::PlayMannyAction(const std::string& actionName, bo
     m_ActionDuration = actIt->second->duration;
     m_ActionLoop = loop;
     m_ActionIsUpperBody = actIt->second->isUpperBodyOnly;
-    std::cout << "[HELA ANIM ACTION] " << key
-              << " (duration=" << m_ActionDuration
-              << "s loop=" << (m_ActionLoop ? 1 : 0)
-              << " upperBody=" << (m_ActionIsUpperBody ? 1 : 0) << ")" << std::endl;
+    m_ActionIsManual = isManual;
+    m_ActionMinLockSec = minLockSec;
+    if (isManual) {
+        std::cout << "[HELA ANIM ACTION] " << key
+                  << " (duration=" << m_ActionDuration
+                  << "s loop=" << (m_ActionLoop ? 1 : 0)
+                  << " upperBody=" << (m_ActionIsUpperBody ? 1 : 0) << ")" << std::endl;
+    }
     return true;
 }
 
@@ -1009,6 +1088,7 @@ void MotionMatchingController::StopMannyAction(float fadeOutTime) {
         m_ActiveActionName.clear();
         m_ActionWeight = 0.0f;
         m_ActionFadingOut = false;
+        m_ActionIsManual = false;
         return;
     }
     m_ActionLoop = false;
@@ -1020,9 +1100,115 @@ void MotionMatchingController::StopMannyAction(float fadeOutTime) {
 void MotionMatchingController::TeleportMotorica(const Vec3& feetPos) noexcept {
     if (!m_HasMotorica) return;
     m_MotoricaMatcher.setPosition({feetPos.x, feetPos.y, feetPos.z});
+    m_MotoricaMatcher.resetVelocity();
+    m_MotoricaFootIK.resetLocks();
+    m_Traversal.Reset();
+    m_ActiveSteering = {};
+    m_ActiveTraversalState = {};
     m_SmoothedDesiredVel = {0.0f, 0.0f, 0.0f};
     m_SmoothedRootVel = {0.0f, 0.0f, 0.0f};
+    m_PrevHorizVel = {0.0f, 0.0f, 0.0f};
+    m_SmoothedLocalAccel = {0.0f, 0.0f, 0.0f};
+    m_SmoothedYawRate = 0.0f;
+    m_SmoothedOrientWarpRad = 0.0f;
     m_SmoothedVisualYaw = m_MotoricaMatcher.yaw;
+    m_PrevMatcherYaw = m_MotoricaMatcher.yaw;
+}
+
+SteeringResult MotionMatchingController::EvaluateObstacleAvoidanceAndBrace(
+    float deltaTime,
+    const Vec3& inputDirXZ,
+    float desiredSpeed,
+    float desiredYawRad,
+    PhysicsEngine* physics) {
+
+    const float dt = std::clamp(deltaTime, 1e-4f, 0.05f);
+    m_Traversal.UpdateCooldown(dt);
+    if (!m_HasMotorica || m_Traversal.IsTraversing()) {
+        m_ActiveSteering = {};
+        m_ActiveSteering.SteeredDir = (inputDirXZ.LengthSquared() > 1e-4f)
+            ? inputDirXZ.Normalized()
+            : Vec3{-std::sin(m_MotoricaMatcher.yaw), 0.0f, -std::cos(m_MotoricaMatcher.yaw)};
+        m_ActiveSteering.SteeredSpeed = desiredSpeed;
+        m_ActiveSteering.SteeredYawRad = desiredYawRad;
+        m_ActiveSteering.LookYawRad = desiredYawRad;
+        return m_ActiveSteering;
+    }
+
+    const Vec3 feetPos{m_MotoricaMatcher.position.x, m_MotoricaMatcher.position.y, m_MotoricaMatcher.position.z};
+    m_ActiveSteering = m_Traversal.EvaluateAvoidanceAndBrace(
+        dt, feetPos, m_MotoricaMatcher.yaw, inputDirXZ, desiredSpeed, desiredYawRad, m_TraversalCfg, physics);
+    return m_ActiveSteering;
+}
+
+bool MotionMatchingController::TryStartOrStepTraversal(
+    float deltaTime,
+    const Vec3& inputDirXZ,
+    float desiredSpeed,
+    bool jumpPressed,
+    PhysicsEngine* physics,
+    Vec3& outFeetPos,
+    Vec3& outApproxVel,
+    TraversalRenderState& outState) {
+
+    outState = {};
+    if (!m_HasMotorica || !physics) return false;
+    const float dt = std::clamp(deltaTime, 1e-4f, 0.05f);
+    m_Traversal.UpdateCooldown(dt);
+
+    if (jumpPressed) {
+        m_Traversal.NotifyJumpPressed();
+    }
+
+    if (!m_Traversal.IsTraversing()) {
+        const bool airborneLedgeWindow = (!m_IsGrounded && m_AirTime < 0.28f && m_VerticalVel > -1.2f &&
+                                          m_Traversal.GetJumpBufferRemaining() > 0.0f);
+        const bool triggerAllowed = jumpPressed || airborneLedgeWindow || m_TraversalCfg.AutoClimbLedges;
+        if (!triggerAllowed) return false;
+
+        const Vec3 feetPos{m_MotoricaMatcher.position.x, m_MotoricaMatcher.position.y, m_MotoricaMatcher.position.z};
+        if (!m_Traversal.TryStartTraversal(feetPos, m_MotoricaMatcher.yaw, inputDirXZ, desiredSpeed,
+                                           m_IsGrounded, jumpPressed || airborneLedgeWindow, m_TraversalCfg, physics, m_ModelScale)) {
+            return false;
+        }
+        if (!m_MotoricaRenderPose.t.empty()) {
+            m_MotoricaMatcher.onTakeoff(m_MotoricaRenderPose);
+        }
+        m_MotoricaFootIK.resetLocks();
+        if (m_ActionWeight > 0.001f) StopMannyAction(0.18f);
+        m_WasGrounded = true;
+        m_IsGrounded = true;
+        m_AirBlend = 0.0f;
+        m_AirTime = 0.0f;
+        m_LandTimer = 0.0f;
+    }
+
+    const TraversalMode prevMode = m_Traversal.GetMode();
+    float newYaw = m_MotoricaMatcher.yaw;
+    const bool stillActive = m_Traversal.StepActiveTraversal(dt, physics, outFeetPos, outApproxVel, newYaw, outState);
+    m_MotoricaMatcher.yaw = newYaw;
+    m_MotoricaMatcher.setPosition({outFeetPos.x, outFeetPos.y, outFeetPos.z});
+    m_ActiveSteering = {};
+    m_ActiveTraversalState = outState;
+
+    if (!stillActive) {
+        if (!m_MotoricaRenderPose.t.empty()) {
+            m_MotoricaMatcher.onLanded(m_MotoricaRenderPose);
+        }
+        m_MotoricaFootIK.resetLocks();
+        m_WasGrounded = true;
+        m_IsGrounded = true;
+        m_AirBlend = 0.0f;
+        m_AirTime = 0.0f;
+        m_LandedHandoffDone = true;
+        if (prevMode == TraversalMode::VaultOver) {
+            m_LandTimer = 0.14f;
+            m_LandImpactStrength = 0.50f;
+        } else {
+            m_LandTimer = 0.0f;
+        }
+    }
+    return true;
 }
 
 Vec3 MotionMatchingController::StepMotoricaGrounded(float deltaTime, const Vec3& desiredVel, float desiredYaw) {
@@ -1030,19 +1216,23 @@ Vec3 MotionMatchingController::StepMotoricaGrounded(float deltaTime, const Vec3&
     const float dt = std::clamp(deltaTime, 1e-4f, 0.05f);
     m_MotoricaDesiredYaw = desiredYaw;
 
+    if (!m_WasGrounded && !m_LandedHandoffDone && !m_MotoricaRenderPose.t.empty()) {
+        m_MotoricaMatcher.onLanded(m_MotoricaRenderPose, {desiredVel.x, 0.0f, desiredVel.z});
+        m_LandedHandoffDone = true;
+    }
+
     // Standing still: keep the capsule pinned but still run the matcher so it
     // transitions to (and keeps sampling) Idle_Loop. Previously this only advanced
     // whichever clip was current, so after running the character stood in place
     // playing the run cycle.
     auto stepIdle = [&]() {
         const Motorica::Vec3 before = m_MotoricaMatcher.position;
-        m_MotoricaMatcher.update(dt, {0.0f, 0.0f, 0.0f}, m_MotoricaDesiredYaw, 5.5f, 6.5f);
+        m_MotoricaMatcher.update(dt, {0.0f, 0.0f, 0.0f}, m_MotoricaDesiredYaw, 8.5f, 8.5f);
         m_MotoricaMatcher.position = before;
         m_RootMotionDelta = {0.0f, 0.0f, 0.0f};
         m_SmoothedRootVel = {0.0f, 0.0f, 0.0f};
     };
 
-    // Smooth raw keyboard input velocity so starts/stops/diagonals ramp like an analog stick
     const bool hasInput = (desiredVel.x * desiredVel.x + desiredVel.z * desiredVel.z) > 1e-4f;
 
     // Landing lock: for the whole landing recovery window a standing player stays put,
@@ -1053,32 +1243,45 @@ Vec3 MotionMatchingController::StepMotoricaGrounded(float deltaTime, const Vec3&
         return {0.0f, 0.0f, 0.0f};
     }
 
-    const float inputSmoothRate = hasInput ? 14.0f : 30.0f;
-    const float kIn = 1.0f - std::exp(-inputSmoothRate * dt);
-    m_SmoothedDesiredVel.x += (desiredVel.x - m_SmoothedDesiredVel.x) * kIn;
-    m_SmoothedDesiredVel.z += (desiredVel.z - m_SmoothedDesiredVel.z) * kIn;
-    if (!hasInput && (m_SmoothedDesiredVel.x * m_SmoothedDesiredVel.x + m_SmoothedDesiredVel.z * m_SmoothedDesiredVel.z) < 1e-4f) {
+    // UE5 GASP Crisp Intent Coupling:
+    // - On key release (!hasInput), drop desired velocity to 0 IMMEDIATELY so MotionMatcher sees
+    //   wantGait == 0 + isBraking == true on Frame 1 and triggers an authentic Plant-and-Stop clip
+    //   instead of falsely stepping down Sprint -> Run -> Walk -> Idle!
+    // - On active input, use a fast low-latency filter (26/s) so diagonal WASD chord presses merge cleanly.
+    if (!hasInput) {
         m_SmoothedDesiredVel = {0.0f, 0.0f, 0.0f};
+    } else {
+        const float kIn = 1.0f - std::exp(-26.0f * dt);
+        m_SmoothedDesiredVel.x += (desiredVel.x - m_SmoothedDesiredVel.x) * kIn;
+        m_SmoothedDesiredVel.z += (desiredVel.z - m_SmoothedDesiredVel.z) * kIn;
     }
 
-    // Hard stop: once the smoothed input is nearly zero the controller must stop feeding
-    // residual root motion to the capsule. Without this the player kept sliding a step
-    // forward after a jump landing before standing up.
-    if (!hasInput && (m_SmoothedDesiredVel.x * m_SmoothedDesiredVel.x +
-                      m_SmoothedDesiredVel.z * m_SmoothedDesiredVel.z) < 0.25f) {
-        m_SmoothedDesiredVel = {0.0f, 0.0f, 0.0f};
+    // Settle to Idle once the stop clip has handed off to an idle clip (gait == 0).
+    const int settledGait = m_MotoricaDB.gaitOfClip(m_MotoricaMatcher.currentClip);
+    if (!hasInput && settledGait == 0) {
         stepIdle();
         return {0.0f, 0.0f, 0.0f};
     }
 
+    // Exact 1:1 leg-ratio stride matching with asymmetric UE5 Spring Character Trajectory response
+    const float strideScale = std::clamp(m_MotoricaStrideScale, 0.35f, 3.0f);
+    const float velResp  = hasInput ? 7.5f : 9.5f;
+    const float turnResp = 8.5f;
     Motorica::Vec3 before = m_MotoricaMatcher.position;
-    m_MotoricaMatcher.update(dt, {m_SmoothedDesiredVel.x, 0.0f, m_SmoothedDesiredVel.z}, m_MotoricaDesiredYaw, 5.5f, 6.5f);
+    m_MotoricaMatcher.update(dt, {m_SmoothedDesiredVel.x, 0.0f, m_SmoothedDesiredVel.z},
+                             m_MotoricaDesiredYaw, velResp, turnResp);
     Motorica::Vec3 rootDelta = m_MotoricaMatcher.position - before;
+    rootDelta.x *= strideScale;
+    rootDelta.y *= strideScale;
+    rootDelta.z *= strideScale;
+    m_MotoricaMatcher.setPosition(before + rootDelta);
     m_RootMotionDelta = {rootDelta.x, 0.0f, rootDelta.z};
 
     // Return exact root motion velocity to ensure 100% stride distance matching (zero foot-sliding)
     Vec3 rawRootVel = (dt > 1e-5f) ? Vec3{rootDelta.x / dt, 0.0f, rootDelta.z / dt} : Vec3{0.0f, 0.0f, 0.0f};
-    m_SmoothedRootVel = rawRootVel;
+    const float rvAlpha = 1.0f - std::exp(-20.0f * dt);
+    m_SmoothedRootVel.x += (rawRootVel.x - m_SmoothedRootVel.x) * rvAlpha;
+    m_SmoothedRootVel.z += (rawRootVel.z - m_SmoothedRootVel.z) * rvAlpha;
     return rawRootVel;
 }
 
@@ -1093,59 +1296,240 @@ void MotionMatchingController::SteerMotoricaAirborne(float deltaTime, float desi
 }
 
 void MotionMatchingController::FinalizeMotoricaStep(float deltaTime, const Vec3& newFeetPos, bool isGrounded, float velY,
-                                                    const Vec3& inputDir, float targetSpeed, PhysicsEngine* physics) {
+                                                    const Vec3& inputDir, float targetSpeed, PhysicsEngine* physics,
+                                                    float modelScale) {
     if (!m_HasMotorica || m_MotoricaDB.frames.empty()) return;
     const float dt = std::clamp(deltaTime, 1e-4f, 0.05f);
-    m_IsGrounded = isGrounded;
+    m_ModelScale = std::clamp(modelScale, 0.1f, 5.0f);
+    const bool traversing = m_Traversal.IsTraversing();
+    m_IsGrounded = traversing ? true : isGrounded;
     m_VerticalVel = velY;
 
-    // Smooth visual yaw across clip transitions
+    // Tight visual yaw tracking so FootIK world pins and mesh rendering stay synchronized
     float yawDiff = Motorica::wrapAngle(m_MotoricaMatcher.yaw - m_SmoothedVisualYaw);
-    float yawAlpha = 1.0f - std::exp(-18.0f * dt);
+    float yawAlpha = 1.0f - std::exp((traversing ? -30.0f : -28.0f) * dt);
     m_SmoothedVisualYaw = Motorica::wrapAngle(m_SmoothedVisualYaw + yawDiff * yawAlpha);
 
-    if (!m_WasGrounded && m_IsGrounded) {
-        m_LandTimer = 0.22f;
-        // Landed without steering input: kill the airborne horizontal momentum immediately
-        // so the capsule settles on the spot instead of coasting forward.
+    // Takeoff transition: capture current rendered pose & stride lead foot for asymmetric UE5 GASP hurdle pose
+    if (!traversing && m_WasGrounded && !m_IsGrounded) {
+        if (!m_MotoricaRenderPose.t.empty()) {
+            m_MotoricaMatcher.onTakeoff(m_MotoricaRenderPose);
+        }
+        m_MotoricaFootIK.resetLocks();
+        const Motorica::Vec3 fl = m_MotoricaMatcher.footLocal(0);
+        const Motorica::Vec3 fr = m_MotoricaMatcher.footLocal(1);
+        const float scoreL = -fl.z + fl.y * 0.65f;
+        const float scoreR = -fr.z + fr.y * 0.65f;
+        if (std::abs(scoreL - scoreR) > 0.035f) {
+            m_JumpLeadSign = (scoreL >= scoreR) ? 1.0f : -1.0f;
+        } else {
+            m_JumpLeadSign = -m_JumpLeadSign; // Alternate naturally on consecutive standing jumps
+        }
+        m_AirTime = 0.0f;
+        m_LandTimer = 0.0f;
+        m_GroundClearance = 0.0f;
+        m_LandedHandoffDone = false;
+    }
+
+    if (!traversing && !m_WasGrounded && m_IsGrounded) {
+        const Vec3 postLandVel = inputDir * targetSpeed;
+        if (!m_LandedHandoffDone && !m_MotoricaRenderPose.t.empty()) {
+            m_MotoricaMatcher.onLanded(m_MotoricaRenderPose, {postLandVel.x, 0.0f, postLandVel.z});
+            m_LandedHandoffDone = true;
+        }
+        // Inertializer now carries exact C1/C2 pose continuity from touchdownPose -> grounded clip;
+        // zero m_AirBlend so applyJumpAndLandPose does not double-lift legs on top of Inertializer!
+        m_AirBlend = 0.0f;
+        const float impactSpeed = std::max(std::abs(m_PrevVerticalVel), std::abs(velY));
+        // Scale landing recovery window & shock absorption naturally across Light Hop / Athletic Jump / Heavy Drop
+        m_LandImpactStrength = std::clamp((impactSpeed - 2.0f) / 6.0f, 0.32f, 1.68f);
+        m_LandDuration = std::clamp(0.20f + m_LandImpactStrength * 0.11f, 0.22f, 0.44f);
+        m_LandTimer = m_LandDuration;
+        m_GroundClearance = 0.0f;
+
+        // Only trigger full-body roll / heavy-land mocap on genuine multi-story drops (>= ~2.5m),
+        // keeping standard jumps & ledge hops 100% continuous via UE5 GASP Inertializer + Grounded-Foot IK!
+        if (!m_ActionIsManual) {
+            if (impactSpeed >= 12.2f && targetSpeed >= 2.6f) {
+                PlayMannyActionInternal("falling to roll", false, false, 0.50f);
+            } else if (impactSpeed >= 13.8f) {
+                PlayMannyActionInternal("hard landing", false, false, 0.26f);
+            }
+        }
+        // Landed without steering input: settle horizontal trajectory immediately
         const float inputSq = inputDir.x * inputDir.x + inputDir.z * inputDir.z;
         if (inputSq < 1e-4f) {
             m_SmoothedDesiredVel = {0.0f, 0.0f, 0.0f};
             m_RootMotionDelta = {0.0f, 0.0f, 0.0f};
             m_SmoothedRootVel = {0.0f, 0.0f, 0.0f};
+        } else {
+            m_SmoothedDesiredVel = postLandVel;
+            m_SmoothedRootVel = postLandVel;
         }
     }
     m_WasGrounded = m_IsGrounded;
+    m_PrevVerticalVel = velY;
     m_LandTimer = std::max(0.0f, m_LandTimer - dt);
-    float targetAir = m_IsGrounded ? 0.0f : 1.0f;
-    float airRate = m_IsGrounded ? 14.0f : 10.0f;
-    m_AirBlend += (targetAir - m_AirBlend) * std::clamp(dt * airRate, 0.0f, 1.0f);
+    if (traversing) {
+        m_AirBlend = 0.0f;
+        m_AirTime = 0.0f;
+        m_GroundClearance = 0.0f;
+        m_LandedHandoffDone = true;
+        if (!m_ActionIsManual && m_ActionWeight > 0.001f && !m_ActionFadingOut) {
+            StopMannyAction(0.10f);
+        }
+    } else if (!m_IsGrounded) {
+        m_AirTime += dt;
+        m_LandedHandoffDone = false;
+        const float airAlpha = 1.0f - std::exp(-22.0f * dt);
+        m_AirBlend += (1.0f - m_AirBlend) * airAlpha;
+
+        // UE5 Distance-Matched Ground Prediction: measure real vertical clearance below feet!
+        float clearance = std::clamp(m_AirTime * 2.0f, 0.15f, 3.0f);
+        if (physics) {
+            PhysicsRaycastHit gHit{};
+            const Ray downRay{Vec3{newFeetPos.x, newFeetPos.y + 0.25f, newFeetPos.z}, Vec3{0.0f, -1.0f, 0.0f}};
+            if (physics->RaycastSolid(downRay, 3.25f, gHit) && gHit.Hit) {
+                clearance = std::max(0.0f, newFeetPos.y - gHit.Point.y);
+            } else {
+                clearance = 3.0f;
+            }
+        }
+        m_GroundClearance = clearance;
+
+        // Only blend freefall mocap on genuine multi-story cliff freefalls (never on normal jumps!)
+        if (!m_ActionIsManual && m_AirTime > 1.25f && m_GroundClearance > 1.6f && velY < -10.5f &&
+            m_ActiveActionName != "falling idle") {
+            PlayMannyActionInternal("falling idle", true, false, 0.08f);
+        }
+    } else {
+        // Smooth C1 fade-out of residual airborne blend (~75ms) so touchdown transitions with zero pop
+        const float groundAlpha = 1.0f - std::exp(-26.0f * dt);
+        m_AirBlend += (0.0f - m_AirBlend) * groundAlpha;
+        if (m_AirBlend < 0.002f) m_AirBlend = 0.0f;
+        m_GroundClearance = 0.0f;
+        if (!m_ActionIsManual && !m_ActionFadingOut && !m_ActiveActionName.empty()) {
+            if (m_ActiveActionName == "falling idle" ||
+                (m_ActionTimer >= m_ActionMinLockSec && targetSpeed > 0.35f)) {
+                StopMannyAction(0.20f);
+            }
+        }
+    }
 
     m_MotoricaMatcher.setPosition({newFeetPos.x, newFeetPos.y, newFeetPos.z});
 
-    m_MotoricaRenderPose = m_MotoricaMatcher.pose;
-    Motorica::applyJumpAndLandPose(m_MotoricaRenderPose, m_MotoricaPack.skeleton, m_MotoricaPack,
-                                   m_VerticalVel, m_AirBlend, m_LandTimer);
+    // Compute procedural dynamics from actual smoothed root motion (NEVER raw discontinuous keyboard velocity,
+    // which previously caused 250 m/s^2 single-frame torso pitch spikes on WASD tap/release!)
+    const Vec3 curHorizVel = m_IsGrounded ? m_SmoothedRootVel : (inputDir * targetSpeed);
+    const float horizSpeed = curHorizVel.Length();
+    const float rawYawRate = Motorica::wrapAngle(m_MotoricaMatcher.yaw - m_PrevMatcherYaw) / dt;
+    m_PrevMatcherYaw = m_MotoricaMatcher.yaw;
+    m_SmoothedYawRate += (std::clamp(rawYawRate, -7.0f, 7.0f) - m_SmoothedYawRate) * (1.0f - std::exp(-12.0f * dt));
 
-    if (physics && m_FootLockEnabled) {
+    const Vec3 rawWorldAccel = (curHorizVel - m_PrevHorizVel) * (1.0f / dt);
+    m_PrevHorizVel = curHorizVel;
+    Motorica::Vec3 clampedWorldAccel{rawWorldAccel.x, 0.0f, rawWorldAccel.z};
+    const float accLen = clampedWorldAccel.length();
+    if (accLen > 14.0f) clampedWorldAccel = clampedWorldAccel * (14.0f / accLen);
+    const Motorica::Vec3 rawLocalAccel = Motorica::rotateY(clampedWorldAccel, -m_MotoricaMatcher.yaw);
+    const float accelAlpha = 1.0f - std::exp(-8.0f * dt);
+    m_SmoothedLocalAccel = Motorica::Lerp(m_SmoothedLocalAccel, rawLocalAccel, accelAlpha);
+
+    const float targetLookYaw = m_HasExplicitLookYaw ? m_LookTargetYaw : m_MotoricaDesiredYaw;
+    const float rawLookDelta = Motorica::wrapAngle(targetLookYaw - m_MotoricaMatcher.yaw);
+    m_SmoothedLookYawDelta += (rawLookDelta - m_SmoothedLookYawDelta) * (1.0f - std::exp(-9.5f * dt));
+
+    const float targetExertion = Motorica::Clamp((horizSpeed - 1.6f) / 4.2f, 0.0f, 1.0f);
+    const float exertRate = (targetExertion > m_ExertionLevel) ? 0.45f : 0.18f;
+    m_ExertionLevel += (targetExertion - m_ExertionLevel) * std::clamp(dt * exertRate, 0.0f, 1.0f);
+    m_BreathPhase = std::fmod(m_BreathPhase + dt * Motorica::Lerp(1.8f, 3.6f, m_ExertionLevel), 2.0f * Motorica::M_PI_F);
+
+    // UE5 Orientation Warping: bridge the residual angle between 8-way mocap loops and exact travel vector
+    float targetOrientWarp = 0.0f;
+    if (m_IsGrounded && !traversing && targetSpeed > 0.30f) {
+        const int curClip = m_MotoricaMatcher.currentClip;
+        const bool isDynTurn = (curClip >= 0 && curClip < static_cast<int>(m_MotoricaDB.clipIsDynamicTurn.size()) &&
+                                m_MotoricaDB.clipIsDynamicTurn[curClip] != 0);
+        const bool isStartStop = (curClip >= 0 && curClip < static_cast<int>(m_MotoricaDB.clipIsStartStop.size()) &&
+                                  m_MotoricaDB.clipIsStartStop[curClip] != 0);
+        const int wf = m_MotoricaDB.frameIndexFor(curClip, m_MotoricaMatcher.currentTime);
+        if (!isDynTurn && !isStartStop && wf >= 0 && wf < static_cast<int>(m_MotoricaDB.frameVel.size())) {
+            const Motorica::Vec3 clipLV = m_MotoricaDB.frameVel[wf];
+            const float clipSpd = m_MotoricaDB.frameSpeed[wf];
+            const Motorica::Vec3 desLV = Motorica::rotateY({inputDir.x * targetSpeed, 0.0f, inputDir.z * targetSpeed},
+                                                           -m_MotoricaMatcher.yaw);
+            const float desSpd = std::sqrt(desLV.x * desLV.x + desLV.z * desLV.z);
+            if (clipSpd > 0.45f && desSpd > 0.30f) {
+                const float clipAng = std::atan2(-clipLV.x, -clipLV.z);
+                const float desAng  = std::atan2(-desLV.x, -desLV.z);
+                const float delta   = Motorica::wrapAngle(desAng - clipAng);
+                if (std::abs(delta) < Motorica::Radians(36.0f)) {
+                    targetOrientWarp = Motorica::Clamp(delta, -Motorica::Radians(26.0f), Motorica::Radians(26.0f));
+                }
+            }
+        }
+    }
+    m_SmoothedOrientWarpRad += (targetOrientWarp - m_SmoothedOrientWarpRad) * (1.0f - std::exp(-12.0f * dt));
+
+    const float travWeight = traversing ? Motorica::Clamp(m_ActiveTraversalState.BlendWeight, 0.0f, 1.0f) : 0.0f;
+    const float tlouGroundWeight = (1.0f - m_AirBlend) * (1.0f - travWeight);
+
+    m_MotoricaRenderPose = m_MotoricaMatcher.pose;
+    Motorica::applyOrientationWarping(m_MotoricaRenderPose, m_MotoricaPack, m_SmoothedOrientWarpRad, tlouGroundWeight);
+    Motorica::applyTLOUProceduralLayer(m_MotoricaRenderPose, m_MotoricaPack,
+                                       m_SmoothedYawRate, m_SmoothedLocalAccel, horizSpeed,
+                                       m_SmoothedLookYawDelta, m_BreathPhase, m_ExertionLevel,
+                                       tlouGroundWeight);
+    if (!traversing) {
+        Motorica::applyJumpAndLandPose(m_MotoricaRenderPose, m_MotoricaPack.skeleton, m_MotoricaPack,
+                                       m_VerticalVel, m_AirBlend, m_LandTimer,
+                                       m_JumpLeadSign, m_AirTime, horizSpeed, m_LandImpactStrength,
+                                       nullptr, m_GroundClearance, m_LandDuration);
+        if (m_ActiveSteering.BraceWeight > 0.002f) {
+            Motorica::applyWallBracePose(m_MotoricaRenderPose, m_MotoricaPack,
+                                         m_ActiveSteering.BraceWeight * (1.0f - m_AirBlend),
+                                         m_ActiveSteering.BraceLeftHandWeight,
+                                         m_ActiveSteering.BraceRightHandWeight,
+                                         m_ActiveSteering.BraceSideSign);
+        }
+    } else {
+        Motorica::applyTraversalPose(m_MotoricaRenderPose, m_MotoricaPack.skeleton, m_MotoricaPack,
+                                     static_cast<int>(m_ActiveTraversalState.Mode),
+                                     m_ActiveTraversalState.Phase,
+                                     m_ActiveTraversalState.BlendWeight,
+                                     m_ActiveTraversalState.LeadSide,
+                                     nullptr);
+    }
+
+    if (m_FootLockEnabled) {
+        const float floorY = newFeetPos.y;
+        const float footIKWeight = m_IsGrounded ? (1.0f - travWeight) : 0.0f;
         m_MotoricaFootIK.apply(
             m_MotoricaPack.skeleton,
             m_MotoricaRenderPose,
-            [physics](const Motorica::Vec3& orig, const Motorica::Vec3& dir, float maxDist,
-                      Motorica::Vec3& outPt, Motorica::Vec3& outNrm) -> bool {
-                PhysicsRaycastHit hit{};
-                if (physics->Raycast(Ray{Vec3{orig.x, orig.y, orig.z}, Vec3{dir.x, dir.y, dir.z}}, maxDist, hit) && hit.Hit) {
-                    outPt  = {hit.Point.x, hit.Point.y, hit.Point.z};
-                    outNrm = {hit.Normal.x, hit.Normal.y, hit.Normal.z};
-                    return true;
+            [physics, floorY](const Motorica::Vec3& orig, const Motorica::Vec3& dir, float maxDist,
+                              Motorica::Vec3& outPt, Motorica::Vec3& outNrm) -> bool {
+                if (physics) {
+                    PhysicsRaycastHit hit{};
+                    if (physics->RaycastSolid(Ray{Vec3{orig.x, orig.y, orig.z}, Vec3{dir.x, dir.y, dir.z}}, maxDist, hit) && hit.Hit) {
+                        outPt  = {hit.Point.x, hit.Point.y, hit.Point.z};
+                        outNrm = {hit.Normal.x, hit.Normal.y, hit.Normal.z};
+                        return true;
+                    }
+                    return false;
                 }
-                return false;
+                outPt  = {orig.x, floorY, orig.z};
+                outNrm = {0.0f, 1.0f, 0.0f};
+                return true;
             },
             m_MotoricaMatcher.position,
-            m_MotoricaMatcher.yaw,
+            m_SmoothedVisualYaw,
             dt,
-            1.0f - m_AirBlend
+            footIKWeight,
+            m_ModelScale
         );
+    } else {
+        m_MotoricaFootIK.resetLocks();
     }
 
     // Direct Mocap Action Playback update & smooth crossfade
@@ -1167,6 +1551,8 @@ void MotionMatchingController::FinalizeMotoricaStep(float deltaTime, const Vec3&
                     m_ActiveActionName.clear();
                     m_ActionWeight = 0.0f;
                     m_ActionFadingOut = false;
+                    m_ActionIsManual = false;
+                    m_ActionMinLockSec = 0.0f;
                     m_PrevActionPos.clear();
                     m_PrevActionRot.clear();
                 }
@@ -1234,7 +1620,35 @@ void MotionMatchingController::FinalizeMotoricaStep(float deltaTime, const Vec3&
                                            m_ActionWeight, useUpperBody,
                                            m_MannySkinPalette, &m_MannyBoneGlobals);
     } else {
-        m_MannyRetarget.evaluate(m_MotoricaRenderPose, m_MannySkinPalette, &m_MannyBoneGlobals);
+        const float sprintCurl = Motorica::Clamp((horizSpeed - 1.8f) / 3.8f, 0.0f, 1.0f) * (1.0f - travWeight);
+        m_MannyRetarget.evaluate(m_MotoricaRenderPose, m_MannySkinPalette, &m_MannyBoneGlobals, sprintCurl);
+    }
+
+    // Apply World-Space Two-Bone Arm IK + Palm Surface Alignment for Dual-Hand Climb/Vault OR TLOU2 Wall Brace
+    {
+        const Motorica::Vec3 feetM{newFeetPos.x, newFeetPos.y, newFeetPos.z};
+        if (traversing) {
+            m_MannyRetarget.applyWorldTraversalSupportIK(feetM, m_SmoothedVisualYaw, m_ModelScale,
+                                                        m_ActiveTraversalState, m_MannySkinPalette, &m_MannyBoneGlobals);
+            m_MannyRetarget.applyWorldArmAndPalmIK(
+                feetM, m_SmoothedVisualYaw, m_ModelScale,
+                {m_ActiveTraversalState.LeftHandWorld.x, m_ActiveTraversalState.LeftHandWorld.y, m_ActiveTraversalState.LeftHandWorld.z},
+                m_ActiveTraversalState.LeftHandIKWeight,
+                {m_ActiveTraversalState.RightHandWorld.x, m_ActiveTraversalState.RightHandWorld.y, m_ActiveTraversalState.RightHandWorld.z},
+                m_ActiveTraversalState.RightHandIKWeight,
+                {m_ActiveTraversalState.HandSurfaceNormal.x, m_ActiveTraversalState.HandSurfaceNormal.y, m_ActiveTraversalState.HandSurfaceNormal.z},
+                m_MannySkinPalette, &m_MannyBoneGlobals, true);
+        } else if (!traversing && m_ActiveSteering.BraceWeight > 0.002f && m_AirBlend < 0.35f) {
+            const float bwFade = 1.0f - m_AirBlend;
+            m_MannyRetarget.applyWorldArmAndPalmIK(
+                feetM, m_SmoothedVisualYaw, m_ModelScale,
+                {m_ActiveSteering.BraceLeftHandWorld.x, m_ActiveSteering.BraceLeftHandWorld.y, m_ActiveSteering.BraceLeftHandWorld.z},
+                m_ActiveSteering.BraceLeftHandWeight * bwFade,
+                {m_ActiveSteering.BraceRightHandWorld.x, m_ActiveSteering.BraceRightHandWorld.y, m_ActiveSteering.BraceRightHandWorld.z},
+                m_ActiveSteering.BraceRightHandWeight * bwFade,
+                {m_ActiveSteering.BraceSurfaceNormal.x, m_ActiveSteering.BraceSurfaceNormal.y, m_ActiveSteering.BraceSurfaceNormal.z},
+                m_MannySkinPalette, &m_MannyBoneGlobals);
+        }
     }
 
     Vec3 desiredVel = inputDir * targetSpeed;
@@ -1245,8 +1659,14 @@ void MotionMatchingController::FinalizeMotoricaStep(float deltaTime, const Vec3&
     if (m_CurrentClipIndex >= 0 && m_CurrentClipIndex < static_cast<int>(m_MotoricaPack.owned.size())) {
         m_CurrentClipName = m_MotoricaPack.owned[m_CurrentClipIndex]->name;
     }
-    m_LeftFootLock.IsPlanted  = m_IsGrounded && (m_MotoricaMatcher.footLocal(0).y < 0.14f) && (m_MotoricaMatcher.footVel(0).length() < 1.2f);
-    m_RightFootLock.IsPlanted = m_IsGrounded && (m_MotoricaMatcher.footLocal(1).y < 0.14f) && (m_MotoricaMatcher.footVel(1).length() < 1.2f);
+    m_LeftFootLock.IsPlanted = m_IsGrounded && m_MotoricaFootIK.isLocked(0);
+    m_RightFootLock.IsPlanted = m_IsGrounded && m_MotoricaFootIK.isLocked(1);
+    m_LeftFootLock.LockWeight = m_MotoricaFootIK.lockWeight(0);
+    m_RightFootLock.LockWeight = m_MotoricaFootIK.lockWeight(1);
+    const auto& leftPin = m_MotoricaFootIK.lockedPosition(0);
+    const auto& rightPin = m_MotoricaFootIK.lockedPosition(1);
+    m_LeftFootLock.PlantedWorldPos = {leftPin.x, leftPin.y, leftPin.z};
+    m_RightFootLock.PlantedWorldPos = {rightPin.x, rightPin.y, rightPin.z};
     m_LastMatchCost = m_MotoricaMatcher.lastMatchCost;
     m_LastTrajCost  = m_MotoricaMatcher.lastTrajCost;
     m_LastPoseCost  = m_MotoricaMatcher.lastPoseCost;

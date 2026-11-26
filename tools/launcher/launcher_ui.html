@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>HELA Studio Hub</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --bg: #0a0a0c;
+      --sidebar: #111114;
+      --card: #16161a;
+      --border: #23232a;
+      --orange: #f97316;
+      --gold: #eab308;
+      --text: #f3f4f6;
+      --text-muted: #9ca3af;
+    }
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--sidebar); }
+    ::-webkit-scrollbar-thumb { background: #2f2f38; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--orange); }
+  </style>
+</head>
+<body class="bg-[#0a0a0c] text-neutral-100 antialiased select-none font-sans flex flex-col h-screen">
+
+  <!-- TOP SYSTEM HEADER (HELA Studio Pro) -->
+  <header class="flex items-center justify-between px-4 py-2.5 bg-[#121216] border-b border-[#22222a] shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="w-7 h-7 rounded-lg bg-gradient-to-tr from-amber-600 via-orange-500 to-yellow-400 p-[1px] shadow-lg shadow-orange-500/20">
+        <div class="w-full h-full bg-neutral-950 rounded-[7px] flex items-center justify-center">
+          <span class="font-black text-amber-400 font-mono text-sm leading-none">H</span>
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center gap-2 leading-none">
+          <span class="font-bold tracking-wider text-xs uppercase bg-gradient-to-r from-amber-400 via-orange-300 to-yellow-200 bg-clip-text text-transparent">HELA STUDIO HUB</span>
+          <span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-orange-500/15 text-orange-400 border border-orange-500/30">BETA</span>
+        </div>
+        <span class="text-[10px] text-neutral-400 font-mono">Official Engine Installer, Project Hub & OTA Manager</span>
+      </div>
+    </div>
+
+    <!-- Quick Telemetry & Primary CTA Button -->
+    <div class="flex items-center gap-3">
+      <div class="hidden md:flex items-center gap-2 px-3 py-1 rounded-md bg-[#18181f] border border-[#272733] text-[10px] font-mono">
+        <span id="header-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="text-neutral-400">Vulkan:</span>
+        <span id="badge-vulkan" class="text-emerald-400 font-semibold">1.3 Active</span>
+        <span class="text-neutral-600">|</span>
+        <span class="text-neutral-400">Engine:</span>
+        <span id="badge-version" class="text-orange-400 font-bold">v0.5.0-Beta</span>
+      </div>
+
+      <button id="btn-primary-launch" onclick="onPrimaryActionClick()" class="group px-4 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:brightness-110 active:scale-95 transition-all text-neutral-950 font-bold shadow-lg shadow-orange-500/25 flex items-center gap-2 text-xs">
+        <svg class="w-4 h-4 fill-neutral-950 group-hover:scale-110 transition-transform" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        <span id="btn-primary-label">Launch Engine</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- WORKSPACE BODY (Sidebar + Content View) -->
+  <div class="flex flex-1 overflow-hidden">
+    
+    <!-- Left Navigation Sidebar -->
+    <aside class="w-48 bg-[#101014] border-r border-[#202028] p-3 flex flex-col justify-between shrink-0">
+      <div class="space-y-1.5">
+        <div class="px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-neutral-400 font-mono">Workspace</div>
+        
+        <button id="nav-projects" onclick="navTo('projects')" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-md font-semibold text-xs transition-all bg-orange-500 text-neutral-950 shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+          Projects Hub
+        </button>
+
+        <button id="nav-ota" onclick="navTo('ota')" class="w-full flex items-center justify-between px-3 py-2 rounded-md font-semibold text-xs transition-all text-neutral-300 hover:text-white hover:bg-[#18181f]">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4 text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            Engine & OTA
+          </span>
+          <span id="ota-alert-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+        </button>
+
+        <button id="nav-vault" onclick="navTo('vault')" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-md font-semibold text-xs transition-all text-neutral-300 hover:text-white hover:bg-[#18181f]">
+          <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+          Asset Vault
+        </button>
+
+        <button id="nav-tools" onclick="navTo('tools')" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-md font-semibold text-xs transition-all text-neutral-300 hover:text-white hover:bg-[#18181f]">
+          <svg class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          Dev Tools & Docs
+        </button>
+      </div>
+
+      <!-- System Health Monitor -->
+      <div class="rounded-lg border border-[#23232c] bg-[#16161c] p-2.5 space-y-2">
+        <div class="flex items-center justify-between text-[10px]">
+          <span class="text-neutral-400">Binary Integrity</span>
+          <span id="telemetry-integrity" class="font-mono text-emerald-400 font-bold">100% OK</span>
+        </div>
+        <div class="w-full bg-neutral-900 rounded-full h-1.5 overflow-hidden">
+          <div id="telemetry-bar" class="bg-emerald-400 h-1.5 w-full transition-all"></div>
+        </div>
+        <div class="text-[9px] text-neutral-400 flex items-center justify-between font-mono">
+          <span>RAM: <strong id="telemetry-ram" class="text-neutral-200">Checking...</strong></span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Scrollable Content Area -->
+    <main class="flex-1 p-5 overflow-y-auto bg-[#0d0d10] space-y-5">
+      
+      <!-- VIEW 1: PROJECTS HUB -->
+      <div id="section-projects" class="space-y-4">
+        <!-- Hero Showcase Banner -->
+        <div class="relative rounded-xl overflow-hidden border border-amber-500/30 bg-gradient-to-r from-neutral-950 via-[#181410] to-amber-950/40 p-4 shadow-xl">
+          <div class="flex items-center justify-between relative z-10">
+            <div class="space-y-1.5 max-w-xl">
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[9px] font-mono bg-orange-500/20 text-orange-400 font-bold uppercase tracking-wider">
+                ★ FEATURED SHOWCASE
+              </span>
+              <h1 class="text-lg font-black text-white tracking-tight">HELA Tactical Shooter: Combat Sandbox</h1>
+              <p class="text-xs text-neutral-300 leading-relaxed">
+                Analytical Two-Bone Foregrip IK, dynamic weapon sockets, tactical strafing AI bots, muzzle flashes, and Jolt raycast projectile combat.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="apiLaunchScene('assets/scenes/tactical_shooter_sandbox.hela', true)" class="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 font-black text-xs shadow-lg shadow-orange-500/30 transition-all flex items-center gap-1.5">
+                <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                <span>Play Live Arena</span>
+              </button>
+              <button onclick="apiLaunchCinematicTLOU()" class="px-3 py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-xs border border-amber-500/40 transition-all flex items-center gap-1.5">
+                <span>🎬 Watch TLOU Film</span>
+              </button>
+              <button onclick="apiLaunchScene('assets/scenes/tactical_shooter_sandbox.hela', false)" class="px-3.5 py-2 rounded-lg bg-[#22222e] hover:bg-[#2c2c3b] text-neutral-200 font-bold text-xs border border-[#333344] transition-all flex items-center gap-1.5">
+                <span>Open in Editor</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filter & New Project Action -->
+        <div class="flex items-center justify-between pt-1">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-bold text-white">Installed Scenes & Projects</h2>
+            <span id="project-count-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#181820] border border-[#2a2a35] text-neutral-400">Loading...</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="apiOpenTool('open_root')" class="px-2.5 py-1.5 rounded-lg bg-[#181822] border border-[#2a2a36] hover:bg-[#222230] text-neutral-300 text-xs font-medium">
+              Open Folder
+            </button>
+            <button onclick="openNewProjectModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 font-bold text-xs transition shadow-md shadow-orange-500/20">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+              New Project
+            </button>
+          </div>
+        </div>
+
+        <!-- Dynamic Projects Grid -->
+        <div id="projects-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+      </div>
+
+      <!-- VIEW 2: ENGINE INSTALLER & OTA UPDATER -->
+      <div id="section-ota" class="space-y-4 hidden">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold text-white">Engine Installation & Over-The-Air (OTA) Releases</h2>
+            <p class="text-xs text-neutral-400">1-Click Engine Download, Cloud Delta Patching & SHA-256 Integrity Verification</p>
+          </div>
+          <button onclick="refreshUpdates()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#181820] border border-[#2a2a36] hover:bg-[#20202c] text-xs font-semibold text-neutral-200 transition">
+            <svg class="w-3.5 h-3.5 text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            Check Release Server
+          </button>
+        </div>
+
+        <!-- Update / Install Banner -->
+        <div class="rounded-xl border border-amber-500/40 bg-gradient-to-br from-[#16161e] via-[#1a1818] to-amber-950/20 p-5 space-y-4 shadow-xl">
+          <div class="flex items-start justify-between">
+            <div class="flex items-start gap-3.5">
+              <div class="p-2.5 rounded-xl bg-orange-500/20 text-orange-400 border border-orange-500/30">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"/></svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span id="ota-title" class="text-sm font-bold text-white">HELA Engine v0.5.0-Beta Release</span>
+                  <span id="ota-badge-pill" class="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/20 text-emerald-400 font-bold">Ready</span>
+                </div>
+                <div id="ota-changelog-list" class="mt-2 text-xs text-neutral-300 space-y-1">
+                  <div>• Added procedural vector icon minimal survival HUD with segmented radial health ring</div>
+                  <div>• Cleaned all third-party branding into 100% original HELA Engine identity</div>
+                  <div>• Integrated standalone game packager and 1-click engine installer in HELA Studio Hub</div>
+                </div>
+                <div class="flex items-center gap-3 mt-3 text-[10px] font-mono text-neutral-400">
+                  <span>Package Size: <strong id="ota-size-label" class="text-white">42.4 MB</strong></span>
+                  <span>•</span>
+                  <span>Integrity: <strong class="text-white">SHA-256 Validated</strong></span>
+                  <span>•</span>
+                  <span>Channel: <strong class="text-orange-400">Official Beta</strong></span>
+                </div>
+              </div>
+            </div>
+            <button id="btn-ota-trigger" onclick="apiApplyOTA()" class="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 font-bold text-xs shadow-lg shadow-orange-500/30 transition-all flex items-center gap-1.5 shrink-0">
+              <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+              <span id="btn-ota-label">Download & Install</span>
+            </button>
+          </div>
+
+          <!-- Live Progress Box -->
+          <div id="ota-live-box" class="hidden rounded-lg bg-black/60 border border-[#2b2b36] p-3.5 space-y-2">
+            <div class="flex items-center justify-between text-xs font-mono">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-orange-400 animate-ping"></span>
+                <span id="ota-step-name" class="text-orange-400 font-semibold">Connecting to Release Server...</span>
+              </div>
+              <div class="flex items-center gap-3">
+                <span id="ota-speed" class="text-neutral-400">42.1 MB/s</span>
+                <span id="ota-percent-num" class="text-white font-bold">0%</span>
+              </div>
+            </div>
+
+            <div class="w-full bg-neutral-900 rounded-full h-2 overflow-hidden border border-neutral-800">
+              <div id="ota-fill-bar" class="h-full bg-gradient-to-r from-amber-500 via-orange-500 to-yellow-400 transition-all duration-150 rounded-full" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Installed Slots Table -->
+        <div class="border border-[#22222c] rounded-xl overflow-hidden bg-[#14141a]">
+          <div class="px-4 py-2.5 bg-[#181822] border-b border-[#22222c] flex justify-between items-center text-[10px] uppercase tracking-wider font-mono text-neutral-400">
+            <span>Local Engine Installation Slot</span>
+            <span>Actions</span>
+          </div>
+          <div class="p-3.5 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-lg bg-orange-500/10 border border-orange-500/30 flex items-center justify-center font-mono font-black text-orange-400 text-sm">
+                0.5
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span id="slot-engine-title" class="font-bold text-xs text-white">HELA Engine v0.5.0-Beta (Vulkan 1.3 Clustered)</span>
+                  <span id="slot-status-pill" class="px-1.5 py-0.2 rounded text-[9px] font-mono bg-emerald-500/20 text-emerald-400">Installed</span>
+                </div>
+                <div id="slot-engine-path" class="text-[10px] text-neutral-400 font-mono mt-0.5">Checking installation path...</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="apiOpenWebPortal()" class="px-3 py-1.5 rounded-lg bg-[#1e1e28] border border-cyan-500/40 hover:bg-cyan-500/10 text-[11px] font-mono text-cyan-400">3D Web Portal (:8080)</button>
+              <button onclick="apiVerifyIntegrity()" class="px-3 py-1.5 rounded-lg bg-[#1e1e28] border border-[#2b2b3a] hover:bg-[#252535] text-[11px] font-mono text-neutral-200">Verify Files</button>
+              <button id="slot-action-btn" onclick="onPrimaryActionClick()" class="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 font-bold text-[11px]">Launch</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Private GitHub Repository Linking Card -->
+        <div class="border border-orange-500/30 rounded-xl overflow-hidden bg-[#14141a] p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <div class="p-2 rounded-lg bg-orange-500/15 text-orange-400 font-mono font-bold text-xs">GH</div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-xs text-white">Private C++20 Source Repository (Approval Gate)</span>
+                  <span id="gh-link-badge" class="px-2 py-0.5 rounded text-[9px] font-mono bg-amber-500/20 text-amber-400 border border-amber-500/30">🔒 APPROVAL REQUIRED</span>
+                </div>
+                <div id="gh-repo-url-label" class="text-[10px] font-mono text-neutral-400 mt-0.5">🔒 Locked — Submit GitHub username & wait for Admin Approval</div>
+              </div>
+            </div>
+            <button onclick="apiLinkGitHub(false)" class="px-3 py-1.5 rounded-lg bg-[#1e1e28] border border-[#2b2b3a] hover:border-orange-500 text-[10px] font-mono text-neutral-200">
+              ↻ Check Status
+            </button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+            <input id="gh-user-input" type="text" placeholder="Enter Your GitHub Username" value="" class="px-3 py-1.5 rounded-lg bg-[#0d0d12] border border-[#282836] text-xs font-mono text-white focus:border-orange-500 focus:outline-none" />
+            <input id="gh-token-input" type="text" placeholder="Role / Studio Name" value="Game Developer" class="px-3 py-1.5 rounded-lg bg-[#0d0d12] border border-[#282836] text-xs font-mono text-white focus:border-orange-500 focus:outline-none" />
+            <button onclick="apiLinkGitHub(true)" class="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 font-bold text-xs">
+              Request Source Access
+            </button>
+          </div>
+          <div id="gh-status-line" class="text-[10px] font-mono text-neutral-400">
+            Submit your GitHub username. Repository links remain locked until approved by repository owner (helaproject0-del).
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 3: ASSET VAULT -->
+      <div id="section-vault" class="space-y-4 hidden">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold text-white">Asset Vault & Starter Kits</h2>
+            <p class="text-xs text-neutral-400">1-Click download PBR materials, sci-fi modular packs, and stylized foliage kits</p>
+          </div>
+          <span class="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">Free & Built-in</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div class="rounded-xl border border-[#22222c] bg-[#14141a] p-3.5 space-y-2">
+            <div class="h-20 rounded-lg bg-neutral-900 border border-neutral-800 flex items-center justify-center font-mono text-xs text-orange-400">
+              👾 Deep-Space Sci-Fi Asset Pack
+            </div>
+            <div class="font-semibold text-xs text-white">Sci-Fi Colony Modular Kit</div>
+            <p class="text-[10px] text-neutral-400">Cryo-stasis bays, airlocks, metallic corridors, and warning beacon lights.</p>
+            <button onclick="apiOpenVaultPack('scifi')" class="w-full py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 text-xs font-bold">Open in Studio</button>
+          </div>
+
+          <div class="rounded-xl border border-[#22222c] bg-[#14141a] p-3.5 space-y-2">
+            <div class="h-20 rounded-lg bg-neutral-900 border border-neutral-800 flex items-center justify-center font-mono text-xs text-emerald-400">
+              🌸 Anime Foliage & Trees
+            </div>
+            <div class="font-semibold text-xs text-white">Stylized Cherry Blossom Kit</div>
+            <p class="text-[10px] text-neutral-400">Wind vertex-shader bamboo, stone lanterns, and pink cherry blossom trees.</p>
+            <button onclick="apiOpenVaultPack('foliage')" class="w-full py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 text-xs font-bold">Open in Studio</button>
+          </div>
+
+          <div class="rounded-xl border border-[#22222c] bg-[#14141a] p-3.5 space-y-2">
+            <div class="h-20 rounded-lg bg-neutral-900 border border-neutral-800 flex items-center justify-center font-mono text-xs text-blue-400">
+              🎨 PolyHaven 8K Textures
+            </div>
+            <div class="font-semibold text-xs text-white">PolyHaven PBR Library</div>
+            <p class="text-[10px] text-neutral-400">Over 200+ block-compressed BC7 high-detail Albedo, Normal, and Roughness maps.</p>
+            <button onclick="apiOpenVaultPack('pbr')" class="w-full py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 text-xs font-bold">Open in Studio</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 4: DEV TOOLS & DOCS -->
+      <div id="section-tools" class="space-y-4 hidden">
+        <div>
+          <h2 class="text-base font-bold text-white">HELA Engine Developer Suite</h2>
+          <p class="text-xs text-neutral-400">Texture compilers, standalone game packager, crash diagnostics, and official manuals</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div class="p-4 rounded-xl border border-[#22222c] bg-[#14141a] flex items-start gap-3.5">
+            <div class="p-2.5 rounded-xl bg-orange-500/20 text-orange-400">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            </div>
+            <div class="space-y-1.5 flex-1">
+              <div class="font-bold text-xs text-white">Hela Texture Cooker</div>
+              <p class="text-[10px] text-neutral-400 leading-relaxed">Fast multithreaded BC7 block texture compression for zero GPU upload latency.</p>
+              <button onclick="apiOpenTool('cooker')" class="px-3 py-1 rounded bg-[#1e1e28] border border-[#2a2a38] text-[10px] hover:border-orange-500 font-mono text-neutral-200">Run Cooker</button>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl border border-[#22222c] bg-[#14141a] flex items-start gap-3.5">
+            <div class="p-2.5 rounded-xl bg-red-500/20 text-red-400">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+            </div>
+            <div class="space-y-1.5 flex-1">
+              <div class="font-bold text-xs text-white">Crash Forensics & Logs</div>
+              <p class="text-[10px] text-neutral-400 leading-relaxed">Inspect crash dumps, Vulkan driver validation warnings, and callstack traces.</p>
+              <button onclick="apiOpenTool('logs')" class="px-3 py-1 rounded bg-[#1e1e28] border border-[#2a2a38] text-[10px] hover:border-red-500 font-mono text-neutral-200">Open Logs</button>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl border border-[#22222c] bg-[#14141a] flex items-start gap-3.5">
+            <div class="p-2.5 rounded-xl bg-blue-500/20 text-blue-400">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+            </div>
+            <div class="space-y-1.5 flex-1">
+              <div class="font-bold text-xs text-white">Official Engine Manuals</div>
+              <p class="text-[10px] text-neutral-400 leading-relaxed">සම්පූර්ණ සිංහල පරිශීලක පොත & Official English Reference Manual.</p>
+              <div class="flex gap-2">
+                <button onclick="apiOpenTool('doc_sinhala')" class="px-2.5 py-1 rounded bg-[#1e1e28] border border-[#2a2a38] text-[10px] hover:text-blue-400 font-mono text-neutral-200">Sinhala Manual</button>
+                <button onclick="apiOpenTool('doc_english')" class="px-2.5 py-1 rounded bg-[#1e1e28] border border-[#2a2a38] text-[10px] hover:text-blue-400 font-mono text-neutral-200">English PDF</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl border border-[#22222c] bg-[#14141a] flex items-start gap-3.5">
+            <div class="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            </div>
+            <div class="space-y-1.5 flex-1">
+              <div class="font-bold text-xs text-white">Package Game Standalone</div>
+              <p class="text-[10px] text-neutral-400 leading-relaxed">Bundles standalone playable game binary into Builds/ without Editor chrome.</p>
+              <button onclick="apiOpenTool('package')" class="px-3 py-1 rounded bg-[#1e1e28] border border-[#2a2a38] text-[10px] hover:border-emerald-500 font-mono text-neutral-200">Build Game Exe</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- BOTTOM STATUS FOOTER -->
+  <footer class="px-4 py-2 bg-[#101014] border-t border-[#22222c] flex items-center justify-between text-xs font-mono shrink-0">
+    <div id="live-toast" class="flex items-center gap-2 text-neutral-400">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span>Hela Studio Hub Online • Location: <span id="footer-engine-path" class="text-neutral-200 font-bold">Detecting...</span></span>
+    </div>
+    <div class="text-[10px] text-neutral-400">
+      Platform: <span class="text-orange-400 font-bold">Windows x86_64 • Vulkan 1.3 Clustered</span>
+    </div>
+  </footer>
+
+  <!-- NEW PROJECT MODAL -->
+  <div id="new-project-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-xl border border-orange-500/50 bg-[#14141a] p-5 shadow-2xl space-y-4 text-xs">
+      <div class="flex items-center justify-between border-b border-[#282836] pb-3">
+        <div class="flex items-center gap-2">
+          <span class="p-1 rounded bg-orange-500/20 text-orange-400 font-bold">★</span>
+          <span class="font-bold text-sm text-white">Create New HELA Project</span>
+        </div>
+        <button onclick="closeNewProjectModal()" class="text-neutral-400 hover:text-white text-base font-bold">✕</button>
+      </div>
+
+      <div class="space-y-3.5">
+        <div>
+          <label class="block text-[11px] text-neutral-400 mb-1.5">Select Starting Template</label>
+          <div class="grid grid-cols-4 gap-2">
+            <div id="tpl-tactical" onclick="selectTemplate('tactical')" class="p-2.5 rounded-lg border border-orange-500 bg-orange-500/10 cursor-pointer">
+              <div class="font-bold text-orange-400 text-xs">Tactical Shooter</div>
+              <div class="text-[9px] text-neutral-400 mt-0.5">FPS AI & Gun IK</div>
+            </div>
+            <div id="tpl-fps" onclick="selectTemplate('fps')" class="p-2.5 rounded-lg border border-[#2b2b38] bg-[#1a1a24] hover:border-orange-500/50 cursor-pointer">
+              <div class="font-bold text-white text-xs">First-Person</div>
+              <div class="text-[9px] text-neutral-400 mt-0.5">Tactical Range</div>
+            </div>
+            <div id="tpl-tps" onclick="selectTemplate('tps')" class="p-2.5 rounded-lg border border-[#2b2b38] bg-[#1a1a24] hover:border-orange-500/50 cursor-pointer">
+              <div class="font-bold text-white text-xs">Third-Person</div>
+              <div class="text-[9px] text-neutral-400 mt-0.5">Manny 3D Arena</div>
+            </div>
+            <div id="tpl-blank" onclick="selectTemplate('blank')" class="p-2.5 rounded-lg border border-[#2b2b38] bg-[#1a1a24] hover:border-orange-500/50 cursor-pointer">
+              <div class="font-bold text-white text-xs">Blank Sandbox</div>
+              <div class="text-[9px] text-neutral-400 mt-0.5">Clean Slate Canvas</div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-neutral-400 mb-1">Project Scene Name</label>
+          <input id="new-project-name" type="text" value="MyFirstHelaGame" class="w-full px-3 py-2 rounded-lg bg-[#1a1a24] border border-[#2b2b3a] text-white font-mono focus:border-orange-500 focus:outline-none" />
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-[#282836]">
+        <button onclick="closeNewProjectModal()" class="px-3.5 py-1.5 rounded-lg bg-[#20202c] text-neutral-300 hover:text-white">Cancel</button>
+        <button onclick="submitNewProject()" class="px-4 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-neutral-950 font-bold shadow-md shadow-orange-500/20">Create & Launch</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JAVASCRIPT APP CONTROLLER -->
+  <script>
+    let currentTemplate = 'tactical';
+    let engineInstalled = true;
+    let detectedEnginePath = 'Local Directory';
+
+    function navTo(tab) {
+      const tabs = ['projects', 'ota', 'vault', 'tools'];
+      tabs.forEach(t => {
+        const btn = document.getElementById('nav-' + t);
+        const view = document.getElementById('section-' + t);
+        if (t === tab) {
+          btn.className = 'w-full flex items-center gap-2.5 px-3 py-2 rounded-md font-semibold text-xs transition-all bg-orange-500 text-neutral-950 shadow-sm';
+          view.classList.remove('hidden');
+        } else {
+          btn.className = 'w-full flex items-center justify-between px-3 py-2 rounded-md font-semibold text-xs transition-all text-neutral-300 hover:text-white hover:bg-[#18181f]';
+          view.classList.add('hidden');
+        }
+      });
+    }
+
+    function notify(text) {
+      const toast = document.getElementById('live-toast');
+      toast.innerHTML = `<span class="w-2 h-2 rounded-full bg-orange-400 animate-ping"></span><span class="text-orange-300 font-semibold">${text}</span>`;
+      setTimeout(() => {
+        toast.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Hela Studio Hub Online • Location: <span class="text-neutral-200 font-bold">${detectedEnginePath}</span></span>`;
+      }, 4500);
+    }
+
+    function updateInstallUIState(isInstalled, version, exePath, sizeMb) {
+      engineInstalled = isInstalled;
+      const primaryLabel = document.getElementById('btn-primary-label');
+      const badgeVer = document.getElementById('badge-version');
+      const slotTitle = document.getElementById('slot-engine-title');
+      const slotPill = document.getElementById('slot-status-pill');
+      const slotPath = document.getElementById('slot-engine-path');
+      const slotBtn = document.getElementById('slot-action-btn');
+      const otaBtnLabel = document.getElementById('btn-ota-label');
+
+      if (!isInstalled) {
+        primaryLabel.innerText = 'Install Engine';
+        badgeVer.innerText = 'Not Installed';
+        slotTitle.innerText = 'HELA Engine (Not Installed Yet)';
+        slotPill.innerText = 'Download Required';
+        slotPill.className = 'px-1.5 py-0.2 rounded text-[9px] font-mono bg-amber-500/20 text-amber-400';
+        slotPath.innerText = `Target directory: ${detectedEnginePath}`;
+        slotBtn.innerText = 'Install Now';
+        otaBtnLabel.innerText = 'Download & Install Engine';
+      } else {
+        primaryLabel.innerText = 'Launch Engine';
+        badgeVer.innerText = version.startsWith('v') ? version : `v${version}`;
+        slotTitle.innerText = `HELA Engine ${badgeVer.innerText} (Vulkan 1.3 Clustered)`;
+        slotPill.innerText = 'Installed & Ready';
+        slotPill.className = 'px-1.5 py-0.2 rounded text-[9px] font-mono bg-emerald-500/20 text-emerald-400';
+        slotPath.innerText = `${exePath} • ${sizeMb} MB • Vulkan 1.3 Clustered Renderer`;
+        slotBtn.innerText = 'Launch';
+        otaBtnLabel.innerText = 'Download & Patch';
+      }
+    }
+
+    async function onPrimaryActionClick() {
+      if (!engineInstalled) {
+        navTo('ota');
+        notify('Starting HELA Engine download & installation...');
+        apiApplyOTA();
+      } else {
+        apiLaunchEngine();
+      }
+    }
+
+    function selectTemplate(t) {
+      currentTemplate = t;
+      ['tactical', 'fps', 'tps', 'blank'].forEach(name => {
+        const el = document.getElementById('tpl-' + name);
+        if (!el) return;
+        if (name === t) {
+          el.className = 'p-2.5 rounded-lg border border-orange-500 bg-orange-500/10 cursor-pointer';
+          el.querySelector('div:first-child').className = 'font-bold text-orange-400 text-xs';
+        } else {
+          el.className = 'p-2.5 rounded-lg border border-[#2b2b38] bg-[#1a1a24] hover:border-orange-500/50 cursor-pointer';
+          el.querySelector('div:first-child').className = 'font-bold text-white text-xs';
+        }
+      });
+    }
+
+    function openNewProjectModal() {
+      document.getElementById('new-project-modal').classList.remove('hidden');
+    }
+
+    function closeNewProjectModal() {
+      document.getElementById('new-project-modal').classList.add('hidden');
+    }
+
+    async function submitNewProject() {
+      const name = document.getElementById('new-project-name').value.trim() || 'MyProject';
+      closeNewProjectModal();
+      notify(`Creating project "${name}" with template "${currentTemplate}"...`);
+      if (window.pywebview && window.pywebview.api) {
+        const res = await window.pywebview.api.create_project(name, currentTemplate);
+        if (res.success) {
+          notify(`Created and launching "${res.filename}"!`);
+          setTimeout(loadProjects, 1000);
+        } else {
+          notify(`Error: ${res.error}`);
+        }
+      }
+    }
+
+    async function apiLaunchEngine() {
+      notify('Launching HelaEngine.exe (Vulkan 1.3)...');
+      if (window.pywebview && window.pywebview.api) {
+        const res = await window.pywebview.api.launch_engine(null, false);
+        if (res && res.needs_install) {
+          navTo('ota');
+          notify(res.error);
+        }
+      }
+    }
+
+    async function apiLaunchCinematicTLOU() {
+      notify("Starting The Last of Us Cinematic Experience...");
+      if (window.pywebview && window.pywebview.api) {
+        await window.pywebview.api.launch_cinematic_tlou();
+      }
+    }
+
+    async function apiLaunchScene(relPath, playMode) {
+      notify(`Loading scene: ${relPath}...`);
+      if (window.pywebview && window.pywebview.api) {
+        const res = await window.pywebview.api.launch_engine(relPath, playMode);
+        if (res && res.needs_install) {
+          navTo('ota');
+          notify(res.error);
+        }
+      }
+    }
+
+    async function apiOpenVaultPack(packId) {
+      notify(`Loading Asset Vault kit (${packId}) in HELA Studio...`);
+      if (window.pywebview && window.pywebview.api) {
+        await window.pywebview.api.install_vault_pack(packId);
+      }
+    }
+
+    async function apiOpenTool(toolId) {
+      notify(`Running tool: ${toolId}...`);
+      if (window.pywebview && window.pywebview.api) {
+        const res = await window.pywebview.api.open_tool(toolId);
+        if (res && res.msg) notify(res.msg);
+        else if (res && res.error) notify(`Error: ${res.error}`);
+      }
+    }
+
+    async function apiVerifyIntegrity() {
+      notify('Verifying SHA-256 cryptographic hashes of engine binaries...');
+      if (window.pywebview && window.pywebview.api) {
+        const res = await window.pywebview.api.verify_integrity();
+        notify(`Integrity Verification: ${res.percentage}% Valid!`);
+        document.getElementById('telemetry-integrity').innerText = `${res.percentage}% OK`;
+        document.getElementById('telemetry-bar').style.width = `${res.percentage}%`;
+      }
+    }
+
+    async function refreshUpdates() {
+      notify('Checking release server for latest engine manifest...');
+      if (window.pywebview && window.pywebview.api) {
+        const ota = await window.pywebview.api.check_ota_updates();
+        if (ota) {
+          document.getElementById('ota-title').innerText = ota.title || `HELA Engine v${ota.latest_version}`;
+          if (ota.size_mb) document.getElementById('ota-size-label').innerText = `${ota.size_mb} MB`;
+          if (ota.changelog && ota.changelog.length > 0) {
+            document.getElementById('ota-changelog-list').innerHTML = ota.changelog.map(c => `<div>• ${c}</div>`).join('');
+          }
+          notify(ota.has_update ? `Release available: v${ota.latest_version}` : `Engine is up to date (v${ota.current_version})`);
+        }
+      }
+    }
+
+    async function apiApplyOTA() {
+      const box = document.getElementById('ota-live-box');
+      const btn = document.getElementById('btn-ota-trigger');
+      box.classList.remove('hidden');
+      btn.disabled = true;
+      btn.classList.add('opacity-50', 'cursor-not-allowed');
+
+      if (window.pywebview && window.pywebview.api) {
+        await window.pywebview.api.apply_ota_update_async();
+      }
+    }
+
+    window.onOtaProgress = async function(pct, status, speed) {
+      document.getElementById('ota-fill-bar').style.width = pct + '%';
+      document.getElementById('ota-percent-num').innerText = pct + '%';
+      document.getElementById('ota-step-name').innerText = status;
+      document.getElementById('ota-speed').innerText = speed;
+
+      if (pct >= 100) {
+        const btn = document.getElementById('btn-ota-trigger');
+        btn.innerHTML = '<span>Engine Up To Date</span>';
+        btn.className = 'px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-xs';
+        btn.disabled = false;
+        document.getElementById('ota-alert-dot').classList.add('hidden');
+
+        if (window.pywebview && window.pywebview.api) {
+          const sys = await window.pywebview.api.get_system_info();
+          updateInstallUIState(sys.is_installed, sys.engine_version, sys.exe_path, sys.exe_size_mb);
+          await apiVerifyIntegrity();
+          await loadProjects();
+        }
+        notify('HELA Engine installation / update complete! Ready to launch.');
+      }
+    };
+
+    async function apiLinkGitHub(openBrowser = false) {
+      const user = (document.getElementById('gh-user-input')?.value || '').trim();
+      const token = (document.getElementById('gh-token-input')?.value || '').trim();
+      const statusEl = document.getElementById('gh-status-line');
+      const badgeEl = document.getElementById('gh-link-badge');
+      const urlLabelEl = document.getElementById('gh-repo-url-label');
+      if (!user) {
+        if (statusEl) {
+          statusEl.innerText = 'Please enter your GitHub username first.';
+          statusEl.className = 'text-[10px] font-mono text-amber-400';
+        }
+        return;
+      }
+      if (statusEl) statusEl.innerText = 'Checking approval status with HELA Source Server...';
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.link_github_repo) {
+        const res = await window.pywebview.api.link_github_repo(user, token, openBrowser);
+        if (res && statusEl) {
+          statusEl.innerText = res.message || 'Submitted request.';
+          statusEl.className = res.verified
+            ? 'text-[10px] font-mono text-emerald-400'
+            : 'text-[10px] font-mono text-amber-400';
+          if (badgeEl) {
+            badgeEl.innerText = res.verified ? '✓ APPROVED ACCESS' : '⏳ PENDING APPROVAL';
+            badgeEl.className = res.verified
+              ? 'px-2 py-0.5 rounded text-[9px] font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+              : 'px-2 py-0.5 rounded text-[9px] font-mono bg-amber-500/20 text-amber-400 border border-amber-500/30';
+          }
+          if (urlLabelEl) {
+            urlLabelEl.innerText = res.verified
+              ? 'https://github.com/helaproject0-del/hela-engine.git'
+              : '🔒 Locked — Waiting for Repository Owner (helaproject0-del) Approval';
+            urlLabelEl.className = res.verified
+              ? 'text-[10px] font-mono text-emerald-400 mt-0.5'
+              : 'text-[10px] font-mono text-amber-400 mt-0.5';
+          }
+          notify(res.message || 'Checked GitHub approval status.');
+        }
+      }
+    }
+
+    async function apiOpenWebPortal() {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.open_web_portal) {
+        const res = await window.pywebview.api.open_web_portal();
+        if (res && res.message) notify(res.message);
+      } else {
+        window.open('http://127.0.0.1:8080/', '_blank');
+      }
+    }
+
+    async function loadProjects() {
+      const grid = document.getElementById('projects-grid');
+      let projects = [];
+
+      if (window.pywebview && window.pywebview.api) {
+        try {
+          projects = await window.pywebview.api.get_projects();
+        } catch (e) {
+          console.error(e);
+        }
+      }
+
+      if (!projects || projects.length === 0) {
+        projects = [
+          {
+            title: "Tactical Shooter Arena",
+            tag: "Vulkan RayTracing & Jolt",
+            genre: "🎯 Tactical Combat Sandbox",
+            desc: "Analytical Two-Bone Foregrip IK, dynamic weapon sockets, tactical AI bots, and recoil physics.",
+            rel_path: "assets/scenes/tactical_shooter_sandbox.hela",
+            modified: "Ready",
+            size_kb: 15.3
+          },
+          {
+            title: "First-Person Tactical Range",
+            tag: "FPS Controller & IK",
+            genre: "🎮 First-Person Template",
+            desc: "FPS character controller, sprint, jump, raycast targeting, and physical props.",
+            rel_path: "assets/scenes/first_person_starter.hela",
+            modified: "Ready",
+            size_kb: 42.6
+          },
+          {
+            title: "Third-Person Character Arena",
+            tag: "Manny UE5 Rig",
+            genre: "🏃 Third-Person Template",
+            desc: "Manny skeletal mesh, locomotion, third-person orbit camera, and parkour platforms.",
+            rel_path: "assets/scenes/third_person_starter.hela",
+            modified: "Ready",
+            size_kb: 583.1
+          },
+          {
+            title: "Clean Blank Playground",
+            tag: "PBR Architecture",
+            genre: "🏛️ Clean Slate Sandbox",
+            desc: "Pristine stone arena floor with classical pillars and lighting for testing.",
+            rel_path: "assets/scenes/blank_playground.hela",
+            modified: "Ready",
+            size_kb: 100.2
+          },
+          {
+            title: "Empty Developer Canvas",
+            tag: "Developer Grid",
+            genre: "📐 Minimalist Canvas",
+            desc: "Endless developer grid floor and neutral warm lighting for rapid prototyping.",
+            rel_path: "assets/scenes/empty_sandbox.hela",
+            modified: "Ready",
+            size_kb: 1.6
+          }
+        ];
+      }
+
+      document.getElementById('project-count-badge').innerText = `${projects.length} Scenes`;
+
+      grid.innerHTML = projects.map(p => `
+        <div class="group rounded-xl border border-[#22222c] bg-[#14141a] hover:border-orange-500/60 hover:shadow-xl hover:shadow-orange-500/10 transition-all duration-200 overflow-hidden flex flex-col justify-between">
+          <div class="h-24 bg-gradient-to-br from-neutral-900 via-neutral-950 to-[#1e1510] p-3 flex flex-col justify-between border-b border-[#22222c] relative overflow-hidden">
+            <div class="flex justify-between items-start relative z-10">
+              <span class="px-2 py-0.5 rounded text-[9px] font-mono bg-black/70 text-orange-400 border border-orange-500/30">${p.tag}</span>
+              <span class="px-2 py-0.5 rounded text-[9px] font-mono bg-black/70 text-neutral-400">${p.size_kb} KB</span>
+            </div>
+            <div class="relative z-10 flex items-center gap-1.5 text-neutral-200 font-mono text-xs font-bold truncate">
+              <span>${p.genre}</span>
+            </div>
+          </div>
+          <div class="p-3.5 space-y-2">
+            <div>
+              <div class="font-bold text-xs text-white group-hover:text-orange-400 transition-colors">${p.title}</div>
+              <p class="text-[10px] text-neutral-400 mt-0.5 line-clamp-2">${p.desc}</p>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-[#1e1e28]">
+              <span class="text-[10px] text-neutral-400 font-mono">${p.modified}</span>
+              <div class="flex items-center gap-1.5">
+                <button onclick="apiLaunchScene('${p.rel_path}', false)" class="px-2.5 py-1 rounded bg-[#20202a] text-neutral-300 hover:text-white font-medium text-[10px]">Studio</button>
+                <button onclick="apiLaunchScene('${p.rel_path}', true)" class="px-2.5 py-1 rounded bg-orange-500 text-neutral-950 font-bold text-[10px] hover:bg-orange-400">Play</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    let isInitialized = false;
+    async function initLauncher() {
+      if (isInitialized) return;
+      if (window.pywebview && window.pywebview.api) {
+        isInitialized = true;
+        try {
+          const sys = await window.pywebview.api.get_system_info();
+          if (sys) {
+            detectedEnginePath = sys.engine_path || 'Local Directory';
+            document.getElementById('footer-engine-path').innerText = detectedEnginePath;
+            document.getElementById('telemetry-ram').innerText = sys.ram_info;
+            updateInstallUIState(sys.is_installed, sys.engine_version, sys.exe_path, sys.exe_size_mb);
+          }
+
+          const ota = await window.pywebview.api.check_ota_updates();
+          if (ota) {
+            if (ota.title) document.getElementById('ota-title').innerText = ota.title;
+            if (ota.size_mb) document.getElementById('ota-size-label').innerText = `${ota.size_mb} MB`;
+            if (ota.changelog && ota.changelog.length > 0) {
+              document.getElementById('ota-changelog-list').innerHTML = ota.changelog.map(c => `<div>• ${c}</div>`).join('');
+            }
+          }
+
+          const integ = await window.pywebview.api.verify_integrity();
+          if (integ) {
+            document.getElementById('telemetry-integrity').innerText = `${integ.percentage}% OK`;
+            document.getElementById('telemetry-bar').style.width = `${integ.percentage}%`;
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      loadProjects();
+    }
+
+    window.addEventListener('pywebviewready', () => {
+      initLauncher();
+    });
+    setTimeout(() => {
+      if (!isInitialized) loadProjects();
+    }, 500);
+  </script>
+</body>
+</html>

@@ -26,6 +26,12 @@ public:
     float Emissive = 0.0f;
     Vec3 EmissiveColor = {1.0f, 1.0f, 1.0f};
 
+    // O3DE Atom Advanced Material Parameters
+    float ClearCoat = 0.0f;           // 0.0 = off, 1.0 = full top specular lacquer/coat
+    float ClearCoatRoughness = 0.1f;  // Top coat roughness (smooth lacquer ~0.04-0.15)
+    float Anisotropy = 0.0f;          // -1.0 to 1.0 (0.0 = isotropic GGX, stretched highlights)
+    float SSSStrength = 0.0f;         // 0.0 = off, 1.0 = skin / subsurface scattering
+
     // UV & Triplanar Mapping Controls
     Vec2 UVScale = {1.0f, 1.0f};
     Vec2 UVOffset = {0.0f, 0.0f};

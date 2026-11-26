@@ -32,3 +32,6 @@ dist_package/
 sandbox/
 hela_runtime.log
 *.dmp
+debug.log
+assets/models/meedumgala_lowpoly_backup/
+

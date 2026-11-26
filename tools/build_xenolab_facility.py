@@ -1,0 +1,1219 @@
+#!/usr/bin/env python3
+r"""
+Deterministic AAA 3-Floor Sci-Fi Survival Horror Facility Builder
+USCSS ACHERON // SUB-LEVEL 04  (Alien: Isolation x Resident Evil NEST)
+
+Generates D:\hela\assets\scenes\xenolab_alien_horror.hela with:
+  - 3 Interconnected Walkable Floors (~42m x 34m, 11 major zones, ~450+ actors):
+      * DECK 1 (Y = 0.0m): Cryo-Stasis Wake-Up Bay, Shattered Specimen Lab
+        (3 bio-pods, center ruptured with acid burn & claw decals), 30m Nostromo
+        Ribbed Octagonal Spine Corridor, Two-Story Central Reactor Core Atrium,
+        Medical Surgery Bay & Morgue, Security Control Room (Level-4 Keycard).
+      * DECK 2 (Y = +4.0m, walkable North Atrium steel stairs UP): Upper
+        Observation Catwalk Gallery overlooking Reactor Core + Mainframe Server
+        Room (10 glowing server monoliths + Coolant Override Module).
+      * SUB-LEVEL (Y = -3.8m, walkable South Atrium steel stairs DOWN): Flooded
+        Reflective Coolant Tunnel (pulsing red beacons), Auxiliary Fusion
+        Generator Vault, Heavy 3-Lock Escape Shuttle Airlock & Launch Bay with
+        armored USCSS Narcissus Escape Shuttle.
+  - 10 Heavy Hydraulic Split-Leaf Sliding Blast Doors (cubic ease-in-out slide
+    into bulkhead pockets, red/green LED beacons, pneumatic steam audio, clean
+    Jolt collider toggle, Specimen X-09 force-open & Ghost Slam scares).
+  - Towering 2.25m Glossy Wet Obsidian Biomechanical Xenomorph (Specimen_X09)
+    with 5 sculpted biomechanical multi-bone socketed 3D parts (xeno_head,
+    xeno_carapace, xeno_tail, xeno_claws L+R).
+  - True Alien: Isolation chiaroscuro lighting, Quarantine Lockdown red strobes,
+    room-specific PostProcessVolumes, live steam/spark/dust ParticleEmitters,
+    3D projected horror decals, 5 louvered Steel Hiding Lockers, 4 CRT Terminal
+    Logs, 4 Flashlight Power Cells, & Live Working M314 Motion Tracker [Q].
+"""
+import math
+import os
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SCENE_PATH = os.path.join(ROOT, "assets", "scenes", "xenolab_alien_horror.hela")
+
+
+class SceneBuilder:
+    def __init__(self):
+        self.entities = []
+        self.next_id = 3
+
+    def add(self, tag, pos=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1),
+            shape=None, mat=None, model=None, triplanar=True, tri_scale=1.0,
+            base_color=(1, 1, 1), metallic=0.35, roughness=0.45, emissive=0.0,
+            clear_coat=0.0, collider=False, collider_walkable=True,
+            collider_enabled=True, collider_type=0, light=None, interactive=None,
+            script=None, skel=None, decal=None, ppv=None, particle=None,
+            audio=None, active=True):
+        eid = self.next_id
+        self.next_id += 1
+        if model:
+            fp = os.path.join(ROOT, model)
+            if not os.path.exists(fp):
+                raise FileNotFoundError(f"Missing 3D model for {tag}: {fp}")
+        if mat:
+            fm = os.path.join(ROOT, mat)
+            if not os.path.exists(fm):
+                raise FileNotFoundError(f"Missing material for {tag}: {fm}")
+        if decal:
+            fd = os.path.join(ROOT, decal["tex"])
+            if not os.path.exists(fd):
+                raise FileNotFoundError(f"Missing decal texture for {tag}: {fd}")
+        if skel:
+            fs = os.path.join(ROOT, skel["model"])
+            if not os.path.exists(fs):
+                raise FileNotFoundError(f"Missing skeletal model for {tag}: {fs}")
+            if skel.get("albedo"):
+                fa = os.path.join(ROOT, skel["albedo"])
+                if not os.path.exists(fa):
+                    raise FileNotFoundError(f"Missing skeletal albedo for {tag}: {fa}")
+        if script:
+            fsc = os.path.join(ROOT, script)
+            if not os.path.exists(fsc):
+                raise FileNotFoundError(f"Missing Lua script for {tag}: {fsc}")
+        if audio:
+            fau = os.path.join(ROOT, audio["clip"])
+            if not os.path.exists(fau):
+                raise FileNotFoundError(f"Missing audio clip for {tag}: {fau}")
+
+        self.entities.append({
+            "id": eid, "tag": tag, "active": active,
+            "pos": pos, "rot": rot, "scale": scale,
+            "shape": shape, "mat": mat, "model": model,
+            "triplanar": triplanar, "tri_scale": tri_scale,
+            "base_color": base_color, "metallic": metallic,
+            "roughness": roughness, "emissive": emissive,
+            "clear_coat": clear_coat,
+            "collider": collider, "collider_walkable": collider_walkable,
+            "collider_enabled": collider_enabled, "collider_type": collider_type,
+            "light": light, "interactive": interactive, "script": script,
+            "skel": skel, "decal": decal, "ppv": ppv, "particle": particle,
+            "audio": audio,
+        })
+        return eid
+
+    def write(self, path):
+        lines = [
+            "# HELA Engine Scene File v2.0",
+            "# Generated by HELA Studio // USCSS ACHERON - SUB-LEVEL 04 (Alien x RE Horror)",
+            "SCENE_VERSION 2",
+            "SCENE_TITLE USCSS ACHERON // SUB-LEVEL 04 - Director's Cut",
+            "CHARACTER_PROFILE assets/characters/acheron_marine.hela_char",
+            "WEAPONS_ENABLED 0",
+            "FIRST_PERSON 1",
+            "DEFAULT_SHOWCASE_CONTROLS 0",
+            "GAMEPLAY_MODE 1",
+            "TIME_OF_DAY 23.2500",
+            "FOG_DENSITY 0.2800",
+            "SUN_INTENSITY 0.2800",
+            "HAS_TERRAIN 0",
+            f"NUM_ENTITIES {len(self.entities)}",
+            "",
+        ]
+        for e in self.entities:
+            lines.append("ENTITY_START")
+            lines.append(f"  ENTITY_ID {e['id']}")
+            lines.append(f"  TAG {e['tag']}")
+            lines.append(f"  ACTIVE {1 if e['active'] else 0}")
+            lines.append("  IS_PLAYER 0")
+            lines.append("  HEALTH 100.0000 100.0000")
+            lines.append(f"  TRANSFORM_POS {e['pos'][0]:.4f} {e['pos'][1]:.4f} {e['pos'][2]:.4f}")
+            lines.append(f"  TRANSFORM_ROT {e['rot'][0]:.4f} {e['rot'][1]:.4f} {e['rot'][2]:.4f}")
+            lines.append(f"  TRANSFORM_SCALE {e['scale'][0]:.4f} {e['scale'][1]:.4f} {e['scale'][2]:.4f}")
+
+            has_mesh = (e["shape"] is not None) or (e["model"] is not None)
+            lines.append(f"  HAS_MESH {1 if has_mesh else 0}")
+            if has_mesh:
+                m_shape = 4 if e["model"] else e["shape"]
+                lines.append(f"  MESH_SHAPE {m_shape}")
+                lines.append("  MESH_MAT 2")
+                if e["mat"]:
+                    lines.append(f"  MESH_MAT_ASSET {e['mat']}")
+                lines.append(f"  MESH_EMISSIVE {e['emissive']:.4f}")
+                lines.append(f"  MESH_TRIPLANAR {1 if (e['triplanar'] and not e['model']) else 0}")
+                lines.append(f"  MESH_TRIPLANAR_SCALE {e['tri_scale']:.4f}")
+                lines.append(f"  MESH_MODEL_PATH {e['model'] if e['model'] else 'none'}")
+                lines.append(f"  MESH_METALLIC {e['metallic']:.4f}")
+                lines.append(f"  MESH_ROUGHNESS {e['roughness']:.4f}")
+                lines.append("  MESH_AO 1.0000")
+                bc = e["base_color"]
+                lines.append(f"  MESH_BASE_COLOR {bc[0]:.4f} {bc[1]:.4f} {bc[2]:.4f}")
+                lines.append("  MESH_UV_SCALE 1.0000 1.0000")
+                lines.append(f"  MESH_CLEAR_COAT {e['clear_coat']:.4f}")
+                lines.append("  MESH_CLEAR_COAT_ROUGHNESS 0.1000")
+                lines.append("  MESH_ANISOTROPY 0.0000")
+                lines.append("  MESH_SSS_STRENGTH 0.0000")
+
+            if e["skel"]:
+                sk = e["skel"]
+                lines.append("  HAS_SKELETAL_MESH 1")
+                lines.append(f"  SKEL_MODEL_PATH {sk['model']}")
+                lines.append(f"  SKEL_CLIP_IDX {sk.get('clip_idx', 9)}")
+                lines.append(f"  SKEL_SPEED {sk.get('speed', 0.80):.4f}")
+                lines.append("  SKEL_LOOP 1")
+                lines.append("  SKEL_PLAYING 1")
+                if sk.get("albedo"):
+                    lines.append(f"  SKEL_ALBEDO_TEX {sk['albedo']}")
+                lines.append(f"  SKEL_PBR {sk.get('metallic', 0.30):.4f} {sk.get('roughness', 0.12):.4f}")
+                if sk.get("socket_bone"):
+                    lines.append(f"  SKEL_SOCKET_BONE {sk['socket_bone']}")
+                    lines.append(f"  SKEL_SOCKET_CHILD {sk['socket_child']}")
+                    sp = sk.get("socket_pos", (0, 0, 0))
+                    sr = sk.get("socket_rot", (0, 0, 0))
+                    ss = sk.get("socket_scale", (1, 1, 1))
+                    lines.append(f"  SKEL_SOCKET_POS {sp[0]:.4f} {sp[1]:.4f} {sp[2]:.4f}")
+                    lines.append(f"  SKEL_SOCKET_ROT {sr[0]:.4f} {sr[1]:.4f} {sr[2]:.4f}")
+                    lines.append(f"  SKEL_SOCKET_SCALE {ss[0]:.4f} {ss[1]:.4f} {ss[2]:.4f}")
+                for ex in sk.get("extra_sockets", []):
+                    p = ex.get("pos", (0, 0, 0))
+                    r = ex.get("rot", (0, 0, 0))
+                    s = ex.get("scale", (1, 1, 1))
+                    lines.append(
+                        f"  SKEL_EXTRA_SOCKET {ex['bone']} {ex['child']} "
+                        f"{p[0]:.4f} {p[1]:.4f} {p[2]:.4f} "
+                        f"{r[0]:.4f} {r[1]:.4f} {r[2]:.4f} "
+                        f"{s[0]:.4f} {s[1]:.4f} {s[2]:.4f}"
+                    )
+            else:
+                lines.append("  HAS_SKELETAL_MESH 0")
+
+            if e["light"]:
+                lt = e["light"]
+                c = lt["color"]
+                lines.append("  HAS_LIGHT 1")
+                lines.append(f"  LIGHT_COLOR {c[0]:.4f} {c[1]:.4f} {c[2]:.4f}")
+                lines.append(f"  LIGHT_INTENSITY {lt['intensity']:.4f}")
+                lines.append(f"  LIGHT_RADIUS {lt['radius']:.4f}")
+                lines.append(f"  LIGHT_FLICKERS {1 if lt.get('flicker', False) else 0}")
+                lines.append(f"  LIGHT_SPOT {1 if lt.get('spot', False) else 0}")
+                lines.append(f"  LIGHT_INNER_CONE {lt.get('inner', 22.0):.4f}")
+                lines.append(f"  LIGHT_OUTER_CONE {lt.get('outer', 38.0):.4f}")
+                lines.append(f"  LIGHT_CAST_SHADOWS {1 if lt.get('shadows', False) else 0}")
+            else:
+                lines.append("  HAS_LIGHT 0")
+
+            if e["interactive"]:
+                it = e["interactive"]
+                lines.append("  HAS_INTERACTIVE 1")
+                lines.append(f"  INTERACTIVE_TYPE {it.get('type', 1)}")
+                lines.append("  INTERACTIVE_INDEX 0")
+                lines.append("  INTERACTIVE_LIT 1")
+                lines.append("  INTERACTIVE_HEALTH 100.0000 100.0000")
+                lines.append(f"  INTERACTIVE_PROMPT {it['prompt']}")
+            else:
+                lines.append("  HAS_INTERACTIVE 0")
+
+            lines.append(f"  HAS_COLLIDER {1 if e['collider'] else 0}")
+            if e["collider"]:
+                lines.append(f"  COLLIDER_ENABLED {1 if e['collider_enabled'] else 0}")
+                lines.append(f"  COLLIDER_TYPE {e['collider_type']}")
+                lines.append("  COLLIDER_CENTER 0.0000 0.0000 0.0000")
+                lines.append("  COLLIDER_SIZE 1.0000 1.0000 1.0000")
+                lines.append("  COLLIDER_RADIUS 0.5000")
+                lines.append(f"  COLLIDER_WALKABLE {1 if e['collider_walkable'] else 0}")
+                lines.append("  COLLIDER_TRIGGER 0")
+
+            lines.append("  HAS_RIGIDBODY 0")
+            lines.append("  HAS_TRIGGER 0")
+
+            if e["script"]:
+                lines.append("  HAS_SCRIPT 1")
+                lines.append("  SCRIPT_ENABLED 1")
+                lines.append(f"  SCRIPT_PATH {e['script']}")
+            else:
+                lines.append("  HAS_SCRIPT 0")
+
+            lines.append("  HAS_VISUAL_FLOW 0")
+            lines.append("  HAS_TERRAIN_COMP 0")
+
+            if e["audio"]:
+                au = e["audio"]
+                lines.append("  HAS_AUDIO_SOURCE 1")
+                lines.append(f"  AUDIO_CLIP {au['clip']}")
+                lines.append(f"  AUDIO_VOLUME {au.get('vol', 0.35):.4f}")
+                lines.append(f"  AUDIO_PITCH {au.get('pitch', 1.0):.4f}")
+                lines.append(f"  AUDIO_SPATIAL {1 if au.get('spatial', True) else 0}")
+                lines.append(f"  AUDIO_MIN_DIST {au.get('min_d', 1.5):.4f}")
+                lines.append(f"  AUDIO_MAX_DIST {au.get('max_d', 14.0):.4f}")
+                lines.append(f"  AUDIO_LOOP {1 if au.get('loop', True) else 0}")
+                lines.append(f"  AUDIO_PLAY_ON_START {1 if au.get('play_on_start', True) else 0}")
+            else:
+                lines.append("  HAS_AUDIO_SOURCE 0")
+
+            lines.append("  HAS_CAMERA 0")
+            lines.append("  HAS_UI_CANVAS 0")
+            lines.append("  HAS_AI_CONTROLLER 0")
+
+            if e["ppv"]:
+                p = e["ppv"]
+                lines.append("  HAS_POST_PROCESS_VOLUME 1")
+                lines.append("  PP_ENABLED 1")
+                lines.append(f"  PP_UNBOUND {1 if p.get('unbound', False) else 0}")
+                ext = p.get("extents", (8, 4, 8))
+                lines.append(f"  PP_EXTENTS {ext[0]:.4f} {ext[1]:.4f} {ext[2]:.4f}")
+                lines.append(f"  PP_PRIORITY {p.get('priority', 1.0):.4f}")
+                lines.append(f"  PP_EXPOSURE {p.get('exposure', 0.90):.4f}")
+                lines.append(f"  PP_CONTRAST {p.get('contrast', 1.18):.4f}")
+                lines.append(f"  PP_SATURATION {p.get('saturation', 0.78):.4f}")
+                lines.append(f"  PP_BLOOM 1 {p.get('bloom_i', 0.58):.4f} {p.get('bloom_t', 1.10):.4f}")
+                lines.append(f"  PP_VIGNETTE 1 {p.get('vignette', 0.44):.4f}")
+                lines.append(f"  PP_CHROM_AB {1 if p.get('ca', 0) > 0 else 0} {p.get('ca', 0.0028):.4f}")
+                lines.append(f"  PP_GRAIN {1 if p.get('grain', 0) > 0 else 0} {p.get('grain', 0.044):.4f}")
+            else:
+                lines.append("  HAS_POST_PROCESS_VOLUME 0")
+
+            if e["particle"]:
+                pe = e["particle"]
+                t = pe.get("tint", (0.76, 0.86, 0.88))
+                lines.append("  HAS_PARTICLE_EMITTER 1")
+                lines.append("  PE_ENABLED 1")
+                lines.append(f"  PE_TYPE {pe.get('type', 3)}")
+                lines.append(f"  PE_RATE {pe.get('rate', 6.0):.4f}")
+                lines.append(f"  PE_TINT {t[0]:.4f} {t[1]:.4f} {t[2]:.4f}")
+                lines.append(f"  PE_SIZE {pe.get('size', 0.06):.4f}")
+                lines.append(f"  PE_LIFETIME {pe.get('life', 3.4):.4f}")
+                lines.append(f"  PE_SPEED {pe.get('speed', 0.45):.4f}")
+                lines.append(f"  PE_RADIUS {pe.get('radius', 1.4):.4f}")
+            else:
+                lines.append("  HAS_PARTICLE_EMITTER 0")
+
+            lines.append("  HAS_GAUSSIAN_SPLAT 0")
+            lines.append("  HAS_SURFEL_MODEL 0")
+
+            if e["decal"]:
+                dc = e["decal"]
+                c = dc.get("color", (1.0, 1.0, 1.0))
+                sz = dc["size"]
+                lines.append("  HAS_DECAL 1")
+                lines.append(f"  DEC_TEXTURE {dc['tex']}")
+                lines.append(f"  DEC_COLOR {c[0]:.4f} {c[1]:.4f} {c[2]:.4f}")
+                lines.append(f"  DEC_OPACITY {dc.get('opacity', 0.90):.4f}")
+                lines.append(f"  DEC_EMISSIVE {dc.get('emissive', 0.0):.4f}")
+                lines.append(f"  DEC_SIZE {sz[0]:.4f} {sz[1]:.4f} {sz[2]:.4f}")
+                lines.append(f"  DEC_PROJECT_FORWARD {1 if dc.get('forward', False) else 0}")
+                lines.append("  DEC_ANGLE_FADE 0.2000")
+            else:
+                lines.append("  HAS_DECAL 0")
+
+            lines.append("  HAS_DESTRUCTIBLE 0")
+            lines.append("  HAS_LIP_SYNC 0")
+            lines.append("  HAS_RIBBON_TRAIL 0")
+            lines.append("ENTITY_END")
+            lines.append("")
+
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(lines))
+        print(f"Wrote {len(self.entities)} entities cleanly to {path}")
+
+
+# ===================== MATERIALS & MODEL CONSTANTS =====================
+M_STEEL     = "assets/materials/xl_bulkhead_steel.hela_mat"
+M_RIB       = "assets/materials/xl_bulkhead_rib.hela_mat"
+M_GRATE     = "assets/materials/xl_deck_grate.hela_mat"
+M_HULL      = "assets/materials/xl_corrugated_hull.hela_mat"
+M_LABWALL   = "assets/materials/xl_lab_wall.hela_mat"
+M_WETFLOOR  = "assets/materials/xl_wet_coolant_floor.hela_mat"
+M_HAZARD    = "assets/materials/xl_hazard_yellow.hela_mat"
+M_DOOR      = "assets/materials/xl_blast_door.hela_mat"
+M_CHITIN    = "assets/materials/xl_xeno_chitin.hela_mat"
+M_CRT       = "assets/materials/xl_crt_screen.hela_mat"
+M_SERVER    = "assets/materials/xl_server_rack.hela_mat"
+M_SHUTTLE   = "assets/materials/xl_shuttle_hull.hela_mat"
+M_HIVE      = "assets/materials/xl_hive_resin.hela_mat"
+M_WEAPON    = "assets/materials/xl_weapon_tactical.hela_mat"
+M_SPACE     = "assets/materials/xl_space_viewport.hela_mat"
+M_FIXTURE   = "assets/materials/xl_emissive_fixture.hela_mat"
+
+# Sculpted Custom Xenolab Kit (.obj)
+K_HEAD      = "assets/models/xenolab/xeno_head.obj"
+K_CARAPACE  = "assets/models/xenolab/xeno_carapace.obj"
+K_TAIL      = "assets/models/xenolab/xeno_tail.obj"
+K_CLAWS     = "assets/models/xenolab/xeno_claws.obj"
+K_DOORLEAF  = "assets/models/xenolab/xeno_blast_door_leaf.obj"
+K_POD       = "assets/models/xenolab/xeno_specimen_pod.obj"
+K_POD_BROK  = "assets/models/xenolab/xeno_specimen_pod_shattered.obj"
+K_LOCKER    = "assets/models/xenolab/xeno_locker.obj"
+K_CRYO      = "assets/models/xenolab/xeno_cryo_pod.obj"
+K_SERVER    = "assets/models/xenolab/xeno_server_rack.obj"
+K_SHUTTLE   = "assets/models/xenolab/xeno_shuttle_pod.obj"
+K_EGG       = "assets/models/xenolab/xeno_egg.obj"
+K_HIVE      = "assets/models/xenolab/xeno_hive_cluster.obj"
+K_HVAC      = "assets/models/xenolab/xeno_hvac_duct.obj"
+K_GUNRACK   = "assets/models/xenolab/xeno_gun_rack.obj"
+K_SURGLAMP  = "assets/models/xenolab/xeno_surgical_lamp.obj"
+K_GRENADE   = "assets/models/xenolab/wpn_m40_grenade.obj"
+K_HELMET    = "assets/models/sketchfab/damaged_helmet/DamagedHelmet.gltf"
+
+# 8 Iconic Sculpted Colonial Marine Weapons (.obj)
+WPN_MODELS = [
+    ("assets/models/xenolab/wpn_vp78_pistol.obj",  (0.76, 0.80, 0.86)),
+    ("assets/models/xenolab/wpn_m41a_pulse.obj",   (0.56, 0.64, 0.52)),
+    ("assets/models/xenolab/wpn_m37_shotgun.obj",  (0.68, 0.72, 0.76)),
+    ("assets/models/xenolab/wpn_k90_smg.obj",      (0.60, 0.66, 0.74)),
+    ("assets/models/xenolab/wpn_m240_flamer.obj",  (0.86, 0.62, 0.24)),
+    ("assets/models/xenolab/wpn_x09_plasma.obj",   (0.88, 0.74, 0.26)),
+    ("assets/models/xenolab/wpn_m42_railgun.obj",  (0.72, 0.80, 0.90)),
+    ("assets/models/xenolab/wpn_combat_knife.obj", (0.82, 0.88, 0.96)),
+]
+
+# Curated Local 1K Photoreal Industrial Poly Haven Models (24 models, RAM-lean!)
+P_PIPES     = "assets/models/polyhaven/modular_industrial_pipes_01/modular_industrial_pipes_01_1k.gltf"
+P_UTILITY   = "assets/models/polyhaven/utility_box_01/utility_box_01_1k.gltf"
+P_CHEM      = "assets/models/polyhaven/chemistry_set/chemistry_set_1k.gltf"
+P_MEDBOX    = "assets/models/polyhaven/medical_box/medical_box_1k.gltf"
+P_CIRCUIT   = "assets/models/polyhaven/circuit_board/circuit_board_1k.gltf"
+P_SECCAM    = "assets/models/polyhaven/security_camera_01/security_camera_01_1k.gltf"
+P_SCONCE    = "assets/models/polyhaven/industrial_caged_sconce/industrial_caged_sconce_1k.gltf"
+P_WLAMP     = "assets/models/polyhaven/industrial_wall_lamp/industrial_wall_lamp_1k.gltf"
+P_HLAMP     = "assets/models/polyhaven/hanging_industrial_lamp/hanging_industrial_lamp.gltf"
+P_FLOOD     = "assets/models/polyhaven/flood_lights/flood_lights.gltf"
+P_TORCH     = "assets/models/polyhaven/signal_flashlight/signal_flashlight.gltf"
+P_SHELF     = "assets/models/polyhaven/steel_frame_shelves_01/steel_frame_shelves_01_1k.gltf"
+P_RACK      = "assets/models/polyhaven/worn_metal_rack/worn_metal_rack.gltf"
+P_TOOLCHEST = "assets/models/polyhaven/metal_tool_chest/metal_tool_chest.gltf"
+P_TOOLBOX   = "assets/models/polyhaven/metal_toolbox/metal_toolbox.gltf"
+P_TOOLCART  = "assets/models/polyhaven/tool_cart/tool_cart_1k.gltf"
+P_BARREL1   = "assets/models/polyhaven/Barrel_01/Barrel_01_1k.gltf"
+P_BARREL2   = "assets/models/polyhaven/Barrel_02/Barrel_02_1k.gltf"
+P_GEN       = "assets/models/polyhaven/portable_generator/portable_generator_1k.gltf"
+P_BED       = "assets/models/polyhaven/old_bed_frame/old_bed_frame.gltf"
+P_WHEEL     = "assets/models/polyhaven/wheelchair_01/wheelchair_01_1k.gltf"
+P_TV        = "assets/models/polyhaven/Television_01/Television_01_1k.gltf"
+P_RADIO     = "assets/models/polyhaven/vintage_radio_transceiver/vintage_radio_transceiver_1k.gltf"
+P_WETSIGN   = "assets/models/polyhaven/WetFloorSign_01/WetFloorSign_01_1k.gltf"
+P_CRATE_MIL = "assets/models/polyhaven/old_military_crate/old_military_crate_1k.gltf"
+P_CRATE_PLS = "assets/models/polyhaven/plastic_crate_01/plastic_crate_01_1k.gltf"
+
+# Decals
+D_ACID      = "assets/textures/xenolab/decal_acid_burn.png"
+D_BIOHAZ    = "assets/textures/xenolab/decal_biohazard_floor.png"
+D_CLAW      = "assets/textures/xenolab/decal_claw_metal.png"
+D_BREACH    = "assets/textures/xenolab/decal_warning_breach.png"
+D_BLOOD     = "assets/textures/blackwood/decal_blood_pool.png"
+D_DRAG      = "assets/textures/blackwood/decal_blood_drag.png"
+D_HAND      = "assets/textures/blackwood/decal_blood_handprint.png"
+D_GRIME     = "assets/textures/blackwood/decal_water_grime.png"
+D_SIGN_CRYO = "assets/textures/xenolab/decal_sign_cryo.png"
+D_SIGN_LAB  = "assets/textures/xenolab/decal_sign_lab.png"
+D_SIGN_MED  = "assets/textures/xenolab/decal_sign_medbay.png"
+D_SIGN_SEC  = "assets/textures/xenolab/decal_sign_security.png"
+D_SIGN_MAIN = "assets/textures/xenolab/decal_sign_mainframe.png"
+D_SIGN_SHUT = "assets/textures/xenolab/decal_sign_shuttle.png"
+
+
+def build():
+    sb = SceneBuilder()
+
+    # ===================== HELPERS =====================
+    def box(tag, cx, cy, cz, sx, sy, sz, mat=M_STEEL, rot=(0, 0, 0),
+            collider=True, walkable=True, triplanar=True, tri_scale=1.0, emissive=0.0,
+            color=(1, 1, 1), metallic=0.55, roughness=0.44, clear_coat=0.0):
+        return sb.add(
+            tag, pos=(cx, cy, cz), rot=rot, scale=(sx, sy, sz),
+            shape=0, mat=mat, triplanar=triplanar, tri_scale=tri_scale,
+            base_color=color, metallic=metallic, roughness=roughness,
+            emissive=emissive, clear_coat=clear_coat,
+            collider=collider, collider_walkable=walkable, collider_type=0
+        )
+
+    def wall_x(tag, x, z0, z1, y0, h, mat=M_STEEL, thick=0.34, tri_scale=0.6):
+        """Solid bulkhead wall at constant X spanning Z in [z0, z1]."""
+        length = abs(z1 - z0)
+        if length < 0.05:
+            return
+        box(tag, x, y0 + h * 0.5, (z0 + z1) * 0.5, thick, h, length, mat=mat, tri_scale=tri_scale)
+
+    def wall_z(tag, z, x0, x1, y0, h, mat=M_STEEL, thick=0.34, tri_scale=0.6):
+        """Solid bulkhead wall at constant Z spanning X in [x0, x1]."""
+        length = abs(x1 - x0)
+        if length < 0.05:
+            return
+        box(tag, (x0 + x1) * 0.5, y0 + h * 0.5, z, length, h, thick, mat=mat, tri_scale=tri_scale)
+
+    def wall_with_openings(tag_prefix, axis, fixed, lo, hi, y0, h, openings, mat=M_STEEL, thick=0.44):
+        """
+        Build a bulkhead wall along axis='z' (constant X=fixed, spanning Z=[lo, hi])
+        or axis='x' (constant Z=fixed, spanning X=[lo, hi]) with clean doorway/arch cutouts.
+        openings: list of (center, width, height) sorted by center.
+        """
+        cur = lo
+        openings = sorted(openings, key=lambda o: o[0])
+        for idx, (oc, ow, oh) in enumerate(openings):
+            s0 = oc - ow * 0.5
+            s1 = oc + ow * 0.5
+            if s0 - cur > 0.08:
+                if axis == "z":
+                    wall_x(f"{tag_prefix}_Seg{idx}", fixed, cur, s0, y0, h, mat=mat, thick=thick)
+                else:
+                    wall_z(f"{tag_prefix}_Seg{idx}", fixed, cur, s0, y0, h, mat=mat, thick=thick)
+            # Lintel header above opening
+            lintel_h = h - oh
+            if lintel_h > 0.08:
+                if axis == "z":
+                    box(f"{tag_prefix}_Lintel{idx}", fixed, y0 + oh + lintel_h * 0.5, oc, thick, lintel_h, ow, mat=M_RIB, tri_scale=0.7)
+                    # Industrial yellow hazard beam above doorway
+                    box(f"{tag_prefix}_Hazard{idx}", fixed, y0 + oh + 0.09, oc, thick + 0.08, 0.14, ow + 0.24, mat=M_HAZARD, collider=False)
+                else:
+                    box(f"{tag_prefix}_Lintel{idx}", oc, y0 + oh + lintel_h * 0.5, fixed, ow, lintel_h, thick, mat=M_RIB, tri_scale=0.7)
+                    box(f"{tag_prefix}_Hazard{idx}", oc, y0 + oh + 0.09, fixed, ow + 0.24, 0.14, thick + 0.08, mat=M_HAZARD, collider=False)
+            # Heavy steel door jamb pillars on both sides
+            for side_i, edge in enumerate((s0 - 0.10, s1 + 0.10)):
+                if axis == "z":
+                    box(f"{tag_prefix}_Jamb{idx}_{side_i}", fixed, y0 + oh * 0.5, edge, thick + 0.12, oh, 0.18, mat=M_RIB, collider=False)
+                else:
+                    box(f"{tag_prefix}_Jamb{idx}_{side_i}", edge, y0 + oh * 0.5, fixed, 0.18, oh, thick + 0.12, mat=M_RIB, collider=False)
+            cur = s1
+        if hi - cur > 0.08:
+            if axis == "z":
+                wall_x(f"{tag_prefix}_End", fixed, cur, hi, y0, h, mat=mat, thick=thick)
+            else:
+                wall_z(f"{tag_prefix}_End", fixed, cur, hi, y0, h, mat=mat, thick=thick)
+
+    def add_blast_door(name, cx, cy, cz, axis="z", start_open=False, label="BULKHEAD"):
+        """Spawn hydraulic split-leaf sliding blast door (LeafL, LeafR, LED Beacon, Trigger)."""
+        off = 1.66 if start_open else 0.54
+        if axis == "z":
+            pL = (cx, cy, cz - off); rL = (0.0, 90.0, 0.0)
+            pR = (cx, cy, cz + off); rR = (0.0, -90.0, 0.0)
+            bpos = (cx, cy + 2.74, cz)
+        else:
+            pL = (cx - off, cy, cz); rL = (0.0, 0.0, 0.0)
+            pR = (cx + off, cy, cz); rR = (0.0, 180.0, 0.0)
+            bpos = (cx, cy + 2.74, cz)
+
+        sb.add(f"{name}_LeafL", pos=pL, rot=rL, scale=(1, 1, 1), model=K_DOORLEAF, mat=M_DOOR,
+               metallic=0.62, roughness=0.38, collider=True, collider_type=2, collider_enabled=(not start_open))
+        sb.add(f"{name}_LeafR", pos=pR, rot=rR, scale=(1, 1, 1), model=K_DOORLEAF, mat=M_DOOR,
+               metallic=0.62, roughness=0.38, collider=True, collider_type=2, collider_enabled=(not start_open))
+        # LED Status Beacon above doorway (HDR emissive bloom — saves GPU point-light slots for hero room pools!)
+        sb.add(f"{name}_Beacon", pos=bpos, scale=(0.28, 0.10, 0.28), shape=0, mat=M_HAZARD,
+               emissive=2.8, base_color=(0.18, 0.95, 0.42) if start_open else (1.0, 0.45, 0.12), collider=False)
+        # Center interactive bulkhead controller (non-colliding so player walks freely when open!)
+        sb.add(name, pos=(cx, cy + 1.25, cz), scale=(0.35, 0.35, 0.35),
+               interactive={"type": 1, "prompt": f"[E] {'Seal' if start_open else 'Cycle'} {label}"},
+               script="assets/scripts/xenolab/blast_door.lua", collider=False)
+
+    def add_locker(name, x, y, z, yaw):
+        """Spawn Alien: Isolation louvered steel hiding locker."""
+        sb.add(name, pos=(x, y, z), rot=(0, yaw, 0), scale=(1, 1, 1),
+               model=K_LOCKER, mat=M_STEEL, metallic=0.68, roughness=0.38,
+               collider=False,
+               interactive={"type": 1, "prompt": "[E] Hide Inside Steel Locker"},
+               script="assets/scripts/xenolab/locker_and_generator.lua")
+
+    def add_prop(tag, model, x, y, z, yaw=0.0, scale=1.0, collider=True, rot_x=0.0, rot_z=0.0, mat=None):
+        s = (scale, scale, scale) if isinstance(scale, (int, float)) else scale
+        return sb.add(tag, pos=(x, y, z), rot=(rot_x, yaw, rot_z), scale=s,
+                      model=model, mat=mat, collider=collider, collider_type=2)
+
+    def add_light(tag, x, y, z, color, intensity, radius, flicker=False, spot=False,
+                  rot=(0, 0, 0), inner=22.0, outer=42.0, shadows=False):
+        return sb.add(tag, pos=(x, y, z), rot=rot,
+                      light={"color": color, "intensity": intensity, "radius": radius,
+                             "flicker": flicker, "spot": spot, "inner": inner, "outer": outer, "shadows": shadows})
+
+    def add_decal(tag, tex, x, y, z, size, rot=(0, 0, 0), forward=False, opacity=0.92, color=(1, 1, 1), emissive=0.0):
+        return sb.add(tag, pos=(x, y, z), rot=rot,
+                      decal={"tex": tex, "size": size, "forward": forward, "opacity": opacity, "color": color, "emissive": emissive})
+
+    def add_particles(tag, x, y, z, ptype=3, rate=6.0, tint=(0.75, 0.88, 0.90), size=0.08, life=3.2, speed=0.55, radius=1.2):
+        return sb.add(tag, pos=(x, y, z),
+                      particle={"type": ptype, "rate": rate, "tint": tint, "size": size, "life": life, "speed": speed, "radius": radius})
+
+    def add_nostromo_rib(tag, cx, y0, cz, width, height, axis="z"):
+        """Iconic Alien (1979) chamfered octagonal heavy structural corridor rib!"""
+        hw = width * 0.5
+        # Left & Right heavy vertical bulkhead columns
+        if axis == "z":
+            box(f"{tag}_L", cx - hw + 0.14, y0 + height * 0.5, cz, 0.28, height, 0.34, mat=M_RIB, collider=False)
+            box(f"{tag}_R", cx + hw - 0.14, y0 + height * 0.5, cz, 0.28, height, 0.34, mat=M_RIB, collider=False)
+            box(f"{tag}_T", cx, y0 + height - 0.14, cz, width, 0.28, 0.34, mat=M_RIB, collider=False)
+            # 45-degree octagonal upper chamfer struts (signature Nostromo silhouette!)
+            box(f"{tag}_CL", cx - hw + 0.56, y0 + height - 0.52, cz, 0.24, 1.12, 0.32, mat=M_RIB, rot=(0, 0, -45.0), collider=False)
+            box(f"{tag}_CR", cx + hw - 0.56, y0 + height - 0.52, cz, 0.24, 1.12, 0.32, mat=M_RIB, rot=(0, 0,  45.0), collider=False)
+        else:
+            box(f"{tag}_L", cx, y0 + height * 0.5, cz - hw + 0.14, 0.34, height, 0.28, mat=M_RIB, collider=False)
+            box(f"{tag}_R", cx, y0 + height * 0.5, cz + hw - 0.14, 0.34, height, 0.28, mat=M_RIB, collider=False)
+            box(f"{tag}_T", cx, y0 + height - 0.14, cz, 0.34, 0.28, width, mat=M_RIB, collider=False)
+            box(f"{tag}_CL", cx, y0 + height - 0.52, cz - hw + 0.56, 0.32, 1.12, 0.24, mat=M_RIB, rot=(45.0, 0, 0), collider=False)
+            box(f"{tag}_CR", cx, y0 + height - 0.52, cz + hw - 0.56, 0.32, 1.12, 0.24, mat=M_RIB, rot=(-45.0, 0, 0), collider=False)
+
+    # =========================================================================
+    # 1. SYSTEM ENTITIES: DIRECTOR, 8-WEAPON ARSENAL, FLASHLIGHT & POST-PROCESS
+    # =========================================================================
+    sb.add("XenoLab_Director", pos=(-16.0, 2.0, 13.5),
+           script="assets/scripts/xenolab/director.lua",
+           audio={"clip": "assets/audio/xenolab/xeno_ambience_hull.wav", "vol": 0.24, "spatial": False, "loop": True, "play_on_start": True})
+
+    sb.add("XenoLab_Weapons", pos=(-16.0, 2.0, 13.5),
+           script="assets/scripts/xenolab/weapons.lua")
+
+    # 8 First-Person No-Clip Viewmodel Weapons (VM_ prefix -> Dedicated Anti-Clip Viewmodel Pass!)
+    # + 8 Third-Person Held Weapons (TP_ prefix -> Attached to Colonial Marine Right Hand!)
+    for wi, (wmdl, wcol) in enumerate(WPN_MODELS, start=1):
+        vs = 0.86 if wi == 8 else 0.76
+        sb.add(f"VM_Wpn_{wi}", pos=(-16.0, 1.3, 13.5), scale=(vs, vs, vs),
+               model=wmdl, mat=M_WEAPON, base_color=wcol, metallic=0.78, roughness=0.25,
+               clear_coat=0.20, collider=False, active=False)
+        sb.add(f"TP_Wpn_{wi}", pos=(-16.0, 1.3, 13.5), scale=(1.05, 1.05, 1.05),
+               model=wmdl, mat=M_WEAPON, base_color=wcol, metallic=0.78, roughness=0.25,
+               clear_coat=0.20, collider=False, active=False)
+
+    sb.add("Weapon_MuzzleLight", pos=(-16.0, 1.5, 13.5),
+           light={"color": (1.0, 0.78, 0.36), "intensity": 0.0, "radius": 12.0})
+    sb.add("Weapon_Grenade_Active", pos=(-16.0, 1.0, 13.5), scale=(1.2, 1.2, 1.2),
+           model=K_GRENADE, mat=M_HAZARD, emissive=2.4, base_color=(1.0, 0.22, 0.14),
+           collider=False, active=False)
+    sb.add("Weapon_LaserDot", pos=(-16.0, 1.5, 13.5), scale=(0.032, 0.032, 0.032),
+           shape=1, mat=M_FIXTURE, emissive=6.5, base_color=(0.18, 1.0, 0.42),
+           collider=False, active=False)
+
+    sb.add("PlayerFlashlight", pos=(-16.0, 1.6, 13.5),
+           light={"color": (0.86, 0.94, 1.0), "intensity": 17.5, "radius": 30.0,
+                  "spot": True, "inner": 14.0, "outer": 27.0, "shadows": True},
+           script="assets/scripts/xenolab/flashlight.lua")
+
+    sb.add("HandheldFlashlight", pos=(-16.0, 1.3, 13.5), scale=(1.0, 1.0, 1.0),
+           model=P_TORCH, collider=False, active=False)
+
+    # Clean Photorealistic ACES Filmic Grading (silky smooth perceptual sRGB grain = 0.008!)
+    sb.add("PPV_Global_Acheron", pos=(0, 0, 0),
+           ppv={"unbound": True, "priority": 0.0, "exposure": 1.34, "contrast": 1.12,
+                "saturation": 0.92, "bloom_i": 0.48, "bloom_t": 1.12, "vignette": 0.24,
+                "ca": 0.0012, "grain": 0.008})
+    sb.add("PPV_SubLevel_Flooded", pos=(-2.0, -2.0, 6.0),
+           ppv={"unbound": False, "extents": (18.0, 2.6, 12.0), "priority": 2.0,
+                "exposure": 1.28, "contrast": 1.15, "saturation": 0.94,
+                "bloom_i": 0.56, "bloom_t": 1.05, "vignette": 0.30, "ca": 0.0016, "grain": 0.010})
+    sb.add("PPV_SpecimenLab_Bio", pos=(-15.0, 2.0, -4.0),
+           ppv={"unbound": False, "extents": (5.5, 2.5, 11.0), "priority": 2.0,
+                "exposure": 1.30, "contrast": 1.14, "saturation": 0.94,
+                "bloom_i": 0.52, "bloom_t": 1.08, "vignette": 0.26, "ca": 0.0014, "grain": 0.009})
+
+    # Additional Photoreal Architectural Detail Helpers
+    def add_ceiling_fixture(tag, x, y, z, color=(0.76, 0.94, 1.0), length=1.8, axis="z"):
+        """Physical recessed ceiling fluorescent light troffer + armored housing."""
+        if axis == "z":
+            box(f"{tag}_Frame", x, y + 0.06, z, 0.42, 0.10, length + 0.22, mat=M_RIB, collider=False)
+            box(f"{tag}_Tube",  x, y,        z, 0.24, 0.05, length,        mat=M_FIXTURE, emissive=3.4, color=color, collider=False, triplanar=False)
+        else:
+            box(f"{tag}_Frame", x, y + 0.06, z, length + 0.22, 0.10, 0.42, mat=M_RIB, collider=False)
+            box(f"{tag}_Tube",  x, y,        z, length,        0.05, 0.24, mat=M_FIXTURE, emissive=3.4, color=color, collider=False, triplanar=False)
+
+    def add_space_viewport(tag, x, y, z, w, h, axis="z"):
+        """Armored deep-space observation window depicting ringed gas giant LV-426 & starfield!"""
+        if axis == "z":
+            box(f"{tag}_FrameT", x, y + h * 0.5 + 0.10, z, 0.26, 0.20, w + 0.36, mat=M_RIB, collider=False)
+            box(f"{tag}_FrameB", x, y - h * 0.5 - 0.10, z, 0.26, 0.20, w + 0.36, mat=M_RIB, collider=False)
+            box(f"{tag}_Glass",  x, y,                  z, 0.08, h,    w,        mat=M_SPACE, triplanar=False, emissive=1.85, collider=False)
+        else:
+            box(f"{tag}_FrameT", x, y + h * 0.5 + 0.10, z, w + 0.36, 0.20, 0.26, mat=M_RIB, collider=False)
+            box(f"{tag}_FrameB", x, y - h * 0.5 - 0.10, z, w + 0.36, 0.20, 0.26, mat=M_RIB, collider=False)
+            box(f"{tag}_Glass",  x, y,                  z, w,        h,    0.08, mat=M_SPACE, triplanar=False, emissive=1.85, collider=False)
+
+    def add_supply_crate(name, x, y, z, yaw=0.0):
+        """Interactive Colonial Marine Tactical Ammo & Grenade Supply Crate."""
+        sb.add(name, pos=(x, y + 0.10, z), rot=(0, yaw, 0), scale=(0.95, 0.95, 0.95),
+               model=P_CRATE_MIL, collider=False,
+               interactive={"type": 1, "prompt": "[E] Resupply Tactical Ammo & M40 Grenades"},
+               script="assets/scripts/xenolab/pickup_item.lua")
+        # Glowing green status strip on crate top
+        box(f"{name}_LED", x, y + 0.36, z, 0.28, 0.04, 0.10, mat=M_FIXTURE, emissive=2.8, color=(0.24, 1.0, 0.52), collider=False, triplanar=False)
+
+    def add_medstim(name, x, y, z, yaw=0.0):
+        """Interactive Weyland Bio-Med Stim Kit."""
+        sb.add(name, pos=(x, y, z), rot=(0, yaw, 0), scale=(1.15, 1.15, 1.15),
+               model=P_MEDBOX, emissive=0.45, collider=False,
+               interactive={"type": 1, "prompt": "[E] Take Bio-Med Stim Kit (+55 HP)"},
+               script="assets/scripts/xenolab/pickup_item.lua")
+
+    def add_egg(idx, x, y, z, yaw=0.0, scale=1.0):
+        """Destructible pulsing Ovomorph Alien Egg (burn with Flamethrower or blast!)."""
+        sb.add(f"XenoEgg_{idx}", pos=(x, y, z), rot=(0, yaw, 0), scale=(scale, scale, scale),
+               model=K_EGG, mat=M_HIVE, metallic=0.18, roughness=0.18, clear_coat=0.92,
+               emissive=0.12, base_color=(0.56, 0.72, 0.50), collider=False)
+
+    def add_hive(tag, x, y, z, yaw=0.0, scale=1.0):
+        """Giger biomechanical alien hive resin infestation cluster."""
+        sb.add(tag, pos=(x, y, z), rot=(0, yaw, 0), scale=(scale, scale, scale),
+               model=K_HIVE, mat=M_HIVE, metallic=0.20, roughness=0.14, clear_coat=0.95, collider=False)
+
+    # =========================================================================
+    # 2. DECK 1 ARCHITECTURE (Y = 0.0m, Ceiling = 4.0m)
+    # =========================================================================
+    # Deck 1 Floor (4 clean slabs around exact South Atrium Stairwell cutout X:[-2.8,5.8], Z:[5.5,8.1])
+    box("Deck1_Floor_North",   0.0,  -0.15, -4.75, 40.0, 0.30, 20.5, mat=M_GRATE, tri_scale=0.65)
+    box("Deck1_Floor_South",   0.0,  -0.15, 12.55, 40.0, 0.30,  8.9, mat=M_GRATE, tri_scale=0.65)
+    box("Deck1_Floor_MidW",  -11.4,  -0.15,  6.80, 17.2, 0.30,  2.6, mat=M_GRATE, tri_scale=0.65)
+    box("Deck1_Floor_MidE",   12.9,  -0.15,  6.80, 14.2, 0.30,  2.6, mat=M_GRATE, tri_scale=0.65)
+
+    # Deck 1 Ceiling Slabs (leaving Central Two-Story Atrium X:[-4,+8], Z:[-8,+8] OPEN up to Y=+7.8m!)
+    box("Deck1_Ceil_West",   -12.0,   4.12,  1.0, 16.0, 0.24, 32.0, mat=M_HULL, tri_scale=0.55)
+    box("Deck1_Ceil_East",    14.0,   4.12,  0.0, 12.0, 0.24, 30.0, mat=M_HULL, tri_scale=0.55)
+    box("Deck1_Ceil_AtNorth",  2.0,   4.12,-11.5, 12.0, 0.24,  7.0, mat=M_HULL, tri_scale=0.55)
+    box("Deck1_Ceil_AtSouth",  2.0,   4.12, 12.5, 12.0, 0.24,  9.0, mat=M_HULL, tri_scale=0.55)
+
+    # Deck 1 Outer Hull Perimeter Walls
+    wall_x("Wall_D1_OuterWest", -20.0, -15.0, 17.0, 0.0, 4.0, mat=M_HULL)
+    wall_x("Wall_D1_OuterEast",  20.0, -15.0, 15.0, 0.0, 4.0, mat=M_STEEL)
+    wall_z("Wall_D1_OuterNorth",-15.0, -20.0, 20.0, 0.0, 4.0, mat=M_HULL)
+    wall_z("Wall_D1_OuterSouth_W", 17.0, -20.0, -4.0, 0.0, 4.0, mat=M_HULL)
+    wall_z("Wall_D1_OuterSouth_E", 15.0,  -4.0, 20.0, 0.0, 4.0, mat=M_HULL)
+
+    # Deck 1 Internal Room Bulkheads with Exact Blast Door Openings!
+    # Cryo Bay / Specimen Lab divider (Z = 7.0, X: [-20, -10])
+    wall_z("Wall_D1_CryoLab", 7.0, -20.0, -10.0, 0.0, 4.0, mat=M_LABWALL)
+    # West Spine Wall (X = -10.0, Z: [-15, 17]): 3 Blast Doors (LabNorth=-10, LabSouth=+2, CryoSpine=+12)
+    wall_with_openings("Wall_D1_SpineW", "z", -10.0, -15.0, 17.0, 0.0, 4.0,
+                       [(-10.0, 2.20, 2.60), (2.0, 2.20, 2.60), (12.0, 2.20, 2.60)], mat=M_STEEL)
+    # East Spine Wall (X = -4.0, Z: [-15, 15]): BlastDoor_SpineNorth(-10), Wide Open Atrium Arch(0, w=4.4, h=3.4), BlastDoor_SpineSouth(+10)
+    wall_with_openings("Wall_D1_SpineE", "z", -4.0, -15.0, 15.0, 0.0, 4.0,
+                       [(-10.0, 2.20, 2.60), (0.0, 4.40, 3.40), (10.0, 2.20, 2.60)], mat=M_STEEL)
+    # Atrium North & South Bulkhead Borders (Z = -8.0 and Z = +8.0 across X: [-4, +8])
+    wall_with_openings("Wall_D1_AtriumN", "x", -8.0, -4.0, 8.0, 0.0, 4.0, [(2.0, 3.20, 3.00)], mat=M_STEEL)
+    wall_with_openings("Wall_D1_AtriumS", "x",  8.0, -4.0, 8.0, 0.0, 4.0, [(2.0, 3.20, 3.00)], mat=M_STEEL)
+    # East Atrium Wall (X = +8.0, Z: [-15, 15]): BlastDoor_Medical(-4.0) & BlastDoor_Security(+4.0)
+    wall_with_openings("Wall_D1_AtriumE", "z", 8.0, -15.0, 15.0, 0.0, 4.0,
+                       [(-4.0, 2.20, 2.60), (4.0, 2.20, 2.60)], mat=M_LABWALL)
+    # Medical / Security Divider (Z = 0.0, X: [+8, +20]): BlastDoor_MedSecurity(X=14.0)
+    wall_with_openings("Wall_D1_MedSec", "x", 0.0, 8.0, 20.0, 0.0, 4.0,
+                       [(14.0, 2.20, 2.60)], mat=M_LABWALL)
+
+    # Deck 1 Hydraulic Split-Leaf Blast Doors (8 Doors!)
+    add_blast_door("BlastDoor_CryoSpine",   -10.0, 0.0,  12.0, axis="z", start_open=False, label="CRYO BAY BULKHEAD")
+    add_blast_door("BlastDoor_LabSouth",    -10.0, 0.0,   2.0, axis="z", start_open=True,  label="SPECIMEN LAB SOUTH")
+    add_blast_door("BlastDoor_LabNorth",    -10.0, 0.0, -10.0, axis="z", start_open=False, label="SPECIMEN LAB NORTH")
+    add_blast_door("BlastDoor_SpineNorth",   -4.0, 0.0, -10.0, axis="z", start_open=True,  label="NORTH SPINE LOCK")
+    add_blast_door("BlastDoor_SpineSouth",   -4.0, 0.0,  10.0, axis="z", start_open=True,  label="SOUTH SPINE LOCK")
+    add_blast_door("BlastDoor_Medical",       8.0, 0.0,  -4.0, axis="z", start_open=False, label="MED-BAY BULKHEAD")
+    add_blast_door("BlastDoor_MedSecurity",  14.0, 0.0,   0.0, axis="x", start_open=False, label="MED-SEC AIRLOCK")
+    add_blast_door("BlastDoor_Security",      8.0, 0.0,   4.0, axis="z", start_open=False, label="SECURITY CONTROL")
+
+    # Iconic 30m Nostromo Ribbed Octagonal Spine Corridor Arches (every 3.5m!)
+    for idx, rz in enumerate((-13.0, -9.5, -6.0, -2.5, 1.0, 4.5, 8.0, 11.5, 14.2)):
+        add_nostromo_rib(f"SpineRib_{idx}", -7.0, 0.0, rz, 5.7, 3.9, axis="z")
+
+    # Specimen Lab Structural Ribs & Ceiling Grate Ducts
+    for idx, rz in enumerate((-12.0, -7.0, -2.0, 3.0)):
+        add_nostromo_rib(f"LabRib_{idx}", -15.0, 0.0, rz, 9.6, 3.9, axis="z")
+
+    # =========================================================================
+    # 3. CENTRAL TWO-STORY REACTOR ATRIUM + WALKABLE STAIRS UP & DOWN
+    # =========================================================================
+    # Towering Central Bio-Reactor Core Column (rises from Sub-Level Y=-3.8 up through Deck 2 Y=+7.6!)
+    box("ReactorCore_Base",    2.0, -1.9, 0.0, 2.2, 3.8, 2.2, mat=M_RIB)
+    box("ReactorCore_Deck1",   2.0,  2.0, 0.0, 2.0, 4.0, 2.0, mat=M_RIB)
+    box("ReactorCore_Deck2",   2.0,  5.9, 0.0, 2.2, 3.8, 2.2, mat=M_RIB)
+    # Glowing vertical amber/cyan energy conduit strips on all 4 sides of the reactor column
+    for si, (ox, oz) in enumerate(((1.05, 0), (-1.05, 0), (0, 1.05), (0, -1.05))):
+        box(f"ReactorCore_Glow_{si}", 2.0 + ox, 3.2, oz, 0.14 if ox != 0 else 0.36, 7.0, 0.36 if ox != 0 else 0.14,
+            mat=M_HAZARD, emissive=1.6, color=(0.25, 0.90, 0.95), collider=False)
+
+    # WALKABLE STEEL STAIRCASE UP: Deck 1 (X=-2.0, Y=0.0) -> Deck 2 (X=+6.0, Y=+4.0) at Z = -6.8
+    # Angle = atan2(4.0, 8.0) = +26.565 deg, length = 8.9443m
+    ang_up = math.degrees(math.atan2(4.0, 8.0))
+    rad_up = math.radians(ang_up)
+    # Normal offset -0.12m along local -Y so ramp top meets floor flush!
+    ramp_up_cx = 2.0 + 0.12 * math.sin(rad_up)
+    ramp_up_cy = 2.0 - 0.12 * math.cos(rad_up)
+    box("Stairs_Up_RampCollider", ramp_up_cx, ramp_up_cy, -6.8, 9.10, 0.24, 2.20,
+        mat=M_GRATE, rot=(0.0, 0.0, ang_up), collider=True, walkable=True, tri_scale=0.8)
+    # 16 detailed visual grated stair treads + industrial handrails (non-colliding treads for butter-smooth climb!)
+    for step_i in range(16):
+        f = (step_i + 0.5) / 16.0
+        sx_t = -2.0 + f * 8.0
+        sy_t = f * 4.0
+        box(f"StairUp_Tread_{step_i}", sx_t, sy_t - 0.04, -6.8, 0.52, 0.08, 2.15, mat=M_RIB, collider=False)
+    # South safety handrail on North Stairs (facing open Atrium drop)
+    box("Stairs_Up_Rail", 2.0, 3.05, -5.72, 9.0, 0.10, 0.10, mat=M_HAZARD, rot=(0.0, 0.0, ang_up), collider=True)
+    for post_i in range(5):
+        pf = post_i / 4.0
+        box(f"StairUp_Post_{post_i}", -1.8 + pf * 7.6, pf * 4.0 + 0.52, -5.72, 0.08, 1.05, 0.08, mat=M_RIB, collider=False)
+
+    # WALKABLE STEEL STAIRCASE DOWN: Deck 1 (X=+5.8, Y=0.0) -> Sub-Level (X=-2.2, Y=-3.8) at Z = +6.8
+    # Angle = atan2(3.8, 8.0) = +25.408 deg, length = 8.8566m
+    ang_dn = math.degrees(math.atan2(3.8, 8.0))
+    rad_dn = math.radians(ang_dn)
+    ramp_dn_cx = 1.8 + 0.12 * math.sin(rad_dn)
+    ramp_dn_cy = -1.9 - 0.12 * math.cos(rad_dn)
+    box("Stairs_Down_RampCollider", ramp_dn_cx, ramp_dn_cy, 6.8, 9.05, 0.24, 2.20,
+        mat=M_GRATE, rot=(0.0, 0.0, ang_dn), collider=True, walkable=True, tri_scale=0.8)
+    for step_i in range(16):
+        f = (step_i + 0.5) / 16.0
+        sx_t = -2.2 + f * 8.0
+        sy_t = -3.8 + f * 3.8
+        box(f"StairDn_Tread_{step_i}", sx_t, sy_t - 0.04, 6.8, 0.52, 0.08, 2.15, mat=M_RIB, collider=False)
+    # Safety guardrails around Deck 1 stairwell opening (North edge & West edge so player enters cleanly from East X=+5.8!)
+    box("Stairwell_Guard_North", 1.5, 0.55, 5.46, 8.8, 1.10, 0.12, mat=M_HAZARD, collider=True)
+    box("Stairwell_Guard_West", -2.84, 0.55, 6.80, 0.12, 1.10, 2.75, mat=M_HAZARD, collider=True)
+
+    # =========================================================================
+    # 4. DECK 2 ARCHITECTURE (Y = +4.0m, Ceiling = +7.8m)
+    # =========================================================================
+    # Upper Atrium Walls (Y: 4.0 -> 7.8m enclosing the double-height Atrium shaft!)
+    wall_x("Wall_D2_AtriumW", -4.0, -8.0, 8.0, 4.0, 3.8, mat=M_HULL)
+    wall_z("Wall_D2_AtriumN", -8.0, -4.0, 8.0, 4.0, 3.8, mat=M_HULL)
+    wall_z("Wall_D2_AtriumS",  8.0, -4.0, 8.0, 4.0, 3.8, mat=M_HULL)
+    # East Catwalk Wall into Deck 2 Mainframe (BlastDoor_Mainframe at X=8.0, Y=4.0, Z=0.0!)
+    wall_with_openings("Wall_D2_MainframeW", "z", 8.0, -10.0, 10.0, 4.0, 3.8,
+                       [(0.0, 2.20, 2.60)], mat=M_STEEL)
+    add_blast_door("BlastDoor_Mainframe", 8.0, 4.0, 0.0, axis="z", start_open=False, label="MAINFRAME SERVER VAULT")
+
+    # Deck 2 Observation Catwalk Slabs (top surface at Y = +4.0m, leaving North Stairway shaft OPEN!)
+    box("Deck2_Catwalk_East",   7.0, 3.88,  0.0,  2.0, 0.24, 16.0, mat=M_GRATE, tri_scale=0.8)
+    box("Deck2_Catwalk_South",  1.0, 3.88,  6.8, 10.0, 0.24,  2.4, mat=M_GRATE, tri_scale=0.8)
+    box("Deck2_Catwalk_West",  -2.9, 3.88,  0.0,  2.2, 0.24, 11.2, mat=M_GRATE, tri_scale=0.8)
+    box("Deck2_Catwalk_NW",    -3.0, 3.88, -6.8,  2.0, 0.24,  2.4, mat=M_GRATE, tri_scale=0.8)
+
+    # Deck 2 Catwalk Safety Railings overlooking the Central Reactor Atrium below!
+    box("Deck2_Rail_East",   5.96, 4.55,  0.2, 0.10, 1.05, 11.0, mat=M_HAZARD, collider=True)
+    box("Deck2_Rail_South",  1.00, 4.55,  5.64, 8.2, 1.05, 0.10, mat=M_HAZARD, collider=True)
+    box("Deck2_Rail_West",  -1.84, 4.55,  0.0, 0.10, 1.05, 11.2, mat=M_HAZARD, collider=True)
+
+    # Deck 2 Mainframe Server Vault (X: [+8, +20], Z: [-10, +10], Y = +4.0m)
+    box("Deck2_Mainframe_Floor", 14.0, 3.88, 0.0, 12.0, 0.24, 20.0, mat=M_GRATE, tri_scale=0.7)
+    box("Deck2_Ceiling_All",      8.0, 7.92, 0.0, 24.4, 0.24, 20.4, mat=M_HULL, tri_scale=0.5)
+    wall_x("Wall_D2_MainframeE",  20.0, -10.0, 10.0, 4.0, 3.8, mat=M_HULL)
+    wall_z("Wall_D2_MainframeN", -10.0,   8.0, 20.0, 4.0, 3.8, mat=M_STEEL)
+    wall_z("Wall_D2_MainframeS",  10.0,   8.0, 20.0, 4.0, 3.8, mat=M_STEEL)
+
+    # =========================================================================
+    # 5. SUB-LEVEL ARCHITECTURE (Y = -3.8m, Flooded Tunnels + Generator + Shuttle Bay)
+    # =========================================================================
+    # Flooded Glossy Reflective Coolant Tunnel (X: [-16, +8], Z: [+3, +12])
+    box("Sub_Floor_Tunnel", -4.0, -3.95, 7.5, 24.0, 0.30, 9.0, mat=M_WETFLOOR, tri_scale=0.6, clear_coat=0.85, roughness=0.14)
+    # Auxiliary Fusion Generator Vault (X: [-20, -10], Z: [-12, +3])
+    box("Sub_Floor_GenVault", -15.0, -3.95, -4.5, 10.0, 0.30, 15.0, mat=M_GRATE, tri_scale=0.65)
+    # Escape Shuttle Launch Bay Hangar (X: [+8, +22], Z: [-10, +12])
+    box("Sub_Floor_ShuttleBay", 15.0, -3.95, 1.0, 14.0, 0.30, 22.0, mat=M_WETFLOOR, tri_scale=0.55, clear_coat=0.65, roughness=0.22)
+
+    # Sub-Level Walls
+    wall_z("Wall_Sub_TunnelS",  12.0, -16.0,  8.0, -3.8, 3.8, mat=M_HULL)
+    wall_x("Wall_Sub_TunnelW", -16.0,   3.0, 12.0, -3.8, 3.8, mat=M_HULL)
+    # North wall of Flooded Tunnel (Z = +3.0, X: [-16, +8]) with BlastDoor_Generator at X=-14.0!
+    wall_with_openings("Wall_Sub_TunnelN", "x", 3.0, -16.0, 8.0, -3.8, 3.8,
+                       [(-14.0, 2.20, 2.60)], mat=M_STEEL)
+    add_blast_door("BlastDoor_Generator", -14.0, -3.8, 3.0, axis="x", start_open=False, label="FUSION GENERATOR VAULT")
+
+    # Generator Vault Perimeter Walls
+    wall_x("Wall_Sub_GenW", -20.0, -12.0, 3.0, -3.8, 3.8, mat=M_HULL)
+    wall_x("Wall_Sub_GenE", -10.0, -12.0, 3.0, -3.8, 3.8, mat=M_STEEL)
+    wall_z("Wall_Sub_GenN", -12.0, -20.0,-10.0,-3.8, 3.8, mat=M_HULL)
+    wall_z("Wall_Sub_GenS_L", 3.0, -20.0,-16.0,-3.8, 3.8, mat=M_HULL)
+
+    # Sub-Level Tunnel Ribs (claustrophobic submarine hull feel!)
+    for idx, rx in enumerate((-13.5, -9.5, -5.5, 0.5, 4.5)):
+        add_nostromo_rib(f"SubRib_{idx}", rx, -3.8, 7.5, 8.6, 3.6, axis="x")
+
+    # 3-LOCK ESCAPE SHUTTLE AIRLOCK BULKHEAD (X = +8.0, Z: [+3, +12], Y = -3.8m)
+    wall_with_openings("Wall_Sub_Airlock", "z", 8.0, 3.0, 12.0, -3.8, 3.8,
+                       [(7.0, 2.30, 2.70)], mat=M_RIB)
+    # Heavy Airlock Twin Leaves (driven by escape_airlock.lua)
+    sb.add("Escape_Airlock_LeafL", pos=(8.0, -3.8, 7.0 - 0.56), rot=(0, 90, 0), scale=(1.06, 1.06, 1.15),
+           model=K_DOORLEAF, mat=M_DOOR, metallic=0.70, roughness=0.35, collider=True, collider_type=2)
+    sb.add("Escape_Airlock_LeafR", pos=(8.0, -3.8, 7.0 + 0.56), rot=(0, -90, 0), scale=(1.06, 1.06, 1.15),
+           model=K_DOORLEAF, mat=M_DOOR, metallic=0.70, roughness=0.35, collider=True, collider_type=2)
+    # 3 Glowing Airlock Seal Status LEDs (Red -> Green as each lock releases!)
+    for li, lz in enumerate((6.35, 7.00, 7.65)):
+        sb.add(f"Light_Airlock_Lock{li+1}", pos=(7.72, -0.95, lz), scale=(0.16, 0.16, 0.16),
+               shape=0, mat=M_HAZARD, emissive=2.0, collider=False,
+               light={"color": (1.0, 0.12, 0.10), "intensity": 2.0, "radius": 5.0})
+    sb.add("Escape_Airlock", pos=(7.45, -2.55, 7.0), scale=(0.45, 0.45, 0.45),
+           interactive={"type": 1, "prompt": "[E] Escape Shuttle Airlock (3 Seals Remaining)"},
+           script="assets/scripts/xenolab/escape_airlock.lua", collider=False)
+
+    # Launch Bay Hangar Walls & High Vaulted Hangar Ceiling
+    wall_x("Wall_Bay_WestN",  8.0, -10.0,  3.0, -3.8, 6.8, mat=M_HULL)
+    wall_x("Wall_Bay_East",  22.0, -10.0, 12.0, -3.8, 6.8, mat=M_HULL)
+    wall_z("Wall_Bay_North",-10.0,   8.0, 22.0, -3.8, 6.8, mat=M_HULL)
+    wall_z("Wall_Bay_South", 12.0,   8.0, 22.0, -3.8, 6.8, mat=M_HULL)
+    box("Sub_Ceil_ShuttleBay", 15.0, 3.12, 1.0, 14.4, 0.24, 22.4, mat=M_HULL)
+
+    # HERO ESCAPE SHUTTLE (USCSS NARCISSUS) in Sub-Level Launch Bay — Aerospace Ceramic Hull!
+    sb.add("Escape_Shuttle", pos=(16.5, -3.8, 0.0), rot=(0, 0, 0), scale=(1.25, 1.25, 1.25),
+           model=K_SHUTTLE, mat=M_SHUTTLE, metallic=0.28, roughness=0.30, clear_coat=0.38,
+           collider=True, collider_type=2,
+           interactive={"type": 1, "prompt": "[E] Board Escape Shuttle USCSS NARCISSUS & Launch!"},
+           script="assets/scripts/xenolab/escape_airlock.lua")
+    # Glowing Shuttle Launch Pad Boundary Perimeter & Overhead Gantry Crane Beams!
+    box("Bay_LaunchPad_RingN", 16.5, -3.77, -5.2, 8.2, 0.05, 0.32, mat=M_HAZARD, collider=False)
+    box("Bay_LaunchPad_RingS", 16.5, -3.77,  5.2, 8.2, 0.05, 0.32, mat=M_HAZARD, collider=False)
+    box("Bay_LaunchPad_RingW", 12.4, -3.77,  0.0, 0.32, 0.05, 10.6, mat=M_HAZARD, collider=False)
+    box("Bay_LaunchPad_RingE", 20.6, -3.77,  0.0, 0.32, 0.05, 10.6, mat=M_HAZARD, collider=False)
+    for gi, gz in enumerate((-5.8, 0.0, 5.8)):
+        box(f"Bay_CraneBeam_{gi}", 15.0, 2.55, gz, 13.6, 0.42, 0.42, mat=M_RIB, collider=False)
+    # Massive Deep-Space Launch Bay Viewport showing ringed alien planet LV-426 outside!
+    add_space_viewport("Bay_SpaceViewport", 21.72, 0.2, 0.0, 9.6, 4.2, axis="z")
+    add_light("Light_Shuttle_BayHero", 14.2, 0.4, 2.5, (0.66, 0.92, 1.0), 14.0, 28.0, shadows=True)
+    add_light("Light_Shuttle_Gantry",  18.5, 0.2,-3.0, (1.0, 0.70, 0.34), 10.5, 24.0)
+    add_light("Light_Shuttle_Thrusters", 16.5, -2.2, -3.8, (0.35, 0.78, 1.0), 0.0, 24.0)
+    add_ceiling_fixture("Fix_Shuttle_1", 14.2, 2.85,  2.5, (0.68, 0.94, 1.0), 3.2, axis="z")
+    add_ceiling_fixture("Fix_Shuttle_2", 18.5, 2.85, -3.0, (1.0, 0.74, 0.38), 3.2, axis="z")
+
+    # =========================================================================
+    # 6. SPECIMEN X-09 (GLOSSY WET BIOMECHANICAL XENOMORPH + 5 MULTI-BONE SOCKETS!)
+    # =========================================================================
+    id_head = sb.add("Xeno_Head", pos=(-14.5, 1.9, -8.5), scale=(1.08, 1.08, 1.08),
+                     model=K_HEAD, mat=M_CHITIN, metallic=0.22, roughness=0.12, clear_coat=1.0, collider=False)
+    id_cara = sb.add("Xeno_Carapace", pos=(-14.5, 1.3, -8.5), scale=(1.10, 1.10, 1.10),
+                     model=K_CARAPACE, mat=M_CHITIN, metallic=0.22, roughness=0.12, clear_coat=1.0, collider=False)
+    id_tail = sb.add("Xeno_Tail", pos=(-14.5, 1.0, -8.8), scale=(1.05, 1.05, 1.05),
+                     model=K_TAIL, mat=M_CHITIN, metallic=0.22, roughness=0.12, clear_coat=1.0, collider=False)
+    id_clwL = sb.add("Xeno_Claws_L", pos=(-14.9, 1.1, -8.5), scale=(1.12, 1.12, 1.12),
+                     model=K_CLAWS, mat=M_CHITIN, metallic=0.22, roughness=0.12, clear_coat=1.0, collider=False)
+    id_clwR = sb.add("Xeno_Claws_R", pos=(-14.1, 1.1, -8.5), scale=(1.12, 1.12, 1.12),
+                     model=K_CLAWS, mat=M_CHITIN, metallic=0.22, roughness=0.12, clear_coat=1.0, collider=False)
+
+    sb.add("Specimen_X09", pos=(-14.5, 0.0, -8.5), rot=(0.0, 0.0, 0.0), scale=(1.18, 1.24, 1.18),
+           skel={
+               "model": "assets/animations/quaternius/UAL1_Standard.fbx",
+               "albedo": "assets/textures/xenolab/xenomorph_chitin.png",
+               "clip_idx": 9, "speed": 0.80,
+               "metallic": 0.30, "roughness": 0.12,
+               "socket_bone": "head", "socket_child": id_head,
+               "socket_pos": (0.0, 0.09, 0.04), "socket_rot": (-6.0, 0.0, 0.0), "socket_scale": (1.08, 1.08, 1.08),
+               "extra_sockets": [
+                   {"bone": "spine_02", "child": id_cara, "pos": (0.0, 0.06, -0.02), "rot": (4.0, 0.0, 0.0), "scale": (1.10, 1.10, 1.10)},
+                   {"bone": "pelvis",   "child": id_tail, "pos": (0.0, -0.04, -0.06), "rot": (-34.0, 0.0, 0.0), "scale": (1.05, 1.05, 1.05)},
+                   {"bone": "hand_l",   "child": id_clwL, "pos": (0.0, 0.0, 0.04), "rot": (0.0, 0.0, 0.0), "scale": (1.12, 1.12, 1.12)},
+                   {"bone": "hand_r",   "child": id_clwR, "pos": (0.0, 0.0, 0.04), "rot": (0.0, 0.0, 0.0), "scale": (1.12, 1.12, 1.12)},
+               ]
+           },
+           light={"color": (0.32, 0.88, 0.72), "intensity": 2.4, "radius": 5.5},
+           script="assets/scripts/xenolab/alien_ai.lua")
+
+    # =========================================================================
+    # 7. ROOM-BY-ROOM PHOTOREAL PROPS, KEY ITEMS, TERMINALS, LOCKERS & DECALS
+    # =========================================================================
+
+    # ---- ROOM 1: CRYO-STASIS WAKE-UP BAY (Deck 1 SW: X[-20,-10], Z[7,17]) ----
+    # 4 Nostromo Cryo-Stasis Pods (Pod 01 is where player wakes up!)
+    for idx, (cx, cz, ry) in enumerate(((-17.8, 13.5, 90), (-17.8, 10.0, 90), (-14.0, 15.2, 180), (-11.6, 15.2, 180))):
+        sb.add(f"CryoPod_{idx+1}", pos=(cx, 0.0, cz), rot=(0, ry, 0), scale=(1, 1, 1),
+               model=K_CRYO, mat=M_STEEL, metallic=0.32, roughness=0.35, collider=True, collider_type=2)
+    # Cold blue cryo haze light + physical ceiling troffer + cryogenic mist particles
+    add_light("Light_Cryo_ColdBlue", -15.5, 3.35, 12.2, (0.56, 0.88, 1.0), 9.6, 17.5, flicker=True, shadows=True)
+    add_ceiling_fixture("Fix_Cryo_Main", -15.5, 3.88, 12.2, (0.62, 0.92, 1.0), 2.4, axis="z")
+    add_particles("FX_CryoMist", -17.0, 0.5, 13.5, ptype=3, rate=7.0, tint=(0.55, 0.86, 1.0), size=0.14, life=3.6, speed=0.25, radius=1.8)
+    # Clean clinical Cryo Bay interior wall panels (contrast against dark steel corridor!)
+    box("Cryo_Panel_West", -19.78, 2.0, 12.0, 0.06, 3.9, 9.6, mat=M_LABWALL, collider=False)
+    box("Cryo_Panel_South", -15.0, 2.0, 16.78, 9.6, 3.9, 0.06, mat=M_LABWALL, collider=False)
+    # Cryo Bay Armory Gun Rack + Tactical Supply Crate + Bio-Med Stim (right where player starts!)
+    sb.add("Cryo_ArmoryRack", pos=(-15.0, 0.0, 16.55), rot=(0, 180, 0), scale=(1.0, 1.0, 1.0),
+           model=K_GUNRACK, mat=M_RIB, collider=True, collider_type=2)
+    sb.add("Cryo_DisplayRifle", pos=(-15.0, 1.38, 16.36), rot=(0, 90, 0), scale=(1.15, 1.15, 1.15),
+           model=WPN_MODELS[1][0], mat=M_WEAPON, base_color=WPN_MODELS[1][1], collider=False)
+    sb.add("Cryo_DisplayShotgun", pos=(-15.0, 1.04, 16.36), rot=(0, 90, 0), scale=(1.12, 1.12, 1.12),
+           model=WPN_MODELS[2][0], mat=M_WEAPON, base_color=WPN_MODELS[2][1], collider=False)
+    add_supply_crate("AmmoCrate_Cryo", -13.0, 0.0, 8.2, yaw=18.0)
+    add_medstim("MedStim_Cryo", -14.6, 0.95, 7.65, yaw=20.0)
+    add_decal("Decal_Sign_Cryo", D_SIGN_CRYO, -10.22, 2.05, 9.4, (1.8, 0.65, 0.35), rot=(0, -90, 0), forward=True, opacity=0.95, emissive=0.22)
+    sb.add("Cryo_HVAC", pos=(-15.0, 3.62, 12.0), rot=(0, 0, 0), scale=(1.0, 1.0, 1.8), model=K_HVAC, mat=M_RIB, collider=False)
+    # Cryo Bay Terminal Log #1 on steel console
+    box("Cryo_Desk", -12.0, 0.45, 14.5, 1.6, 0.90, 0.85, mat=M_RIB)
+    box("Cryo_CRT_Screen", -12.0, 1.20, 14.6, 0.76, 0.50, 0.12, mat=M_CRT, triplanar=False, emissive=1.6, collider=False)
+    sb.add("Terminal_Log_1", pos=(-12.0, 1.10, 14.4), scale=(0.45, 0.45, 0.45),
+           interactive={"type": 1, "prompt": "[E] Read Terminal: CRYO LOG 01 (DECK 1)"},
+           script="assets/scripts/xenolab/pickup_item.lua", collider=False)
+    # Spare Flashlight Battery #1 & Hiding Locker #1
+    sb.add("Battery_Cryo", pos=(-18.2, 0.78, 8.2), scale=(1.1, 1.1, 1.1), model=P_CIRCUIT, emissive=1.8, collider=False,
+           interactive={"type": 1, "prompt": "[E] Take Tactical Flashlight Power Cell"},
+           script="assets/scripts/xenolab/pickup_item.lua")
+    box("Cryo_BattCrate", -18.2, 0.38, 8.2, 0.8, 0.76, 0.8, mat=M_RIB)
+    add_locker("Hide_Locker_1", -19.2, 0.0, 11.5, 90.0)
+    add_prop("Cryo_Shelf", P_SHELF, -14.8, 0.0, 7.65, yaw=0.0, scale=0.095)
+    add_prop("Cryo_MedBox", P_MEDBOX, -14.6, 0.88, 7.65, yaw=20.0, scale=1.1, collider=False)
+    add_prop("Cryo_Utility", P_UTILITY, -10.5, 1.6, 15.2, yaw=-90.0, scale=1.1, collider=False)
+    add_prop("Cryo_Pipes", P_PIPES, -15.0, 3.2, 16.5, yaw=0.0, scale=1.2, collider=False)
+    add_decal("Decal_Cryo_Bio", D_BIOHAZ, -14.0, 0.02, 11.5, (2.2, 0.4, 2.2), opacity=0.75)
+
+    # ---- ROOM 2: SHATTERED SPECIMEN CONTAINMENT LAB (Deck 1 NW: X[-20,-10], Z[-15,7]) ----
+    # 3 Hero Bio-Containment Pods along North wall: LEFT intact, CENTER SHATTERED, RIGHT intact!
+    sb.add("SpecimenPod_Left", pos=(-17.8, 0.0, -12.0), scale=(1, 1, 1), model=K_POD, mat=M_STEEL,
+           metallic=0.34, roughness=0.25, clear_coat=0.7, collider=True, collider_type=2)
+    sb.add("SpecimenPod_CENTER_BREACH", pos=(-15.0, 0.0, -12.0), scale=(1, 1, 1), model=K_POD_BROK, mat=M_STEEL,
+           metallic=0.34, roughness=0.35, collider=True, collider_type=2)
+    sb.add("SpecimenPod_Right", pos=(-12.2, 0.0, -12.0), scale=(1, 1, 1), model=K_POD, mat=M_STEEL,
+           metallic=0.34, roughness=0.25, clear_coat=0.7, collider=True, collider_type=2)
+
+    # Eerie bioluminescent green containment pool + crimson breach alarm light + south clinical pool!
+    add_light("Light_Pod_Left",   -16.8, 2.8, -10.2, (0.30, 0.96, 0.64), 8.6, 15.5)
+    add_light("Light_Pod_Breach", -14.2, 3.0,  -7.2, (1.00, 0.38, 0.24), 8.2, 15.0, flicker=True, shadows=True)
+    add_light("Light_Lab_South",  -15.0, 3.4,   1.8, (0.60, 0.90, 0.98), 8.4, 16.0, flicker=True)
+    add_ceiling_fixture("Fix_Lab_North", -15.0, 3.88, -8.5, (0.38, 1.0, 0.64), 2.8, axis="x")
+    add_ceiling_fixture("Fix_Lab_South", -15.0, 3.88,  1.8, (0.64, 0.92, 1.0), 2.8, axis="x")
+    # Biomechanical Alien Hive Resin Infestation + 4 Pulsing Destructible Ovomorph Alien Eggs!
+    add_hive("Hive_Lab_BreachL", -16.2, 0.0, -13.6, yaw=15, scale=1.20)
+    add_hive("Hive_Lab_BreachR", -13.8, 0.0, -13.6, yaw=-15, scale=1.15)
+    add_hive("Hive_Lab_Corner",  -19.3, 0.0, -13.2, yaw=65, scale=1.30)
+    add_egg(1, -16.2, 0.0, -9.8, yaw=20, scale=0.95)
+    add_egg(2, -13.6, 0.0, -9.4, yaw=140, scale=1.05)
+    add_egg(3, -17.4, 0.0, -3.2, yaw=75, scale=0.92)
+    add_egg(4, -12.4, 0.0,  4.4, yaw=-45, scale=0.98)
+    add_supply_crate("AmmoCrate_Lab", -18.2, 0.0, 4.6, yaw=-15.0)
+    sb.add("Lab_DamagedHelmet", pos=(-11.6, 1.05, -3.1), rot=(0, -65, 0), scale=(0.24, 0.24, 0.24), model=K_HELMET, collider=False)
+    sb.add("Lab_HVAC", pos=(-15.0, 3.62, -4.5), rot=(0, 0, 0), scale=(1.0, 1.0, 2.4), model=K_HVAC, mat=M_RIB, collider=False)
+    add_decal("Decal_Sign_Lab", D_SIGN_LAB, -10.22, 2.05, -1.0, (1.8, 0.65, 0.35), rot=(0, -90, 0), forward=True, opacity=0.95, emissive=0.22)
+    add_particles("FX_Breach_Steam", -15.0, 0.4, -11.4, ptype=3, rate=10.0, tint=(0.45, 0.96, 0.55), size=0.16, life=3.2, speed=0.65, radius=1.1)
+    add_particles("FX_Breach_Sparks",-15.0, 2.5, -11.6, ptype=2, rate=8.0,  tint=(1.0, 0.78, 0.32),  size=0.04, life=1.1, speed=1.4,  radius=0.5)
+
+    # Horror Storytelling Decals at Shattered Pod: Molecular Acid Burn + Blood Drag Trail + Wall Claw Gouges!
+    add_decal("Decal_Lab_Acid",   D_ACID,   -15.0, 0.02, -10.0, (2.8, 0.5, 2.8), opacity=0.95, emissive=0.45)
+    add_decal("Decal_Lab_Blood1", D_BLOOD,  -14.2, 0.02,  -8.4, (2.2, 0.4, 2.2), opacity=0.92)
+    add_decal("Decal_Lab_Drag",   D_DRAG,   -13.0, 0.02,  -6.2, (1.6, 0.4, 3.6), rot=(0, 35, 0), opacity=0.88)
+    add_decal("Decal_Lab_ClawW",  D_CLAW,   -19.8, 1.55,  -9.5, (2.2, 2.2, 0.5), rot=(0, 90, 0), forward=True, opacity=0.92)
+    add_decal("Decal_Lab_Breach", D_BREACH, -15.0, 2.15, -14.8, (3.6, 1.4, 0.5), rot=(0, 0, 0),  forward=True, opacity=0.92, emissive=0.25)
+
+    # Specimen Lab Workbenches, Chemistry Sets, Terminal Log #2, Locker #2, Battery #2
+    box("Lab_Bench_East", -11.6, 0.45, -4.5, 1.2, 0.90, 3.4, mat=M_RIB)
+    add_prop("Lab_Chem1", P_CHEM, -11.6, 0.90, -3.5, yaw=90, scale=1.25, collider=False)
+    add_prop("Lab_MedBox1", P_MEDBOX, -11.6, 0.90, -5.6, yaw=70, scale=1.1, collider=False)
+    box("Lab_CRT_Screen", -11.5, 1.20, -4.5, 0.12, 0.48, 0.72, mat=M_CRT, triplanar=False, emissive=1.6, collider=False)
+    sb.add("Terminal_Log_2", pos=(-11.8, 1.10, -4.5), scale=(0.45, 0.45, 0.45),
+           interactive={"type": 1, "prompt": "[E] Read Terminal: CONTAINMENT BREACH REPORT"},
+           script="assets/scripts/xenolab/pickup_item.lua", collider=False)
+
+    box("Lab_Bench_West", -18.2, 0.45, -6.5, 1.2, 0.90, 2.6, mat=M_RIB)
+    add_prop("Lab_Chem2", P_CHEM, -18.2, 0.90, -5.8, yaw=-90, scale=1.2, collider=False)
+    sb.add("Battery_Lab", pos=(-18.0, 0.92, -7.2), scale=(1.1, 1.1, 1.1), model=P_CIRCUIT, emissive=1.8, collider=False,
+           interactive={"type": 1, "prompt": "[E] Take Tactical Flashlight Power Cell"},
+           script="assets/scripts/xenolab/pickup_item.lua")
+
+    add_locker("Hide_Locker_2", -19.2, 0.0, 2.5, 90.0)
+    add_prop("Lab_ToolCart", P_TOOLCART, -17.5, 0.0, 5.2, yaw=25, scale=1.0)
+    add_prop("Lab_Rack", P_RACK, -13.2, 0.0, 6.2, yaw=180, scale=1.0)
+    add_prop("Lab_Barrel1", P_BARREL1, -18.6, 0.0, -1.5, yaw=0, scale=1.0)
+    add_prop("Lab_Barrel2", P_BARREL2, -18.4, 0.0, -0.4, yaw=35, scale=1.0)
+    add_prop("Lab_SecCam", P_SECCAM, -10.4, 3.3, -13.8, yaw=-135, scale=1.2, collider=False)
+
+    # ---- ROOM 3: 30m NOSTROMO RIBBED OCTAGONAL SPINE CORRIDOR (X[-10,-4], Z[-15,15]) ----
+    # Dramatic pools of warm amber & cold cyan cutting the dark ribbed Nostromo tunnel!
+    add_light("Light_Spine_South", -7.0, 3.40,  10.5, (1.0, 0.74, 0.44), 8.6, 16.0)
+    add_light("Light_Spine_Mid",   -7.0, 3.40,   0.0, (0.56, 0.90, 1.0), 9.4, 17.5, flicker=True, shadows=True)
+    add_light("Light_Spine_North", -7.0, 3.40, -10.5, (1.0, 0.68, 0.38), 8.4, 16.0)
+    add_ceiling_fixture("Fix_Spine_S", -7.0, 3.88,  10.5, (1.0, 0.78, 0.48), 2.2, axis="z")
+    add_ceiling_fixture("Fix_Spine_M", -7.0, 3.88,   0.0, (0.58, 0.92, 1.0), 2.4, axis="z")
+    add_ceiling_fixture("Fix_Spine_N", -7.0, 3.88, -10.5, (1.0, 0.72, 0.40), 2.2, axis="z")
+    # Overhead HVAC Duct Spine + Floor Cable Conduits + Tactical Supply Crate + Hive Creep!
+    for hi, hz in enumerate((-11.0, -3.5, 4.0, 11.5)):
+        sb.add(f"Spine_HVAC_{hi}", pos=(-8.6, 3.55, hz), rot=(0, 0, 0), scale=(0.85, 0.85, 1.15), model=K_HVAC, mat=M_RIB, collider=False)
+    box("Spine_CableTray_W", -9.55, 0.14, 0.0, 0.36, 0.18, 28.0, mat=M_RIB, collider=False)
+    box("Spine_HazardStrip_L", -9.32, 0.02, 0.0, 0.16, 0.02, 27.0, mat=M_HAZARD, collider=False)
+    box("Spine_HazardStrip_R", -4.68, 0.02, 0.0, 0.16, 0.02, 27.0, mat=M_HAZARD, collider=False)
+    add_supply_crate("AmmoCrate_Spine", -8.8, 0.0, 3.8, yaw=8.0)
+    add_hive("Hive_Spine_North", -9.4, 0.0, -13.8, yaw=45, scale=1.10)
+    # Quarantine Lockdown Red Strobe (activated on Keycard pickup!)
+    add_light("Light_Lockdown_Spine", -7.0, 3.25, 3.5, (1.0, 0.08, 0.06), 0.0, 16.0)
+    # Hanging industrial lamps + overhead exposed pipes + steam jet leaks + warning signs!
+    for idx, lz in enumerate((-11.0, -3.5, 4.0, 11.5)):
+        add_prop(f"Spine_HLamp_{idx}", P_HLAMP, -7.0, 3.55, lz, yaw=0, scale=1.1, collider=False)
+        add_prop(f"Spine_Pipes_{idx}", P_PIPES, -9.4, 3.15, lz, yaw=90, scale=1.15, collider=False)
+    add_particles("FX_Spine_Steam1", -9.2, 2.8,  5.5, ptype=3, rate=6.0, tint=(0.80, 0.88, 0.90), size=0.14, life=2.6, speed=0.85, radius=0.45)
+    add_particles("FX_Spine_Steam2", -4.8, 2.8, -6.5, ptype=3, rate=6.0, tint=(0.80, 0.88, 0.90), size=0.14, life=2.6, speed=0.85, radius=0.45)
+    add_prop("Spine_WetSign", P_WETSIGN, -5.6, 0.0, 6.2, yaw=-35, scale=1.0, collider=False)
+    add_prop("Spine_Crate1", P_CRATE_MIL, -8.8, 0.10, -5.2, yaw=12, scale=0.95)
+    add_prop("Spine_Crate2", P_CRATE_PLS, -8.8, 0.0,  7.4, yaw=-8, scale=1.0)
+    add_prop("Spine_SecCam", P_SECCAM, -4.5, 3.3, 13.5, yaw=-150, scale=1.2, collider=False)
+    add_decal("Decal_Spine_Bio",  D_BIOHAZ, -7.0, 0.02, 0.0, (2.6, 0.4, 2.6), opacity=0.80)
+    add_decal("Decal_Spine_Claw", D_CLAW,   -9.8, 1.50, -3.0, (2.2, 2.2, 0.5), rot=(0, 90, 0), forward=True, opacity=0.90)
+    add_decal("Decal_Spine_Hand", D_HAND,   -4.2, 1.35,  6.5, (1.1, 1.1, 0.4), rot=(0, -90, 0), forward=True, opacity=0.88)
+
+    # ---- ROOM 4: TWO-STORY CENTRAL REACTOR ATRIUM (X[-4,+8], Z[-8,+8], Y[0..7.8]) ----
+    add_light("Light_Atrium_CoreLow",  2.0, 2.8,  2.8, (0.42, 0.90, 1.0), 11.2, 20.0, shadows=True)
+    add_light("Light_Atrium_CoreHigh", 2.0, 6.4, -2.5, (1.0, 0.72, 0.36), 12.0, 22.0)
+    add_light("Light_Lockdown_Atrium", 2.0, 5.2,  0.0, (1.0, 0.08, 0.06),  0.0, 20.0)
+    add_ceiling_fixture("Fix_Atrium_High1", 2.0, 7.68, -2.5, (1.0, 0.78, 0.44), 3.4, axis="x")
+    add_ceiling_fixture("Fix_Atrium_High2", 2.0, 7.68,  2.8, (0.46, 0.92, 1.0), 3.4, axis="x")
+    # Armored Deep-Space Observation Window on Deck 2 West Atrium Wall overlooking Ringed Planet!
+    add_space_viewport("Atrium_SpaceViewport", -3.76, 5.85, 0.0, 7.4, 2.4, axis="z")
+    # Reactor Core Horizontal Containment Collar Rings
+    for ry in (1.2, 3.6, 5.8):
+        box(f"Reactor_Collar_{ry:.0f}", 2.0, ry, 0.0, 2.46, 0.24, 2.46, mat=M_HAZARD, collider=False)
+    add_particles("FX_Atrium_Dust", 2.0, 3.5, 0.0, ptype=3, rate=9.0, tint=(0.68, 0.86, 0.92), size=0.05, life=4.5, speed=0.18, radius=4.5)
+    add_prop("Atrium_Barrel1", P_BARREL1, -2.6, 0.0, 3.8, yaw=0, scale=1.0)
+    add_prop("Atrium_Barrel2", P_BARREL2, -2.0, 0.0, 4.4, yaw=40, scale=1.0)
+    add_prop("Atrium_ToolChest", P_TOOLCHEST, 6.4, 0.19, -1.8, yaw=-90, scale=1.0)
+    add_prop("Atrium_Flood", P_FLOOD, 5.8, 0.76, 3.8, yaw=-135, scale=1.0)
+    add_decal("Decal_Atrium_Bio", D_BIOHAZ, 2.0, 0.02, 3.2, (2.6, 0.4, 2.6), opacity=0.80)
+
+    # ---- ROOM 5: MEDICAL SURGERY BAY & MORGUE (Deck 1 NE: X[+8,+20], Z[-15,0]) ----
+    add_light("Light_MedBay_Clinic",  14.0, 3.4, -7.5, (0.68, 0.98, 0.94), 9.6, 17.5, flicker=True)
+    add_light("Light_MedBay_Morgue",  17.5, 3.2,-12.5, (0.98, 0.30, 0.24), 6.0, 13.0)
+    add_ceiling_fixture("Fix_Med_Main",   14.0, 3.88, -7.5, (0.70, 0.98, 0.94), 2.8, axis="x")
+    add_ceiling_fixture("Fix_Med_Morgue", 14.0, 3.88,-12.8, (0.98, 0.32, 0.24), 2.2, axis="x")
+    # Clean clinical composite interior walls in Med-Bay + Articulated Surgical Lamps + Med-Stim!
+    box("Med_Panel_East", 19.78, 2.0, -7.5, 0.06, 3.9, 14.6, mat=M_LABWALL, collider=False)
+    sb.add("Med_SurgLamp1", pos=(13.5, 3.30, -9.5), scale=(1.1, 1.1, 1.1), model=K_SURGLAMP, mat=M_RIB, collider=False)
+    sb.add("Med_SurgLamp2", pos=(17.5, 3.30, -6.5), rot=(0, 90, 0), scale=(1.1, 1.1, 1.1), model=K_SURGLAMP, mat=M_RIB, collider=False)
+    sb.add("Med_HVAC", pos=(14.0, 3.62, -4.2), rot=(0, 90, 0), scale=(0.95, 0.95, 1.8), model=K_HVAC, mat=M_RIB, collider=False)
+    add_medstim("MedStim_MedBay", 15.2, 0.86, -9.2, yaw=15.0)
+    add_decal("Decal_Sign_Med", D_SIGN_MED, 8.22, 2.05, -6.5, (1.8, 0.65, 0.35), rot=(0, 90, 0), forward=True, opacity=0.95, emissive=0.22)
+    add_prop("Med_SurgicalBed1", P_BED, 13.5, 0.0, -9.5, yaw=0, scale=1.05)
+    add_prop("Med_SurgicalBed2", P_BED, 17.5, 0.0, -6.5, yaw=90, scale=1.05)
+    add_prop("Med_Wheelchair", P_WHEEL, 10.6, 0.0, -11.5, yaw=42, scale=1.05)
+    add_prop("Med_ToolCart", P_TOOLCART, 15.2, 0.0, -9.2, yaw=180, scale=1.0)
+    add_prop("Med_Shelf", P_SHELF, 19.2, 0.0, -3.2, yaw=-90, scale=0.095)
+    add_prop("Med_MedBox1", P_MEDBOX, 15.2, 0.86, -9.2, yaw=15, scale=1.15, collider=False)
+    add_prop("Med_Chem", P_CHEM, 19.2, 0.88, -3.2, yaw=-90, scale=1.1, collider=False)
+    add_prop("Med_HLamp", P_HLAMP, 13.5, 3.55, -9.5, yaw=0, scale=1.1, collider=False)
+    # Morgue cold steel cabinets along North wall
+    for mi, mx in enumerate((10.5, 12.5, 14.5, 16.5)):
+        box(f"Morgue_Unit_{mi}", mx, 1.15, -14.3, 1.6, 2.3, 1.0, mat=M_RIB)
+    # Medical Terminal Log #3, Battery #3, Hiding Locker #3
+    box("Med_Desk", 14.5, 0.45, -2.0, 1.6, 0.90, 0.85, mat=M_RIB)
+    box("Med_CRT",  14.5, 1.20, -1.9, 0.72, 0.48, 0.12, mat=M_CRT, triplanar=False, emissive=1.6, collider=False)
+    sb.add("Terminal_Log_3", pos=(14.5, 1.10, -2.2), scale=(0.45, 0.45, 0.45),
+           interactive={"type": 1, "prompt": "[E] Read Terminal: AUTOPSY REPORT X-09"},
+           script="assets/scripts/xenolab/pickup_item.lua", collider=False)
+    sb.add("Battery_MedBay", pos=(16.5, 0.80, -13.0), scale=(1.1, 1.1, 1.1), model=P_CIRCUIT, emissive=1.8, collider=False,
+           interactive={"type": 1, "prompt": "[E] Take Tactical Flashlight Power Cell"},
+           script="assets/scripts/xenolab/pickup_item.lua")
+    box("Med_BattStand", 16.5, 0.40, -13.0, 0.75, 0.80, 0.75, mat=M_RIB)
+    add_locker("Hide_Locker_3", 19.1, 0.0, -9.5, -90.0)
+    add_decal("Decal_Med_Blood", D_BLOOD, 13.5, 0.02, -8.0, (2.4, 0.4, 2.4), opacity=0.92)
+    add_decal("Decal_Med_Hand",  D_HAND,  19.8, 1.45, -6.5, (1.2, 1.2, 0.4), rot=(0, -90, 0), forward=True, opacity=0.90)
+
+    # ---- ROOM 6: SECURITY CONTROL ROOM (Deck 1 SE: X[+8,+20], Z[0,+15]) ----
+    add_light("Light_Sec_Console", 15.8, 3.3, 9.2, (0.42, 0.96, 0.74), 9.4, 17.0)
+    add_light("Light_Sec_Entry",   11.0, 3.3, 4.0, (1.0, 0.74, 0.40),  7.6, 15.0)
+    add_ceiling_fixture("Fix_Sec_1", 15.8, 3.88, 9.2, (0.44, 0.96, 0.74), 2.6, axis="z")
+    add_ceiling_fixture("Fix_Sec_2", 11.0, 3.88, 4.0, (1.0, 0.76, 0.42),  2.0, axis="x")
+    # Deep-Space Observation Window on Security East Wall + Armory Gun Rack + Ammo Crate + Sector Sign!
+    add_space_viewport("Sec_SpaceViewport", 19.76, 2.25, 9.5, 4.8, 1.75, axis="z")
+    sb.add("Sec_ArmoryRack", pos=(14.0, 0.0, 14.55), rot=(0, 180, 0), scale=(1.05, 1.05, 1.05),
+           model=K_GUNRACK, mat=M_RIB, collider=True, collider_type=2)
+    sb.add("Sec_DisplayFlamer", pos=(14.0, 1.42, 14.35), rot=(0, 90, 0), scale=(1.1, 1.1, 1.1),
+           model=WPN_MODELS[4][0], mat=M_WEAPON, base_color=WPN_MODELS[4][1], collider=False)
+    sb.add("Sec_DisplayRailgun", pos=(14.0, 1.05, 14.35), rot=(0, 90, 0), scale=(1.05, 1.05, 1.05),
+           model=WPN_MODELS[6][0], mat=M_WEAPON, base_color=WPN_MODELS[6][1], collider=False)
+    add_supply_crate("AmmoCrate_Security", 15.4, 0.0, 13.4, yaw=-12.0)
+    sb.add("Sec_DamagedHelmet", pos=(17.3, 1.06, 8.4), rot=(0, -125, 0), scale=(0.24, 0.24, 0.24), model=K_HELMET, collider=False)
+    add_decal("Decal_Sign_Sec", D_SIGN_SEC, 8.22, 2.05, 6.5, (1.8, 0.65, 0.35), rot=(0, 90, 0), forward=True, opacity=0.95, emissive=0.22)
+    # Main Security Monitoring Console Bank (CRT monitors + radio + cameras!)
+    box("Sec_MainConsole", 17.5, 0.44, 9.5, 1.6, 0.88, 5.2, mat=M_RIB)
+    for ci, cz in enumerate((7.8, 9.5, 11.2)):
+        box(f"Sec_CRT_{ci}", 18.0, 1.22, cz, 0.14, 0.54, 0.86, mat=M_CRT, triplanar=False, emissive=1.6, collider=False)
+    add_prop("Sec_TV", P_TV, 17.4, 0.88, 11.6, yaw=-110, scale=1.0, collider=False)
+    add_prop("Sec_Radio", P_RADIO, 17.4, 0.88, 7.6, yaw=-75, scale=1.1, collider=False)
+    add_prop("Sec_Shelf1", P_SHELF, 19.2, 0.0, 2.6, yaw=-90, scale=0.095)
+    add_prop("Sec_Crate", P_CRATE_MIL, 11.2, 0.10, 13.0, yaw=18, scale=1.0)
+    add_prop("Sec_ToolBox", P_TOOLBOX, 11.2, 0.48, 13.0, yaw=30, scale=1.0, collider=False)
+    add_prop("Sec_Cam", P_SECCAM, 8.6, 3.3, 13.8, yaw=45, scale=1.2, collider=False)
+    add_decal("Decal_Sec_Breach", D_BREACH, 14.0, 2.1, 14.8, (3.4, 1.3, 0.5), rot=(0, 180, 0), forward=True, opacity=0.90, emissive=0.25)
+
+    # HERO KEY ITEM #1: LEVEL-4 BIOHAZARD KEYCARD (Triggers Quarantine Lockdown!)
+    sb.add("Item_SecurityKeycard", pos=(16.8, 0.94, 9.5), scale=(0.36, 0.04, 0.24),
+           shape=0, mat=M_HAZARD, emissive=2.8, base_color=(0.22, 0.96, 1.0), collider=False,
+           interactive={"type": 1, "prompt": "[E] Take Level-4 Biohazard Keycard"},
+           script="assets/scripts/xenolab/pickup_item.lua")
+
+    # ---- ROOM 7 & 8: DECK 2 CATWALK & MAINFRAME SERVER VAULT (Y=+4.0m, X[+8,+20], Z[-10,+10]) ----
+    add_light("Light_Mainframe_Aisle1", 13.0, 7.2, -3.5, (1.0, 0.66, 0.30), 9.4, 18.0)
+    add_light("Light_Mainframe_Aisle2", 16.5, 7.2,  4.0, (0.36, 0.96, 0.72), 9.0, 17.5, flicker=True)
+    add_ceiling_fixture("Fix_Mainframe_1", 13.0, 7.68, -3.5, (1.0, 0.70, 0.34), 3.0, axis="z")
+    add_ceiling_fixture("Fix_Mainframe_2", 16.5, 7.68,  4.0, (0.38, 0.96, 0.74), 3.0, axis="z")
+    sb.add("Mainframe_HVAC", pos=(13.4, 7.32, 0.0), rot=(0, 0, 0), scale=(1.0, 1.0, 3.2), model=K_HVAC, mat=M_RIB, collider=False)
+    add_supply_crate("AmmoCrate_Mainframe", 10.2, 4.0, 7.8, yaw=22.0)
+    add_medstim("MedStim_Mainframe", 11.0, 4.92, -8.3, yaw=12.0)
+    add_decal("Decal_Sign_Mainframe", D_SIGN_MAIN, 8.22, 6.05, 2.6, (1.8, 0.65, 0.35), rot=(0, 90, 0), forward=True, opacity=0.95, emissive=0.22)
+    # 10 Towering Server Monolith Racks arranged in tense narrow Alien: Isolation server aisles!
+    rack_coords = [
+        (11.5, -6.0, 0), (11.5, -3.2, 0), (11.5, 3.2, 0), (11.5, 6.0, 0),
+        (15.2, -6.0, 180), (15.2, -3.2, 180), (15.2, 3.2, 180), (15.2, 6.0, 180),
+        (18.6, -3.5, -90), (18.6, 1.5, -90),
+    ]
+    for ri, (rx, rz, ry) in enumerate(rack_coords):
+        sb.add(f"Mainframe_Rack_{ri+1}", pos=(rx, 4.0, rz), rot=(0, ry, 0), scale=(1, 1, 1),
+               model=K_SERVER, mat=M_SERVER, metallic=0.32, roughness=0.34, emissive=0.55,
+               collider=True, collider_type=2)
+    add_particles("FX_Mainframe_Sparks", 15.2, 6.6, -2.5, ptype=2, rate=6.0, tint=(1.0, 0.82, 0.35), size=0.04, life=1.0, speed=1.3, radius=0.5)
+    add_prop("Mainframe_Pipes", P_PIPES, 14.0, 7.1, 0.0, yaw=0, scale=1.25, collider=False)
+
+    # HERO KEY ITEM #2: COOLANT OVERRIDE MODULE (Mainframe Core Pedestal!)
+    box("Mainframe_CorePedestal", 17.5, 4.48, -6.5, 1.2, 0.96, 1.2, mat=M_RIB)
+    sb.add("Item_OverrideModule", pos=(17.5, 5.10, -6.5), scale=(0.38, 0.24, 0.38),
+           shape=0, mat=M_HAZARD, emissive=2.8, base_color=(1.0, 0.68, 0.14), collider=False,
+           interactive={"type": 1, "prompt": "[E] Extract Coolant Override Module"},
+           script="assets/scripts/xenolab/pickup_item.lua")
+
+    # Mainframe Terminal Log #4, Battery #4, Hiding Locker #4
+    box("Mainframe_LogDesk", 11.0, 4.45, -8.5, 1.5, 0.90, 0.85, mat=M_RIB)
+    box("Mainframe_LogCRT",  11.0, 5.20, -8.6, 0.72, 0.48, 0.12, mat=M_CRT, triplanar=False, emissive=1.6, collider=False)
+    sb.add("Terminal_Log_4", pos=(11.0, 5.10, -8.2), scale=(0.45, 0.45, 0.45),
+           interactive={"type": 1, "prompt": "[E] Read Terminal: MAINFRAME EVACUATION PROTOCOL"},
+           script="assets/scripts/xenolab/pickup_item.lua", collider=False)
+    sb.add("Battery_Mainframe", pos=(13.2, 4.82, 8.2), scale=(1.1, 1.1, 1.1), model=P_CIRCUIT, emissive=1.8, collider=False,
+           interactive={"type": 1, "prompt": "[E] Take Tactical Flashlight Power Cell"},
+           script="assets/scripts/xenolab/pickup_item.lua")
+    box("Mainframe_BattCrate", 13.2, 4.40, 8.2, 0.75, 0.80, 0.75, mat=M_RIB)
+    add_locker("Hide_Locker_4", 18.8, 4.0, 6.5, -90.0)
+
+    # ---- ROOM 9 & 10: SUB-LEVEL FLOODED COOLANT TUNNEL & FUSION GENERATOR (Y = -3.8m) ----
+    add_light("Light_Lockdown_SubLevel", -6.0, -0.5, 7.5, (1.0, 0.22, 0.14), 9.4, 19.0)
+    add_light("Light_Sub_TunnelEast",     4.2, -0.6, 7.0, (1.0, 0.36, 0.22), 8.8, 16.5, flicker=True)
+    add_light("Light_SubLevel_PowerFlood",-2.0,-0.4, 7.5, (0.68, 0.94, 1.0), 0.0, 24.0)  # Lights up when Generator starts!
+    add_light("Light_Generator_Core",   -15.5, -0.8,-6.5, (1.0, 0.48, 0.20), 9.8, 18.0, flicker=True)
+    add_ceiling_fixture("Fix_Sub_1", -6.0, -0.18, 7.5, (1.0, 0.24, 0.14), 2.4, axis="x")
+    add_ceiling_fixture("Fix_Sub_2",  4.2, -0.18, 7.0, (1.0, 0.38, 0.22), 2.2, axis="x")
+    add_ceiling_fixture("Fix_Gen_1",-15.5, -0.18,-6.5, (1.0, 0.54, 0.24), 2.4, axis="z")
+    # Sub-Level Alien Hive Biomass + 4 Pulsing Ovomorph Eggs (XenoEgg_5..8) + Supply Crate + Med-Stim + Sector Sign!
+    add_hive("Hive_Sub_Tunnel1", -11.5, -3.8, 3.25, yaw=0, scale=1.25)
+    add_hive("Hive_Sub_Tunnel2",   1.5, -3.8, 3.25, yaw=0, scale=1.18)
+    add_hive("Hive_Sub_Gen",     -19.2, -3.8,-10.5, yaw=55, scale=1.35)
+    add_egg(5, -12.6, -3.8, 4.6, yaw=30, scale=1.02)
+    add_egg(6,  -7.2, -3.8, 10.4, yaw=165, scale=0.96)
+    add_egg(7,   3.2, -3.8, 4.4, yaw=-25, scale=1.00)
+    add_egg(8, -17.6, -3.8, -9.8, yaw=80, scale=1.08)
+    add_supply_crate("AmmoCrate_SubLevel", -4.5, -3.8, 10.6, yaw=12.0)
+    add_medstim("MedStim_SubLevel", -11.4, -2.88, -9.0, yaw=-90.0)
+    sb.add("Sub_HVAC", pos=(-4.0, -0.58, 9.6), rot=(0, 90, 0), scale=(0.95, 0.95, 3.4), model=K_HVAC, mat=M_RIB, collider=False)
+    add_decal("Decal_Sign_Shuttle", D_SIGN_SHUT, 7.72, -1.75, 4.5, (1.8, 0.65, 0.35), rot=(0, -90, 0), forward=True, opacity=0.95, emissive=0.28)
+
+    # Steam pipes, barrels, wet floor grime, & Hiding Locker #5 in Flooded Tunnel
+    for pi, px in enumerate((-12.0, -6.5, 1.5)):
+        add_prop(f"Sub_Pipes_{pi}", P_PIPES, px, -1.35, 11.3, yaw=0, scale=1.15, collider=False)
+    add_particles("FX_Sub_Steam1", -8.0, -1.4, 4.0, ptype=3, rate=9.0, tint=(0.82, 0.86, 0.88), size=0.18, life=3.0, speed=0.85, radius=0.7)
+    add_particles("FX_Sub_Steam2",  2.5, -1.4, 11.0, ptype=3, rate=9.0, tint=(0.82, 0.86, 0.88), size=0.18, life=3.0, speed=0.85, radius=0.7)
+    add_prop("Sub_Barrel1", P_BARREL1, -10.5, -3.8, 10.6, yaw=15, scale=1.0)
+    add_prop("Sub_Barrel2", P_BARREL2, -9.5,  -3.8, 10.8, yaw=55, scale=1.0)
+    add_prop("Sub_WetSign", P_WETSIGN,  1.2,  -3.8,  9.8, yaw=20, scale=1.0, collider=False)
+    add_locker("Hide_Locker_5", -14.8, -3.8, 10.5, 90.0)
+    add_decal("Decal_Sub_Grime", D_GRIME, -5.0, -3.78, 7.5, (6.0, 0.5, 4.5), opacity=0.78)
+    add_decal("Decal_Sub_Blood", D_BLOOD,  4.8, -3.78, 7.2, (2.2, 0.4, 2.2), opacity=0.90)
+
+    # HERO OBJECTIVE #3: AUXILIARY FUSION GENERATOR in Sub-Level West Vault!
+    sb.add("Interact_FusionGenerator", pos=(-15.5, -3.8, -6.5), rot=(0, 35, 0), scale=(1.55, 1.55, 1.55),
+           model=P_GEN, collider=True, collider_type=2,
+           interactive={"type": 1, "prompt": "[E] Auxiliary Fusion Generator (Needs Coolant Override Module)"},
+           script="assets/scripts/xenolab/locker_and_generator.lua",
+           audio={"clip": "assets/audio/freesound/scifi_reactor_hum.wav", "vol": 0.28, "spatial": True, "min_d": 2.0, "max_d": 15.0, "loop": True, "play_on_start": True})
+    add_prop("GenVault_Rack", P_RACK, -18.8, -3.8, -2.5, yaw=90, scale=1.05)
+    add_prop("GenVault_ToolChest", P_TOOLCHEST, -11.4, -3.61, -9.0, yaw=-90, scale=1.0)
+    add_prop("GenVault_Flood", P_FLOOD, -12.0, -3.04, -4.0, yaw=-135, scale=1.0)
+    add_prop("GenVault_Utility", P_UTILITY, -19.5, -2.0, -8.0, yaw=90, scale=1.2, collider=False)
+
+    # Launch Bay Gantry Props around Escape Shuttle
+    add_prop("Bay_Crate1", P_CRATE_MIL, 10.5, -3.70, -5.5, yaw=12, scale=1.1)
+    add_prop("Bay_Crate2", P_CRATE_PLS, 11.2, -3.8,  9.5, yaw=-20, scale=1.1)
+    add_prop("Bay_Flood1", P_FLOOD, 11.0, -2.92, 3.0, yaw=65, scale=1.15)
+    add_prop("Bay_Flood2", P_FLOOD, 11.0, -2.92,-2.5, yaw=115, scale=1.15)
+    add_decal("Decal_Bay_Bio", D_BIOHAZ, 11.5, -3.78, 7.0, (2.8, 0.4, 2.8), opacity=0.85)
+
+    # Wall Industrial Caged Sconces lining corridors & rooms (photoreal Poly Haven wall fixtures!)
+    sconce_spots = [
+        (-9.75, 2.6,  8.5,  90), (-9.75, 2.6, -5.5,  90),
+        (-4.25, 2.6,  5.5, -90), (-4.25, 2.6, -5.5, -90),
+        ( 7.75, 2.6,  0.0, -90), (19.75, 2.6,  6.0, -90),
+        (19.75, 2.6, -6.0, -90), (-15.0, 2.6, 16.75, 180),
+        ( 7.75, 6.4,  4.0, -90), ( 7.75, 6.4, -4.0, -90),
+        (-6.0, -1.2, 11.75, 180), ( 2.0, -1.2, 11.75, 180),
+    ]
+    for si, (sx, sy, sz, syaw) in enumerate(sconce_spots):
+        add_prop(f"Sconce_{si+1}", P_SCONCE if (si % 2 == 0) else P_WLAMP, sx, sy, sz, yaw=syaw, scale=1.15, collider=False)
+
+    sb.write(SCENE_PATH)
+
+
+if __name__ == "__main__":
+    build()

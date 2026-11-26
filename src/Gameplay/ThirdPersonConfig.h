@@ -21,8 +21,14 @@ struct ThirdPersonConfig {
     float WalkSpeed        = 3.2f;
     float SprintSpeed      = 6.8f;
     float CrouchFactor     = 0.45f;   // multiplier applied while "slow down" is held
-    float JumpForce        = 8.6f;
-    float Gravity          = -24.0f;
+    float JumpForce        = 6.95f;   // UE5 GASP athletic vertical launch (~1.15m full leap)
+    float Gravity          = -21.0f;
+    float AirControl       = 0.36f;   // UE5 UCharacterMovementComponent mid-air steering authority
+    float FallingGravityScale = 1.32f;// crisp downward pull after apex
+    float JumpCutGravityScale = 1.80f;// short-hop tap gravity multiplier on early Space release
+    float ApexGravityScale = 0.82f;   // subtle weightless hang right around vertical apex
+    float CoyoteTime       = 0.11f;   // ledge grace window (seconds)
+    float JumpBufferTime   = 0.14f;   // pre-touchdown jump input buffer (seconds)
     float EyeHeight        = 1.6f;
     float PlayerRadius     = 0.35f;
 
@@ -61,6 +67,14 @@ struct ThirdPersonConfig {
     float MMWalkSpeed      = 3.2f;
     float MMSprintSpeed    = 5.8f;
 
+    // ---- AAA Traversal, Obstacle Avoidance & TLOU2 Wall Brace ----
+    bool  AutoAvoidObstacles = true;
+    bool  AutoClimbLedges    = false;  // Only climb/vault on Space press by default
+    bool  EnableWallBrace    = true;
+    float AvoidanceLookAhead = 1.25f;
+    float MaxClimbHeight     = 2.30f;
+    float MaxVaultDepth      = 1.15f;
+
     static std::string DefaultFileText() {
         return
 "# =============================================================\n"
@@ -69,7 +83,9 @@ struct ThirdPersonConfig {
 "#  Vectors are written as three numbers: x y z\n"
 "# =============================================================\n"
 "\n[Movement]\n"
-"WalkSpeed = 3.2\nSprintSpeed = 6.8\nCrouchFactor = 0.45\nJumpForce = 8.6\nGravity = -24.0\nEyeHeight = 1.6\nPlayerRadius = 0.35\n"
+"WalkSpeed = 3.2\nSprintSpeed = 6.8\nCrouchFactor = 0.45\nJumpForce = 6.95\nGravity = -21.0\n"
+"AirControl = 0.36\nFallingGravityScale = 1.32\nJumpCutGravityScale = 1.80\nApexGravityScale = 0.82\n"
+"CoyoteTime = 0.11\nJumpBufferTime = 0.14\nEyeHeight = 1.6\nPlayerRadius = 0.35\n"
 "\n[SpringArm]\n"
 "ArmLength = 3.40\nAimArmLength = 1.85\nMinArmLength = 0.40\nCollisionPadding = 0.25\nArmRecoverSpeed = 14.0\nShoulderOffset = 0.45 0.20 0.0\nAimShoulderX = 0.62\n"
 "\n[CameraFeel]\n"
@@ -81,7 +97,10 @@ struct ThirdPersonConfig {
 "\n[Shake]\n"
 "ShakeDecay = 2.4\nShakeFrequency = 48.0\nShakeMaxYaw = 0.055\nShakeMaxPitch = 0.045\n"
 "\n[MotionMatching]\n"
-"MMWalkSpeed = 3.2\nMMSprintSpeed = 5.8\n";
+"MMWalkSpeed = 3.2\nMMSprintSpeed = 5.8\n"
+"\n[Traversal]\n"
+"AutoAvoidObstacles = 1\nAutoClimbLedges = 0\nEnableWallBrace = 1\n"
+"AvoidanceLookAhead = 1.25\nMaxClimbHeight = 2.30\nMaxVaultDepth = 1.15\n";
     }
 
     // Parses key=value text. Unknown keys are reported, bad numbers are ignored.
@@ -114,7 +133,14 @@ struct ThirdPersonConfig {
         WalkSpeed = std::max(WalkSpeed, 0.1f);
         SprintSpeed = std::max(SprintSpeed, WalkSpeed);
         CrouchFactor = std::clamp(CrouchFactor, 0.05f, 1.0f);
+        JumpForce = std::clamp(JumpForce, 2.5f, 16.0f);
         Gravity = std::min(Gravity, -1.0f);
+        AirControl = std::clamp(AirControl, 0.0f, 1.0f);
+        FallingGravityScale = std::clamp(FallingGravityScale, 0.8f, 2.5f);
+        JumpCutGravityScale = std::clamp(JumpCutGravityScale, 1.0f, 3.0f);
+        ApexGravityScale = std::clamp(ApexGravityScale, 0.5f, 1.1f);
+        CoyoteTime = std::clamp(CoyoteTime, 0.0f, 0.30f);
+        JumpBufferTime = std::clamp(JumpBufferTime, 0.0f, 0.30f);
         EyeHeight = std::clamp(EyeHeight, 0.5f, 3.0f);
         PlayerRadius = std::clamp(PlayerRadius, 0.1f, 1.0f);
         MinArmLength = std::max(MinArmLength, 0.1f);
@@ -124,6 +150,9 @@ struct ThirdPersonConfig {
         PitchMin = std::clamp(PitchMin, -89.0f, 0.0f);
         PitchMax = std::clamp(PitchMax, 0.0f, 89.0f);
         MouseSensitivity = std::clamp(MouseSensitivity, 0.01f, 2.0f);
+        AvoidanceLookAhead = std::clamp(AvoidanceLookAhead, 0.45f, 3.0f);
+        MaxClimbHeight = std::clamp(MaxClimbHeight, 0.80f, 3.0f);
+        MaxVaultDepth = std::clamp(MaxVaultDepth, 0.40f, 2.0f);
     }
 
 private:
@@ -135,6 +164,11 @@ private:
     static bool ToFloat(const std::string& v, float& out) {
         try { size_t n = 0; out = std::stof(v, &n); return n > 0; } catch (...) { return false; }
     }
+    static bool ToBool(const std::string& v, bool& out) {
+        if (v == "1" || v == "true" || v == "True" || v == "TRUE") { out = true; return true; }
+        if (v == "0" || v == "false" || v == "False" || v == "FALSE") { out = false; return true; }
+        return false;
+    }
     static bool ToVec3(const std::string& v, Vec3& out) {
         std::istringstream in(v);
         float x, y, z;
@@ -144,9 +178,14 @@ private:
     }
     bool Assign(const std::string& k, const std::string& v) {
         float f = 0.0f;
+        bool b = false;
         #define HELA_CFG_F(name) if (k == #name) { if (!ToFloat(v, f)) return false; name = f; return true; }
+        #define HELA_CFG_B(name) if (k == #name) { if (!ToBool(v, b)) return false; name = b; return true; }
         HELA_CFG_F(WalkSpeed) HELA_CFG_F(SprintSpeed) HELA_CFG_F(CrouchFactor) HELA_CFG_F(JumpForce)
-        HELA_CFG_F(Gravity) HELA_CFG_F(EyeHeight) HELA_CFG_F(PlayerRadius)
+        HELA_CFG_F(Gravity) HELA_CFG_F(AirControl) HELA_CFG_F(FallingGravityScale)
+        HELA_CFG_F(JumpCutGravityScale) HELA_CFG_F(ApexGravityScale)
+        HELA_CFG_F(CoyoteTime) HELA_CFG_F(JumpBufferTime)
+        HELA_CFG_F(EyeHeight) HELA_CFG_F(PlayerRadius)
         HELA_CFG_F(ArmLength) HELA_CFG_F(AimArmLength) HELA_CFG_F(MinArmLength) HELA_CFG_F(CollisionPadding)
         HELA_CFG_F(ArmRecoverSpeed) HELA_CFG_F(AimShoulderX)
         HELA_CFG_F(PivotLagHorizontal) HELA_CFG_F(PivotLagVertical) HELA_CFG_F(AimBlendSpeed)
@@ -154,6 +193,9 @@ private:
         HELA_CFG_F(MouseSensitivity) HELA_CFG_F(PitchMin) HELA_CFG_F(PitchMax)
         HELA_CFG_F(ShakeDecay) HELA_CFG_F(ShakeFrequency) HELA_CFG_F(ShakeMaxYaw) HELA_CFG_F(ShakeMaxPitch)
         HELA_CFG_F(MMWalkSpeed) HELA_CFG_F(MMSprintSpeed)
+        HELA_CFG_B(AutoAvoidObstacles) HELA_CFG_B(AutoClimbLedges) HELA_CFG_B(EnableWallBrace)
+        HELA_CFG_F(AvoidanceLookAhead) HELA_CFG_F(MaxClimbHeight) HELA_CFG_F(MaxVaultDepth)
+        #undef HELA_CFG_B
         #undef HELA_CFG_F
         if (k == "ShoulderOffset") return ToVec3(v, ShoulderOffset);
         return false;

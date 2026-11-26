@@ -315,6 +315,7 @@ void FSRSystem::Resize(int displayW, int displayH, int renderW, int renderH) {
 
     CreateBuffers();
     m_HasPrevFrame = false;
+    m_HasInterpolatedFrame = false;
 }
 
 void FSRSystem::CreateBuffers() {
@@ -445,6 +446,7 @@ void FSRSystem::SetEnabled(bool enabled) noexcept {
         m_QualityMode = FSR3QualityMode::Off;
     }
     m_HasPrevFrame = false;
+    m_HasInterpolatedFrame = false;
 }
 
 void FSRSystem::SetQualityMode(FSR3QualityMode mode) noexcept {
@@ -456,6 +458,31 @@ void FSRSystem::SetQualityMode(FSR3QualityMode mode) noexcept {
         m_Enabled = false;
     }
     m_HasPrevFrame = false;
+    m_HasInterpolatedFrame = false;
+}
+
+void FSRSystem::RecordPresentedFrame() {
+    const auto now = std::chrono::steady_clock::now();
+    const double seconds = std::chrono::duration<double>(now.time_since_epoch()).count();
+    RecordPresentedFrameAt(seconds);
+}
+
+void FSRSystem::RecordPresentedFrameAt(double wallTimeSeconds) noexcept {
+    m_HasRecordedPresentation = true;
+    if (m_PresentWindowStartSec < 0.0 || wallTimeSeconds < m_PresentWindowStartSec) {
+        m_PresentWindowStartSec = wallTimeSeconds;
+        m_PresentedFramesInWindow = 1;
+        return;
+    }
+
+    ++m_PresentedFramesInWindow;
+    const double elapsed = wallTimeSeconds - m_PresentWindowStartSec;
+    if (elapsed >= 0.25) {
+        m_MeasuredPresentedFPS = static_cast<float>(static_cast<double>(m_PresentedFramesInWindow) / elapsed);
+        m_Stats.EffectiveFPS = m_MeasuredPresentedFPS;
+        m_PresentWindowStartSec = wallTimeSeconds;
+        m_PresentedFramesInWindow = 0;
+    }
 }
 
 float FSRSystem::CalculateRenderScale(FSR3QualityMode mode) noexcept {
@@ -503,6 +530,28 @@ Vec2 FSRSystem::ComputeMotionVector(const Vec2& screenUV, float depth, const Mat
     return Vec2(0.0f, 0.0f);
 }
 
+void FSRSystem::RecordExternalFrameMetrics(int displayW, int displayH, int renderW, int renderH, float deltaTime) noexcept {
+    const float dtClamped = std::max(deltaTime, 0.0001f);
+    m_DisplayWidth = std::max(displayW, 1);
+    m_DisplayHeight = std::max(displayH, 1);
+    m_RenderWidth = std::max(renderW, 1);
+    m_RenderHeight = std::max(renderH, 1);
+    m_Stats.BaseFPS = 1.0f / dtClamped;
+    m_Stats.EffectiveFPS = (m_HasRecordedPresentation && m_MeasuredPresentedFPS > 0.0f)
+                           ? m_MeasuredPresentedFPS
+                           : m_Stats.BaseFPS;
+    m_Stats.FrameLatencyMs = dtClamped * 1000.0f;
+    m_Stats.RenderScale = GetRenderScale();
+    m_Stats.RenderWidth = m_RenderWidth;
+    m_Stats.RenderHeight = m_RenderHeight;
+    m_Stats.DisplayWidth = m_DisplayWidth;
+    m_Stats.DisplayHeight = m_DisplayHeight;
+
+    const float fillrateAreaRender = static_cast<float>(m_RenderWidth) * static_cast<float>(m_RenderHeight);
+    const float fillrateAreaDisplay = static_cast<float>(m_DisplayWidth) * static_cast<float>(m_DisplayHeight);
+    m_Stats.SavedFillratePct = (1.0f - (fillrateAreaRender / std::max(fillrateAreaDisplay, 1.0f))) * 100.0f;
+}
+
 void FSRSystem::ProcessAndPresent(unsigned int inputColorTex,
                                   unsigned int depthTex,
                                   const Mat4& currViewProj,
@@ -512,19 +561,7 @@ void FSRSystem::ProcessAndPresent(unsigned int inputColorTex,
                                   float deltaTime) {
     if (m_EmptyVAO == 0) return;
 
-    // Track performance metrics
-    float dtClamped = std::max(deltaTime, 0.0001f);
-    m_Stats.BaseFPS = 1.0f / dtClamped;
-    m_Stats.FrameLatencyMs = dtClamped * 1000.0f;
-    m_Stats.RenderScale = GetRenderScale();
-    m_Stats.RenderWidth = m_RenderWidth;
-    m_Stats.RenderHeight = m_RenderHeight;
-    m_Stats.DisplayWidth = m_DisplayWidth;
-    m_Stats.DisplayHeight = m_DisplayHeight;
-
-    const float fillrateAreaRender = static_cast<float>(m_RenderWidth * m_RenderHeight);
-    const float fillrateAreaDisplay = static_cast<float>(m_DisplayWidth * m_DisplayHeight);
-    m_Stats.SavedFillratePct = (1.0f - (fillrateAreaRender / std::max(fillrateAreaDisplay, 1.0f))) * 100.0f;
+    RecordExternalFrameMetrics(m_DisplayWidth, m_DisplayHeight, m_RenderWidth, m_RenderHeight, deltaTime);
 
     glBindVertexArray(m_EmptyVAO);
     glDisable(GL_DEPTH_TEST);
@@ -588,10 +625,10 @@ void FSRSystem::ProcessAndPresent(unsigned int inputColorTex,
 
         glDrawArrays(GL_TRIANGLES, 0, 3);
 
-        m_Stats.EffectiveFPS = m_Stats.BaseFPS * 2.0f;
+        m_HasInterpolatedFrame = true;
         m_Stats.FrameGenActive = true;
     } else {
-        m_Stats.EffectiveFPS = m_Stats.BaseFPS;
+        m_HasInterpolatedFrame = false;
         m_Stats.FrameGenActive = false;
     }
 
@@ -607,9 +644,29 @@ void FSRSystem::ProcessAndPresent(unsigned int inputColorTex,
 
     // =========================================================================
     // PASS 4: Final Presentation Blit to Viewport / Screen (FBO 0)
+    // In dual-frame presentation mode, present the interpolated midpoint (t - 0.5)
+    // on the first swap so the caller can follow up with m_RCASTexture (t) on the second swap.
     // =========================================================================
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    const unsigned int initialPresentTex = (m_DualFramePresentation && HasInterpolatedFrame())
+                                           ? m_InterpolatedTexture
+                                           : m_RCASTexture;
+    glBindVertexArray(0);
+    glEnable(GL_DEPTH_TEST);
+    PresentTextureToViewport(initialPresentTex, targetWindowWidth, targetWindowHeight, vpX, vpY, vpW, vpH);
+}
 
+void FSRSystem::PresentTextureToViewport(unsigned int texture,
+                                         int targetWindowWidth, int targetWindowHeight,
+                                         float vpX, float vpY, float vpW, float vpH) {
+    if (m_EmptyVAO == 0 || m_BlitShader == 0 || texture == 0) {
+        return;
+    }
+
+    glBindVertexArray(m_EmptyVAO);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (targetWindowWidth > 0 && targetWindowHeight > 0 && vpW > 0.0f && vpH > 0.0f) {
         int glX = static_cast<int>(vpX);
         int glY = static_cast<int>(targetWindowHeight - vpY - vpH);
@@ -622,7 +679,7 @@ void FSRSystem::ProcessAndPresent(unsigned int inputColorTex,
 
     glUseProgram(m_BlitShader);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, m_RCASTexture);
+    glBindTexture(GL_TEXTURE_2D, texture);
     glUniform1i(m_LocBlitTex, 0);
 
     glDrawArrays(GL_TRIANGLES, 0, 3);

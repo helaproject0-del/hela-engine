@@ -25,10 +25,17 @@
 #include "../AI/Navigation.h"
 #include "../VR/VRSystem.h"
 #include "FSRSystem.h"
+#include "GaussianSplatting.h"
+#include "SurfelSystem.h"
+#include "../NEXUS/Representations/Gaussian/GaussianMath.h"
+#include "../NEXUS/Representations/Spatial/NexusSpatialHierarchy.h"
+#include "../NEXUS/Renderer/OpenGL/GLGaussianRasterizer.h"
+#include "../NEXUS/Serialization/PLYImporter.h"
 
 namespace Hela {
 
 class Scene;
+struct EntityRecord;
 class GameplayManager;
 class CombatSystem;
 class RogueGuardian;
@@ -49,6 +56,18 @@ struct PointLight {
     Vec3 Color;
     float Intensity = 1.0f;
     float Radius = 15.0f;
+    Vec3 Direction = {0.0f, -1.0f, 0.0f};
+    float InnerCos = 1.0f;
+    float OuterCos = -1.0f;
+    float IsSpot = 0.0f;
+};
+
+enum class ViewportViewMode : int {
+    Lit = 0,
+    Unlit = 1,
+    Wireframe = 2,
+    DetailLighting = 3,
+    PlayerCollision = 4
 };
 
 enum class InteractionTarget {
@@ -113,6 +132,7 @@ private:
     int m_LocEmissiveColor = -1;
     int m_LocMetallic = -1;
     int m_LocRoughness = -1;
+    int m_LocWetness = -1;
     int m_LocAO = -1;
     int m_LocEmissive = -1;
     int m_LocAlbedoMap = -1;
@@ -127,10 +147,14 @@ private:
     int m_LocPointLightCol[MAX_POINT_LIGHTS];
     int m_LocPointLightInt[MAX_POINT_LIGHTS];
     int m_LocPointLightRad[MAX_POINT_LIGHTS];
+    int m_LocPointLightDir[MAX_POINT_LIGHTS];
+    int m_LocPointLightInnerCos[MAX_POINT_LIGHTS];
+    int m_LocPointLightOuterCos[MAX_POINT_LIGHTS];
+    int m_LocPointLightIsSpot[MAX_POINT_LIGHTS];
 
-    // Real-Time Cascaded Shadow Mapping Subsystem (CSM) - 3 Cascades (Optimized 1024x1024)
-    static constexpr unsigned int SHADOW_WIDTH = 1024;
-    static constexpr unsigned int SHADOW_HEIGHT = 1024;
+    // Real-Time Cascaded Shadow Mapping Subsystem (CSM) - 3 Cascades (Ultra 4096x4096 VSM-Grade Precision)
+    static constexpr unsigned int SHADOW_WIDTH = 4096;
+    static constexpr unsigned int SHADOW_HEIGHT = 4096;
 
     unsigned int m_ShadowFBONear = 0;
     unsigned int m_ShadowMapNear = 0; // Cascade 0: Near sub-centimeter contact shadows (5.5m)
@@ -152,6 +176,74 @@ private:
     int m_LocShadowMapMid = -1;
     int m_LocShadowMapFar = -1;
 
+    // Local Spot / Key Light Dynamic Shadow Mapping
+    unsigned int m_SpotShadowFBO = 0;
+    unsigned int m_SpotShadowMap = 0;
+    int m_LocSpotLightSpaceMatrix = -1;
+    int m_LocSpotShadowMap = -1;
+    int m_LocHasSpotShadow = -1;
+    int m_LocSpotShadowBias = -1;
+    int m_LocSpotShadowLightIdx = -1;
+
+    // Real-Time Omnidirectional Point Light Dynamic Shadows (Wicked Engine Style)
+public:
+    static constexpr unsigned int POINT_SHADOW_RES = 1024;
+    static constexpr unsigned int MAX_SHADOWED_POINT_LIGHTS = 4;
+private:
+    unsigned int m_PointShadowFBO[MAX_SHADOWED_POINT_LIGHTS] = {};
+    unsigned int m_PointShadowCubeMap[MAX_SHADOWED_POINT_LIGHTS] = {};
+    unsigned int m_PointShadowShader = 0;
+    int m_LocPointShadowLightSpaceMatrix = -1;
+    int m_LocPointShadowModel = -1;
+    int m_LocPointShadowUseInstancing = -1;
+    int m_LocPointShadowLightPos = -1;
+    int m_LocPointShadowFarPlane = -1;
+
+    int m_LocPointShadowCube[MAX_SHADOWED_POINT_LIGHTS] = {};
+    int m_LocPointShadowLightIdx[MAX_SHADOWED_POINT_LIGHTS] = {};
+    int m_LocPointShadowFarPlanePbr[MAX_SHADOWED_POINT_LIGHTS] = {};
+    int m_LocNumPointShadows = -1;
+
+    // 3D Projected Decal Actor Pass
+    unsigned int m_DecalShader = 0;
+    unsigned int m_DecalVAO = 0;
+    unsigned int m_DecalVBO = 0;
+    int m_LocDecalModel = -1;
+    int m_LocDecalViewProj = -1;
+    int m_LocDecalInvViewProj = -1;
+    int m_LocDecalInvModel = -1;
+    int m_LocDecalTexture = -1;
+    int m_LocDecalSceneDepth = -1;
+    int m_LocDecalSceneNormal = -1;
+    int m_LocDecalColor = -1;
+    int m_LocDecalOpacity = -1;
+    int m_LocDecalEmissive = -1;
+    int m_LocDecalProjectForward = -1;
+    int m_LocDecalAxis = -1;
+    int m_LocDecalAngleFade = -1;
+    int m_LocDecalLightDir = -1;
+    int m_LocDecalLightColor = -1;
+    int m_LocDecalAmbientColor = -1;
+
+    // HDRI Equirectangular IBL & 3D Sheltered LightProbeVolume
+    std::shared_ptr<Texture2D> m_ActiveHDRITex;
+    std::string m_ActiveHDRIPath;
+    unsigned int m_LightProbeTex3D = 0;
+    size_t m_LightProbeSceneHash = 0;
+    uint32_t m_LightProbeUploadedBakeCount = 0;
+    int m_LocHDRIMap = -1;
+    int m_LocHasHDRI = -1;
+    int m_LocHDRIIntensity = -1;
+    int m_LocHDRIRotation = -1;
+    int m_LocLightProbeTex = -1;
+    int m_LocHasLightProbes = -1;
+    int m_LocProbeBoundsMin = -1;
+    int m_LocProbeBoundsMax = -1;
+    int m_LocProbeIntensity = -1;
+    int m_LocIsFoliage = -1;
+    int m_LocSSSStrength = -1;
+    int m_LocAlphaCutoff = -1;
+
     // Lumen Dynamic Indirect Lighting Uniforms
     int m_LocLumenBounceIntensity = -1;
     int m_LocLumenGroundBounce = -1;
@@ -166,13 +258,13 @@ private:
     int m_LocFogCustomTint = -1;
     int m_LocUseCustomFogTint = -1;
 
-    float m_LumenBounceIntensity = 0.65f;
-    float m_LumenGroundBounce = 0.50f;
-    float m_LumenWallBleed = 0.40f;
+    float m_LumenBounceIntensity = 0.85f;
+    float m_LumenGroundBounce = 0.68f;
+    float m_LumenWallBleed = 0.52f;
     float m_ShadowSoftness = 1.0f;
     float m_SunIntensityMultiplier = 1.0f;
-    float m_VolumetricRayIntensity = 0.065f;
-    float m_AtmosphericFogDensity = 1.0f;
+    float m_VolumetricRayIntensity = 0.024f;
+    float m_AtmosphericFogDensity = 0.24f;
     float m_FogHeightFalloff = 0.18f;
     float m_FogBaseHeight = -0.5f;
     float m_GodRayMieG = 0.76f;
@@ -180,12 +272,25 @@ private:
     Vec3 m_FogCustomTint = {0.68f, 0.74f, 0.85f};
     bool m_UseCustomFogTint = false;
 
-    // Next-Gen Technologies: Nanite (virtualized meshes) & Hardware Ray Tracing toggles
-    bool m_EnableNanite = false;
-    bool m_EnableRayTracing = false;
+    // Next-Gen Technologies: Nanite (virtualized meshes) & Hardware Ray Tracing toggles (Enabled by default for UE5 Ultra)
+    bool m_EnableNanite = true;
+    bool m_EnableRayTracing = true;
+    ViewportViewMode m_ViewMode = ViewportViewMode::Lit;
 
     // Active Camera Position for high-performance frustum & distance culling
     Vec3 m_CameraPos = {0.0f, 0.0f, 0.0f};
+
+    // Unreal-style Live Camera Actor Picture-in-Picture (PiP) Preview FBO
+    unsigned int m_CameraPreviewFBO = 0;
+    unsigned int m_CameraPreviewColorTex = 0;
+    unsigned int m_CameraPreviewDepthRBO = 0;
+    static constexpr int CAM_PREVIEW_WIDTH = 384;
+    static constexpr int CAM_PREVIEW_HEIGHT = 216;
+    uint32_t m_PreviewCameraEntityID = 0;
+    uint32_t m_PilotedCameraEntityID = 0;
+    uint32_t m_SelectedCameraEntityID = 0;
+    bool m_RenderingCameraPreview = false;
+    bool m_IsEditFlyMode = true;
 
     float m_GlobalRotation = 0.0f;
     float m_FlameFlickerTimer = 0.0f;
@@ -205,8 +310,16 @@ private:
 
     std::unique_ptr<Skybox> m_Skybox;
     std::unique_ptr<ParticleSystem> m_ParticleSystem;
+    std::unique_ptr<GaussianSplatSystem> m_GaussianSplatSystem;
+    std::unique_ptr<SurfelSystem> m_SurfelSystem;
+    std::unique_ptr<NEXUS::GLGaussianRasterizer> m_NexusRasterizer;
+    std::unordered_map<std::string, std::shared_ptr<NEXUS::GaussianModel>> m_NexusModelCache;
+    std::unordered_map<std::string, std::shared_ptr<NEXUS::NexusSpatialHierarchy>> m_NexusHierarchyCache;
+    bool m_UseNexusBackend = true;
+    LinearArena* m_FrameArena = nullptr;
     std::unique_ptr<FoliageSystem> m_Foliage;
     std::unique_ptr<WaterSystem> m_Water;
+    bool m_AllowTerrainWater = false;
     std::unique_ptr<CharacterModel> m_Character;
     std::unique_ptr<SpellSystem> m_SpellSystem;
     // Decoupled Gameplay Renderables (Managed by GameplayManager)
@@ -226,7 +339,8 @@ private:
     bool m_SceneHasTerrain = false;
     bool m_LastTLOUScene = false;  // tracks whether Survival preset was active last frame
     bool m_MSAAEnabled = true;     // 4x MSAA (glEnable(GL_MULTISAMPLE)); off on low/medium presets
-    std::string m_QualityPreset = "high";
+    bool m_SimulationSteppedThisFrame = false;
+    std::string m_QualityPreset = "ultra";
     std::unique_ptr<PhysicsEngine> m_PhysicsEngine;
     std::unique_ptr<AnimationController> m_AnimationController;
     std::unique_ptr<MotionMatchingController> m_MotionMatching;
@@ -251,9 +365,32 @@ private:
     float m_HitmarkerTimer = 0.0f;
     int m_EquippedWeapon = 0; // 0: AR-7, 1: SG-12, 2: M9 Pistol, 3: 7.62 Sniper
 
-    void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj = nullptr);
+    void RenderSceneGeometry(unsigned int shaderProgram, bool isShadowPass, const Mat4* viewProj = nullptr, bool viewmodelPass = false);
 
 public:
+    struct UserGraphicsOverrides {
+        bool Enabled = false;
+        bool EnableSSAO = true;
+        float SSAOIntensity = 1.30f;
+        bool EnableSSR = true;
+        float SSRIntensity = 0.42f;
+        bool EnableBloom = true;
+        float BloomIntensity = 0.55f;
+        float Exposure = 1.25f;
+        float Gamma = 2.20f;
+        float Contrast = 1.12f;
+        float Saturation = 0.90f;
+        bool EnableFilmGrain = false;
+        float FilmGrainIntensity = 0.012f;
+        bool EnableChromaticAberration = true;
+        float ChromaticAberration = 0.0014f;
+        bool EnablePointShadows = true;
+        int QualityPreset = 2; // 0=Low, 1=Med, 2=High, 3=Ultra
+    };
+    UserGraphicsOverrides m_UserGraphics;
+    [[nodiscard]] UserGraphicsOverrides& GetUserGraphicsOverrides() noexcept { return m_UserGraphics; }
+    [[nodiscard]] const UserGraphicsOverrides& GetUserGraphicsOverrides() const noexcept { return m_UserGraphics; }
+    static bool IsViewmodelEntity(const EntityRecord& ent) noexcept;
     // Graphics quality preset: "low" | "medium" | "high" (default). Read from HELA_QUALITY env var
     // or --quality <preset> on the command line. Applied to the post-process pipeline + MSAA.
     void ApplyQualityPreset(const std::string& name);
@@ -265,10 +402,13 @@ public:
         { 3.6f, 0.45f,  3.6f}  // SE
     };
 
-    Renderer3D() = default;
+    Renderer3D();
     ~Renderer3D();
 
     bool Initialize(LinearArena& frameArena);
+    // Advances physics, gameplay systems, character kinematics, motion matching, and simulation timers
+    // independently of the active rendering backend (OpenGL or DirectX 12).
+    void StepSimulation(Camera3D& camera, float deltaTime, AudioEngine* audio = nullptr);
     void DrawScene(Camera3D& camera, float deltaTime, int windowWidth, int windowHeight, AudioEngine* audio = nullptr,
                    float vpX = 0.0f, float vpY = 0.0f, float vpW = -1.0f, float vpH = -1.0f);
 
@@ -293,9 +433,23 @@ public:
     [[nodiscard]] PostProcessing* GetPostProcessing() const noexcept { return m_PostProcessing.get(); }
     [[nodiscard]] FSRSystem* GetFSRSystem() const noexcept { return m_FSRSystem.get(); }
     [[nodiscard]] ParticleSystem* GetParticleSystem() const noexcept { return m_ParticleSystem.get(); }
+    [[nodiscard]] GaussianSplatSystem* GetGaussianSplatSystem() const noexcept { return m_GaussianSplatSystem.get(); }
+    [[nodiscard]] SurfelSystem* GetSurfelSystem() const noexcept { return m_SurfelSystem.get(); }
+    [[nodiscard]] NEXUS::GLGaussianRasterizer* GetNexusRasterizer() const noexcept { return m_NexusRasterizer.get(); }
+    [[nodiscard]] bool IsUsingNexusBackend() const noexcept { return m_UseNexusBackend; }
+    void SetUseNexusBackend(bool enabled) noexcept { m_UseNexusBackend = enabled; }
+    std::shared_ptr<NEXUS::GaussianModel> GetOrLoadNexusModel(const std::string& path);
+    const NEXUS::NexusSpatialHierarchy* GetNexusSpatialHierarchy(const std::string& path) const;
+    void SyncNexusFloorCollider(uint32_t entityID, const Vec3& minB, const Vec3& maxB,
+                                float groundHeight, const Mat4& worldTransform, float heightOffset);
+    void InvalidateGaussianModelCache(const std::string& path = "");
     [[nodiscard]] FoliageSystem* GetFoliageSystem() const noexcept { return m_Foliage.get(); }
     [[nodiscard]] WaterSystem* GetWaterSystem() const noexcept { return m_Water.get(); }
+    void SetAllowTerrainWater(bool allow) noexcept { m_AllowTerrainWater = allow; }
     void SyncSceneTerrains(Scene& scene);
+    void SyncPhysicsEnvironment();
+    Vec3 PreparePlayPhysicsAndSpawn(const Scene* scene = nullptr);
+    [[nodiscard]] bool IsSceneTerrainActive() const noexcept { return m_SceneHasTerrain; }
 
     [[nodiscard]] Terrain* GetTerrain() const noexcept { return m_Terrain.get(); }
     [[nodiscard]] PhysicsEngine* GetPhysicsEngine() const noexcept { return m_PhysicsEngine.get(); }
@@ -305,6 +459,9 @@ public:
     [[nodiscard]] unsigned int GetShadowMapNear() const noexcept { return m_ShadowMapNear; }
     [[nodiscard]] unsigned int GetShadowMapMid() const noexcept { return m_ShadowMapMid; }
     [[nodiscard]] unsigned int GetShadowMapFar() const noexcept { return m_ShadowMapFar; }
+    [[nodiscard]] unsigned int GetPointShadowCubeMap(uint32_t idx) const noexcept {
+        return (idx < MAX_SHADOWED_POINT_LIGHTS) ? m_PointShadowCubeMap[idx] : 0;
+    }
 
     [[nodiscard]] float GetLumenBounceIntensity() const noexcept { return m_LumenBounceIntensity; }
     void SetLumenBounceIntensity(float v) noexcept { m_LumenBounceIntensity = v; }
@@ -350,6 +507,8 @@ public:
     void SetEnableNanite(bool v) noexcept { m_EnableNanite = v; }
     [[nodiscard]] bool GetEnableRayTracing() const noexcept { return m_EnableRayTracing; }
     void SetEnableRayTracing(bool v) noexcept { m_EnableRayTracing = v; }
+    [[nodiscard]] ViewportViewMode GetViewMode() const noexcept { return m_ViewMode; }
+    void SetViewMode(ViewportViewMode mode) noexcept { m_ViewMode = mode; }
 
     // Scene & ECS Management
     void SetScene(std::shared_ptr<Scene> scene) noexcept;
@@ -357,7 +516,7 @@ public:
 
     // Interactive Gameplay Queries & Commands
     [[nodiscard]] InteractionInfo CheckPlayerInteraction(const Vec3& playerPos, const Vec3& playerFront) const;
-    void TriggerPlayerInteraction(const InteractionInfo& info);
+    void TriggerPlayerInteraction(const InteractionInfo& info, Camera3D* camera = nullptr);
 
     [[nodiscard]] bool IsBrazierLit(int index) const noexcept {
         return (index >= 0 && index < 4) ? m_BrazierLit[index] : false;
@@ -393,6 +552,10 @@ public:
         m_WeatherIntensity = intensity;
         if (type == WeatherType::Storm) m_LightningTimer = 3.0f;
     }
+    void TriggerLightning(float intensity = 1.0f) noexcept {
+        m_LightningFlash = std::max(m_LightningFlash, std::clamp(intensity, 0.2f, 2.5f));
+        m_LightningTimer = 6.0f;
+    }
     [[nodiscard]] float GetWeatherIntensity() const noexcept { return m_WeatherIntensity; }
     void SetWeatherIntensity(float val) noexcept { m_WeatherIntensity = std::clamp(val, 0.0f, 1.0f); }
     [[nodiscard]] float GetWetness() const noexcept { return m_Wetness; }
@@ -413,6 +576,19 @@ public:
 
     // VR / XR Stereoscopic Subsystem
     [[nodiscard]] VRSystem* GetVRSystem() const noexcept { return m_VRSystem.get(); }
+
+    // Camera Actor Live Picture-in-Picture (PiP) Preview & 3D Cinema Rig Accessors
+    void SetPreviewCameraEntityID(uint32_t entityID) noexcept { m_PreviewCameraEntityID = entityID; }
+    [[nodiscard]] uint32_t GetPreviewCameraEntityID() const noexcept { return m_PreviewCameraEntityID; }
+    void SetPilotedCameraEntityID(uint32_t entityID) noexcept { m_PilotedCameraEntityID = entityID; }
+    [[nodiscard]] uint32_t GetPilotedCameraEntityID() const noexcept { return m_PilotedCameraEntityID; }
+    void SetSelectedCameraEntityID(uint32_t entityID) noexcept { m_SelectedCameraEntityID = entityID; }
+    [[nodiscard]] uint32_t GetSelectedCameraEntityID() const noexcept { return m_SelectedCameraEntityID; }
+    [[nodiscard]] bool IsEditFlyMode() const noexcept { return m_IsEditFlyMode; }
+    [[nodiscard]] unsigned int GetCameraPreviewTexture() const noexcept { return m_CameraPreviewColorTex; }
+
+    // Generates the multi-part Unreal Engine-style 3D Cinema Camera Rig in world space (Editor visualization)
+    static void CollectCameraActorRenderParts(const Mat4& camWorld, bool isSelected, std::vector<CharacterRenderPart>& outParts);
 
     // Render Pipeline Metrics & Statistics
     [[nodiscard]] size_t GetDrawCallCount() const noexcept { return m_DrawCallCount; }

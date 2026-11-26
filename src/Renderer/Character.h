@@ -10,27 +10,35 @@
 #include "Model.h"
 #include "Texture.h"
 #include "../Gameplay/CharacterProfile.h"
+#include "../Animation/HumanoidIK.h"
+#include "../Animation/AnimationSystem.h"
 
 namespace Hela {
 
 class AudioEngine;
 class ParticleSystem;
 class MotionMatchingController;
+class PhysicsEngine;
 
 enum class HeroAnimState {
     Idle,
     Walk,
     Sprint,
+    RunToStop,
+    Pivot,
     JumpStart,
     JumpLoop,
     JumpLand,
+    HardLand,
     Roll,
     AttackA,
     AttackB,
     AttackC,
     Block,
     Dance,
-    Cast
+    Cast,
+    Reload,
+    HitReaction
 };
 
 enum class CharacterMeshMode {
@@ -44,6 +52,29 @@ enum class MannequinMaterialType {
     DarkJoint,
     CyanGlow,
     CrimsonCape
+};
+
+enum class CharacterPartPrimitive : uint8_t {
+    Box = 0,
+    Cylinder = 1,
+    Sphere = 2,
+    ModelAsset = 3
+};
+
+// Lightweight backend-agnostic render submission captured cleanly for DirectX 12 RHI
+struct CharacterRenderPart {
+    CharacterPartPrimitive Primitive = CharacterPartPrimitive::Box;
+    Mat4 WorldTransform = Mat4::Identity();
+    Model* MeshModel = nullptr;
+    Texture2D* AlbedoTex = nullptr;
+    Texture2D* NormalTex = nullptr;
+    Texture2D* ArmTex = nullptr;
+    Vec3 BaseColor = {1.0f, 1.0f, 1.0f};
+    float Metallic = 0.0f;
+    float Roughness = 0.5f;
+    float AO = 1.0f;
+    float Emissive = 0.0f;
+    bool UseSkinning = false;
 };
 
 // =============================================================================
@@ -113,6 +144,8 @@ private:
     float m_LandTimer = 0.0f;
     float m_TurnLeanAngle = 0.0f;
     bool m_WasGrounded = true;
+    bool m_PrevMotoricaLeftPlanted = false;
+    bool m_PrevMotoricaRightPlanted = false;
 
     // Procedural Foot IK Elevation & Damping
     float m_LeftFootTargetY = -0.45f;
@@ -166,6 +199,10 @@ private:
     size_t m_CustomStrafeLeftAnimationIndex = std::numeric_limits<size_t>::max();
     size_t m_CustomStrafeRightAnimationIndex = std::numeric_limits<size_t>::max();
     size_t m_CustomCastAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomReloadAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomRunToStopAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomHardLandAnimationIndex = std::numeric_limits<size_t>::max();
+    size_t m_CustomWalkBwdAnimationIndex = std::numeric_limits<size_t>::max();
     size_t m_CustomActiveAnimationIndex = std::numeric_limits<size_t>::max();
     bool m_CustomAutoLocomotion = true;
     double m_CustomAnimationTime = 0.0;
@@ -174,6 +211,29 @@ private:
     float m_AnimTransitionDuration = 0.22f; // 220ms smooth ease-in/ease-out crossfade
     float m_JumpTakeoffTimer = 0.0f;
     float m_LandAnimTimer = 0.0f;
+    float m_HardLandTimer = 0.0f;
+    float m_RunToStopTimer = 0.0f;
+    float m_PivotTimer = 0.0f;
+    float m_ReloadTimer = 0.0f;
+    float m_ReloadDuration = 1.65f;
+    float m_HitReactionTimer = 0.0f;
+    float m_HitReactionPitch = 0.0f;
+    float m_HitReactionRoll = 0.0f;
+    float m_RecoilSpringPos = 0.0f;
+    float m_RecoilSpringVel = 0.0f;
+    float m_RootYawLock = 0.0f;
+    bool m_TurnStepActive = false;
+    bool m_WasMovingPrev = false;
+    float m_PrevSpeedForStop = 0.0f;
+    Vec3 m_PrevMoveDirForPivot{0.0f, 0.0f, 1.0f};
+    float m_AirborneDuration = 0.0f;
+    float m_LastLandIntensity = 0.65f;
+    HeroAnimState m_PrevStateForInertializer = HeroAnimState::Idle;
+    float m_LocomotionPhase = 0.0f;
+    HumanoidBoneMap m_BoneMap;
+    AnimPoseInertializer m_Inertializer;
+    HumanoidFootIKSolver m_FootIKSolver;
+    BlendSpace2D m_LocomotionBlendSpace;
     float m_RollTimer = 0.0f;
     float m_AttackTimer = 0.0f;
     int m_ComboStep = 0;
@@ -225,7 +285,10 @@ private:
         std::shared_ptr<Model> ModelAsset;
     };
     std::vector<LoadedWeapon> m_LoadedWeapons;
+    std::vector<bool> m_WeaponLoadAttempted;
     CharacterProfile m_Profile;
+    std::vector<CharacterRenderPart>* m_CaptureList = nullptr;
+    MannequinMaterialType m_CapturedMaterial = MannequinMaterialType::WhiteArmor;
 
     int m_EquippedWeaponIndex = 0; // 0 = AR-7, 1 = SG-12, 2 = M9 Pistol, 3 = 7.62 Sniper
     bool m_WeaponVisible = true;
@@ -258,7 +321,7 @@ private:
     [[nodiscard]] MoCapPose SampleMoCapIdle(float time) const noexcept;
     [[nodiscard]] MoCapPose SampleMoCapWalk(float phase) const noexcept;
     [[nodiscard]] MoCapPose SampleMoCapSprint(float phase) const noexcept;
-    [[nodiscard]] MoCapPose SampleMoCapJump(float airWeight) const noexcept;
+    [[nodiscard]] MoCapPose SampleMoCapJump(float airWeight, float velY = 0.0f, float airTime = 0.0f) const noexcept;
     [[nodiscard]] MoCapPose SampleMoCapCast(float recoil, const Camera3D& camera) const noexcept;
 
     // Render Helpers for Anatomical Mannequin Body Parts
@@ -275,7 +338,9 @@ private:
     void RenderEquippedWeapon(unsigned int shaderProgram, int locModel,
                               int locMetallic, int locRoughness, int locAO, int locEmissive,
                               int locUseTriplanar, const Camera3D& camera);
+    void EnsureEquippedWeaponLoaded();
     void ConfigurePlayerAnimationSet();
+    [[nodiscard]] Mat4 ComputeWeaponMountTransform(const Camera3D& camera, Vec3& outForegripWorld) const noexcept;
 
 public:
     CharacterModel() = default;
@@ -284,13 +349,16 @@ public:
     CharacterModel(const CharacterModel&) = delete;
     CharacterModel& operator=(const CharacterModel&) = delete;
 
-    bool Initialize();
+    bool Initialize(bool loadDefaultProfile = true);
     void Update(float deltaTime, const Camera3D& camera, float spellRecoil = 0.0f,
                 SpellElement activeElement = SpellElement::CyberArcane,
                 AudioEngine* audio = nullptr, ParticleSystem* particles = nullptr,
-                MotionMatchingController* motionMatching = nullptr);
+                MotionMatchingController* motionMatching = nullptr,
+                PhysicsEngine* physics = nullptr);
     void Render(unsigned int shaderProgram, int locModel, int locMetallic, int locRoughness,
                 int locAO, int locEmissive, int locUseTriplanar, const Camera3D& camera);
+    void CollectD3D12RenderParts(const Camera3D& camera, bool isShadowPass,
+                                 std::vector<CharacterRenderPart>& outParts);
 
     // Motion Matching Integration
     [[nodiscard]] bool IsMotionMatchingActive() const noexcept { return m_UseMotionMatching; }
@@ -323,6 +391,27 @@ public:
     [[nodiscard]] bool IsAutoPlayerAnimationEnabled() const noexcept { return m_CustomAutoLocomotion; }
     void SetAutoPlayerAnimationEnabled(bool enabled) noexcept { m_CustomAutoLocomotion = enabled; }
     [[nodiscard]] float GetPlayerModelScale() const noexcept { return m_CustomModelScale; }
+    // Exact world-space scale applied by ComputeCustomModelWorldTransform() (includes 1.80/height fitScale for VRM).
+    [[nodiscard]] float GetPlayerFitScale() const noexcept {
+        if (!m_CustomPlayerModel || !m_CustomPlayerModel->IsLoaded() || m_CustomPlayerModel->IsEMMModel()) {
+            return m_CustomModelScale;
+        }
+        const AABB& bounds = m_CustomPlayerModel->GetBounds();
+        const float height = std::max(0.01f, bounds.max.y - bounds.min.y);
+        return (1.80f / height) * m_CustomModelScale;
+    }
+    // Exact ratio of rendered world leg length to Motorica raw skeleton leg length (1:1 root-motion matching).
+    [[nodiscard]] float GetPlayerStrideScale(float motoricaLegLength = 0.86f) const noexcept {
+        if (m_CustomPlayerModel && m_CustomPlayerModel->IsVRMModel()) {
+            const float vrmLeg = m_CustomPlayerModel->GetVrmLegLength();
+            if (vrmLeg > 0.10f && motoricaLegLength > 0.10f) {
+                return std::clamp((vrmLeg * GetPlayerFitScale()) / motoricaLegLength, 0.45f, 2.0f);
+            }
+            const float h = m_CustomPlayerModel->GetVrmHipsBindHeight();
+            if (h > 0.05f) return std::clamp((h * GetPlayerFitScale()) / 0.94f, 0.45f, 2.0f);
+        }
+        return m_CustomModelScale;
+    }
     void SetPlayerModelScale(float scale) noexcept;
     [[nodiscard]] bool IsHighPolyMeshesEnabled() const noexcept { return m_UseHighPolyMeshes; }
     void SetHighPolyMeshesEnabled(bool enabled) noexcept { m_UseHighPolyMeshes = enabled; }
@@ -359,8 +448,19 @@ public:
     void SetWeaponVisible(bool visible) noexcept { m_WeaponVisible = visible; }
     [[nodiscard]] Mat4 GetRightHandTransform() const noexcept { return m_LastRightHandTransform; }
     [[nodiscard]] Vec3 GetMuzzlePosition() const noexcept { return m_LastMuzzlePosition; }
-    void TriggerGunFire(float recoil = 0.40f) noexcept { m_GunFireRecoilTimer = recoil; }
+    void TriggerGunFire(float recoil = 0.40f) noexcept {
+        m_GunFireRecoilTimer = recoil;
+        m_RecoilSpringVel += recoil * 0.85f;
+    }
     [[nodiscard]] float GetGunFireRecoil() const noexcept { return m_GunFireRecoilTimer; }
+    void TriggerReload() noexcept;
+    void TriggerHitReaction(const Vec3& hitDirWorld, float impulseStrength = 1.0f) noexcept;
+    [[nodiscard]] bool IsReloading() const noexcept { return m_ReloadTimer > 0.0f; }
+    [[nodiscard]] bool IsTurningInPlace() const noexcept { return m_TurnStepActive || std::abs(m_RootYawLock) > 15.0f; }
+    [[nodiscard]] float GetRootYawLock() const noexcept { return m_RootYawLock; }
+    [[nodiscard]] const HumanoidBoneMap& GetBoneMap() const noexcept { return m_BoneMap; }
+    [[nodiscard]] const BlendSpace2D& GetLocomotionBlendSpace() const noexcept { return m_LocomotionBlendSpace; }
+    [[nodiscard]] Mat4 ComputeCustomModelWorldTransform(const Vec3& worldPos) const noexcept;
 };
 
 } // namespace Hela

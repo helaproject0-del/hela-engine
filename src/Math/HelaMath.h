@@ -104,6 +104,8 @@ struct Vec4 {
 
     Vec4 operator*(float s) const noexcept { return {x * s, y * s, z * s, w * s}; }
     Vec4 operator/(float s) const noexcept { return {x / s, y / s, z / s, w / s}; }
+    constexpr Vec4 operator+(const Vec4& o) const noexcept { return {x + o.x, y + o.y, z + o.z, w + o.w}; }
+    constexpr Vec4 operator-(const Vec4& o) const noexcept { return {x - o.x, y - o.y, z - o.z, w - o.w}; }
 };
 
 // =============================================================================
@@ -321,6 +323,12 @@ struct Mat4 {
         return r;
     }
 
+    [[nodiscard]] Vec3 GetTranslation() const noexcept {
+        return { m[12], m[13], m[14] };
+    }
+
+    [[nodiscard]] struct Quat GetRotation() const noexcept;
+
     const float* Data() const noexcept { return m; }
 };
 
@@ -360,6 +368,29 @@ struct Quat {
             cr * cp * sy + sr * sp * cy,
             sr * cp * cy - cr * sp * sy
         };
+    }
+
+    static Quat FromEulerDegrees(const Vec3& deg) noexcept {
+        constexpr float kDegToRad = 0.017453292519943295f;
+        return FromEuler(deg.x * kDegToRad, deg.y * kDegToRad, deg.z * kDegToRad);
+    }
+
+    // Inverse of FromEuler(pitch, yaw, roll), returning Euler angles in degrees
+    [[nodiscard]] Vec3 ToEulerDegrees() const noexcept {
+        constexpr float kRadToDeg = 57.29577951308232f;
+        const Quat q = Normalized();
+        const float sinp = 2.0f * (q.w * q.x + q.y * q.z);
+        const float cosp = 1.0f - 2.0f * (q.x * q.x + q.y * q.y);
+        const float pitch = std::atan2(sinp, cosp);
+
+        const float siny = std::clamp(2.0f * (q.w * q.y - q.x * q.z), -1.0f, 1.0f);
+        const float yaw = std::asin(siny);
+
+        const float sinr = 2.0f * (q.x * q.y + q.w * q.z);
+        const float cosr = 1.0f - 2.0f * (q.y * q.y + q.z * q.z);
+        const float roll = std::atan2(sinr, cosr);
+
+        return { pitch * kRadToDeg, yaw * kRadToDeg, roll * kRadToDeg };
     }
 
     Quat operator*(const Quat& q) const noexcept {
@@ -446,6 +477,32 @@ struct Quat {
         return {w, -x, -y, -z};
     }
 
+    [[nodiscard]] Quat Inverse() const noexcept {
+        const float d = w * w + x * x + y * y + z * z;
+        if (d > 1e-6f) {
+            const float invD = 1.0f / d;
+            return {w * invD, -x * invD, -y * invD, -z * invD};
+        }
+        return Identity();
+    }
+
+    static Quat FromMat4(const Mat4& m) noexcept {
+        const float tr = m.m[0] + m.m[5] + m.m[10];
+        if (tr > 0.0f) {
+            float s = std::sqrt(tr + 1.0f) * 2.0f; // s = 4 * w
+            return Quat(0.25f * s, (m.m[6] - m.m[9]) / s, (m.m[8] - m.m[2]) / s, (m.m[1] - m.m[4]) / s).Normalized();
+        } else if ((m.m[0] > m.m[5]) && (m.m[0] > m.m[10])) {
+            float s = std::sqrt(1.0f + m.m[0] - m.m[5] - m.m[10]) * 2.0f; // s = 4 * x
+            return Quat((m.m[6] - m.m[9]) / s, 0.25f * s, (m.m[4] + m.m[1]) / s, (m.m[8] + m.m[2]) / s).Normalized();
+        } else if (m.m[5] > m.m[10]) {
+            float s = std::sqrt(1.0f + m.m[5] - m.m[0] - m.m[10]) * 2.0f; // s = 4 * y
+            return Quat((m.m[8] - m.m[2]) / s, (m.m[4] + m.m[1]) / s, 0.25f * s, (m.m[9] + m.m[6]) / s).Normalized();
+        } else {
+            float s = std::sqrt(1.0f + m.m[10] - m.m[0] - m.m[5]) * 2.0f; // s = 4 * z
+            return Quat((m.m[1] - m.m[4]) / s, (m.m[8] + m.m[2]) / s, (m.m[9] + m.m[6]) / s, 0.25f * s).Normalized();
+        }
+    }
+
     [[nodiscard]] Vec3 Rotate(const Vec3& v) const noexcept {
         Vec3 qv(x, y, z);
         Vec3 uv = Vec3::Cross(qv, v);
@@ -453,6 +510,10 @@ struct Quat {
         return v + ((uv * w) + uuv) * 2.0f;
     }
 };
+
+inline Quat Mat4::GetRotation() const noexcept {
+    return Quat::FromMat4(*this);
+}
 
 // =============================================================================
 // Spatial & Kinematic Angle Helpers (Used in Motion Matching & Trajectory)

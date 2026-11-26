@@ -57,10 +57,19 @@ private:
     float m_ShoulderSide = 1.0f;   // +1 right shoulder, -1 left shoulder
     float m_ShoulderBlend = 1.0f;  // smoothed shoulder side
     float m_CurrentFov = 65.0f;
+    bool m_CutsceneFovOverride = false;
+    float m_CutsceneFovDeg = 48.0f;
+    bool m_CutsceneCameraActive = false;
+    bool m_InputFrozen = false;
+    bool m_IsCrouching = false;
+    float m_CrouchBlend = 0.0f;    // 0 = standing, 1 = fully crouched (-0.52m eye drop)
 
     // Subtle realistic head bobbing while walking
     float m_HeadBobTimer = 0.0f;
     float m_HeadBobOffset = 0.0f;
+    float m_HeadBobScale = 1.0f;
+    float m_CameraShakeScale = 1.0f;
+    float m_AimFovDeltaOverride = 0.0f; // 0 = use m_Cfg.FovAimDelta; negative = custom ADS zoom delta
 
     // 3rd Person Over-the-Shoulder Spring-Arm System
     bool m_ThirdPerson = true; // Default is AAA 3rd-Person Over-the-Shoulder!
@@ -73,10 +82,13 @@ private:
     float m_CurrentSpeed = 0.0f;
     Vec3 m_MoveDirection = {0.0f, 0.0f, 0.0f};
 
-    // Cinematic Trauma-based Camera Screen Shake
+    // Cinematic Trauma-based Camera Screen Shake & Critically-Damped Landing Cushion
     float m_Trauma = 0.0f;
     float m_ShakeTimer = 0.0f;
     Vec3 m_ShakeOffset = {0.0f, 0.0f, 0.0f};
+    float m_LandingDipPos = 0.0f;
+    float m_LandingDipVel = 0.0f;
+    float m_LastLandingImpactSpeed = 0.0f;
 
     // Obstacle collision boxes (Pillars, Relic, Benches)
     std::vector<AABB> m_SceneColliders;
@@ -152,10 +164,17 @@ public:
     [[nodiscard]] const std::vector<AABB>& GetSceneColliders() const noexcept { return m_SceneColliders; }
     using TerrainElevationCallback = float (*)(float x, float z, void* userData);
     using SurfaceMaterialCallback = SurfaceMaterial (*)(float x, float feetY, float z, void* userData);
+    using SpringArmSweepCallback = float (*)(const Vec3& origin, const Vec3& dir, float maxDist, void* userData);
     TerrainElevationCallback m_TerrainElevationFunc = nullptr;
     void* m_TerrainUserData = nullptr;
     SurfaceMaterialCallback m_SurfaceMaterialFunc = nullptr;
     void* m_SurfaceMaterialUserData = nullptr;
+    SpringArmSweepCallback m_SpringArmSweepFunc = nullptr;
+    void* m_SpringArmSweepUserData = nullptr;
+    void SetSpringArmSweepCallback(SpringArmSweepCallback cb, void* userData) noexcept {
+        m_SpringArmSweepFunc = cb;
+        m_SpringArmSweepUserData = userData;
+    }
 
     void SetTerrainCallback(TerrainElevationCallback func, void* userData) noexcept {
         m_TerrainElevationFunc = func;
@@ -226,9 +245,22 @@ public:
     }
 
     void AddScreenShake(float trauma) noexcept {
-        m_Trauma = std::clamp(m_Trauma + trauma, 0.0f, 1.0f);
+        m_Trauma = std::clamp(m_Trauma + trauma * m_CameraShakeScale, 0.0f, 1.0f);
     }
     [[nodiscard]] float GetTrauma() const noexcept { return m_Trauma; }
+
+    void TriggerLandingDip(float impactSpeed) noexcept {
+        m_LastLandingImpactSpeed = std::max(0.0f, impactSpeed);
+        if (m_FlyMode || m_CutsceneCameraActive) return;
+        const float normImpact = std::clamp((impactSpeed - 1.6f) / 10.0f, 0.08f, 1.35f);
+        // Critically-damped downward velocity impulse (C0/C1 continuous at touchdown: zero frame-0 pop!)
+        m_LandingDipVel = std::min(m_LandingDipVel - normImpact * 1.55f, -0.20f);
+        if (impactSpeed > 8.2f) {
+            const float heavyTrauma = std::clamp((impactSpeed - 8.2f) / 15.0f, 0.0f, 0.34f);
+            AddScreenShake(heavyTrauma);
+        }
+    }
+    [[nodiscard]] float GetLastLandingImpactSpeed() const noexcept { return m_LastLandingImpactSpeed; }
 
     [[nodiscard]] const Vec3& GetPosition() const noexcept { return m_CameraEyePos; }
     [[nodiscard]] Vec3 GetPlayerPosition() const noexcept {
@@ -249,6 +281,29 @@ public:
     [[nodiscard]] bool IsSprinting() const noexcept { return m_IsSprinting; }
     [[nodiscard]] float GetMovementSpeed() const noexcept { return m_CurrentSpeed; }
     [[nodiscard]] const Vec3& GetMoveDirection() const noexcept { return m_MoveDirection; }
+
+    void SetCrouching(bool crouching) noexcept { m_IsCrouching = crouching; }
+    [[nodiscard]] bool IsCrouching() const noexcept { return m_IsCrouching; }
+    [[nodiscard]] float GetCrouchBlend() const noexcept { return m_CrouchBlend; }
+    [[nodiscard]] float GetCrouchEyeDrop() const noexcept { return m_CrouchBlend * 0.52f; }
+
+    void SetInputFrozen(bool frozen) noexcept { m_InputFrozen = frozen; }
+    [[nodiscard]] bool IsInputFrozen() const noexcept { return m_InputFrozen; }
+
+    void SetCutsceneCamera(bool active, const Vec3& eyePos = {0.0f, 1.6f, 0.0f}, float yaw = -90.0f, float pitch = 0.0f, float fovDeg = 52.0f) noexcept {
+        m_CutsceneCameraActive = active;
+        if (active) {
+            m_CameraEyePos = eyePos;
+            m_Yaw = yaw;
+            m_Pitch = std::clamp(pitch, -89.0f, 89.0f);
+            m_CutsceneFovOverride = true;
+            m_CutsceneFovDeg = std::clamp(fovDeg, 18.0f, 110.0f);
+            UpdateCameraVectors();
+        } else {
+            m_CutsceneFovOverride = false;
+        }
+    }
+    [[nodiscard]] bool IsCutsceneCameraActive() const noexcept { return m_CutsceneCameraActive; }
 
     // ---------------------------------------------------------------------
     // Data-driven configuration (assets/config/third_person.cfg)
@@ -276,43 +331,111 @@ public:
     [[nodiscard]] bool IsAiming() const noexcept { return m_Aiming; }
     [[nodiscard]] float GetAimBlend() const noexcept { return m_AimBlend; }
     void SwapShoulder() noexcept { m_ShoulderSide = -m_ShoulderSide; }
+    void SetShoulderSide(float side) noexcept { m_ShoulderSide = (side < 0.0f) ? -1.0f : 1.0f; }
+    [[nodiscard]] float GetShoulderSide() const noexcept { return m_ShoulderSide; }
+    void SetBaseFov(float fovDeg) noexcept {
+        m_Cfg.FovBase = std::clamp(fovDeg, 50.0f, 115.0f);
+        m_CurrentFov = m_Cfg.FovBase;
+    }
+    [[nodiscard]] float GetBaseFov() const noexcept { return m_Cfg.FovBase; }
+    void SetAimFovDelta(float deltaDeg) noexcept { m_AimFovDeltaOverride = std::clamp(deltaDeg, -45.0f, 0.0f); }
+    void SetHeadBobScale(float s) noexcept { m_HeadBobScale = std::clamp(s, 0.0f, 2.0f); }
+    [[nodiscard]] float GetHeadBobScale() const noexcept { return m_HeadBobScale; }
+    void SetCameraShakeScale(float s) noexcept { m_CameraShakeScale = std::clamp(s, 0.0f, 2.0f); }
+    [[nodiscard]] float GetCameraShakeScale() const noexcept { return m_CameraShakeScale; }
+    void SetThirdPersonDistance(float dist) noexcept { m_Cfg.ArmLength = std::clamp(dist, 1.4f, 4.2f); }
+    [[nodiscard]] float GetThirdPersonDistance() const noexcept { return m_Cfg.ArmLength; }
+    [[nodiscard]] float GetCurrentArmLength() const noexcept { return m_CurrentArmLength; }
     [[nodiscard]] float GetCurrentFov() const noexcept { return m_CurrentFov; }
-    // FOV the scene renderer should use: dynamic in third-person gameplay, editor default otherwise
+    void SetCutsceneFovOverride(bool active, float fovDeg = 48.0f) noexcept {
+        m_CutsceneFovOverride = active;
+        m_CutsceneFovDeg = std::clamp(fovDeg, 18.0f, 110.0f);
+    }
+    [[nodiscard]] bool IsCutsceneFovOverride() const noexcept { return m_CutsceneFovOverride; }
+    // FOV the scene renderer should use: cutscene override -> dynamic gameplay FOV (both 1P & 3P!) -> editor default
     [[nodiscard]] float GetRenderFovDeg() const noexcept {
-        return (m_ThirdPerson && !m_FlyMode) ? m_CurrentFov : 55.0f;
+        if (m_CutsceneFovOverride) return m_CutsceneFovDeg;
+        return (!m_FlyMode) ? m_CurrentFov : 55.0f;
     }
 
-    // Smooth pivot follow, shoulder blend, aim blend, dynamic FOV and collision-safe spring arm
+    // Smooth pivot follow, shoulder blend, aim blend, dynamic FOV and dual-stage collision-safe spring arm
     void UpdateCameraFeel(float dt, float headBob) {
+        const float crouchTarget = (m_IsCrouching && !m_FlyMode) ? 1.0f : 0.0f;
+        m_CrouchBlend += (crouchTarget - m_CrouchBlend) * std::min(dt * 10.5f, 1.0f);
+
         const float aimTarget = m_Aiming ? 1.0f : 0.0f;
         const float blendK = std::min(dt * m_Cfg.AimBlendSpeed, 1.0f);
         m_AimBlend += (aimTarget - m_AimBlend) * blendK;
         m_ShoulderBlend += (m_ShoulderSide - m_ShoulderBlend) * blendK;
 
-        const float targetFov = m_Cfg.FovBase + (m_IsSprinting ? m_Cfg.FovSprintKick : 0.0f)
-                              + m_Cfg.FovAimDelta * m_AimBlend;
+        const float effectiveAimDelta = (m_AimFovDeltaOverride < -0.1f) ? m_AimFovDeltaOverride : m_Cfg.FovAimDelta;
+        const float targetFov = std::clamp(
+            m_Cfg.FovBase + (m_IsSprinting ? m_Cfg.FovSprintKick : 0.0f) + effectiveAimDelta * m_AimBlend,
+            24.0f, 120.0f);
         m_CurrentFov += (targetFov - m_CurrentFov) * std::min(dt * m_Cfg.FovBlendSpeed, 1.0f);
 
-        if (!(m_ThirdPerson && !m_FlyMode)) {
-            m_PivotValid = false;
-            m_CameraEyePos = m_Position + Vec3(0.0f, headBob, 0.0f);
+        if (m_CutsceneCameraActive) {
             return;
         }
 
-        // Camera lag: horizontal follows tightly, vertical is softer so stairs and landings feel smooth
+        const float crouchDrop = GetCrouchEyeDrop();
+
+        // Exact critically-damped mass-spring landing cushion (smooth knee-compression camera dip & rebound)
+        {
+            const float sdt = std::clamp(dt, 0.0f, 0.05f);
+            constexpr float kDipOmega = 13.5f;
+            const float e = std::exp(-kDipOmega * sdt);
+            const float j = m_LandingDipVel + kDipOmega * m_LandingDipPos;
+            m_LandingDipPos = std::clamp((m_LandingDipPos + j * sdt) * e, -0.18f, 0.04f);
+            m_LandingDipVel = (m_LandingDipVel - j * kDipOmega * sdt) * e;
+            if (std::abs(m_LandingDipPos) < 1e-4f && std::abs(m_LandingDipVel) < 1e-4f) {
+                m_LandingDipPos = 0.0f;
+                m_LandingDipVel = 0.0f;
+            }
+        }
+
+        if (!(m_ThirdPerson && !m_FlyMode)) {
+            m_PivotValid = false;
+            m_CameraEyePos = m_Position + Vec3(0.0f, headBob * m_HeadBobScale - crouchDrop + m_LandingDipPos * 1.10f, 0.0f);
+            return;
+        }
+
+        // Camera lag: horizontal follows tightly, vertical softens upward takeoff & tightens on fast descent (UE5 SpringArm)
         if (!m_PivotValid || (m_Position - m_SmoothedPivot).Length() > 4.0f) {
             m_SmoothedPivot = m_Position;
             m_PivotValid = true;
         }
+        const float fallBoost = (!m_IsGrounded && m_VelocityY < -1.5f)
+            ? std::clamp((-m_VelocityY - 1.5f) * 0.55f, 0.0f, 5.5f)
+            : 0.0f;
         const float kh = 1.0f - std::exp(-m_Cfg.PivotLagHorizontal * dt);
-        const float kv = 1.0f - std::exp(-m_Cfg.PivotLagVertical * dt);
+        const float kv = 1.0f - std::exp(-(m_Cfg.PivotLagVertical + fallBoost) * dt);
         m_SmoothedPivot.x += (m_Position.x - m_SmoothedPivot.x) * kh;
         m_SmoothedPivot.z += (m_Position.z - m_SmoothedPivot.z) * kh;
         m_SmoothedPivot.y += (m_Position.y - m_SmoothedPivot.y) * kv;
 
-        const float shoulderX = (m_Cfg.ShoulderOffset.x + (m_Cfg.AimShoulderX - m_Cfg.ShoulderOffset.x) * m_AimBlend) * m_ShoulderBlend;
-        Vec3 socketPos = m_SmoothedPivot + m_Right * shoulderX + m_WorldUp * m_Cfg.ShoulderOffset.y;
+        Vec3 pivotOrigin = m_SmoothedPivot + m_WorldUp * (m_Cfg.ShoulderOffset.y - crouchDrop * 0.85f + m_LandingDipPos);
 
+        // Stage 1: Anti-clip lateral shoulder check (prevents shoulder socket entering walls in tight corridors!)
+        const float desiredShoulderX = (m_Cfg.ShoulderOffset.x + (m_Cfg.AimShoulderX - m_Cfg.ShoulderOffset.x) * m_AimBlend) * m_ShoulderBlend;
+        float safeShoulderDist = std::abs(desiredShoulderX);
+        if (safeShoulderDist > 0.01f) {
+            Vec3 latDir = (desiredShoulderX >= 0.0f) ? m_Right : (m_Right * -1.0f);
+            float minLatHit = safeShoulderDist + 0.16f;
+            for (const auto& col : m_SceneColliders) {
+                float hit = RaycastAABB(pivotOrigin, latDir, minLatHit, col);
+                if (hit < minLatHit) minLatHit = hit;
+            }
+            if (m_SpringArmSweepFunc) {
+                float hit = m_SpringArmSweepFunc(pivotOrigin, latDir, minLatHit, m_SpringArmSweepUserData);
+                if (hit < minLatHit) minLatHit = hit;
+            }
+            safeShoulderDist = std::max(0.0f, std::min(safeShoulderDist, minLatHit - 0.16f));
+        }
+        const float signedSafeShoulder = (desiredShoulderX >= 0.0f) ? safeShoulderDist : -safeShoulderDist;
+        Vec3 socketPos = pivotOrigin + m_Right * signedSafeShoulder;
+
+        // Stage 2: Collision-safe backward spring-arm sweep against all walls, closed doors, exact meshes & ceilings
         const float desiredArm = m_Cfg.ArmLength + (m_Cfg.AimArmLength - m_Cfg.ArmLength) * m_AimBlend;
         Vec3 rayDir = (m_Front * -1.0f).Normalized();
         float minHitDist = desiredArm;
@@ -320,10 +443,36 @@ public:
             float hit = RaycastAABB(socketPos, rayDir, minHitDist, col);
             if (hit < minHitDist) minHitDist = hit;
         }
+        if (m_SpringArmSweepFunc) {
+            float hit = m_SpringArmSweepFunc(socketPos, rayDir, minHitDist, m_SpringArmSweepUserData);
+            if (hit < minHitDist) minHitDist = hit;
+        }
+        // Also check from center head origin to target eye to catch oblique wall corners cleanly
+        {
+            Vec3 proposedEye = socketPos + rayDir * minHitDist;
+            Vec3 headToEye = proposedEye - pivotOrigin;
+            float headToEyeLen = headToEye.Length();
+            if (headToEyeLen > 0.05f) {
+                Vec3 hDir = headToEye * (1.0f / headToEyeLen);
+                float minCornerHit = headToEyeLen;
+                for (const auto& col : m_SceneColliders) {
+                    float hit = RaycastAABB(pivotOrigin, hDir, minCornerHit, col);
+                    if (hit < minCornerHit) minCornerHit = hit;
+                }
+                if (m_SpringArmSweepFunc) {
+                    float hit = m_SpringArmSweepFunc(pivotOrigin, hDir, minCornerHit, m_SpringArmSweepUserData);
+                    if (hit < minCornerHit) minCornerHit = hit;
+                }
+                if (minCornerHit < headToEyeLen) {
+                    float frac = std::clamp((minCornerHit - 0.18f) / headToEyeLen, 0.0f, 1.0f);
+                    minHitDist = std::min(minHitDist, minHitDist * frac);
+                }
+            }
+        }
 
-        const float safeLength = std::max(minHitDist - m_Cfg.CollisionPadding, m_Cfg.MinArmLength);
-        // Pull in fast when an obstacle is behind the camera, ease back out gently
-        const float speed = (safeLength < m_CurrentArmLength) ? 30.0f : m_Cfg.ArmRecoverSpeed;
+        const float safeLength = std::max(minHitDist - m_Cfg.CollisionPadding, 0.15f);
+        // Pull in instantaneously when obstructed so camera NEVER clips through walls; ease back out gently
+        const float speed = (safeLength < m_CurrentArmLength) ? 45.0f : m_Cfg.ArmRecoverSpeed;
         m_CurrentArmLength += (safeLength - m_CurrentArmLength) * std::min(dt * speed, 1.0f);
         m_CameraEyePos = socketPos + rayDir * m_CurrentArmLength;
     }
@@ -357,6 +506,11 @@ public:
         if (m_FlyMode) {
             m_Position = m_CameraEyePos;
             m_ThirdPerson = false;
+            m_IsCrouching = false;
+            m_CrouchBlend = 0.0f;
+            m_InputFrozen = false;
+            m_CutsceneCameraActive = false;
+            m_CutsceneFovOverride = false;
         }
     }
 
@@ -428,7 +582,30 @@ public:
             m_MoveDirection = {0.0f, 0.0f, 0.0f};
         }
 
-        UpdateCameraFeel(deltaTime, 0.0f);
+        // Subtle first-person head bobbing when walking/crouching on the ground
+        if (!m_ThirdPerson && isGrounded && actuallyMoving && !m_CutsceneCameraActive) {
+            float bobRate = m_IsSprinting ? 12.5f : (m_IsCrouching ? 6.2f : 8.8f);
+            float bobAmp  = m_IsSprinting ? 0.040f : (m_IsCrouching ? 0.014f : 0.024f);
+            m_HeadBobTimer += deltaTime * bobRate;
+            m_HeadBobOffset = std::sin(m_HeadBobTimer) * bobAmp;
+        } else {
+            m_HeadBobOffset *= std::max(0.0f, 1.0f - deltaTime * 10.0f);
+        }
+
+        UpdateCameraFeel(deltaTime, m_ThirdPerson ? 0.0f : m_HeadBobOffset);
+
+        // Update Cinematic Trauma-based Screen Shake (thunder, padlock smash, jumpscare)
+        if (m_Trauma > 0.001f) {
+            m_ShakeTimer += deltaTime * m_Cfg.ShakeFrequency;
+            float shake = m_Trauma * m_Trauma;
+            float yawOff = std::sin(m_ShakeTimer * 1.15f) * shake * m_Cfg.ShakeMaxYaw;
+            float pitchOff = std::cos(m_ShakeTimer * 1.55f) * shake * m_Cfg.ShakeMaxPitch;
+            m_ShakeOffset = m_Right * yawOff + m_Up * pitchOff;
+            m_Trauma = std::max(0.0f, m_Trauma - deltaTime * m_Cfg.ShakeDecay);
+        } else {
+            m_ShakeOffset = {0.0f, 0.0f, 0.0f};
+            m_Trauma = 0.0f;
+        }
     }
 
     // Kinematic Player Update with Gravity, Jumping, and Wall-Sliding Collision (Industry Standard)
@@ -523,8 +700,15 @@ public:
             : Vec3(0.0f, 0.0f, 0.0f);
         m_MovementVelocity = actualMoveDirection * actualSpeed;
 
-        // 2. Vertical Physics & Gravity
-        m_VelocityY += m_Cfg.Gravity * deltaTime;
+        // 2. Vertical Physics & Gravity (UE5 apex hang + weighted fall curve)
+        const bool wasGroundedKin = m_IsGrounded;
+        const float prevVelYKin = m_VelocityY;
+        float gravScale = 1.0f;
+        if (!m_IsGrounded) {
+            if (std::abs(m_VelocityY) < 1.35f) gravScale = m_Cfg.ApexGravityScale;
+            else if (m_VelocityY < -0.25f)     gravScale = m_Cfg.FallingGravityScale;
+        }
+        m_VelocityY = std::max(m_VelocityY + m_Cfg.Gravity * gravScale * deltaTime, -24.0f);
         m_Position.y += m_VelocityY * deltaTime;
 
         // 3. Multi-Level Dynamic Ground Clamping (Ground, Steps, Stairs & Balcony)
@@ -537,6 +721,9 @@ public:
 
         if (overPlayArea && m_Position.y <= standingEyeY) {
             m_Position.y = standingEyeY;
+            if (!wasGroundedKin && prevVelYKin < -0.5f) {
+                TriggerLandingDip(-prevVelYKin);
+            }
             m_VelocityY = 0.0f;
             m_IsGrounded = true;
         } else if (!overPlayArea) {
@@ -601,6 +788,13 @@ public:
     void SetSensitivity(float s) noexcept { m_Cfg.MouseSensitivity = s; }
     [[nodiscard]] bool GetInvertY() const noexcept { return m_InvertY; }
     void SetInvertY(bool inv) noexcept { m_InvertY = inv; }
+    [[nodiscard]] float GetFOV() const noexcept { return m_CutsceneFovOverride ? m_CutsceneFovDeg : m_CurrentFov; }
+    void SetPositionAndOrientation(const Vec3& pos, float yaw, float pitch) noexcept {
+        m_CameraEyePos = pos;
+        m_Yaw = yaw;
+        m_Pitch = std::clamp(pitch, -89.0f, 89.0f);
+        UpdateCameraVectors();
+    }
 
     void ApplyRecoilKick(float pitchKick, float yawKick) noexcept {
         m_Pitch = std::clamp(m_Pitch + pitchKick, -89.0f, 89.0f);

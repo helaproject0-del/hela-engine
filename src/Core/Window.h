@@ -36,11 +36,13 @@ public:
 
     [[nodiscard]] GLFWwindow* GetNativeWindow() const noexcept { return m_Window; }
     [[nodiscard]] GLFWwindow* GetLegacyGLContext() const noexcept { return m_LegacyGLContext; }
+    [[nodiscard]] void* GetWin32Handle() const noexcept;
 
     void ReleaseLegacyGLContext() const;
     void RestoreLegacyGLContext() const;
     void SetTitle(const std::string& title);
     void ToggleFullscreen(EditorLayer* editor = nullptr);
+    void SetBorderlessSplashMode(bool active, int width = 960, int height = 540);
 
     bool IsFocused() const;
     bool IsMinimized() const;

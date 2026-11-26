@@ -121,6 +121,15 @@ uint32_t Gizmo::PickEntity(Scene* scene, const Camera3D& camera, float mouseX, f
         } else if (entity.HasPointLight) {
             bMin = Vec3(-0.65f, -0.65f, -0.65f);
             bMax = Vec3( 0.65f,  0.65f,  0.65f);
+        } else if (entity.HasCamera || entity.Tag.Tag.find("Camera") != std::string::npos) {
+            bMin = Vec3(-0.36f, -0.25f, -0.46f);
+            bMax = Vec3( 0.36f,  0.42f,  0.36f);
+        } else if (entity.HasTriggerVolume) {
+            bMin = -entity.TriggerVolume.Extents;
+            bMax =  entity.TriggerVolume.Extents;
+        } else if (entity.Tag.Tag.find("PlayerStart") != std::string::npos || entity.Tag.Tag.find("Spawn") != std::string::npos) {
+            bMin = Vec3(-0.50f, 0.0f, -0.95f);
+            bMax = Vec3( 0.50f, 1.75f, 0.50f);
         }
 
         if (entity.HasCollider && entity.Collider.Enabled && !isCharacterEntity) {
@@ -159,16 +168,303 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
     ImDrawList* drawList = ImGui::GetBackgroundDrawList();
     drawList->PushClipRect(ImVec2(vpX, vpY), ImVec2(vpX + vpW, vpY + vpH), true);
 
-    Vec3 bMin = {-0.5f, -0.5f, -0.5f};
-    Vec3 bMax = { 0.5f,  0.5f,  0.5f};
+    Mat4 transform = entity.Transform.GetTransform();
+    auto drawLine3D = [&](const Vec3& localA, const Vec3& localB, ImU32 color, float thickness = 1.3f) {
+        ImVec2 sA, sB;
+        if (WorldToScreen(transform.TransformPoint(localA), viewProj, vpW, vpH, sA, vpX, vpY) &&
+            WorldToScreen(transform.TransformPoint(localB), viewProj, vpW, vpH, sB, vpX, vpY)) {
+            drawList->AddLine(sA, sB, color, thickness);
+        }
+    };
 
     const bool isCharacterEntity = entity.IsPlayer || entity.HasSkeletalMesh ||
         (entity.HasMesh && (entity.Mesh.ModelPath.find("manny") != std::string::npos ||
                             entity.Mesh.ModelPath.find("mannequin") != std::string::npos));
 
+    const bool isSphereCol = (entity.HasCollider && entity.Collider.Enabled && entity.Collider.Type == ColliderType::Sphere) ||
+                             (!entity.HasCollider && entity.HasMesh && entity.Mesh.Shape == MeshShape::Sphere);
+    const bool isCylinderCol = (!isSphereCol && entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder);
+
+    // 1. Custom 3D Model Exact Mesh Collider Visualization (MeshShape wireframe)
+    bool drewFittedCollider = false;
+    if (!isCharacterEntity && entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel && !entity.Mesh.ModelPath.empty()) {
+        const bool useExactMesh = (!entity.HasCollider || (entity.Collider.Enabled && (entity.Collider.Type == ColliderType::MeshAABB || entity.Collider.AutoFitted)));
+        if (useExactMesh) {
+            if (auto model = ModelManager::GetOrLoadModel(entity.Mesh.ModelPath)) {
+                if (model->IsLoaded()) {
+                    size_t totalTris = 0;
+                    for (const auto& sub : model->GetSubmeshes()) {
+                        totalTris += sub.CollisionIndices.size() / 3;
+                    }
+                    if (totalTris > 0) {
+                        const size_t triStride = std::max<size_t>(1, totalTris / 260);
+                        const ImU32 meshCol = IM_COL32(45, 235, 145, 115);
+                        size_t triCounter = 0;
+                        for (const auto& sub : model->GetSubmeshes()) {
+                            const auto& pos = sub.CollisionPositions;
+                            const auto& idx = sub.CollisionIndices;
+                            for (size_t i = 0; i + 2 < idx.size(); i += 3, ++triCounter) {
+                                if (triCounter % triStride != 0) continue;
+                                uint32_t i0 = idx[i], i1 = idx[i + 1], i2 = idx[i + 2];
+                                if (i0 >= pos.size() || i1 >= pos.size() || i2 >= pos.size()) continue;
+                                ImVec2 s0, s1, s2;
+                                bool v0 = WorldToScreen(transform.TransformPoint(pos[i0]), viewProj, vpW, vpH, s0, vpX, vpY);
+                                bool v1 = WorldToScreen(transform.TransformPoint(pos[i1]), viewProj, vpW, vpH, s1, vpX, vpY);
+                                bool v2 = WorldToScreen(transform.TransformPoint(pos[i2]), viewProj, vpW, vpH, s2, vpX, vpY);
+                                if (v0 && v1) drawList->AddLine(s0, s1, meshCol, 1.15f);
+                                if (v1 && v2) drawList->AddLine(s1, s2, meshCol, 1.15f);
+                                if (v2 && v0) drawList->AddLine(s2, s0, meshCol, 1.15f);
+                            }
+                        }
+                        drewFittedCollider = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Sphere Collider 3-Axis Rings Visualization
+    if (isSphereCol) {
+        float rad = (entity.HasCollider && entity.Collider.Enabled) ? entity.Collider.SphereRadius : 0.5f;
+        Vec3 cOff = (entity.HasCollider && entity.Collider.Enabled) ? entity.Collider.CenterOffset : Vec3{0.0f, 0.0f, 0.0f};
+        if (entity.HasCollider && entity.Collider.AlignBottom) cOff.y += rad;
+        const ImU32 sphCol = IM_COL32(45, 235, 145, 185);
+        const int segs = 32;
+        for (int s = 0; s < segs; ++s) {
+            float a0 = (static_cast<float>(s) / segs) * 2.0f * PI;
+            float a1 = (static_cast<float>(s + 1) / segs) * 2.0f * PI;
+            drawLine3D(cOff + Vec3(std::cos(a0) * rad, 0.0f, std::sin(a0) * rad),
+                       cOff + Vec3(std::cos(a1) * rad, 0.0f, std::sin(a1) * rad), sphCol, 1.4f);
+            drawLine3D(cOff + Vec3(std::cos(a0) * rad, std::sin(a0) * rad, 0.0f),
+                       cOff + Vec3(std::cos(a1) * rad, std::sin(a1) * rad, 0.0f), sphCol, 1.4f);
+            drawLine3D(cOff + Vec3(0.0f, std::cos(a0) * rad, std::sin(a0) * rad),
+                       cOff + Vec3(0.0f, std::cos(a1) * rad, std::sin(a1) * rad), sphCol, 1.4f);
+        }
+        drawList->PopClipRect();
+        return;
+    }
+
+    // 3. Cylinder Collider Visualization
+    if (isCylinderCol) {
+        Vec3 halfBox = (entity.HasCollider && entity.Collider.Enabled) ? (entity.Collider.BoxSize * 0.5f) : Vec3{0.4f, 1.0f, 0.4f};
+        Vec3 cOff = (entity.HasCollider && entity.Collider.Enabled) ? entity.Collider.CenterOffset : Vec3{0.0f, 0.0f, 0.0f};
+        if (entity.HasCollider && entity.Collider.AlignBottom) cOff.y += halfBox.y;
+        const ImU32 cylCol = IM_COL32(45, 235, 145, 185);
+        const int segs = 24;
+        for (int s = 0; s < segs; ++s) {
+            float a0 = (static_cast<float>(s) / segs) * 2.0f * PI;
+            float a1 = (static_cast<float>(s + 1) / segs) * 2.0f * PI;
+            Vec3 p0Bot = cOff + Vec3(std::cos(a0) * halfBox.x, -halfBox.y, std::sin(a0) * halfBox.z);
+            Vec3 p1Bot = cOff + Vec3(std::cos(a1) * halfBox.x, -halfBox.y, std::sin(a1) * halfBox.z);
+            Vec3 p0Top = cOff + Vec3(std::cos(a0) * halfBox.x,  halfBox.y, std::sin(a0) * halfBox.z);
+            Vec3 p1Top = cOff + Vec3(std::cos(a1) * halfBox.x,  halfBox.y, std::sin(a1) * halfBox.z);
+            drawLine3D(p0Bot, p1Bot, cylCol, 1.4f);
+            drawLine3D(p0Top, p1Top, cylCol, 1.4f);
+            if (s % 3 == 0) drawLine3D(p0Bot, p0Top, cylCol, 1.2f);
+        }
+        drawList->PopClipRect();
+        return;
+    }
+
+    // 4. Compute local bounds for Box Collider / Selection Corner Brackets
+    Vec3 bMin = {-0.5f, -0.5f, -0.5f};
+    Vec3 bMax = { 0.5f,  0.5f,  0.5f};
+
     if (isCharacterEntity) {
         bMin = Vec3(-0.45f, 0.0f, -0.45f);
         bMax = Vec3( 0.45f, 1.85f, 0.45f);
+    } else if (entity.HasCamera || entity.Tag.Tag.find("Camera") != std::string::npos) {
+        bMin = Vec3(-0.24f, -0.17f, -0.40f);
+        bMax = Vec3( 0.24f,  0.38f,  0.30f);
+
+        // Draw Unreal Engine-Style 3D Camera View Frustum Pyramid
+        const float fovDeg = entity.HasCamera ? std::clamp(entity.Camera.FOV, 15.0f, 140.0f) : 60.0f;
+        const float aspect = 16.0f / 9.0f;
+        const float nearDist = 0.40f;
+        const float farDist  = 4.80f;
+        const float tanHalf  = std::tan(ToRadians(fovDeg * 0.5f));
+
+        float nearH = nearDist * tanHalf;
+        float nearW = nearH * aspect;
+        float farH  = farDist * tanHalf;
+        float farW  = farH * aspect;
+        if (entity.HasCamera && entity.Camera.IsOrthographic) {
+            nearH = farH = std::clamp(entity.Camera.OrthoSize * 0.25f, 0.3f, 4.0f);
+            nearW = farW = nearH * aspect;
+        }
+
+        Vec3 nTL = {-nearW,  nearH, -nearDist};
+        Vec3 nTR = { nearW,  nearH, -nearDist};
+        Vec3 nBR = { nearW, -nearH, -nearDist};
+        Vec3 nBL = {-nearW, -nearH, -nearDist};
+
+        Vec3 fTL = {-farW,  farH, -farDist};
+        Vec3 fTR = { farW,  farH, -farDist};
+        Vec3 fBR = { farW, -farH, -farDist};
+        Vec3 fBL = {-farW, -farH, -farDist};
+
+        const ImU32 frustumEdgeCol = IM_COL32(60, 215, 255, 225);
+        const ImU32 frustumRayCol  = IM_COL32(255, 195, 55, 195);
+        const ImU32 frustumAxisCol = IM_COL32(60, 215, 255, 130);
+
+        // Near frame
+        drawLine3D(nTL, nTR, frustumEdgeCol, 1.8f);
+        drawLine3D(nTR, nBR, frustumEdgeCol, 1.8f);
+        drawLine3D(nBR, nBL, frustumEdgeCol, 1.8f);
+        drawLine3D(nBL, nTL, frustumEdgeCol, 1.8f);
+
+        // Far frame
+        drawLine3D(fTL, fTR, frustumEdgeCol, 2.0f);
+        drawLine3D(fTR, fBR, frustumEdgeCol, 2.0f);
+        drawLine3D(fBR, fBL, frustumEdgeCol, 2.0f);
+        drawLine3D(fBL, fTL, frustumEdgeCol, 2.0f);
+
+        // 4 Pyramid corner rays from near lens aperture to far frame
+        drawLine3D(nTL, fTL, frustumRayCol, 1.5f);
+        drawLine3D(nTR, fTR, frustumRayCol, 1.5f);
+        drawLine3D(nBR, fBR, frustumRayCol, 1.5f);
+        drawLine3D(nBL, fBL, frustumRayCol, 1.5f);
+
+        // Center optical line-of-sight axis
+        drawLine3D({0.0f, 0.0f, -nearDist}, {0.0f, 0.0f, -farDist}, frustumAxisCol, 1.2f);
+
+        // Classic Unreal "Up" Triangle Indicator above the far frame top edge
+        Vec3 upBaseL = {-farW * 0.22f, farH + 0.06f, -farDist};
+        Vec3 upBaseR = { farW * 0.22f, farH + 0.06f, -farDist};
+        Vec3 upApex  = { 0.0f,         farH + farH * 0.28f + 0.06f, -farDist};
+        drawLine3D(upBaseL, upBaseR, frustumEdgeCol, 1.8f);
+        drawLine3D(upBaseR, upApex,  frustumEdgeCol, 1.8f);
+        drawLine3D(upApex,  upBaseL, frustumEdgeCol, 1.8f);
+    } else if (entity.HasPointLight) {
+        bMin = Vec3(-0.28f, -0.28f, -0.34f);
+        bMax = Vec3( 0.28f,  0.28f,  0.28f);
+        const Vec3 lCol = entity.PointLight.Color;
+        const ImU32 outerCol = IM_COL32(
+            static_cast<int>(std::clamp(lCol.x * 255.0f, 90.0f, 255.0f)),
+            static_cast<int>(std::clamp(lCol.y * 255.0f, 90.0f, 255.0f)),
+            static_cast<int>(std::clamp(lCol.z * 255.0f, 60.0f, 255.0f)), 215);
+        const ImU32 innerCol = IM_COL32(255, 240, 150, 235);
+
+        if (entity.PointLight.IsSpotLight) {
+            const float coneLen = std::clamp(entity.PointLight.Radius * 0.65f, 1.8f, 18.0f);
+            const float outDeg = std::clamp(entity.PointLight.OuterConeAngle, 5.0f, 80.0f);
+            const float inDeg  = std::clamp(entity.PointLight.InnerConeAngle, 1.0f, outDeg);
+            const float rOuter = coneLen * std::tan(ToRadians(outDeg));
+            const float rInner = coneLen * std::tan(ToRadians(inDeg));
+            const int segs = 28;
+            for (int s = 0; s < segs; ++s) {
+                float a0 = (static_cast<float>(s) / segs) * 2.0f * PI;
+                float a1 = (static_cast<float>(s + 1) / segs) * 2.0f * PI;
+                Vec3 p0Out = {std::cos(a0) * rOuter, std::sin(a0) * rOuter, -coneLen};
+                Vec3 p1Out = {std::cos(a1) * rOuter, std::sin(a1) * rOuter, -coneLen};
+                Vec3 p0In  = {std::cos(a0) * rInner, std::sin(a0) * rInner, -coneLen};
+                Vec3 p1In  = {std::cos(a1) * rInner, std::sin(a1) * rInner, -coneLen};
+                drawLine3D(p0Out, p1Out, outerCol, 1.7f);
+                drawLine3D(p0In,  p1In,  innerCol, 1.4f);
+                if (s % 7 == 0) {
+                    drawLine3D({0.0f, 0.0f, -0.22f}, p0Out, outerCol, 1.4f);
+                    drawLine3D({0.0f, 0.0f, -0.22f}, p0In,  innerCol, 1.1f);
+                }
+            }
+            drawLine3D({0.0f, 0.0f, -0.22f}, {0.0f, 0.0f, -coneLen}, innerCol, 1.3f);
+        } else {
+            // 3D PointLight Attenuation Radius Sphere (3 Orthogonal Rings)
+            const float rad = std::clamp(entity.PointLight.Radius, 0.5f, 35.0f);
+            const int segs = 36;
+            for (int s = 0; s < segs; ++s) {
+                float a0 = (static_cast<float>(s) / segs) * 2.0f * PI;
+                float a1 = (static_cast<float>(s + 1) / segs) * 2.0f * PI;
+                drawLine3D({std::cos(a0) * rad, 0.0f, std::sin(a0) * rad},
+                           {std::cos(a1) * rad, 0.0f, std::sin(a1) * rad}, outerCol, 1.35f);
+                drawLine3D({std::cos(a0) * rad, std::sin(a0) * rad, 0.0f},
+                           {std::cos(a1) * rad, std::sin(a1) * rad, 0.0f}, outerCol, 1.35f);
+                drawLine3D({0.0f, std::cos(a0) * rad, std::sin(a0) * rad},
+                           {0.0f, std::cos(a1) * rad, std::sin(a1) * rad}, outerCol, 1.35f);
+            }
+        }
+    } else if (entity.HasTriggerVolume) {
+        bMin = -entity.TriggerVolume.Extents;
+        bMax =  entity.TriggerVolume.Extents;
+    } else if (entity.HasPostProcessVolume) {
+        bMin = -entity.PostProcessVolume.Extents;
+        bMax =  entity.PostProcessVolume.Extents;
+        if (entity.PostProcessVolume.IsUnbound) {
+            const ImU32 crossCol = IM_COL32(210, 130, 255, 235);
+            const float s = 8.0f;
+            drawLine3D({-s, 0.0f, 0.0f}, {s, 0.0f, 0.0f}, crossCol, 1.8f);
+            drawLine3D({0.0f, -s, 0.0f}, {0.0f, s, 0.0f}, crossCol, 1.8f);
+            drawLine3D({0.0f, 0.0f, -s}, {0.0f, 0.0f, s}, crossCol, 1.8f);
+        }
+    } else if (entity.HasAudioSource) {
+        bMin = Vec3(-0.35f, -0.35f, -0.35f);
+        bMax = Vec3( 0.35f,  0.35f,  0.35f);
+        if (entity.AudioSource.Spatial3D) {
+            // UE5 Concentric 3D Attenuation Wireframe Spheres
+            const float minR = std::max(entity.AudioSource.MinDistance, 0.2f);
+            const float maxR = std::max(entity.AudioSource.MaxDistance, minR + 0.5f);
+            const ImU32 innerCol = IM_COL32(255, 235, 50, 220);  // Inner 100% volume sphere
+            const ImU32 outerCol = IM_COL32(255, 145, 30, 170);  // Outer falloff sphere
+            const int segs = 32;
+            for (int s = 0; s < segs; ++s) {
+                float a0 = (static_cast<float>(s) / segs) * 2.0f * PI;
+                float a1 = (static_cast<float>(s + 1) / segs) * 2.0f * PI;
+                // Inner sphere rings (XY, XZ, YZ)
+                drawLine3D({std::cos(a0) * minR, 0.0f, std::sin(a0) * minR}, {std::cos(a1) * minR, 0.0f, std::sin(a1) * minR}, innerCol, 1.5f);
+                drawLine3D({std::cos(a0) * minR, std::sin(a0) * minR, 0.0f}, {std::cos(a1) * minR, std::sin(a1) * minR, 0.0f}, innerCol, 1.5f);
+                drawLine3D({0.0f, std::cos(a0) * minR, std::sin(a0) * minR}, {0.0f, std::cos(a1) * minR, std::sin(a1) * minR}, innerCol, 1.5f);
+
+                // Outer sphere rings (XY, XZ, YZ)
+                drawLine3D({std::cos(a0) * maxR, 0.0f, std::sin(a0) * maxR}, {std::cos(a1) * maxR, 0.0f, std::sin(a1) * maxR}, outerCol, 1.4f);
+                drawLine3D({std::cos(a0) * maxR, std::sin(a0) * maxR, 0.0f}, {std::cos(a1) * maxR, std::sin(a1) * maxR, 0.0f}, outerCol, 1.4f);
+                drawLine3D({0.0f, std::cos(a0) * maxR, std::sin(a0) * maxR}, {0.0f, std::cos(a1) * maxR, std::sin(a1) * maxR}, outerCol, 1.4f);
+            }
+        }
+    } else if (entity.HasParticleEmitter) {
+        const float rad = std::max(entity.ParticleEmitter.SpawnRadius, 0.25f);
+        const float height = std::max(entity.ParticleEmitter.Speed * entity.ParticleEmitter.Lifetime, 0.6f);
+        bMin = Vec3(-rad, 0.0f, -rad);
+        bMax = Vec3( rad, height, rad);
+        const ImU32 emitterCol = IM_COL32(255, 160, 40, 220);
+        const ImU32 rayCol     = IM_COL32(255, 210, 80, 180);
+        const int segs = 24;
+        for (int s = 0; s < segs; ++s) {
+            float a0 = (static_cast<float>(s) / segs) * 2.0f * PI;
+            float a1 = (static_cast<float>(s + 1) / segs) * 2.0f * PI;
+            drawLine3D({std::cos(a0) * rad, 0.02f, std::sin(a0) * rad},
+                       {std::cos(a1) * rad, 0.02f, std::sin(a1) * rad}, emitterCol, 1.6f);
+            if (s % 4 == 0) {
+                drawLine3D({std::cos(a0) * rad, 0.02f, std::sin(a0) * rad},
+                           {std::cos(a0) * rad * 0.4f, height, std::sin(a0) * rad * 0.4f}, rayCol, 1.3f);
+            }
+        }
+        drawLine3D({0.0f, 0.02f, 0.0f}, {0.0f, height, 0.0f}, emitterCol, 1.6f);
+    } else if (entity.HasDecal) {
+        const Vec3 half = entity.Decal.Size * 0.5f;
+        bMin = -half;
+        bMax = half;
+        const ImU32 arrowCol = IM_COL32(255, 215, 60, 240);
+        if (entity.Decal.ProjectForward) {
+            drawLine3D(Vec3(0.0f, 0.0f, half.z * 0.5f), Vec3(0.0f, 0.0f, -half.z), arrowCol, 2.0f);
+            drawLine3D(Vec3(0.0f, 0.0f, -half.z), Vec3(half.x * 0.2f, 0.0f, -half.z * 0.6f), arrowCol, 1.8f);
+            drawLine3D(Vec3(0.0f, 0.0f, -half.z), Vec3(-half.x * 0.2f, 0.0f, -half.z * 0.6f), arrowCol, 1.8f);
+        } else {
+            drawLine3D(Vec3(0.0f, half.y * 0.5f, 0.0f), Vec3(0.0f, -half.y, 0.0f), arrowCol, 2.0f);
+            drawLine3D(Vec3(0.0f, -half.y, 0.0f), Vec3(half.x * 0.2f, -half.y * 0.6f, 0.0f), arrowCol, 1.8f);
+            drawLine3D(Vec3(0.0f, -half.y, 0.0f), Vec3(-half.x * 0.2f, -half.y * 0.6f, 0.0f), arrowCol, 1.8f);
+        }
+    } else if (entity.Tag.Tag.find("PlayerStart") != std::string::npos || entity.Tag.Tag.find("Spawn") != std::string::npos) {
+        bMin = Vec3(-0.42f, 0.0f, -0.42f);
+        bMax = Vec3( 0.42f, 1.72f, 0.42f);
+        const ImU32 arrowCol = IM_COL32(45, 245, 160, 235);
+        drawLine3D({0.0f, 0.95f, 0.0f}, {0.0f, 0.95f, -1.15f}, arrowCol, 2.4f);
+        drawLine3D({0.0f, 0.95f, -1.15f}, {-0.22f, 0.95f, -0.82f}, arrowCol, 2.2f);
+        drawLine3D({0.0f, 0.95f, -1.15f}, { 0.22f, 0.95f, -0.82f}, arrowCol, 2.2f);
+    } else if (entity.HasCollider && entity.Collider.Enabled && entity.Collider.Type == ColliderType::Box) {
+        Vec3 halfBox = entity.Collider.BoxSize * 0.5f;
+        Vec3 cOff = entity.Collider.CenterOffset;
+        if (entity.Collider.AlignBottom) cOff.y += halfBox.y;
+        bMin = cOff - halfBox;
+        bMax = cOff + halfBox;
     } else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::CustomModel) {
         bMin = Vec3(-0.65f, 0.0f, -0.65f);
         bMax = Vec3( 0.65f, 1.60f, 0.65f);
@@ -183,9 +479,6 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
                 }
             }
         }
-    } else if (entity.HasMesh && entity.Mesh.Shape == MeshShape::Cylinder) {
-        bMin = Vec3(-0.55f, -1.0f, -0.55f);
-        bMax = Vec3( 0.55f,  1.0f,  0.55f);
     }
 
     // 8 local corners
@@ -200,28 +493,53 @@ void Gizmo::DrawEntityBoundingBox(const EntityRecord& entity, const Mat4& viewPr
         {bMin.x, bMax.y, bMax.z}
     };
 
-    Mat4 transform = entity.Transform.GetTransform();
-    ImVec2 screenCorners[8];
-    bool visible[8];
-
-    for (int i = 0; i < 8; ++i) {
-        Vec3 worldCorner = transform.TransformPoint(localCorners[i]);
-        visible[i] = WorldToScreen(worldCorner, viewProj, vpW, vpH, screenCorners[i], vpX, vpY);
-    }
-
-    // 12 edges
     const int edges[12][2] = {
         {0, 1}, {1, 2}, {2, 3}, {3, 0}, // Bottom face
         {4, 5}, {5, 6}, {6, 7}, {7, 4}, // Top face
         {0, 4}, {1, 5}, {2, 6}, {3, 7}  // Vertical pillars
     };
 
-    ImU32 boxCol = IM_COL32(0, 220, 255, 165);
-    for (int i = 0; i < 12; ++i) {
-        int i0 = edges[i][0];
-        int i1 = edges[i][1];
-        if (visible[i0] && visible[i1]) {
-            drawList->AddLine(screenCorners[i0], screenCorners[i1], boxCol, 1.4f);
+    if (drewFittedCollider) {
+        // Draw sleek Unreal-style corner brackets around the outer bounds so the fitted 3D mesh collider stands out clearly
+        const ImU32 bracketCol = IM_COL32(0, 220, 255, 190);
+        for (int i = 0; i < 12; ++i) {
+            const Vec3& c0 = localCorners[edges[i][0]];
+            const Vec3& c1 = localCorners[edges[i][1]];
+            Vec3 d = (c1 - c0) * 0.20f;
+            drawLine3D(c0, c0 + d, bracketCol, 1.6f);
+            drawLine3D(c1, c1 - d, bracketCol, 1.6f);
+        }
+    } else {
+        ImVec2 screenCorners[8];
+        bool visible[8];
+        for (int i = 0; i < 8; ++i) {
+            Vec3 worldCorner = transform.TransformPoint(localCorners[i]);
+            visible[i] = WorldToScreen(worldCorner, viewProj, vpW, vpH, screenCorners[i], vpX, vpY);
+        }
+        ImU32 boxCol = IM_COL32(0, 220, 255, 165);
+        if (entity.HasPostProcessVolume) {
+            boxCol = IM_COL32(175, 95, 255, 220); // UE5 Violet PostProcess Volume
+        } else if (entity.HasTriggerVolume) {
+            if (entity.TriggerVolume.Action == TriggerAction::VictoryGate) {
+                boxCol = IM_COL32(255, 215, 0, 220); // Gold
+            } else if (entity.TriggerVolume.Action == TriggerAction::HealHero) {
+                boxCol = IM_COL32(50, 255, 120, 220); // Emerald
+            } else {
+                boxCol = IM_COL32(255, 70, 70, 210); // Crimson Hazard / KillZ
+            }
+        } else if (entity.HasParticleEmitter) {
+            boxCol = IM_COL32(255, 170, 45, 195);
+        } else if (entity.HasDecal) {
+            boxCol = IM_COL32(0, 225, 255, 210);
+        } else if (entity.HasAudioSource) {
+            boxCol = IM_COL32(255, 215, 60, 195);
+        }
+        for (int i = 0; i < 12; ++i) {
+            int i0 = edges[i][0];
+            int i1 = edges[i][1];
+            if (visible[i0] && visible[i1]) {
+                drawList->AddLine(screenCorners[i0], screenCorners[i1], boxCol, 1.4f);
+            }
         }
     }
     drawList->PopClipRect();
@@ -808,7 +1126,7 @@ void Gizmo::DrawToolbar(float viewportX, float viewportY, float viewportWidth) {
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
     // Floating toolbar pill at top-center of viewport
-    float barWidth = 360.0f;
+    float barWidth = 600.0f;
     float barHeight = 32.0f;
     float barX = viewportX + (viewportWidth - barWidth) * 0.5f;
     float barY = viewportY + 10.0f;
@@ -869,11 +1187,88 @@ void Gizmo::DrawToolbar(float viewportX, float viewportY, float viewportWidth) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Coordinate Space: World / Local");
         ImGui::SameLine();
 
-        // Snap toggle
-        pushActiveStyle(m_SnapEnabled);
-        if (ImGui::Button(" 🧲 Snap ")) m_SnapEnabled = !m_SnapEnabled;
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        // Grid Snap Pill (0.1m, 0.5m, 1.0m, 5.0m, 10.0m, Off)
+        char transSnapStr[32];
+        if (m_SnapEnabled && m_TranslateSnap > 0.0f) {
+            std::snprintf(transSnapStr, sizeof(transSnapStr), " 🧲 %.1fm ", m_TranslateSnap);
+        } else {
+            std::snprintf(transSnapStr, sizeof(transSnapStr), " 🧲 Off ");
+        }
+        pushActiveStyle(m_SnapEnabled && m_TranslateSnap > 0.0f);
+        if (ImGui::Button(transSnapStr)) {
+            static const float steps[] = { 0.1f, 0.5f, 1.0f, 5.0f, 10.0f, 0.0f };
+            int curIdx = -1;
+            for (int i = 0; i < 6; ++i) {
+                if (std::abs(m_TranslateSnap - steps[i]) < 0.01f) { curIdx = i; break; }
+            }
+            int nextIdx = (curIdx + 1) % 6;
+            float nextVal = steps[nextIdx];
+            if (nextVal > 0.0f) {
+                m_TranslateSnap = nextVal;
+                m_SnapEnabled = true;
+            } else {
+                m_SnapEnabled = false;
+            }
+        }
         ImGui::PopStyleColor(2);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Toggle Grid / Angle Snapping");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Translation Grid Snap (Click to cycle: 0.1m, 0.5m, 1.0m, 5.0m, 10.0m, Off)");
+        ImGui::SameLine();
+
+        // Rotation Snap Pill (5°, 15°, 45°, 90°, Off)
+        char rotSnapStr[32];
+        if (m_SnapEnabled && m_RotateSnap > 0.0f) {
+            std::snprintf(rotSnapStr, sizeof(rotSnapStr), " ↻ %.0f° ", m_RotateSnap);
+        } else {
+            std::snprintf(rotSnapStr, sizeof(rotSnapStr), " ↻ Off ");
+        }
+        pushActiveStyle(m_SnapEnabled && m_RotateSnap > 0.0f);
+        if (ImGui::Button(rotSnapStr)) {
+            static const float rotSteps[] = { 5.0f, 15.0f, 45.0f, 90.0f, 0.0f };
+            int curIdx = -1;
+            for (int i = 0; i < 5; ++i) {
+                if (std::abs(m_RotateSnap - rotSteps[i]) < 0.01f) { curIdx = i; break; }
+            }
+            int nextIdx = (curIdx + 1) % 5;
+            float nextVal = rotSteps[nextIdx];
+            if (nextVal > 0.0f) {
+                m_RotateSnap = nextVal;
+                m_SnapEnabled = true;
+            } else {
+                m_SnapEnabled = false;
+            }
+        }
+        ImGui::PopStyleColor(2);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rotation Angle Snap (Click to cycle: 5°, 15°, 45°, 90°, Off)");
+        ImGui::SameLine();
+
+        // Scale Snap Pill (0.1x, 0.25x, 0.5x, 1.0x, Off)
+        char scaleSnapStr[32];
+        if (m_SnapEnabled && m_ScaleSnap > 0.0f) {
+            std::snprintf(scaleSnapStr, sizeof(scaleSnapStr), " ⤢ %.2fx ", m_ScaleSnap);
+        } else {
+            std::snprintf(scaleSnapStr, sizeof(scaleSnapStr), " ⤢ Off ");
+        }
+        pushActiveStyle(m_SnapEnabled && m_ScaleSnap > 0.0f);
+        if (ImGui::Button(scaleSnapStr)) {
+            static const float scSteps[] = { 0.10f, 0.25f, 0.50f, 1.00f, 0.0f };
+            int curIdx = -1;
+            for (int i = 0; i < 5; ++i) {
+                if (std::abs(m_ScaleSnap - scSteps[i]) < 0.01f) { curIdx = i; break; }
+            }
+            int nextIdx = (curIdx + 1) % 5;
+            float nextVal = scSteps[nextIdx];
+            if (nextVal > 0.0f) {
+                m_ScaleSnap = nextVal;
+                m_SnapEnabled = true;
+            } else {
+                m_SnapEnabled = false;
+            }
+        }
+        ImGui::PopStyleColor(2);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale Increment Snap (Click to cycle: 0.1x, 0.25x, 0.5x, 1.0x, Off)");
 
         ImGui::PopStyleVar(2);
     }

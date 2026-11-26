@@ -1,4 +1,5 @@
 #include "CrashHandler.h"
+#include "CrashReporter/CrashReporterGUI.h"
 #include "Core/Engine.h"
 #include "Core/Log.h"
 
@@ -12,6 +13,7 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <objbase.h>
 
 #if defined(_WIN32)
 // Laptop Dual-GPU Selection Exports: Force high-performance discrete GPU (NVIDIA / AMD) on laptops
@@ -22,6 +24,17 @@ extern "C" {
 #endif
 
 int main(int argc, char* argv[]) {
+#ifdef _WIN32
+    HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+#endif
+
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--crash-reporter") == 0 || std::strcmp(argv[i], "-crash-reporter") == 0) {
+            std::string reportPath = (i + 1 < argc) ? argv[i + 1] : "";
+            return Hela::RunCrashReporterGUI(reportPath);
+        }
+    }
+
     Hela::InstallCrashHandler(); // Capture any crash into a .dmp before anything else runs
 
 #if defined(_WIN32)
@@ -74,6 +87,9 @@ int main(int argc, char* argv[]) {
     bool isStoryMode = false;
     bool isRecordStory = false;
     bool mTLOUMode = false;
+    bool isSerendibMode = false;
+    bool isHighlandsMode = false;
+    bool isHybridMode = false;
     std::string customScenePath = "";
     bool isPackagedGame = std::filesystem::exists("game.manifest") || std::filesystem::exists("game.cfg");
     if (isPackagedGame) {
@@ -95,18 +111,42 @@ int main(int argc, char* argv[]) {
             isDemoMode = true;
         } else if (arg == "--demo" || arg == "-demo") {
             isDemoMode = true;
-        } else if (arg == "--tlou" || arg == "-tlou") {
+        } else if (arg == "--survival" || arg == "-survival" || arg == "--ashes" || arg == "--tlou" || arg == "-tlou") {
             isStoryMode = true;
             mTLOUMode = true;
+        } else if (arg == "--serendib" || arg == "-serendib") {
+            isStoryMode = true;
+            isSerendibMode = true;
+        } else if (arg == "--highlands" || arg == "-highlands") {
+            isStoryMode = true;
+            isHighlandsMode = true;
+        } else if (arg == "--hybrid" || arg == "-hybrid" || arg == "--gaussian" || arg == "-gaussian") {
+            isHybridMode = true;
+        } else if (arg == "--seed" && i + 1 < argc) {
+            _putenv(("HELA_HIGHLANDS_SEED=" + std::string(argv[i + 1])).c_str());
+            ++i;
+        } else if (arg.rfind("--seed=", 0) == 0) {
+            _putenv(("HELA_HIGHLANDS_SEED=" + arg.substr(7)).c_str());
         } else if (arg == "--quality" && i + 1 < argc) {
             _putenv(("HELA_QUALITY=" + std::string(argv[i + 1])).c_str());
             ++i;
         } else if (arg.rfind("--quality=", 0) == 0) {
             _putenv(("HELA_QUALITY=" + arg.substr(10)).c_str());
+        } else if (arg == "--fsr" && i + 1 < argc) {
+            _putenv(("HELA_FSR=" + std::string(argv[i + 1])).c_str());
+            ++i;
+        } else if (arg.rfind("--fsr=", 0) == 0) {
+            _putenv(("HELA_FSR=" + arg.substr(6)).c_str());
         } else if (arg == "--record-tlou" || arg == "-record-tlou") {
             isRecordStory = true;
             isStoryMode = true;
             mTLOUMode = true;
+        } else if (arg == "--vulkan" || arg == "-vulkan" || arg == "--vk" || arg == "-vk") {
+            _putenv("HELA_FORCE_API=Vulkan");
+        } else if (arg == "--dx12" || arg == "-dx12" || arg == "--d3d12" || arg == "-d3d12") {
+            _putenv("HELA_FORCE_API=DirectX12");
+        } else if (arg == "--opengl" || arg == "-opengl" || arg == "--gl") {
+            _putenv("HELA_FORCE_API=OpenGL");
         }
     }
 
@@ -115,9 +155,9 @@ int main(int argc, char* argv[]) {
     if (isRecordStory && !mTLOUMode) {
         std::cout << "       >>> EXPORTING AETHERFALL CITADEL STORY TO MP4 (60 FPS) <<<\n";
     } else if (isRecordStory && mTLOUMode) {
-        std::cout << "       >>> EXPORTING THE LAST OF US STORY TO MP4 (60 FPS) <<<\n";
+        std::cout << "       >>> EXPORTING ASHES OF RUIN STORY TO MP4 (60 FPS) <<<\n";
     } else if (isStoryMode) {
-        std::cout << "       >>> CINEMATIC STORY MODE: " << (mTLOUMode ? "THE LAST OF US" : "AETHERFALL CITADEL") << " <<<\n";
+        std::cout << "       >>> CINEMATIC STORY MODE: " << (isHighlandsMode ? "THE FORGOTTEN HIGHLANDS" : (isSerendibMode ? "SERENDIB SANCTUARY" : (mTLOUMode ? "ASHES OF RUIN" : "AETHERFALL CITADEL"))) << " <<<\n";
     } else if (isRecordDemo) {
         std::cout << "       >>> EXPORTING NEXT-GEN POLY HAVEN TECH DEMO TO MP4 (60 FPS) <<<\n";
     } else if (isDemoMode) {
@@ -131,7 +171,7 @@ int main(int argc, char* argv[]) {
     std::cout << "================================================================================\n\n";
 
     Hela::Engine engine;
-    engine.Initialize(isGameMode, isDemoMode, isRecordDemo, isStoryMode, isRecordStory, mTLOUMode, customScenePath);
+    engine.Initialize(isGameMode, isDemoMode, isRecordDemo, isStoryMode, isRecordStory, mTLOUMode, customScenePath, isSerendibMode, isHighlandsMode, isHybridMode);
     engine.Run();
     engine.Shutdown();
 
@@ -139,6 +179,11 @@ int main(int argc, char* argv[]) {
     std::cout << "  HELA Engine session completed successfully!\n";
     std::cout << "================================================================================\n";
     Hela::UninstallCrashHandler();
+#ifdef _WIN32
+    if (SUCCEEDED(hrCom)) {
+        CoUninitialize();
+    }
+#endif
     return 0;
 }
 

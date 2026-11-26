@@ -148,7 +148,7 @@ void EditorLayer::DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& /*cam
         if (hasMotorica) {
             ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.55f, 1.0f), ICON_FA_USER " MOTORICA MOTION MATCHING ACTIVE");
             ImGui::SameLine();
-            ImGui::TextDisabled(" |  UE5 Manny Retargeter (89 Bones)");
+            ImGui::TextDisabled(" |  HELA Manny Retargeter (89 Bones)");
             ImGui::TextColored(ImVec4(0.7f, 0.8f, 0.95f, 1.0f),
                                "Database: %zu Frames across %zu Clips  |  Walk: %.1f m/s  Run: %.1f m/s  Sprint: %.1f m/s",
                                mm->GetMotoricaFrameCount(), mm->GetMotoricaClipCount(),
@@ -200,6 +200,10 @@ void EditorLayer::DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& /*cam
         ImGui::SameLine();
         ImGui::TextDisabled("%.4f", mm->GetPoseCost());
 
+        ImGui::Text("Playback Warp Rate:");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.85f, 0.75f, 1.0f, 1.0f), "%.2f x", mm->GetMotoricaWarpRate());
+
         // Foot IK & Lock states
         bool lPlant = mm->IsLeftFootPlanted();
         bool rPlant = mm->IsRightFootPlanted();
@@ -247,6 +251,8 @@ void EditorLayer::DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& /*cam
         ImGui::SliderFloat("Search Interval", &cfg.searchInterval, 0.03f, 0.25f, "%.3f s");
         ImGui::SliderFloat("Transition Margin", &cfg.transitionMargin, 0.05f, 0.50f, "%.2f");
         ImGui::SliderFloat("Inertialization Halflife", &cfg.inertHalflife, 0.05f, 0.40f, "%.2f s");
+        ImGui::SliderFloat("Contact Mismatch Penalty", &cfg.wContactMismatch, 0.0f, 4.0f, "%.2f");
+        ImGui::SliderFloat("Speed Warp Range (max)", &cfg.warpMaxRate, 1.0f, 1.5f, "%.2f x");
 
         if (ImGui::Button("Reset to AAA Defaults", ImVec2(180, 26))) {
             cfg.wTrajPos = 1.50f;
@@ -256,6 +262,10 @@ void EditorLayer::DrawMotionMatchingStudio(Renderer3D& renderer, Camera3D& /*cam
             cfg.searchInterval = 0.10f;
             cfg.transitionMargin = 0.18f;
             cfg.inertHalflife = 0.18f;
+            cfg.wContactMismatch = 1.25f;
+            cfg.warpMinRate = 0.85f;
+            cfg.warpMaxRate = 1.22f;
+            cfg.warpResponse = 6.0f;
         }
     }
 
@@ -321,13 +331,13 @@ void EditorLayer::DrawVRStudio(Renderer3D& renderer, Camera3D& /*camera*/) {
     const auto& info = vr->GetOpenXRInfo();
 
     // 1. Top Header Banner
-    ImGui::TextColored(ImVec4(0.85f, 0.45f, 1.0f, 1.0f), ICON_FA_GAMEPAD " HELA-VR // OpenXR & Stereoscopic Dual-Eye Runtime");
+    ImGui::TextColored(ImVec4(0.85f, 0.45f, 1.0f, 1.0f), ICON_FA_GAMEPAD " HELA-VR // Stereoscopic Dual-Eye & OpenXR Runtime Detect");
     ImGui::SameLine();
     const char* modeBadge = "MONOSCOPIC (OFF)";
     ImVec4 badgeCol = ImVec4(0.5f, 0.5f, 0.5f, 1.0f);
     if (cfg.Mode == VRMode::SideBySide) { modeBadge = "SIDE-BY-SIDE (SBS)"; badgeCol = ImVec4(0.2f, 0.85f, 1.0f, 1.0f); }
     else if (cfg.Mode == VRMode::AnaglyphRedCyan) { modeBadge = "3D ANAGLYPH (RED-CYAN)"; badgeCol = ImVec4(1.0f, 0.25f, 0.45f, 1.0f); }
-    else if (cfg.Mode == VRMode::OpenXR) { modeBadge = "OPENXR HEADSET"; badgeCol = ImVec4(0.25f, 0.95f, 0.45f, 1.0f); }
+    else if (cfg.Mode == VRMode::OpenXR) { modeBadge = "OPENXR DETECT (DESKTOP STEREO)"; badgeCol = ImVec4(0.25f, 0.95f, 0.45f, 1.0f); }
     else if (cfg.Mode == VRMode::TopBottom) { modeBadge = "TOP-BOTTOM"; badgeCol = ImVec4(0.95f, 0.80f, 0.30f, 1.0f); }
 
     ImGui::TextColored(badgeCol, "  [%s]", modeBadge);
@@ -345,10 +355,10 @@ void EditorLayer::DrawVRStudio(Renderer3D& renderer, Camera3D& /*camera*/) {
     int modeInt = static_cast<int>(cfg.Mode);
     const char* modeNames[] = {
         "0: Disabled (Monoscopic 2D)",
-        "1: Side-by-Side (Meta Quest / 3D Display)",
+        "1: Side-by-Side (Desktop Stereo / HMD Mirror)",
         "2: Anaglyph Red-Cyan (3D Glasses on Any Monitor)",
         "3: Top-Bottom Stereo (3D TV)",
-        "4: OpenXR Hardware Headset Direct"
+        "4: OpenXR Runtime Detect (Desktop Stereo Preview)"
     };
     ImGui::SetNextItemWidth(340);
     if (ImGui::Combo("Stereo Mode", &modeInt, modeNames, IM_ARRAYSIZE(modeNames))) {

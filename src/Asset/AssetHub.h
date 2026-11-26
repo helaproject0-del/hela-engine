@@ -82,7 +82,10 @@ public:
         AmbientCG = 1,
         Sketchfab = 2,
         Freesound = 3,
-        Kenney = 4
+        Kenney = 4,
+        Fab = 5,
+        Objaverse = 6,
+        GaussianSplats = 7
     };
 
 private:

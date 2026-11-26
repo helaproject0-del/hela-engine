@@ -8,6 +8,15 @@
 
 namespace Hela {
 
+class PhysicsEngine;
+
+struct AudioOcclusionResult {
+    bool Occluded = false;
+    float OcclusionFactor = 0.0f;    // 0.0 = unobstructed, 1.0 = heavily blocked
+    float LowPassCutoffHz = 22000.0f;
+    float GainMultiplier = 1.0f;
+};
+
 enum class AudioBus {
     Master = 0,
     SFX,
@@ -37,6 +46,14 @@ private:
     float m_DuckTimer = 0.0f;
     float m_CurrentDuckMultiplier = 1.0f;
 
+    // Spatial Acoustic Raycast Occlusion & Room Reverb (Phase 4B)
+    PhysicsEngine* m_PhysicsEngine = nullptr;
+    bool m_OcclusionEnabled = true;
+    float m_LastOcclusionFactor = 0.0f;
+    float m_CurrentLpfCutoffHz = 22000.0f;
+    float m_RoomReverbMix = 0.0f;
+    Vec3 m_LastListenerPos = {0.0f, 0.0f, 0.0f};
+
 public:
     AudioEngine();
     ~AudioEngine();
@@ -50,7 +67,7 @@ public:
 
     // Interactive Gameplay & Combat Spell Sound Triggers
     void PlayFootstep(const Vec3& pos, SurfaceMaterial material, bool isSprinting, bool isLeftFoot = false);
-    void PlayLanding(const Vec3& pos, SurfaceMaterial material);
+    void PlayLanding(const Vec3& pos, SurfaceMaterial material, float impactIntensity = 1.0f);
     void PlayBrazierIgnite(const Vec3& pos);
     void PlayBrazierExtinguish(const Vec3& pos);
     void PlayRelicCommune();
@@ -102,6 +119,16 @@ public:
     void TriggerDucking(float duckAmount = 0.35f, float duration = 2.5f);
     [[nodiscard]] bool IsDucking() const noexcept { return m_DuckingActive; }
     [[nodiscard]] float GetDuckMultiplier() const noexcept { return m_CurrentDuckMultiplier; }
+
+    // 3D Raycast Audio Occlusion & Acoustic Room Reverb (Phase 4B)
+    void SetPhysicsEngine(PhysicsEngine* physics) noexcept { m_PhysicsEngine = physics; }
+    void SetOcclusionEnabled(bool enabled) noexcept { m_OcclusionEnabled = enabled; }
+    [[nodiscard]] bool IsOcclusionEnabled() const noexcept { return m_OcclusionEnabled; }
+    [[nodiscard]] AudioOcclusionResult ComputeAudioOcclusion(const Vec3& listenerPos, const Vec3& sourcePos) const;
+    [[nodiscard]] float EstimateRoomEnclosure(const Vec3& listenerPos) const;
+    [[nodiscard]] float GetLastOcclusionFactor() const noexcept { return m_LastOcclusionFactor; }
+    [[nodiscard]] float GetLastLowPassCutoffHz() const noexcept { return m_CurrentLpfCutoffHz; }
+    [[nodiscard]] float GetRoomReverbMix() const noexcept { return m_RoomReverbMix; }
 };
 
 } // namespace Hela

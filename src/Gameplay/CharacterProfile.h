@@ -38,6 +38,9 @@ struct CharacterProfile {
     std::string ModelPath = "assets/models/player/character/character.fbx";
     std::string AnimationSourceFBX = "assets/animations/quaternius/UAL1_Standard.fbx";
     std::string MotoricaModelPath = "";
+    std::string AlbedoTexturePath = "";
+    std::string NormalTexturePath = "";
+    std::string RoughnessTexturePath = "";
     float ModelScale = 1.0f;
     bool ShowCape = false;
     bool HighPolyPartsEnabled = true;
@@ -46,7 +49,7 @@ struct CharacterProfile {
     float WalkSpeed = 3.2f;
     float SprintSpeed = 6.8f;
     float CrouchSpeed = 1.8f;
-    float JumpForce = 8.6f;
+    float JumpForce = 6.95f;
     float CapsuleRadius = 0.35f;
     float CapsuleHeight = 1.80f;
     float EyeHeight = 1.60f;
