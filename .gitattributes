@@ -1,0 +1,55 @@
+# Normalize text files; binary fixtures in assets/ are stored directly (no Git LFS).
+* text=auto
+
+*.hela     text eol=lf
+*.hela_mat text eol=lf
+*.hela_dlg text eol=lf
+*.hela_quest text eol=lf
+*.hela_seq text eol=lf
+*.hela_lang text eol=lf
+*.hela_prefab text eol=lf
+*.hela_char text eol=lf
+*.hela_proj text eol=lf
+*.hela_ui  text eol=lf
+*.lua      text eol=lf
+*.glsl     text eol=lf
+*.md       text eol=lf
+*.cpp      text eol=lf
+*.h        text eol=lf
+*.hpp      text eol=lf
+*.txt      text eol=lf
+*.py       text eol=lf
+*.json     text eol=lf
+*.yml      text eol=lf
+*.cmake    text eol=lf
+CMakeLists.txt text eol=lf
+
+# Binary fixtures (stored as-is)
+*.bin   binary
+*.fbx   binary
+*.glb   binary
+*.gltf  binary
+*.obj   binary
+*.ply   binary
+*.vrm   binary
+*.emm   binary
+*.emp   binary
+*.ktx2  binary
+*.dds   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.tga   binary
+*.ico   binary
+*.hdr   binary
+*.exr   binary
+*.ttf   binary
+*.wav   binary
+*.mp3   binary
+*.ogg   binary
+*.pdf   binary
+*.zip   binary
+*.dll   binary
+*.lib   binary
+*.pdb   binary
+*.exe   binary
