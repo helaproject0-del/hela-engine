@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+    <meta charset="UTF-8">
+    <title>Hela Engine - Splash Screen Concept</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #0b0f19;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            color: #ffffff;
+        }
+        .splash-container {
+            text-align: center;
+            background: linear-gradient(135deg, #111827 0%, #1f2937 100%);
+            border: 2px solid #3b82f6;
+            box-shadow: 0 0 50px rgba(59, 130, 246, 0.3);
+            border-radius: 16px;
+            padding: 50px 80px;
+            position: relative;
+        }
+        .logo-glow {
+            font-size: 64px;
+            font-weight: 800;
+            letter-spacing: 4px;
+            background: linear-gradient(to right, #60a5fa, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+        .subtitle {
+            font-size: 18px;
+            color: #9ca3af;
+            letter-spacing: 6px;
+            margin-bottom: 40px;
+            text-transform: uppercase;
+        }
+        .loading-bar-container {
+            width: 300px;
+            height: 6px;
+            background: #374151;
+            border-radius: 3px;
+            margin: 0 auto;
+            overflow: hidden;
+        }
+        .loading-bar {
+            width: 60%;
+            height: 100%;
+            background: linear-gradient(to right, #3b82f6, #8b5cf6);
+            border-radius: 3px;
+            animation: pulse 1.5s infinite ease-in-out;
+        }
+        .footer-text {
+            margin-top: 25px;
+            font-size: 12px;
+            color: #6b7280;
+        }
+        @keyframes pulse {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(200%); }
+        }
+    </style>
+</head>
+<body>
+    <div class="splash-container">
+        <div class="logo-glow">Hela Engine</div>
+        <div class="subtitle">Next-Gen Game Studio</div>
+        <div class="loading-bar-container">
+            <div class="loading-bar"></div>
+        </div>
+        <div class="footer-text">Loading Assets & Shaders... Made with 💙 in Ratnapura</div>
+    </div>
+</body>
+</html>
