@@ -1,0 +1,14 @@
+# HELA Material Asset v2.0
+NAME xl_corrugated_hull
+ALBEDO_MAP assets/textures/polyhaven/corrugated_iron_02/corrugated_iron_02_diff.jpg
+NORMAL_MAP assets/textures/polyhaven/corrugated_iron_02/corrugated_iron_02_nor.jpg
+ORM_MAP none
+BASE_COLOR 0.640 0.700 0.760
+METALLIC 0.380
+ROUGHNESS 0.420
+AO 1.000
+EMISSIVE 0.000
+UV_SCALE 0.550 0.550
+TRIPLANAR 1
+CLEAR_COAT 0.000
+CLEAR_COAT_ROUGHNESS 0.120

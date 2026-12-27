@@ -1,0 +1,29 @@
+; HELA Character Profile (.hela_char)
+; Universal Data-Driven Player Archetype
+
+[Character]
+Name = Default Mannequin
+Description = Unreal Engine 5 Manny with Motorica Motion Matching
+MeshMode = CustomPlayerModel
+ModelPath = assets/models/player/ue5_manny/manny.emm
+AnimationSourceFBX = assets/animations/quaternius/UAL1_Standard.fbx
+MotoricaModelPath = assets/models/player/ue5_manny/manny.emm
+Scale = 1.000000
+ShowCape = false
+HighPolyParts = true
+
+[Locomotion]
+WalkSpeed = 3.200000
+SprintSpeed = 6.800000
+CrouchSpeed = 1.800000
+JumpForce = 6.950000
+CapsuleRadius = 0.350000
+CapsuleHeight = 1.800000
+EyeHeight = 1.600000
+TurnSmoothRate = 12.000000
+EnableFootIK = true
+UseMotionMatching = true
+
+[Weapons]
+Enabled = false
+DefaultEquippedIndex = -1

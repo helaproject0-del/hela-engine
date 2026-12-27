@@ -1,0 +1,20 @@
+# HELA Engine Material Asset v1.0
+NAME bw_aged_plaster
+BASE_COLOR 0.60 0.58 0.54
+METALLIC 0
+ROUGHNESS 0.84
+AO 1
+EMISSIVE 0
+EMISSIVE_COLOR 1 1 1
+UV_SCALE 1 1
+UV_OFFSET 0 0
+TRIPLANAR 1
+TRIPLANAR_SCALE 0.42
+DOUBLE_SIDED 0
+CLEAR_COAT 0
+CLEAR_COAT_ROUGHNESS 0.1
+ANISOTROPY 0
+SSS_STRENGTH 0
+ALBEDO_MAP assets/textures/polyhaven/blue_plaster_weathered/blue_plaster_weathered_diff.jpg
+NORMAL_MAP assets/textures/polyhaven/blue_plaster_weathered/blue_plaster_weathered_nor.jpg
+ROUGHNESS_MAP assets/textures/polyhaven/blue_plaster_weathered/blue_plaster_weathered_rough.jpg

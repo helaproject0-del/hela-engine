@@ -1,0 +1,15 @@
+# HELA Engine Material Asset v1.0
+NAME TeakWood
+BASE_COLOR 0.700000 0.450000 0.250000
+METALLIC 0.000000
+ROUGHNESS 0.700000
+AO 1.000000
+EMISSIVE 0.000000
+EMISSIVE_COLOR 1.000000 1.000000 1.000000
+UV_SCALE 1.000000 1.000000
+UV_OFFSET 0.000000 0.000000
+TRIPLANAR 1
+TRIPLANAR_SCALE 1.000000
+DOUBLE_SIDED 0
+ALBEDO_MAP assets/textures/polyhaven/dark_wooden_planks/dark_wooden_planks_diff.jpg
+NORMAL_MAP assets/textures/polyhaven/dark_wooden_planks/dark_wooden_planks_nor.jpg

@@ -1,0 +1,9 @@
+# HELA Engine - Gemini API key template
+#
+# Never commit a real key. Choose one of:
+#   1. Environment variable:  set GEMINI_API_KEY=...
+#   2. User credential store: %LOCALAPPDATA%\HelaEngine\gemini_api_key.txt
+#
+# The legacy in-repo file assets/config/gemini_api_key.txt is read only for
+# backwards compatibility and should be deleted from git history.
+YOUR_GEMINI_API_KEY_HERE

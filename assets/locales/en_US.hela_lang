@@ -1,0 +1,81 @@
+HELA_LANG 1.0
+LANG en_US
+NAME English
+
+MENU_NEW_GAME = New Game
+MENU_CONTINUE = Continue
+MENU_LOAD_GAME = Load Game (Slots)
+MENU_OPTIONS = Options
+MENU_EXIT = Exit to Desktop
+MENU_SLOT_TITLE = Select Save Profile Slot:
+PROMPT_INTERACT = Press [E] to Interact
+PROMPT_SPEAK = Press [E] to Speak
+PROMPT_CONTINUE = Press [Space], [E], or [Enter] to continue...
+PROMPT_CHOOSE_OPTION = Choose an option (Click or press 1-%d):
+QUEST_OBJECTIVE_COMPLETED = Objective Completed!
+QUEST_LOG = Quest Log
+
+# The Fourth Vigil (Horror Demo)
+FV_TITLE = THE FOURTH VIGIL
+FV_SUBTITLE = Walauwa Devale Estate // 00:15 AM
+FV_LANG_BADGE = EN [F9: සිංහල]
+FV_CONTROLS_HINT = [WASD] Move  |  [Shift] Run  |  [C] Crouch  |  [F] Flashlight  |  [E] Interact / Read  |  [F9] සිංහල
+FV_SANITY_LABEL = SANITY
+FV_BATTERY_LABEL = TORCH BATTERY
+FV_TORCH_ON = TORCH: ON  [F]
+FV_TORCH_OFF = TORCH: OFF  [F]
+FV_LAMPS_PROGRESS = SACRED LAMPS LIT: %d / 4
+FV_OBJ_GATE = Inspect Grandfather's letter by the Gate Lodge and light the First Sacred Lamp [E].
+FV_OBJ_LAMPS = Search the misty ruins and light all 3 courtyard brass lamps (%d/3 lit).
+FV_OBJ_WATCHER = THE WATCHER IS HUNTING YOUR TORCH! Kill the light [F] & slip behind pillars!
+FV_OBJ_ALTAR = Walk to the Main Shrine Altar and ignite THE FOURTH VIGIL [E]!
+FV_OBJ_DONE = DEMO COMPLETE — The seal held... or so you believe. ([F9] Switch Language)
+
+FV_NOTE1_TITLE = Grandfather's Gate Letter (Oct 1984)
+FV_NOTE1_BODY = "If you stepped past the iron gate tonight, DO NOT blow out a single shrine lamp.\nThree brass diyas bind the courtyard shadows... the Fourth stands on the high altar.\nKeep your torch ready [F]. It fears the holy oil flame, yet it HATES your beam."
+
+FV_NOTE2_TITLE = Custodian's Torn Journal
+FV_NOTE2_BODY = "Lamp Two woke Him behind the north arches. When you hear heavy wet stone footsteps\nclosing in, KILL YOUR FLASHLIGHT [F] and crouch behind thick brick ruins!\nDo not shine light into those pale marble eyes."
+
+FV_NOTE3_TITLE = Carved Slab Under the Fourth Altar
+FV_NOTE3_BODY = "1984.11.02 — I lit three lamps... my hand shook before the Fourth.\nTonight you finished my vigil. Yet count the shadows behind you...\nFour lamps sealed the courtyard, NOT what waits inside the manor."
+
+FV_NOTE_CLOSE = Press [E] to put page away
+FV_LAMP_PROMPT = Press [E] to Light Sacred Lamp
+FV_LAMP_ALTAR_LOCKED = Seal Locked — Light 3 Courtyard Lamps First
+FV_LAMP_LIT_BANNER = SACRED LAMP IGNITED
+FV_LAMP_1_SUB = Warm temple fire pushes back the midnight chill...
+FV_LAMP_2_SUB = THUNDER RIPS THE SKY — Something tall just stepped out of the fog!
+FV_LAMP_3_SUB = One remains. Run for the High Altar!
+FV_LAMP_4_SUB = THE FOURTH VIGIL BLAZES — The Watcher shatters into mist!
+FV_WARN_SPOTTED = IT SEES YOUR BEAM! TURN OFF TORCH [F] AND TAKE COVER!
+FV_WARN_NEAR = SOMETHING IS BREATHING BEHIND YOU...
+FV_CAUGHT_TITLE = CONSUMED BY THE GAZE
+FV_CAUGHT_SUB = You wake gasping beside the last lit diya lamp...
+FV_ENDING_TITLE = THE FOURTH VIGIL — END OF DEMO
+FV_ENDING_SUB = To be continued... Press [F9] anytime to replay text in Sinhala / English.
+
+
+# Meedumgala Halt: Tunnel No. 18
+MG_LOC_STAMP_1 = MEEDUMGALA HALT  •  ELEV. 6,140 FT  |  11:56 PM
+MG_LOC_STAMP_2 = MEEDUMGALA HALT  •  ELEV. 6,140 FT  |  11:58 PM
+MG_LOC_STAMP_3 = MEEDUMGALA HALT  •  TUNNEL NO. 18  |  11:59 PM
+MG_LANG_PILL = [F9] EN / සිංහල
+MG_OBJ_0 = Enter the Stationmaster's Office and read the Occurrence Logbook [E]
+MG_OBJ_1 = Follow the power cable north and start the backup Diesel Generator [E]
+MG_OBJ_2 = Return to the office and inspect the ringing Tyer's Tablet Instrument [E]
+MG_OBJ_3 = Rush to the North Platform end and pull the Tunnel 18 Signal Lever [E]!
+MG_OBJ_4 = Line cleared to GREEN — watch Tunnel No. 18...
+MG_OBJ_5 = The 11:59 Night Mail has arrived — approach the lit coach to board [E]
+MG_OBJ_DONE = Vertical Slice Complete — The 11:59 Upcountry Night Mail.
+MG_TORCH_ON = TORCH [F]
+MG_TORCH_OFF = OFF [F]
+MG_PROMPT_LOGBOOK = [E]  Read Stationmaster's Logbook
+MG_PROMPT_GENERATOR = [E]  Crank Backup Diesel Generator
+MG_PROMPT_GENERATOR_ON = Auxiliary Generator Running
+MG_PROMPT_TABLET_LOCKED = No Power (Start Backup Generator First)
+MG_PROMPT_TABLET_RING = [E]  Inspect Ringing Tablet Telegraph!
+MG_PROMPT_LEVER_LOCKED = Signal Interlocked (Requires Block Tablet Clearance)
+MG_PROMPT_LEVER_PULL = [E]  Pull Signal Lever — Clear Tunnel No. 18!
+MG_PROMPT_BOARD_TRAIN = [E]  Board the 11:59 Upcountry Night Mail
+MG_HINTS = [WASD] Move   •   [Shift] Sprint   •   [F] Inspector Torch   •   [E] Interact   •   [F9] Sinhala

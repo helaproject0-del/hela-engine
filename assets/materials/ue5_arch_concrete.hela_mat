@@ -1,0 +1,14 @@
+# HELA Engine Material Asset v1.0
+NAME UE5_ArchConcrete
+BASE_COLOR 0.92 0.94 0.97
+METALLIC 0.04
+ROUGHNESS 0.34
+AO 1.0
+EMISSIVE 0.0
+EMISSIVE_COLOR 1.0 1.0 1.0
+UV_SCALE 1.0 1.0
+UV_OFFSET 0.0 0.0
+TRIPLANAR 1
+TRIPLANAR_SCALE 0.40
+DOUBLE_SIDED 0
+NORMAL_MAP assets/textures/polyhaven/concrete_wall_004/concrete_wall_004_nor.jpg

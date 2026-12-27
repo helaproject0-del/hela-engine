@@ -1,0 +1,16 @@
+# HELA Engine Material Asset v1.0
+NAME Cobblestone
+BASE_COLOR 0.820000 0.790000 0.730000
+METALLIC 0.000000
+ROUGHNESS 0.860000
+AO 1.000000
+EMISSIVE 0.000000
+EMISSIVE_COLOR 1.000000 1.000000 1.000000
+UV_SCALE 1.000000 1.000000
+UV_OFFSET 0.000000 0.000000
+TRIPLANAR 1
+TRIPLANAR_SCALE 0.480000
+DOUBLE_SIDED 0
+ALBEDO_MAP assets/textures/polyhaven/cobblestone_floor_04/cobblestone_floor_04_diff.jpg
+NORMAL_MAP assets/textures/polyhaven/cobblestone_floor_04/cobblestone_floor_04_nor.jpg
+ORM_MAP assets/textures/polyhaven/cobblestone_floor_04/cobblestone_floor_04_arm.jpg

@@ -1,0 +1,14 @@
+# HELA Engine Material Asset v1.0
+NAME UE5_BrushedSteel
+BASE_COLOR 0.22 0.25 0.30
+METALLIC 0.88
+ROUGHNESS 0.24
+AO 1.0
+EMISSIVE 0.0
+EMISSIVE_COLOR 1.0 1.0 1.0
+UV_SCALE 1.0 1.0
+UV_OFFSET 0.0 0.0
+TRIPLANAR 1
+TRIPLANAR_SCALE 0.55
+DOUBLE_SIDED 0
+NORMAL_MAP assets/textures/polyhaven/metal_plate/metal_plate_nor.jpg

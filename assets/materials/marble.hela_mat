@@ -1,0 +1,16 @@
+# HELA Engine Material Asset v1.0
+NAME PillarMarble
+BASE_COLOR 0.920000 0.880000 0.800000
+METALLIC 0.000000
+ROUGHNESS 0.780000
+AO 1.000000
+EMISSIVE 0.000000
+EMISSIVE_COLOR 1.000000 1.000000 1.000000
+UV_SCALE 1.000000 1.000000
+UV_OFFSET 0.000000 0.000000
+TRIPLANAR 1
+TRIPLANAR_SCALE 0.450000
+DOUBLE_SIDED 0
+ALBEDO_MAP assets/textures/polyhaven/worn_mossy_plasterwall/worn_mossy_plasterwall_diff.jpg
+NORMAL_MAP assets/textures/polyhaven/worn_mossy_plasterwall/worn_mossy_plasterwall_nor.jpg
+ORM_MAP assets/textures/polyhaven/worn_mossy_plasterwall/worn_mossy_plasterwall_arm.jpg

@@ -1,0 +1,10 @@
+HELA_QUEST_FILE 1.0
+QUEST main_relic_hunt
+TITLE The Lost Cyber Relic
+DESCRIPTION Recover the stolen core from the Rogue Guardian to restore the Citadel sanctuary.
+REWARD_EXP 500
+REWARD_ITEM RelicCyberGold
+NEXT_QUEST citadel_restoration
+OBJECTIVE talk_elder | Speak with Elder Arjan at Sanctuary | TalkTo | Elder Arjan | 1
+OBJECTIVE find_ruins | Locate the Sunken Temple Entrance | ReachLocation | SunkenTemple | 1
+OBJECTIVE defeat_guardian | Slay the Rogue Guardian and claim the core | Kill | RogueGuardian | 1
